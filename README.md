@@ -84,7 +84,7 @@ Select the target GPU with `--registry-id` when multiple devices are present. A 
 
 ## Known limits and next steps
 
-- **E5 highest priority — HDMI audio:** HDMI video without sound has been reported. E4 has no dedicated verified HDMI-audio fix. The affected configuration and root cause still need to be established; the report is not evidence that every HDMI configuration is affected.
+- **E7 — HDMI audio:** HDMI video without sound has been reported. E4 has no dedicated verified HDMI-audio fix. The affected configuration and root cause still need to be established; the report is not evidence that every HDMI configuration is affected.
 - GPU utilization and active-frequency counters remained zero in sampled diagnostics despite evidence of graphical activity. Root cause and behavior under synchronized sustained load are still unverified.
 - A texture-byte counter intermittently returned a near-uint64-limit value; investigate counter integrity without assuming memory corruption.
 - RC6, DC6, RPS, ForceWake behavior under load, physical reset/recovery, sleep/wake, display brightness and HDMI need targeted hardware tests.
@@ -102,7 +102,7 @@ Select the target GPU with `--registry-id` when multiple devices are present. A 
 | E2 | Hardware intelligence | Implemented |
 | E3 | Display and diagnostics | Implemented |
 | E4 | Graphics stability and Metal validation | Published; initial hardware validation |
-| E5 | Graphics stability, power and diagnostics | Experimental release gate |
+| E5 | Graphics stability, power and diagnostics | Engineering integrated; experimental release pending |
 | E6 | **Metal 3 & Advanced Graphics** | Planned; revised 10-module sequence |
 | E7 | HDMI audio and recovery; multimedia and hardware video acceleration | Planned |
 | E8 | Advanced macOS Graphics Integration | Planned |
@@ -135,9 +135,9 @@ Investigate the HDMI video-without-audio report before changing kernel behavior.
 
 Acceptance criteria on the affected hardware: an HDMI audio output is detected and selectable in macOS, actual stereo playback reaches the HDMI display/receiver while video remains stable, reconnect and sleep/wake behavior are tested, and internal audio and existing Metal/display functionality do not regress. Record results and limitations separately. No HDMI-audio fix or hardware qualification is claimed yet.
 
-### E5 expanded scope: diagnostics, performance and safe deployment
+### E5 qualification scope: diagnostics, performance and safe deployment
 
-HDMI audio remains the first priority. The following planned work extends the E5 telemetry, power and validation modules; it does not imply that these features are already implemented.
+The E5 graphics engineering deliverables are integrated in `enhanced-e5`; hardware qualification and the experimental release remain separate gates. HDMI audio and external display recovery are deferred to E7. The following criteria describe remaining validation and do not imply hardware qualification.
 
 | Workstream | Planned scope | Acceptance criteria |
 | --- | --- | --- |
@@ -181,6 +181,9 @@ Retain E7.1–E7.6 and add E7.7 (digital codec and route), E7.8 (audible stereo 
 | E7.4 | VP9 and AV1 decode feasibility; no promise of hardware AV1 encode on Xe-LP |
 | E7.5 | VA/AppleGVA integration, IOSurface, pixel formats, color conversion and scaling |
 | E7.6 | Safari, video playback, editing/export and sustained media workloads |
+| E7.7 | Digital audio codec, framebuffer route, ELD and qualified transport |
+| E7.8 | Audible HDMI stereo, reconnect and internal audio regression |
+| E7.9 | External display and audio recovery after real sleep, with Metal regressions |
 
 Require actual hardware-selected sessions, verified decoded/encoded outputs, and no unexplained software fallback; record unsupported codecs/profiles separately. DRM services are application/platform-dependent and not guaranteed. Reference [Intel media-driver](https://github.com/intel/media-driver) for hardware capabilities, not as a drop-in macOS driver.
 
