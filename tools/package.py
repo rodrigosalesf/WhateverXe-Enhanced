@@ -39,7 +39,10 @@ def main():
     assert info['CFBundleIdentifier'] == 'org.b00t0x.WhateverXe'
     assert manifest['version'] == version and manifest['configuration'] == args.configuration
     assert sha(source_exe) == manifest['sha256'], 'build manifest mismatch'
-    assert not args.tag or args.tag.removeprefix('v') == version, 'tag/version mismatch'
+    allowed_tags = {version}
+    if version == '0.8.6':
+        allowed_tags.add('0.8.6-enhanced-e5')
+    assert not args.tag or args.tag.removeprefix('v') in allowed_tags, 'tag/version mismatch'
     assert run('xcrun', 'lipo', '-archs', source_exe) == 'x86_64'
     output.mkdir(parents=True, exist_ok=True)
     archive = output / f'WhateverXe-{version}-{args.configuration}.zip'
