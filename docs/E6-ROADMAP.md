@@ -31,3 +31,5 @@ Initial reference: Acer Aspire A515-57, Alder Lake-H 8086:46a3, owner-reported 6
 
 ## Updated consolidated target after physical testing
 See [E6 development and research](E6-DEVELOPMENT.md). Reference panel CMN15F5 / Innolux N156HGA-EA3. Spatial dither was already active and owner saw no improvement. Prioritize measured color-pipeline precision, gamma receipts and ICC-matched A/B; model-gated optional rounding comparison only. Keep temporal modes and global gamma overrides unimplemented until proven. All ten modules remain a single release gate, not separately published RCs.
+
+The consolidated qualification implementation and full module-by-module evidence/acceptance matrix are in [E6-DEVELOPMENT.md](E6-DEVELOPMENT.md). CI host-only success cannot close the physical gate.

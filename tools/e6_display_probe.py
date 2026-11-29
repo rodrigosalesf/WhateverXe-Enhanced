@@ -110,13 +110,36 @@ def gamma_receipt(key, data):
         return {"status": "conditional-upload-receipt", "pipe": r[17],
                 "inputs": r[8], "outputs": r[9], "failures": r[10],
                 "complete": bool(r[11]) and r[8:11] == (35, 131, 0)}
-    if r[3] >= 3:
+    if r[0] != 2 or r[3] >= 3:
         return {"status": "unsupported-layout"}
     return {"status": "conditional-upload-receipt", "pipe": r[3],
             "data_writes": r[22], "nested": r[23], "table_ready": bool(r[24]),
+            "complete_table_receipt": (r[19:21] == (1, 1) and r[22:27] == (1024, 0, 1, 0, 0)),
             "mismatches": r[25], "overflow": r[26], "max_writes": r[105],
             "max_failure": r[106], "channel_maxima": list(r[80:89:3]),
             "channel_zero_counts": list(r[81:89:3]), "channel_descents": list(r[82:89:3])}
+
+
+def scanout_receipt(data):
+    """Decode existing bounded Display13 trace; never read indexed LUT ports."""
+    if not isinstance(data, bytes) or len(data) != 512:
+        return {"status": "unsupported-layout"}
+    r = struct.unpack("<64Q", data)
+    if r[0] != 4 or r[45] >= 3 or not 1 <= r[1] <= 32:
+        return {"status": "unsupported-layout"}
+    plane, gamma_mode, misc, link = r[4], r[13], r[30], r[43]
+    fmt = {4: "RGB10A2-family", 8: "RGB8-family", 12: "RGB16-float-family"}
+    if any(word > 0xffffffff or word == 0xffffffff for word in (plane, gamma_mode, misc, link)):
+        return {"status": "unavailable"}
+    return {"status": "conditional-scanout-sample", "sample": r[1], "pipe": r[45],
+            "ddi": r[46] if r[46] < 7 else None,
+            "plane_enabled": bool(plane & (1 << 31)),
+            "plane_format": fmt.get((plane >> 23) & 31, "other-or-unknown"),
+            "pipe_output_bpc": {0: 8, 1: 10, 2: 6, 4: 12}.get((misc >> 5) & 7),
+            "stream_bpc": {0: 8, 1: 10, 2: 6, 3: 12}.get((link >> 20) & 7)
+                if link & (1 << 31) else None,
+            "gamma_mode_raw": gamma_mode, "dither": dither(misc),
+            "limitation": "Plane format is not WindowServer internal precision; historical sample."}
 
 
 def analyze(raw):
@@ -128,6 +151,7 @@ def analyze(raw):
     found = {key: [] for key in PROPERTIES}
     panels = []
     gamma = []
+    scanout = []
     stack = list(roots)
     seen = 0
     while stack:
@@ -139,6 +163,9 @@ def analyze(raw):
             if key in node:
                 found[key].append(decode(key, node[key]))
         for key, value in node.items():
+            if any(key == f"N97FBColorScanoutPipe{p}Sample{n}" for p in range(3)
+                   for n in range(1, 33)):
+                scanout.append({"property": key, **scanout_receipt(value)})
             if any(key == f"N97FB{kind}Pipe{pipe}{suffix}" for pipe in range(3)
                    for kind, suffix in (("PreGamma", "UploadLast"), ("GammaUpload", "DataLast"))):
                 gamma.append({"property": key, **gamma_receipt(key, value)})
@@ -148,7 +175,8 @@ def analyze(raw):
         if not isinstance(children, list):
             raise ValueError("invalid children")
         stack.extend(children)
-    return {"schema": 2, "panels": panels, "observations": found, "gamma_receipts": gamma,
+    return {"schema": 3, "panels": panels, "observations": found, "gamma_receipts": gamma,
+            "scanout_receipts": scanout,
             "limitations": ["EDID describes advertised link depth, not native panel depth or FRC.",
                             "Records are conditional and may be stale; no atomic live hardware claim.",
                             "Plan-only is not proof of native consumption; absent records are unknown.",

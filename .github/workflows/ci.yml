@@ -114,6 +114,7 @@ jobs:
           build/quality-venv/bin/ruff check tests/xelp_flight_recorder_mutants.py
           build/quality-venv/bin/ruff check tools/q6_checkpoint.py tools/e51_qualification.py tests/e51_qualification.py
           build/quality-venv/bin/ruff check tools/e6_display_probe.py tests/e6_display_probe.py
+          build/quality-venv/bin/ruff check tools/e6_qualification.py tests/e6_qualification.py
           python3 tools/q6_checkpoint.py self-test
           mkdir -p build/quality-bin
           # Use the exact upstream Intel macOS release instead of assuming Go is installed.
@@ -161,6 +162,7 @@ jobs:
           --require e6_display_quality
           --require tgl_retained_depth
           --require e6_display_probe
+          --require e6_qualification
           --require display13_boot_handoff
           --require tgl_panel_depth_route
           --require tgl_reset_poll
@@ -171,6 +173,8 @@ jobs:
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/metal_probe.swift -o build/diagnostics/metal_probe
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_color_profile.swift -o build/diagnostics/e6_color_profile
           build/diagnostics/e6_color_profile --self-test
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_color_benchmark.swift -o build/diagnostics/e6_color_benchmark
+          build/diagnostics/e6_color_benchmark --self-test
       - name: Verify Metal diagnostic host-only logic
         shell: bash
         run: |

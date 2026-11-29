@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Consolidated, read-only physical E6 collection and matched-arm comparison."""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+import e6_display_probe as probe
+
+ROOT = Path(__file__).resolve().parents[1]
+UUID = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
+FLAGS = ("-wex-e6-spatial", "-wex-e6-trunc", "-wex-display13-trace")
+
+
+def loaded_uuid(text):
+    rows = [row for row in text.splitlines() if "org.b00t0x.WhateverXe " in row]
+    if len(rows) != 1:
+        raise ValueError("expected one loaded WhateverXe")
+    match = UUID.search(rows[0])
+    if not match:
+        raise ValueError("missing UUID")
+    return match.group().upper()
+
+
+def cmd(args, timeout=30):
+    return subprocess.run(args, capture_output=True, timeout=timeout, check=False)
+
+
+def successful(args, timeout=30):
+    result = cmd(args, timeout)
+    if result.returncode:
+        raise ValueError(f"{Path(args[0]).name} returned {result.returncode}")
+    return result.stdout
+
+
+def snapshot():
+    # Query only the root's known evidence and display EDID separately.
+    # A failed read is not a missing feature or successful qualification.
+    pieces = []
+    for key in ("TGLPanelDepthLast", "IODisplayEDID"):
+        raw = successful(["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-k", key])
+        pieces.append(probe.analyze(raw))
+    first, second = pieces
+    first["panels"] += second["panels"]
+    return first
+
+
+def swift(name, directory):
+    target = str(Path(directory)/name)
+    successful(["/usr/bin/xcrun", "swiftc", "-swift-version", "5",
+                str(ROOT/"tools"/(name+".swift")), "-o", target], timeout=120)
+    run = cmd([target], timeout=90)
+    data = json.loads(run.stdout)
+    if not isinstance(data, dict):
+        raise ValueError("invalid Swift report")
+    return {"exit_code": run.returncode, "report": data}
+
+
+def collect(expected, arm, output):
+    expected = expected.upper()
+    if UUID.fullmatch(expected) is None:
+        raise ValueError("invalid expected UUID")
+    actual = loaded_uuid(successful(["/usr/bin/kmutil", "showloaded"]).decode())
+    if actual != expected:
+        raise ValueError("loaded kext UUID differs from expected")
+    flags = successful(["/usr/sbin/sysctl", "-n", "kern.bootargs"]).decode().split()
+    chosen = [flag for flag in FLAGS if flag in flags]
+    spatial, trunc = FLAGS[0] in chosen, FLAGS[1] in chosen
+    wanted = (arm in ("e6-spatial", "e6-trunc"), arm == "e6-trunc")
+    if (spatial, trunc) != wanted:
+        raise ValueError("boot flags do not match comparison arm")
+    report = {"schema": 1, "arm": arm, "uuid": actual, "flags": chosen,
+              "visual_status": "manual-comparison-pending", "errors": []}
+    output.mkdir(parents=False, exist_ok=False)
+    for key, action in (("display", snapshot),
+                        ("os_build", lambda: successful(["/usr/bin/sw_vers", "-buildVersion"]).decode().strip())):
+        try:
+            report[key] = action()
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            report["errors"].append({"stage": key, "kind": type(exc).__name__})
+    with tempfile.TemporaryDirectory() as temp:
+        for key, name in (("profile", "e6_color_profile"), ("benchmark", "e6_color_benchmark")):
+            try:
+                report[key] = swift(name, temp)
+                if report[key]["exit_code"]:
+                    report["errors"].append({"stage": key, "kind": "nonzero-exit"})
+            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                report["errors"].append({"stage": key, "kind": type(exc).__name__})
+    (output/"ramp.png").write_bytes(probe.pattern(1920, 1080))
+    (output/"report.json").write_text(json.dumps(report, indent=2, allow_nan=False)+"\n")
+    return report
+
+
+def profile_signature(report):
+    profile = report.get("profile", {})
+    rows = profile.get("report", {}).get("displays")
+    if profile.get("exit_code") != 0 or not isinstance(rows, list) or not rows:
+        return None
+    keys = ("built_in", "vendor", "product", "width", "height",
+            "pixel_width", "pixel_height", "refresh_hz", "icc_sha256")
+    if any(not isinstance(row, dict) or any(key not in row for key in keys)
+           or not row["icc_sha256"] for row in rows):
+        return None
+    return sorted(json.dumps({key: row[key] for key in keys}, sort_keys=True) for row in rows)
+
+
+def compare(before, after):
+    a, b = profile_signature(before), profile_signature(after)
+    same = (a is not None and a == b and bool(before.get("os_build")) and
+            before.get("os_build") == after.get("os_build"))
+    # Matching display profiles is necessary, not sufficient: physical camera,
+    # brightness, angle and donor payload are independent manual controls.
+    if not same or before.get("errors") or after.get("errors"):
+        return {"status": "incomparable", "reason": "missing evidence or OS/profile/mode mismatch"}
+    def metrics(report):
+        benchmark = report.get("benchmark", {})
+        if benchmark.get("exit_code") != 0:
+            return {}
+        return {(item["format"], row["pattern"]): row
+                for item in benchmark["report"]["results"] if item["status"] == "measured-offscreen"
+                for row in item["rows"]}
+    gpu_a = before.get("benchmark", {}).get("report", {}).get("device")
+    gpu_b = after.get("benchmark", {}).get("report", {}).get("device")
+    if not gpu_a or gpu_a != gpu_b:
+        return {"status": "incomparable", "reason": "different or missing GPU identity"}
+    old, new = metrics(before), metrics(after)
+    if set(old) != set(new) or len(old) != 12:
+        return {"status": "incomparable", "reason": "missing benchmark rows"}
+    return {"status": "matched-offscreen-comparison", "before_uuid": before["uuid"],
+            "after_uuid": after["uuid"], "visual_status": "manual-comparison-pending",
+            "differences": [{"format": f, "pattern": p, "rmse_delta": new[(f,p)]["rmse"]-old[(f,p)]["rmse"],
+                             "distinct_red_delta": new[(f,p)]["distinct_red"]-old[(f,p)]["distinct_red"]}
+                            for f,p in sorted(old)],
+            "limitation": "Does not prove physical dithering, scanout precision or visual improvement."}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    run = sub.add_parser("collect")
+    run.add_argument("--expected-uuid", required=True)
+    run.add_argument("--arm", required=True, choices=("upstream", "e51", "e6-off", "e6-spatial", "e6-trunc"))
+    run.add_argument("--out", type=Path, required=True)
+    diff = sub.add_parser("compare")
+    diff.add_argument("before", type=Path)
+    diff.add_argument("after", type=Path)
+    args = parser.parse_args()
+    try:
+        if args.action == "collect":
+            report = collect(args.expected_uuid, args.arm, args.out)
+            print(f"Report: {args.out/'report.json'}")
+            return 1 if report["errors"] else 0
+        report = compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()))
+        print(json.dumps(report, indent=2, allow_nan=False))
+        return 0 if report["status"] == "matched-offscreen-comparison" else 1
+    except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError) as exc:
+        print(f"E6 qualification stopped: {type(exc).__name__}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

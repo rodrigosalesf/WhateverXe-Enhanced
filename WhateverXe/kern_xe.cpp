@@ -8262,6 +8262,8 @@ static bool adlnArbitrationSerialize(void *,void *,OSSerialize *serializer) {
 
 
 bool XE::processDisplay13FramebufferColor(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size) {
+    // Reject a missing/truncated donor before inspecting any instruction bytes.
+    if(!address || size<=0x940E8)return false;
     const char *symbol="__ZN21AppleIntelDisplayPath31configurePipePostCSCGamma_10BitEP19FlipTransactionArgs10IGColorCtl";
     const char *update="__ZN21AppleIntelDisplayPath27updatePipePostCSCGammaTableEP13GammaTable3Ch";
     const uint8_t entry[] {0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56};
@@ -8269,12 +8271,12 @@ bool XE::processDisplay13FramebufferColor(KernelPatcher &patcher,size_t index,ma
     const char *preSymbol="__ZN21AppleIntelDisplayPath24configurePipePreCSCGammaEP19FlipTransactionArgs10IGColorCtl";
     const auto pre=patcher.solveSymbol<mach_vm_address_t>(index,preSymbol,address,size);patcher.clearError();
     const uint8_t loop[] {0x48,0xFF,0xC3,0x48,0x83,0xFB,0x23};
-    if(pre!=address+0x92370 || memcmp(reinterpret_cast<void *>(pre),entry,sizeof(entry)) ||
+    if(!pre || pre!=address+0x92370 || memcmp(reinterpret_cast<void *>(pre),entry,sizeof(entry)) ||
         memcmp(reinterpret_cast<void *>(address+0x92464),loop,sizeof(loop)))return false;
 
     const auto fn=patcher.solveSymbol<mach_vm_address_t>(index,symbol,address,size);patcher.clearError();
     const auto table=patcher.solveSymbol<mach_vm_address_t>(index,update,address,size);patcher.clearError();
-    if(size<=0x940E8 || fn!=address+0x92F3E || table!=address+0x93D94 ||
+    if(size<=0x940E8 || !fn || !table || fn!=address+0x92F3E || table!=address+0x93D94 ||
         memcmp(reinterpret_cast<void *>(fn),entry,sizeof(entry)) ||
         memcmp(reinterpret_cast<void *>(address+0x92F93),call,sizeof(call)))return false;
     const int64_t distance=static_cast<int64_t>(reinterpret_cast<uintptr_t>(wrapAlderLakeNGammaTable))-
@@ -8310,7 +8312,7 @@ void XE::wrapAlderLakeNPreGamma(void *path,void *transaction,uint32_t control) {
     for(auto &o:adlnPreGammaUploads)if(__sync_fetch_and_add(&o.thread,0)==thread) {++o.failure;nested=true;break;}
     auto p=static_cast<uint8_t *>(path);auto fb=p ? *reinterpret_cast<uint8_t **>(p+0x32B0) : nullptr;
     const auto pipe=p ? *reinterpret_cast<uint32_t *>(p+0x3640) : 3;
-    const bool associated=p && fb && *reinterpret_cast<void **>(fb+0x4A40)==display13FBPower.access &&
+    const bool associated=p && fb && display13FBPower.access && *reinterpret_cast<void **>(fb+0x4A40)==display13FBPower.access &&
         Display13Color::registerPair(pipe,*reinterpret_cast<uint32_t *>(p+0xC),*reinterpret_cast<uint32_t *>(p+0x10),true);
     if(associated && !nested)for(auto &o:adlnPreGammaUploads)if(__sync_bool_compare_and_swap(&o.thread,0,thread)) {
         slot=&o;o.access=*reinterpret_cast<void **>(fb+0x4A40);o.dataReg=*reinterpret_cast<uint32_t *>(p+0x10);
@@ -8384,7 +8386,7 @@ void XE::wrapAlderLakeNGamma10(void *path,void *transaction,uint32_t control) {
         r[5]=fb[0x4232];r[6]=*reinterpret_cast<uint32_t *>(p+0x18C);
         r[7]=p[0x32A6];r[8]=*reinterpret_cast<uint32_t *>(p+0x32A8);
         for(unsigned i=0;i<9;++i)r[9+i]=*reinterpret_cast<uint32_t *>(p+0x14+4*i);
-        if(slot && *reinterpret_cast<void **>(fb+0x4A40)==display13FBPower.access &&
+        if(slot && display13FBPower.access && *reinterpret_cast<void **>(fb+0x4A40)==display13FBPower.access &&
            Display13Color::registerPair(r[3],r[9],r[10],false)) {
             slot->indexReg=r[9];slot->dataReg=r[10];slot->userGamma=r[5]==6;slot->access=*reinterpret_cast<void **>(fb+0x4A40);
         } else if(slot)slot->indexReg=slot->dataReg=0;
@@ -8580,7 +8582,7 @@ bool XE::processFramebufferAGDC(KernelPatcher &patcher,size_t index,mach_vm_addr
     if(size<0x69E60)return false;
     const auto c=patcher.solveSymbol<mach_vm_address_t>(index,client,address,size);patcher.clearError();
     const auto a=patcher.solveSymbol<mach_vm_address_t>(index,callback,address,size);patcher.clearError();
-    if(c!=address+0x273B4 || a!=address+0x69DF2 ||
+    if(!c || !a || c!=address+0x273B4 || a!=address+0x69DF2 ||
        memcmp(reinterpret_cast<void *>(c),clientEntry,sizeof(clientEntry)) ||
        memcmp(reinterpret_cast<void *>(a),callbackEntry,sizeof(callbackEntry)) ||
        memcmp(reinterpret_cast<void *>(address+0x69E1E),dispatch,sizeof(dispatch)))return false;
@@ -11536,7 +11538,7 @@ bool XE::processAlderLakeNRejectedAccelerator(KernelPatcher &patcher,size_t inde
 	const auto probe=patcher.solveSymbol<mach_vm_address_t>(index,"__ZN16IntelAccelerator5probeEP9IOServicePi",address,size);
 	patcher.clearError();
 	bool ready=adlnDetected && adlnKernelReady && adlnNativeRequested && (!adlnNativeReady || !tglActive) &&
-		size>0x23C37 && probe==address+0x238E2 && !memcmp(reinterpret_cast<const void *>(probe),prologue,sizeof(prologue));
+		size>0x23C37 && probe && probe==address+0x238E2 && !memcmp(reinterpret_cast<const void *>(probe),prologue,sizeof(prologue));
 	if(ready) {
 		KernelPatcher::RouteRequest route {"__ZN16IntelAccelerator5probeEP9IOServicePi",wrapAlderLakeNRejectedAcceleratorProbe,orgTGLAcceleratorProbe};
 		ready=patcher.routeMultiple(index,&route,1,address,size);
@@ -11573,7 +11575,7 @@ bool XE::processADLPLoadOnly(KernelPatcher &patcher,size_t index,mach_vm_address
     auto p=patcher.solveSymbol<mach_vm_address_t>(index,probe,address,size);
     auto q=patcher.solveSymbol<mach_vm_address_t>(index,start,address,size);patcher.clearError();
     bool ready=(adlpLoadOnly || (adlpDisplaySelected && !fb)) && (fb || index==kextIntelTGL.loadIndex) && size>probeOffset+32 && size>startOffset+32 &&
-        p==address+probeOffset && q==address+startOffset &&
+        p && q && p==address+probeOffset && q==address+startOffset &&
         !memcmp(reinterpret_cast<void *>(p),fb?fbHead:gtHead,sizeof(gtHead)) &&
         !memcmp(reinterpret_cast<void *>(q),startHead,sizeof(startHead));
     if(ready) {
@@ -13071,7 +13073,7 @@ bool XE::processDisplay13Shutdown(KernelPatcher &p,size_t index,mach_vm_address_
  const uint8_t powerCall[]={0xe8,0x3b,0x97,0,0};
  const auto target=p.solveSymbol<mach_vm_address_t>(index,symbol,address,size);p.clearError();
  const auto delta=static_cast<int64_t>(reinterpret_cast<uintptr_t>(wrapDisplay13Shutdown)-(target+5));
- bool known=size>0x51d4b && target==address+0x5173a &&
+ bool known=address && target && size>0x51d4b && target==address+0x5173a &&
   !memcmp(reinterpret_cast<const void *>(target),entry,sizeof(entry)) &&
   !memcmp(reinterpret_cast<const void *>(address+0x51d24),powerCall,sizeof(powerCall)) && delta==static_cast<int32_t>(delta);
  if(known) {
@@ -13125,7 +13127,7 @@ uint32_t XE::wrapDisplay13Shutdown(void *controller,void *fb) {
 static bool installDPTrainingInterval(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size) {
  const auto fn=patcher.solveSymbol<mach_vm_address_t>(index,"__ZN14AppleIntelPort11getDPCDInfoEv",address,size);
  patcher.clearError();
- if(fn!=address+0x1de0e || size<0x1e97c)return false;
+ if(!address || !fn || fn!=address+0x1de0e || size<0x1e97c)return false;
  const auto image=reinterpret_cast<const uint8_t *>(address);
  const uint8_t frame[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x81,0xec,0x98,0,0,0};
  const uint8_t selected[]={0x48,0x8b,0x45,0xa0,0x48,0x8b,0x4d,0xa8,0x48,0x89,0x4b,8,0x48,0x89,3,0x44,0x88,0x73,8};
@@ -13168,7 +13170,7 @@ bool XE::processFramebufferKext(KernelPatcher &patcher,size_t index,mach_vm_addr
  const auto symbol="__ZN31AppleIntelFramebufferController5startEP9IOService";
  const uint8_t entry[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xec,0x38,0x49,0x89,0xf6,0x49,0x89,0xfd};
  const auto start=patcher.solveSymbol<mach_vm_address_t>(index,symbol,address,size);patcher.clearError();
- if(size<=0x3F1FC+sizeof(entry) || start!=address+0x3F1FC ||
+ if(!start || size<=0x3F1FC+sizeof(entry) || start!=address+0x3F1FC ||
     memcmp(reinterpret_cast<void *>(start),entry,sizeof(entry))) {
   IORegistryEntry::getRegistryRoot()->setProperty("WEXEnhancedFramebufferGate","entry-mismatch");
   return false;
@@ -13217,14 +13219,14 @@ bool XE::processFramebufferCommon(KernelPatcher &patcher,size_t index,mach_vm_ad
  const auto init=patcher.solveSymbol<mach_vm_address_t>(index,initSymbol,address,size);patcher.clearError();
  const uint8_t initEntry[]={0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56,0x41,0x54,0x53,0x48,0x83,0xEC,0x10,0x41,0x89,0xD6,0x49,0x89,0xF7,0x48,0x89,0xFB};
  KernelPatcher::RouteRequest binding(initSymbol,wrapFramebufferInit,orgFramebufferInit);
- tglFramebufferInitReady=size>0x29EC8+sizeof(initEntry) && init==address+0x29EC8 &&
+ tglFramebufferInitReady=init && size>0x29EC8+sizeof(initEntry) && init==address+0x29EC8 &&
   !memcmp(reinterpret_cast<void *>(init),initEntry,sizeof(initEntry)) && patcher.routeMultiple(index,&binding,1,address,size);
  patcher.clearError();
  const auto laneSymbol="__ZN14AppleIntelPort16computeLaneCountEPK29IODetailedTimingInformationV2jjPj";
  const auto lanes=patcher.solveSymbol<mach_vm_address_t>(index,laneSymbol,address,size);patcher.clearError();
  const uint8_t laneEntry[]={0x55,0x48,0x89,0xE5,0x53,0x50};
  const uint8_t laneCall[]={0xE8,0x2A,0xF7,0xFE,0xFF,0x84,0xC0,0x74,0x1A};
- bool laneReady=size>0x304FC && lanes==address+0x1FC22 &&
+ bool laneReady=lanes && size>0x304FC && lanes==address+0x1FC22 &&
   !memcmp(reinterpret_cast<void *>(lanes),laneEntry,sizeof(laneEntry)) &&
   !memcmp(reinterpret_cast<void *>(address+0x304F3),laneCall,sizeof(laneCall));
  if(laneReady) {
@@ -19130,7 +19132,7 @@ uint32_t XE::wrapTGLAGDCPortStatus(void *controller, void *request, void *output
 		*reinterpret_cast<void **>(static_cast<uint8_t *>(controller) + 0xD40) == s->tglPlatformCopy) {
 		auto port = static_cast<uint8_t *>(reinterpret_cast<void *(*)(uint32_t)>(s->tglPortByIndex)(id - 1));
 		auto config = port ? *reinterpret_cast<uint32_t **>(port + 0x548) : nullptr;
-		if (config == reinterpret_cast<uint32_t *>(reinterpret_cast<uint8_t *>(s->tglPlatformCopy)+0x20+24*(id-1)) &&
+		if (config && config == reinterpret_cast<uint32_t *>(reinterpret_cast<uint8_t *>(s->tglPlatformCopy)+0x20+24*(id-1)) &&
    config[0] == id - 1 && config[1] == id + 5 && config[2] == 1) {
 			const uint32_t mode = *reinterpret_cast<uint32_t *>(port + 0x550);
 			const uint32_t state = *reinterpret_cast<uint32_t *>(port + 0x554);
@@ -20546,6 +20548,7 @@ bool XE::wrapADLSPortInit(void *port,uint32_t *config) {
 }
 
 void XE::wrapTGLEnableCombo(void *port) {
+    if(!port)return; // No valid donor port, no PHY or diagnostic access.
     auto b=static_cast<uint8_t *>(port);
     auto config=b?*reinterpret_cast<uint32_t **>(b+0x548):nullptr;
     if(callbackXE->adlsDisplaySelected) {

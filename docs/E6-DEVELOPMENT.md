@@ -49,3 +49,43 @@ Existing kernel color path was reviewed: 35-to-131 pre-CSC LUT interpolation, qu
 4. Existing Metal workload and framebuffer checks, resolution/brightness changes, external display, ordinary usage, no panic or flicker. Compare E5.1 and upstream on identical safe configuration. No merge/tag until E5.1 gate and E6 physical evidence, exact donor replays where available, warnings triaged and rollback checked.
 5. Final status must distinguish code implemented, host tests, compiled binaries, register evidence, and visible improvement. E6.4–8 not complete: actual upstream/compositor precision and gamma behavior need evidence before kernel changes. Native replay inputs and physical tests cannot be substituted by CI. Publish only after acceptance; no claim of native 8-bpc conversion.
 
+
+## Consolidated qualification, offscreen precision and warning review
+
+**Evidence boundary:** owner observed no visual improvement with 0x01800050 plan/live. The new code is a single experimental candidate, not an optical or end-user quality qualification. The final release gate is unchanged.
+
+| E6 module | Current work | Remaining acceptance |
+|---|---|---|
+| E6.1 | Map donor path: mode timing and cached EDID -> Display13 RGB plan and native modeset; plane controls -> color/CSC -> pre/post LUT -> PIPE_MISC -> DDI. Compare i915 implementation and actual recorded register producer. | Confirm exact native binaries and physical path. |
+| E6.2 | Reference-panel EDID guard, existing negotiated 6-bpc transport, preserved plane format. Decode RGB8, RGB10A2 and RGB16F family from existing trace. | 6/8/10-bpc panels, external displays and actual mode changes. |
+| E6.3 | Linux source specifies spatial mode and TGL+ truncation; encodings ST1/ST2/TEMP exist but are not qualified on ADL-P. Explicit truncation opt-in only. | A/B on physical display; temporal/hybrid remain disabled. |
+| E6.4–5 | Offscreen Metal render benchmark measures four ramps including dark tones and RGB. Decode actual packed output and compute unique codes, error, bias, reversals. | Compare matched GPU runs, screenshots and panel photos; locate loss before fixing. |
+| E6.6–7 | Benchmark RGB8, RGB10A2 and RGBA16Float with hardware alpha blending, no WindowServer or IOSurface format forcing. | Prove available render target formats and distinguish application surfaces from actual composition; Liquid Glass remains a separate manual visual check. |
+| E6.8 | Existing pre-CSC 35->131 interpolation and 1024-entry post-CSC upload retained. Bounds/null checks before donor qualification; prevent null access owner matching. Decode conditional LUT receipts and gamma mode. | Actual upload receipts, ICC/ColorSync/Night Shift and optical response. No global gamma override. |
+| E6.9 | Existing reference-panel allowlist and fallback kept; unknown FRC. | Other panels and external screens; no claim of 8-bpc native panel. |
+| E6.10 | Single collector, matching OS/profile/mode/GPU comparison, expanded CI, warning review, rollback instructions. | CI, native replays, Sequoia and Tahoe physical validation, release approval. |
+
+Sources: [i915 PIPE_MISC](https://code.googlesource.com/linux/torvalds/linux/+/7bcf809b1e7889ab7e75fe1fcf8f1a98332f36d2/drivers/gpu/drm/i915/display/intel_display.c), [register bit definitions](https://codebrowser.dev/linux/linux/drivers/gpu/drm/i915/display/intel_display_regs.h.html), [plane format mask including bit 23](https://codebrowser.dev/linux/linux/drivers/gpu/drm/i915/display/skl_universal_plane_regs.h.html), [i915 Display13 gamma selection](https://linux.googlesource.com/linux/kernel/git/torvalds/linux/+/f51cae6603c05b4b1fac65c773592e5bc8037251/drivers/gpu/drm/i915/display/intel_color.c), [Apple Metal pixel formats](https://developer.apple.com/documentation/metal/mtlpixelformat). The trace parser binds its word positions to the existing production producer in a host test. No extra indexed LUT reads or register programming.
+
+### CI #190 analyzer audit
+Baseline commit 7e8ab96036e878e2c3cc13bb6aa8c2e6aa3e8fbd, job logs: https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46253019489. Twenty findings, not twenty proven crashes. Lines below refer to that baseline; no diagnostic suppression.
+
+| Baseline findings | Disposition |
+|---|---|
+| kern_xe.cpp 8584, 11539, 11577, 13075, 13136, 13172, 13221, 13228 (8) | Explicit missing symbol/image guards in ABI checks. Valid donor bytes/offset checks unchanged. Re-run analyzer; reduction not yet measured. |
+| kern_xe.cpp 19134, 20573 (2) | Explicit null config/port guards before dereference. Re-run analyzer. |
+| kern_display13_fb_memory.hpp 59 (1) | Generic field() precondition requires qualified object. Do not silently return zero from every field access. Investigate callers/native replay. |
+| kern_xe.cpp 5291, 5838, 7357, 7806, 8136 (5) | Lambda captures of static power/IRQ owner state; investigate lifetime and analyzer paths. Not dismissed as false positives. |
+| kern_xe.cpp 8063 (1) | Native port retention contract; check exact SST owner and replay. |
+| kern_xe.cpp 18060 (1) | Bootstrap AUX ownership/ref array; verify admission and native replay. |
+| kern_xe.cpp 20089, 20134 (2) | Clock order target qualification; review caller/target ownership with original donor. Deferred rather than change E7 sequencing. |
+
+Build logs also showed signedness, narrowing, shadowing, missing-field initialization and dependency/deployment-target warnings (including 333 warnings in a compilation of kern_xe.cpp). These are not all reviewed individually or resolved; avoid broad casts or warning suppression. Preserve scheduler, power and HDMI behavior.
+
+### Single physical collector (once the candidate is approved)
+From a checkout of the exact approved candidate:
+`python3 tools/e6_qualification.py collect --expected-uuid UUID --arm e6-off --out ~/Desktop/e6-off`
+Repeat using the matching arm/UUID for e51, upstream, e6-spatial and optional e6-trunc, rebooting between arms. The collector validates loaded UUID and exact E6 flags, gathers selected redacted I/O Registry evidence, ICC hash, display mode, OS build, offscreen Metal metrics and a 16-bit ramp. It requires macOS developer tools, refuses overwrites, does not edit EFI or ICC, and reports missing data. Optional existing -wex-display13-trace enables bounded scanout samples; leave the same trace setting in comparable arms. Use
+`python3 tools/e6_qualification.py compare ~/Desktop/e6-off/report.json ~/Desktop/e6-trunc/report.json`.
+Same OS build, display identities/modes/ICC and benchmark GPU required. Also hold brightness, viewing angle, donor and other boot configuration constant; manually compare photos and screenshots. Do not interpret the offscreen benchmark as a display measurement. Repeat the existing e51 scheduler/Metal qualification and verify no regression. No merge/tag or publication until all applicable gates are reviewed. If an experiment worsens quality, remove both E6 flags and restore known-good EFI.
+

@@ -75,6 +75,32 @@ class DisplayTests(unittest.TestCase):
         r[10] = 1
         self.assertFalse(probe.gamma_receipt(key, struct.pack("<64Q", *r))["complete"])
 
+    def test_scanout_receipt(self):
+        # Bind the decoder layout to the production register producer.
+        source = (Path(__file__).resolve().parents[1] / "WhateverXe/kern_xe.cpp").read_text()
+        start = source.index("static constexpr uint32_t regs[] {0x70180,0x701CC")
+        import re
+        registers = re.findall(r"0x[0-9A-Fa-f]+", source[start:source.index("};", start)])
+        for index, reg in ((4, "0x70180"), (13, "0x4A480"), (30, "0x70030"), (43, "0x60400")):
+            self.assertEqual(registers[index-4], reg)
+        words = [0]*64
+        words[0], words[1], words[45], words[46] = 4, 1, 0, 0
+        words[4], words[30], words[43] = 0x84000000, 0x01800050, 0x8a200006
+        def pack():
+            return struct.pack("<64Q", *words)
+        report = probe.scanout_receipt(pack())
+        self.assertEqual(report["plane_format"], "RGB8-family")
+        self.assertEqual(report["pipe_output_bpc"], 6)
+        self.assertEqual(report["stream_bpc"], 6)
+        words[4] = 0x82000000
+        self.assertEqual(probe.scanout_receipt(pack())["plane_format"], "RGB10A2-family")
+        words[4] = 0x86800000
+        self.assertEqual(probe.scanout_receipt(pack())["plane_format"], "other-or-unknown")
+        words[30] = 0xffffffff
+        self.assertEqual(probe.scanout_receipt(pack())["status"], "unavailable")
+        words[45] = 3
+        self.assertEqual(probe.scanout_receipt(pack())["status"], "unsupported-layout")
+
     def test_quantization_model(self):
         result = probe.quantization_model()
         self.assertEqual(result["status"], "simulation-only")
