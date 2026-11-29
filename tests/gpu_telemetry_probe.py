@@ -33,6 +33,13 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(probe.classify(74960896, "texture-bytes")["status"], "observed")
         self.assertEqual(probe.classify(2**63, "bytes")["status"], "observed")
 
+    def test_accounting_anomaly_is_not_corrected_or_hidden(self):
+        value = 18446744073627763200
+        fields = probe.summarize({"inUseSysMemoryBytes": value, "agpTextureCreationBytes": value})["fields"]
+        for key in ("inUseSysMemoryBytes", "agpTextureCreationBytes"):
+            self.assertEqual(fields[key], {"status": "suspect-high-bit", "value": value})
+        self.assertEqual(fields["inUseVidMemoryBytes"], {"status": "missing"})
+
     def test_memory_relationship(self):
         for size, used, expected in ((7516192768, 297131008, "within-reported-size"),
                                      (4, 4, "within-reported-size"),

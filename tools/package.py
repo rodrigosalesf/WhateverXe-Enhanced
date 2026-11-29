@@ -41,7 +41,7 @@ def main():
     assert sha(source_exe) == manifest['sha256'], 'build manifest mismatch'
     allowed_tags = {version}
     if version == '0.8.6':
-        allowed_tags.add('0.8.6-enhanced-e5')
+        allowed_tags.update({'0.8.6-enhanced-e5', '0.8.6-enhanced-e5.1'})
     assert not args.tag or args.tag.removeprefix('v') in allowed_tags, 'tag/version mismatch'
     assert run('xcrun', 'lipo', '-archs', source_exe) == 'x86_64'
     output.mkdir(parents=True, exist_ok=True)

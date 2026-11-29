@@ -1,7 +1,7 @@
 # Enhanced status — 2026-11-29
 Single Enhanced evidence index (upstream compatibility tables describe upstream, not this fork).
 Published experimental [E5 0.8.6](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5), rollback [E4 0.8.5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4).
-RC2 source 9767ce5fea6e6e9b74a388d8c57a8f892e7b83d5: [CI #155](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46226059916) passed CPU/build/static analysis/package. RC6 source 4c3f13d357f44e5931db9163ac3dc87f54d418df: [CI #170](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46232952980) passed. Consolidated RC7–RC9 work is in [draft PR #31](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/31); check CI on the exact current head separately. No RC2–RC9 physical qualification result.
+RC2 source 9767ce5fea6e6e9b74a388d8c57a8f892e7b83d5: [CI #155](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46226059916) passed CPU/build/static analysis/package. RC6 source 4c3f13d357f44e5931db9163ac3dc87f54d418df: [CI #170](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46232952980) passed. Consolidated RC7–RC9 work is in [draft PR #31](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/31); check CI on the exact current head separately. RC9 CI #179 passed; the RELEASE UUID 4AE64DEA-7599-38C6-BEDC-A497C6036275 matched the loaded Acer kext in the initial test. Later owner-supplied 180-second stress transcript contains 45 complete cycles (45,000 compute and 45,000 render iterations), but does not repeat the UUID. Treat it as RC9-associated short evidence, not a fresh candidate qualification.
 
 ## Scope
 Acer Aspire A515-57, Core i5-12450H, physical PCI 8086:46a3 (48 EU Alder Lake-H); Tahoe 26.7.3 (25G342). Sequoia 15.8.3 observations are historical, not controlled comparisons. Record Graphics payload version, DVMT and memory channel configuration per run; missing values remain unknown.
@@ -17,10 +17,13 @@ Acer Aspire A515-57, Core i5-12450H, physical PCI 8086:46a3 (48 EU Alder Lake-H)
 | RC2 pre-admission | Yes | #155 passed | Not yet physically qualified |
 | RC3 recent CSB recorder | Opt-in kernel code | #161 passed | Not yet tested |
 | RC4–RC6 recovery deadline and intake guards | Yes | #170 passed | Not yet tested |
-| RC7–RC9 grouped reset/admission guards and telemetry | Code and regression tests | New CI required | Not yet tested |
+| RC7–RC9 grouped reset/admission guards and telemetry | Code and regression tests | #179 passed | Short stress transcript: 873,614 cumulative CSB events, zero active-engine errors and no new resets/recovery/fallback observed |
 | Deferred recovery and native cross-CPU ownership | Not qualified or enabled | Host checks cannot prove ownership | Pending |
 | Same-identity CSB recovery | No verified solution | Regression rejects unexplained events | Failed; root cause unknown |
 | HDMI audio and sleep/wake | E7 deferred | Offline preparation only | Not qualified; HDMI picture does not imply audio/wake |
 | Metal 3 | E6 research | Not enabled | Not proven |
 
 NoCCS (-wex-noccs) was an opt-in experiment; property readback succeeded, prolonged workload still panicked. Leave off for baseline. E5.1 now denotes scheduler stability; older E5.1–E5.3 HDMI labels are historical, active audio/recovery work is parked in E7 PR #27. E6 starts only after the current stability gate is met. No stable release or universal compatibility claim.
+
+## Final consolidation
+See [E5.1 finalization](docs/E5.1-FINALIZATION.md) and [E6 roadmap](docs/E6-ROADMAP.md). The final candidate is not yet qualified; retain draft PR and approved RC9 as rollback reference. No claim of long-duration stability, resolved prior panics, or safe asynchronous recovery.

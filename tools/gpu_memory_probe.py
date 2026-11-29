@@ -121,7 +121,8 @@ def analyze(snapshot):
 # Text snapshots are diagnostic evidence only. Repeated registry properties can
 # be aliases of the same accelerator; never add their values together.
 COUNTER_KEYS = ("inUseSysMemoryBytes", "inUseVidMemoryBytes",
-                "orphanedReusableSysMemoryBytes", "orphanedNonReusableSysMemoryBytes")
+                "orphanedReusableSysMemoryBytes", "orphanedNonReusableSysMemoryBytes",
+                "agpTextureCreationBytes")
 COUNTER_PATTERN = re.compile(
     r'"(' + "|".join(COUNTER_KEYS) + r')"\s*=\s*([^\s,}]+)'
 )

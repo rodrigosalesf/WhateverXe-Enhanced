@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Bounded E5.1 qualification; no EFI changes or long-duration certification."""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+import gpu_telemetry_probe as telemetry
+import q6_checkpoint as checkpoint
+
+ROOT = Path(__file__).resolve().parents[1]
+DURATION = 180
+ITERATIONS = 1000
+UUID_RE = re.compile(r"\b[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\b")
+
+
+def loaded_uuid(text):
+    rows = [row for row in text.splitlines() if "org.b00t0x.WhateverXe " in row]
+    if len(rows) != 1:
+        raise ValueError("expected exactly one loaded WhateverXe")
+    match = UUID_RE.search(rows[0])
+    if not match:
+        raise ValueError("loaded kext UUID unavailable")
+    return match.group().upper()
+
+
+def command(*args, timeout=30):
+    return subprocess.check_output(args, stderr=subprocess.STDOUT, timeout=timeout, text=True)
+
+
+def snapshot():
+    raw = subprocess.check_output(["/usr/sbin/ioreg", "-a", "-r", "-d", "1",
+                                   "-k", "TGLCSB12Live"], timeout=15)
+    return telemetry.analyze_scheduler(raw)
+
+
+def compare(before, after):
+    findings = []
+    for report in (before, after):
+        if (len(report["csb"]) != 1 or len(report["recovery"]) != 1 or
+                report["csb"][0].get("status") != "observed-nonatomic" or
+                report["recovery"][0].get("status") != "observed-nonatomic"):
+            return ["missing-or-ambiguous-scheduler-evidence"]
+    old, new = before["csb"][0]["engines"], after["csb"][0]["engines"]
+    if len(old) != 6 or len(new) != 6:
+        return ["unexpected-engine-count"]
+    progress = 0
+    for index, (a, b) in enumerate(zip(old, new)):
+        if a["engine_index"] != index or b["engine_index"] != index:
+            return ["unexpected-engine-index"]
+        if a["hardware_ready"] != b["hardware_ready"]:
+            findings.append(f"engine-{index}-readiness-changed")
+        if a["hardware_ready"] or b["hardware_ready"]:
+            if a["error"] or b["error"]:
+                findings.append(f"engine-{index}-error")
+        elif a["error"] != b["error"] or b["error"] not in (0, 1):
+            findings.append(f"engine-{index}-inactive-error")
+        for key in ("consumed", "retries", "mmio_fallback", "resets"):
+            if b[key] < a[key]:
+                findings.append(f"engine-{index}-{key}-regressed")
+        for key in ("resets", "mmio_fallback"):
+            if b[key] != a[key]:
+                findings.append(f"engine-{index}-{key}-changed")
+        if a["hardware_ready"] and b["hardware_ready"]:
+            progress += max(0, b["consumed"] - a["consumed"])
+    if not progress:
+        findings.append("no-active-engine-progress")
+    a, b = before["recovery"][0], after["recovery"][0]
+    if a["calls"] != b["calls"] or a["returns"] != b["returns"]:
+        findings.append("recovery-count-changed")
+    if any(before["noccs_configured"] + after["noccs_configured"]):
+        findings.append("noccs-experiment-enabled")
+    return findings
+
+
+def verified(text, registry):
+    return all(f"PASS registry-id={registry} {name} iterations={ITERATIONS}" in text.splitlines()
+               for name in ("compute-output-verified", "render-pixels-verified"))
+
+
+def worker(probe, registry):
+    start = time.monotonic()
+    cycles = 0
+    while time.monotonic() - start < DURATION:
+        print(f"Stress GPU: {int(time.monotonic() - start)} / {DURATION}", flush=True)
+        output = command(str(probe), "--registry-id", registry, "--iterations",
+                         str(ITERATIONS), timeout=90)
+        print(output, end="", flush=True)
+        if not verified(output, registry):
+            return 1
+        cycles += 1
+    print(f"Verified complete cycles: {cycles}", flush=True)
+    return 0
+
+
+def run(args):
+    if sys.platform != "darwin":
+        raise ValueError("physical test requires macOS")
+    expected = args.expected_uuid.upper()
+    if not UUID_RE.fullmatch(expected):
+        raise ValueError("invalid expected CI package UUID")
+    before_uuid = loaded_uuid(command("/usr/bin/kmutil", "showloaded"))
+    if before_uuid != expected:
+        raise ValueError("loaded UUID does not match expected CI artifact")
+    boot = checkpoint.boot_identity()
+    if not boot:
+        raise ValueError("boot session unavailable")
+    if "-wex-noccs" in command("/usr/sbin/sysctl", "-n", "kern.bootargs").split():
+        raise ValueError("disable experimental NoCCS before baseline")
+    output = args.out.resolve()
+    output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    probe = output / "metal_probe"
+    subprocess.run(["/usr/bin/xcrun", "swiftc", "-swift-version", "5",
+                    str(ROOT / "tools/metal_probe.swift"), "-o", str(probe)],
+                   check=True, timeout=120)
+    before = snapshot()
+    checkpoint.checkpoint(output / "scheduler-before.json", before)
+    meta = {"commit": command("git", "-C", str(ROOT), "rev-parse", "HEAD").strip(),
+            "loaded_uuid": before_uuid,
+            "macos_build": command("/usr/bin/sw_vers", "-buildVersion").strip(),
+            "registry_id": args.registry_id}
+    rc = checkpoint.execute(output / "stress", "E5.1-short", meta,
+                            [sys.executable, str(Path(__file__).resolve()), "worker",
+                             "--probe", str(probe), "--registry-id", args.registry_id], 2)
+    if rc:
+        checkpoint.checkpoint(output / "summary.json", {"status": "workload-failed",
+                              "metadata": meta, "long_duration_verified": False})
+        return rc
+    after = snapshot()
+    checkpoint.checkpoint(output / "scheduler-after.json", after)
+    findings = compare(before, after)
+    if checkpoint.boot_identity() != boot:
+        findings.append("boot-session-changed")
+    if loaded_uuid(command("/usr/bin/kmutil", "showloaded")) != before_uuid:
+        findings.append("loaded-uuid-changed")
+    record = {"status": "review-required" if findings else "short-workload-pass",
+              "findings": findings, "metadata": meta, "long_duration_verified": False,
+              "manual_review_required": ["display-and-input", "video-playback",
+                                         "ordinary-use", "rollback", "panic-history"]}
+    checkpoint.checkpoint(output / "summary.json", record)
+    print(json.dumps(record, indent=2))
+    return int(bool(findings))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    local = sub.add_parser("run")
+    local.add_argument("--expected-uuid", required=True)
+    local.add_argument("--out", type=Path, required=True)
+    child = sub.add_parser("worker")
+    child.add_argument("--probe", type=Path, required=True)
+    for item in (local, child):
+        item.add_argument("--registry-id", required=True)
+    args = parser.parse_args()
+    if not re.fullmatch(r"0x[0-9a-f]+", args.registry_id):
+        parser.error("registry-id must be lowercase hexadecimal")
+    try:
+        return run(args) if args.action == "run" else worker(args.probe, args.registry_id)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        parser.exit(2, f"Qualification stopped: {error}\n")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -103,6 +103,7 @@ void endTGLBootMode(void *path) {
 #include "kern_tgl_start_order.hpp"
 #include "kern_donor.hpp"
 #include "kern_tgl_csb.hpp"
+#include "kern_tgl_load_observation.hpp"
 #include "kern_tgl_csb_recent.hpp"
 #include "kern_tgl_context_cache.hpp"
 #include "kern_tgl_gsync.hpp"
@@ -3769,12 +3770,11 @@ extern "C" __attribute__((noinline, used)) void tglGuCDMAPreStartSnapshot(volati
 // No added forcewake, MMIO writes, sleeps, allocation or registry publication.
 // Readbacks may drain posted writes and affect timing; this is an observer.
 extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,const uint8_t *d,volatile uint8_t *base,const uint64_t *intended,bool before) {
- if (!tglHost.owner || owner!=tglHost.owner || !d || base!=tglHostBase()) return;
+ if (!tglHost.owner || owner!=tglHost.owner || !d || !base || !intended || base!=tglHostBase()) return;
  uint32_t sq,load,ptr,csb;
  memcpy(&sq,d+0x19,4);memcpy(&load,d+0x1D,4);
  memcpy(&ptr,d+0x25,4);memcpy(&csb,d+0x29,4);
- if (sq<0x510 || (sq|load|ptr|csb)&3 || sq>tglHost.barSize-64 || load>tglHost.barSize-4 ||
-  ptr>tglHost.barSize-4 || csb>tglHost.barSize-0x80) return;
+ if (!TGLLoadObservation::validOffsets(tglHost.barSize,sq,load,ptr,csb)) return;
  const auto thread=reinterpret_cast<uintptr_t>(current_thread());
  const uint32_t wakeRegs[] {0xA188,0x130044,0xA278,0xD84,0xA540,0xD50,0xA560,0xD70};
  if (before) {
@@ -3784,7 +3784,7 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
    const auto &s=tglHost.submit[i-1];
    if (!__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE) || s.q[46]!=thread) continue;
    auto x=reinterpret_cast<uint8_t *>(s.q[1]);
-   if (*reinterpret_cast<const uint8_t **>(x+0x28)==d) {q[16]=s.q[1];break;}
+   if (x && *reinterpret_cast<const uint8_t **>(x+0x28)==d) {q[16]=s.q[1];break;}
   }
   q[1]=thread;q[2]=reinterpret_cast<uintptr_t>(owner);q[3]=reinterpret_cast<uintptr_t>(d);
   q[4]=d[0];q[5]=sq;q[6]=load;q[7]=reinterpret_cast<uintptr_t>(base);
@@ -3829,7 +3829,7 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
   const auto &s=tglHost.submit[i-1];if (!__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE)) continue;
   if (s.q[46]!=q[1] || s.q[3]!=q[4]) continue;
   auto x=reinterpret_cast<uint8_t *>(s.q[1]);
-  if (*reinterpret_cast<const uint8_t **>(x+0x28)!=d) continue;
+  if (!x || *reinterpret_cast<const uint8_t **>(x+0x28)!=d) continue;
   q[16]=s.q[1];q[17]=*reinterpret_cast<uint32_t *>(x+0x50);
   tglHostBanks(x,q+18);q[30]=*reinterpret_cast<uint32_t *>(x+0x1C04);
   auto hws=*reinterpret_cast<volatile uint8_t **>(x+0x68);q[31]=reinterpret_cast<uintptr_t>(hws);
