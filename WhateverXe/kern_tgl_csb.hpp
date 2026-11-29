@@ -148,8 +148,8 @@ inline Handler handlerFor(const Event &event) {
 	return Handler::Invalid;
 }
 
-enum class Error : uint8_t { None, NotInitialized, InvalidPointer, Unavailable, Rejected };
-enum class Source : uint8_t { HWSP, RetriedHWSP, MMIO };
+enum class Error : uint8_t { None, NotInitialized, InvalidPointer, Unavailable, Rejected, ConflictingSample };
+enum class Source : uint8_t { HWSP, RetriedHWSP, MMIO, Conflicting };
 
 struct Sample {
 	uint64_t raw {Sentinel};
@@ -211,6 +211,13 @@ Sample read(uint32_t index, IO &io) {
 	if (sample.raw == Sentinel) {
 		sample.source = Source::MMIO;
 		sample.raw = io.readMMIO64(mmioOffset(index));
+		// A late HWSP publication can become visible during the indexed
+		// MMIO read. If both paths now present different non-sentinel
+		// values, neither is qualified for dispatch. Do not overwrite it.
+		io.readFence();
+		const auto late = io.readEntry(index);
+		if (sample.raw != Sentinel && late != Sentinel && late != sample.raw)
+			sample.source = Source::Conflicting;
 	}
 	return sample;
 }
@@ -240,6 +247,8 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 	while (state.head != tail) {
 		const uint32_t next = state.head + 1 == Capacity ? 0 : state.head + 1;
 		const auto sample = read(next, io);
+		if (sample.source == Source::Conflicting)
+			return state.error = Error::ConflictingSample;
 		if (sample.raw == Sentinel)
 			return state.error = Error::Unavailable;
 		if (!admit(sample))
