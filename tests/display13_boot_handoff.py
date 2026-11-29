@@ -59,6 +59,9 @@ base=base.replace('struct XE {','''struct XE {
  uintptr_t tglRetainedModeCaller=1,orgTGLRetainedMode=0,orgTGLRegisterRead=0,orgTGLRegisterWrite=0;
  static bool wrapTGLRetainedMode(void*,void*,void*,void*,const void*,void*);
  static bool prepareDisplay12RGBMode(void*,void*,uint32_t*,bool);
+ // This pre-E6 native producer replay models the default flag-off policy.
+ // Opt-in behavior is covered by tgl_retained_depth and e6_display_quality.
+ bool e6SpatialDither(void*,unsigned,unsigned,uint32_t&){return false;}
  static uint32_t wrapTGLRegisterRead(void*,unsigned long);
  static void wrapTGLRegisterWrite(void*,unsigned long,uint32_t);
  static uint32_t tglPanelDepthPort(void *p){return Display13FBMemory::field<uint32_t>(p,0x120);}
