@@ -30,6 +30,37 @@ class Qualification(unittest.TestCase):
             with self.assertRaises(ValueError):
                 q.loaded_uuid(value)
 
+    def test_policy_receipts(self):
+        state = {"spatial6_bits": True, "pixel_truncation_bit": True}
+        row = {"status": "conditional-readback", "reported_match": True,
+               "ddi": 0, "pipe": 0, "plan": state, "live": dict(state)}
+        observations = {"WEXE6Display13Observed": [row],
+                        "WEXE6RoundingObserved": [copy.deepcopy(row)]}
+        display = {"observations": observations}
+        self.assertEqual(q.policy_status(display, "e6-trunc"), "conditional-match")
+        self.assertEqual(q.policy_status(display, "e6-off"), "not-requested")
+        observations["WEXE6RoundingObserved"][0]["pipe"] = 1
+        self.assertEqual(q.policy_status(display, "e6-trunc"), "ambiguous")
+        observations["WEXE6RoundingObserved"][0]["pipe"] = 0
+        observations["WEXE6RoundingObserved"][0]["live"]["pixel_truncation_bit"] = False
+        self.assertEqual(q.policy_status(display, "e6-trunc"), "unconfirmed")
+        del observations["WEXE6RoundingObserved"]
+        self.assertEqual(q.policy_status(display, "e6-trunc"), "missing")
+        self.assertEqual(q.policy_status(display, "e6-spatial"), "conditional-match")
+
+    def test_merge_receipts(self):
+        base = {"panels": [], "gamma_receipts": [], "scanout_receipts": [],
+                "observations": {key: [] for key in q.probe.PROPERTIES}}
+        second = copy.deepcopy(base)
+        third = copy.deepcopy(base)
+        row = {"status": "conditional-readback", "ddi": 0}
+        second["observations"]["WEXE6Display13Observed"] = [row]
+        third["observations"]["WEXE6Display13Observed"] = [row]
+        third["gamma_receipts"] = [{"status": "conditional-upload-receipt"}]
+        merged = q.merge_snapshots([base, second, third])
+        self.assertEqual(merged["observations"]["WEXE6Display13Observed"], [row])
+        self.assertEqual(len(merged["gamma_receipts"]), 1)
+
     def test_compare(self):
         a = fixture()
         b = copy.deepcopy(a)
