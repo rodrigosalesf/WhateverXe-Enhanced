@@ -7730,10 +7730,10 @@ uint32_t XE::wrapDisplay13RunAUX(void *port,uint32_t command,uint32_t *packet,ui
 // Installing these hooks grants no port/power eligibility; backend adapters do.
 bool XE::processFramebufferTraining(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size) {
  using namespace FramebufferTrainingNative;
- if(size<=0x91DA0)return false;
+ if(!address || size<=0x91DA0)return false;
  for(const auto &e:entries) {
   const auto fn=patcher.solveSymbol<mach_vm_address_t>(index,e.symbol,address,size);patcher.clearError();
-  if(fn!=address+e.offset || memcmp(reinterpret_cast<void *>(fn),e.prefix,sizeof(e.prefix)))return false;
+  if(!fn || fn!=address+e.offset || memcmp(reinterpret_cast<void *>(fn),e.prefix,sizeof(e.prefix)))return false;
  }
  for(const auto &span:spans)if(memcmp(reinterpret_cast<void *>(address+span.offset),span.bytes,span.length))return false;
  tglPathPoolLock=IORecursiveLockAlloc();if(!tglPathPoolLock)return false;
@@ -8042,7 +8042,7 @@ bool XE::display13HDMIPort(void *port) {
 }
 
 bool XE::display13MainLinkAUX(void *port,bool acquire,bool stopping) {
- auto &c=display13FBPower;if(!c.lock)return false;
+ auto &c=display13FBPower;if(!port || !c.lock)return false;
  OSObject *retired=nullptr;bool ok=false;IOLockLock(c.lock);
  auto p=display13SSTPort(port);
  if(p && Display13Power::objectAssociations(c.power,0x80,c.controller,0xC60) &&
@@ -13390,7 +13390,7 @@ bool XE::processFramebufferDonorRuntime(KernelPatcher &patcher,size_t index,mach
   const uint8_t associations[]={0x4c,0x89,0x73,0x20,0x49,0x8b,0xbe,0xb0,0x32,0x00,0x00,0x48,0x89,0x7b,0x18,0x48,0x8b,0x87,0xd0,0x01,0x00,0x00,0x48,0x89,0x43,0x10,0x48,0xff,0x05,0x00,0xf5,0x05,0x00,0x49,0x8b,0x8e,0x48,0x36,0x00,0x00};
   const uint8_t use[]={0x48,0x8b,0x7f,0x38,0xbe,0xc0,0x50,0x06,0x00,0xe8,0x10,0x2c,0xfd,0xff};
   const auto fn=patcher.solveSymbol<mach_vm_address_t>(index,symbol,address,size);patcher.clearError();
-  const bool known=fn==address+0x8AB94 && size>=0x8B734 &&
+  const bool known=address && fn && fn==address+0x8AB94 && size>=0x8B734 &&
    !memcmp(reinterpret_cast<void *>(fn),init,sizeof(init)) &&
    !memcmp(reinterpret_cast<void *>(address+0x8AC17),associations,sizeof(associations)) &&
    !memcmp(reinterpret_cast<void *>(address+0x8B726),use,sizeof(use));
@@ -18043,12 +18043,13 @@ struct TGLBootstrapAUXStats {
 static TGLBootstrapAUXStats tglBootstrapAUX;
 template<class Operation> static uint32_t tglInvokeBootstrapAUX(bool ready,unsigned kind,void *port,Operation operation) {
  if(!ready)return operation();
+ if(kind>=3)return kIOReturnBadArgument;
  auto &stats=tglBootstrapAUX;auto &state=tglTCBootstrap;
  __atomic_fetch_add(&stats.calls[kind],1,__ATOMIC_RELAXED);
  auto p=static_cast<uint8_t *>(port);
  auto config=p?*reinterpret_cast<uint32_t **>(p+0x548):nullptr;
  const auto ddi=config?config[0]:9;
- if(!__atomic_load_n(&stats.enabled,__ATOMIC_ACQUIRE) || ddi<3 || ddi>8 ||
+ if(!__atomic_load_n(&stats.enabled,__ATOMIC_ACQUIRE) || !state.controller || !p || ddi<3 || ddi>8 ||
     *reinterpret_cast<void **>(p+0x578)!=*reinterpret_cast<void **>(reinterpret_cast<uint8_t *>(state.controller)+0xC40)) {
   __atomic_fetch_add(&stats.bypass[kind],1,__ATOMIC_RELAXED);return operation();
  }
