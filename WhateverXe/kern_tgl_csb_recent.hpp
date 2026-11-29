@@ -5,6 +5,8 @@
 #define KERN_TGL_CSB_RECENT_HPP
 #include <stdint.h>
 namespace TGLCSBRecent {
+static_assert(__atomic_always_lock_free(sizeof(uint32_t),nullptr),"IRQ try gate must not use a library lock");
+static_assert(__atomic_always_lock_free(sizeof(uint64_t),nullptr),"IRQ drop counter must be native atomic");
 struct Receipt {
  uint64_t sequence{}, timeNs{}, generation{}, raw{}, previousAccepted{};
  uint32_t head{}, tail{}, index{};

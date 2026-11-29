@@ -16026,7 +16026,7 @@ struct TGLFatalLogStorage {
  bool claim() {return __sync_bool_compare_and_swap(&claimed,0,1);}
 };
 static TGLFatalLogStorage tglFatalLogStorage;
-static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *failedStreamer=nullptr);
+static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *failedStreamer=nullptr,unsigned failedEngine=UINT32_MAX);
 
 namespace {
 // r90 opt-in intake integration. The native scheduler owns serialization and
@@ -16357,7 +16357,7 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
    const auto active=*reinterpret_cast<uint32_t *>(io.streamer+0x50);
    if (active>1 || !*reinterpret_cast<void **>(io.streamer+0x38+active*16)) {
     const uint32_t words[] {entry.flags,entry.identity};
-    tglHostCSBFatal("ElementSwitch-second-item-null",words);
+    tglHostCSBFatal("ElementSwitch-second-item-null",words,streamer,io.engine);
    }
   }
   tglCSBMethods[handler](streamer,&entry);
@@ -16413,7 +16413,7 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
   }
   const auto failedRaw=error==TGLCSB::Error::Rejected?lastSample.raw:TGLCSB::Sentinel;
   const uint32_t words[] {static_cast<uint32_t>(failedRaw),static_cast<uint32_t>(failedRaw>>32)};
-  tglHostCSBFatal(reason,words,streamer);
+  tglHostCSBFatal(reason,words,streamer,io.engine);
  }
 }
 
@@ -16918,14 +16918,14 @@ void XE::wrapTGLHostCSB(void *streamer,uint32_t *entry,uint32_t *index) {
 // Preserve failure, enriching the persisted panic rather than suppressing it.
 // Panic owns the preallocated output. Snapshot returns immediately on
 // contention; no new hardware reads or formatting under the recorder gate.
-static void tglCSBFormatRecent(uint64_t streamer) {
+static void tglCSBFormatRecent(unsigned e) {
  auto &storage=tglFatalLogStorage.bytes.csb;
  auto &out=storage.recent;
  if(!tglCSBRecentEnabled) {snprintf(out,sizeof(out),"disabled");return;}
- unsigned e=0;
- for(;e<arrsize(tglCSBEngines);++e)
-  if(streamer && reinterpret_cast<uintptr_t>(tglCSBEngines[e].streamer)==streamer)break;
- if(e==arrsize(tglCSBEngines)) {snprintf(out,sizeof(out),"streamer-unidentified");return;}
+ // Only the currently validated native CSB IO supplies an engine index.
+ // Older generic fatal callers have no index; never guess by racing a
+ // different streamer's initialization or native ownership state.
+ if(e>=arrsize(tglCSBRecent)) {snprintf(out,sizeof(out),"engine-unidentified");return;}
  auto &history=tglCSBRecent[e];
  const auto count=history.snapshot(storage.receipts,arrsize(storage.receipts));
  size_t used=snprintf(out,sizeof(out),"e=%u n=%u drops=%llu%s",e,count,history.drops(),count?"":" empty-or-busy");
@@ -16939,7 +16939,7 @@ static void tglCSBFormatRecent(uint64_t streamer) {
   used+=n;
  }
 }
-static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *failedStreamer) {
+static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *failedStreamer,unsigned failedEngine) {
  if(!tglFatalLogStorage.claim())PANIC("igfx","concurrent CSB fatal: %s entry=%x:%x",reason,entry?entry[1]:0,entry?entry[0]:0);
  uint64_t before=0,writes=0,immediate=0,finalBad=0;
  for (uint32_t i=0;i<tglHost.maps && i<arrsize(tglHost.map);++i) {
@@ -16962,7 +16962,7 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
   if (count<0 || static_cast<size_t>(count)>=sizeof(trail)-used) break;
   used+=count;++kept;
  }
- tglCSBFormatRecent(streamer);
+ tglCSBFormatRecent(failedEngine);
  const auto &submit=tglHost.submit[0];
  const bool submitted=__atomic_load_n(&submit.ready,__ATOMIC_ACQUIRE)!=0;
  // r105: persist r104's existing immutable samples on failure too. No new
