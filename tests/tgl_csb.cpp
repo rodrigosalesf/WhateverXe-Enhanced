@@ -160,6 +160,33 @@ int main(int argc, char **argv) {
 		assert(io.slots[4] == sequence[4]);
 		assert(drain(state, io, accept) == Error::Rejected && rejected == 1);
 	}
+	// E5-Q6 2026-11-28: actual RCS rejection, ID6/counter0 -> same
+	// submission with newQueue clear. Do not infer a lite restore or completion.
+	{
+		const uint64_t raw = 0x0003000000030000ULL;
+		const auto event = classify(raw);
+		assert(event.away.id == 6 && event.to.id == 6);
+		assert(event.away.counter == 0 && event.to.counter == 0);
+		assert(!event.newQueue && event.detail == 0);
+		assert(event.kind == Kind::Invalid && handlerFor(event) == Handler::Invalid);
+		State state; IO io; fresh(state, io);
+		state.head = 7; io.tail = 8; io.slots[8] = raw;
+		io.slots[9] = 0x0003000003FF8000ULL;
+		unsigned dispatched = 0, rejected = 0;
+		auto accept = [&](const Sample &sample) {
+			assert(sample.index == 8 && sample.raw == raw);
+			if (handlerFor(classify(sample.raw)) == Handler::Invalid) {
+				++rejected; return false;
+			}
+			++dispatched; return true;
+		};
+		assert(drain(state, io, accept) == Error::Rejected);
+		assert(state.head == 8 && rejected == 1 && dispatched == 0);
+		assert(io.slots[9] == 0x0003000003FF8000ULL);
+		io.tail = 9;
+		assert(drain(state, io, accept) == Error::Rejected);
+		assert(rejected == 1 && dispatched == 0);
+	}
 	// Independent expected modular order for every valid head/tail combination.
 	for (unsigned head = 0; head < 12; ++head) {
 		for (unsigned tail = 0; tail < 12; ++tail) {

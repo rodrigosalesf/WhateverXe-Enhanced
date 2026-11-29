@@ -15331,6 +15331,36 @@ bool XE::wrapTGLAcceleratorStart(IOService *that, IOService *provider) {
 		that->setProperty("Development",copy);copy->release();
 		pci->setProperty("N97NativeStartAllowed",true);
 	}
+	// Enhanced E5.1: opt-in, physical Acer ADL-H target only. Use the
+	// donor's existing Development configuration before native start; do not
+	// alter executable bytes, live registers, queue ownership or CSB capacity.
+	// Related reports: b00t0x/WhateverXe#163, skmaiti2050, kitsuneislife/nmx-intel.
+	if (checkKernelArgument("-wex-noccs")) {
+		auto root=IORegistryEntry::getRegistryRoot();
+		auto physical=OSDynamicCast(IOPCIDevice,provider);
+		const bool eligible=physical && physical->configRead32(0)==0x46A38086 &&
+			checkKernelArgument("-disablegfxfirmware");
+		bool configured=false;
+		if (eligible) {
+			auto dev=OSDynamicCast(OSDictionary,that->getProperty("Development"));
+			auto prior=dev ? OSDynamicCast(OSNumber,dev->getObject("EnableMultiContext")) : nullptr;
+			if (prior && prior->unsigned64BitValue()<=1) {
+				auto copy=OSDictionary::withDictionary(dev);
+				auto zero=OSNumber::withNumber(0U,32);
+				if (copy && zero && copy->setObject("EnableMultiContext",zero) &&
+				    that->setProperty("Development",copy)) {
+					auto observed=OSDynamicCast(OSDictionary,that->getProperty("Development"));
+					auto value=observed ? OSDynamicCast(OSNumber,observed->getObject("EnableMultiContext")) : nullptr;
+					configured=value && value->unsigned64BitValue()==0;
+				}
+				if (zero) zero->release();
+				if (copy) copy->release();
+			}
+		}
+		root->setProperty("WEXEnhancedNoCCSEligible",eligible);
+		root->setProperty("WEXEnhancedNoCCSConfigured",configured);
+		// Configured means property readback, NOT confirmed engine routing.
+	}
 	// The current kernel personality uses 0x1080040, rejected by AppleGVA before
 	// AVD_CreateAVDAccelerator. The paired TGL VA donor returns 0x1080080.
 	// Align this registry identity only; keep the real PCI ID and TGL bundle.
