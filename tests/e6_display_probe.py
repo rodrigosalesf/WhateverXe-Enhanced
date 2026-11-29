@@ -51,6 +51,36 @@ class DisplayTests(unittest.TestCase):
                              "unsupported-layout")
         self.assertEqual(probe.decode("WEXE6SpatialPlan", b"")["status"], "unsupported-layout")
 
+    def test_physical_fixture_and_rounding(self):
+        raw = bytes.fromhex("00ffffffffffff000daef515000000000f1b0104952213780228659759548e271e505400000001010101010101010101010101010101b43b804a71383440503c680058c110000018000000fe004e3135364847412d4541330a20000000fe00434d4e0a202020202020202020000000fe004e3135364847412d4541330a2000d5")
+        info = probe.panel(raw)
+        self.assertTrue(info["reference_panel"])
+        self.assertEqual(info["edid_gamma"], 2.2)
+        self.assertIsNone(info["frc"])
+        record = struct.pack("<6I", 1, 0, 0, 0x01800050, 0x01800050, 1)
+        self.assertTrue(probe.decode("WEXE6Display13Observed", record)["reported_match"])
+        record = struct.pack("<6I", 1, 0, 0, 0x01800150, 0x01800050, 0)
+        self.assertFalse(probe.decode("WEXE6RoundingObserved", record)["reported_match"])
+        bad = struct.pack("<6I", 1, 0, 0, 0x01800150, 0x01800050, 1)
+        self.assertEqual(probe.decode("WEXE6RoundingObserved", bad)["status"], "unsupported-layout")
+        self.assertEqual(probe.decode("WEXE6RoundingPlan",
+                                      struct.pack("<4I", 1, 0, 0x50, 0x150))["status"], "plan-only")
+
+    def test_gamma_receipt(self):
+        r = [0]*64
+        r[0], r[8], r[9], r[11] = 2, 35, 131, 1
+        key = "N97FBPreGammaPipe0UploadLast"
+        report = probe.analyze(plistlib.dumps([{key: struct.pack("<64Q", *r)}]))
+        self.assertTrue(report["gamma_receipts"][0]["complete"])
+        r[10] = 1
+        self.assertFalse(probe.gamma_receipt(key, struct.pack("<64Q", *r))["complete"])
+
+    def test_quantization_model(self):
+        result = probe.quantization_model()
+        self.assertEqual(result["status"], "simulation-only")
+        self.assertEqual(len(result["results"]), 8)
+        self.assertTrue(all(row["codes"] == 64 for row in result["results"]))
+
     def test_pattern_16_bit_and_exact_endpoints(self):
         raw = probe.pattern(256, 60)
         self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")

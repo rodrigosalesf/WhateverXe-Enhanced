@@ -28,6 +28,7 @@ start=s.index('uint32_t XE::tglPanelDepthPort(')
 end=s.index('uint32_t XE::wrapTGLPortDDC(',start)
 code=r'''
 #include "kern_tgl_panel_depth.hpp"
+#include "kern_e6_display_quality.hpp"
 #include "kern_alderlake_s.hpp"
 #include "kern_display13_fb_topology.hpp"
 #include <cassert>
@@ -54,7 +55,7 @@ struct XE {
  static uint32_t tglPanelDepthPort(void *);
  static void wrapTGLModeTiming(void *,void *,void *);
 } state,*callbackXE=&state;
-struct TGLPanelDepthCache {void *port;uint32_t maximum;};
+struct TGLPanelDepthCache {void *port;uint32_t maximum;bool reference;};
 TGLPanelDepthCache tglPanelDepthCache[2];
 #define FunctionCast(f,p) reinterpret_cast<decltype(&f)>(p)
 PRODUCTION

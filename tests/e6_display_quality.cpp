@@ -33,5 +33,28 @@ int main() {
     }
     assert(!display13Matches(UINT32_MAX,0x50));
     assert(!display13Matches(0x50,0x40));
-    std::puts("PASS E6 spatial RGB policy and unchanged unrelated bits");
+    // Owner's actual EDID, no serial. Model and checksum must both match.
+    uint8_t edid[128]={0x00,0xff,0xff,0xff,0xff,0xff,0xff,0x00,0x0d,0xae,0xf5,0x15};
+    edid[18]=1;edid[19]=4;edid[20]=0x95;edid[75]=0xfe;
+    const char model[]="N156HGA-EA3";
+    for(unsigned i=0;i<sizeof(model)-1;++i)edid[77+i]=model[i];
+    edid[88]=10;edid[89]=32;
+    const auto checksum=[&] {unsigned sum=0;for(unsigned i=0;i<127;++i)sum+=edid[i];edid[127]=uint8_t(0U-sum);};
+    checksum();assert(referencePanel(edid,128));
+    assert(!referencePanel(nullptr,128) && !referencePanel(edid,127));
+    edid[10]^=1;checksum();assert(!referencePanel(edid,128));edid[10]^=1;
+    edid[77]='X';checksum();assert(!referencePanel(edid,128));edid[77]='N';
+    edid[20]=0xa5;checksum();assert(!referencePanel(edid,128));edid[20]=0x95;
+    checksum();edid[127]^=1;assert(!referencePanel(edid,128));
+    for(unsigned enabled=0;enabled<2;++enabled)
+    for(unsigned reference=0;reference<2;++reference)
+    for(unsigned d13=0;d13<2;++d13) {
+        uint32_t plan=0x01800050;
+        const bool expected=enabled && reference && d13;
+        assert(truncationPlan(enabled,reference,d13,plan)==expected);
+        assert(plan==(expected?0x01800150U:0x01800050U));
+        assert(display13Matches(0x01800050,plan,true)==false);
+        assert(display13Matches(0x01800150,plan,true)==expected);
+    }
+    std::puts("PASS E6 spatial RGB, model allowlist and truncation A/B policy");
 }

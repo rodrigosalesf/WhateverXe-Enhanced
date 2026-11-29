@@ -28,3 +28,6 @@ Initial reference: Acer Aspire A515-57, Alder Lake-H 8086:46a3, owner-reported 6
 - Use visual A/B with same content, ICC, brightness, refresh, resolution, camera settings and OS/payload. Digital screenshots may not capture output-stage dithering. Require improvement on physical display, without objectionable flicker/noise, color casts, clipping or visible boot/modeset regression.
 - Keep unsupported options disabled; preserve unrelated register fields and native synchronization; no forcing physical 8-bit capability. Validate ordinary use, input, Metal, framebuffer, brightness, resolution and rollback.
 - Document remaining physical limitations (6-bpc cannot become native 8-bpc through software) and any unresolved hypotheses. All modules are research/development objectives, not implemented features. Begin only after E5.1 qualification.
+
+## Updated consolidated target after physical testing
+See [E6 development and research](E6-DEVELOPMENT.md). Reference panel CMN15F5 / Innolux N156HGA-EA3. Spatial dither was already active and owner saw no improvement. Prioritize measured color-pipeline precision, gamma receipts and ICC-matched A/B; model-gated optional rounding comparison only. Keep temporal modes and global gamma overrides unimplemented until proven. All ten modules remain a single release gate, not separately published RCs.

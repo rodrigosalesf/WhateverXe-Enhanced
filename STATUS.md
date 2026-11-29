@@ -30,3 +30,5 @@ See [E5.1 finalization](docs/E5.1-FINALIZATION.md) and [E6 roadmap](docs/E6-ROAD
 
 ## E6 isolated development
 First opt-in 6-bpc spatial dither plan and visual evidence tools are in the E6 branch only; CI and hardware qualification pending. See [E6 development](docs/E6-DEVELOPMENT.md). E5.1 RC Final is unchanged and remains pending physical qualification.
+
+E6 Display13 candidate: physical 6-bpc spatial dither plan/live matched, but owner reported no visible gain. Consolidated follow-up: model admission, optional rounding experiment, profile/EDID and gamma receipt tools, quantitative simulation and expanded CI. Not visually qualified; E5.1 and PR #31 unchanged.

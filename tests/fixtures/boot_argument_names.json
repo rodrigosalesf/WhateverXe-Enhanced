@@ -152,5 +152,6 @@
   "-wex-dsi-power-test": [],
   "-wex-noccs": [],
   "-wex-csbflight": [],
-  "-wex-e6-spatial": []
+  "-wex-e6-spatial": [],
+  "-wex-e6-trunc": []
 }

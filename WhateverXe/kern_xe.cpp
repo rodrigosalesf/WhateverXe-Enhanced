@@ -7311,8 +7311,9 @@ bool XE::prepareDisplay13RGBMode(void *ctl,void *fb,void *path,uint32_t *mode,co
     if (!retained) mode[12]=(mode[12]&~0xe0U)|(outputBPC<<5);
     // Display13 separates port BPC from the dither enable/type. Reuse the
     // already qualified native RGB modeset; only allow SDR internal eDP.
+    bool truncation=false;
     const bool spatial=field<uint16_t>(timing,0x8e)==1 &&
-        callbackXE->e6SpatialDither(port,ddi,depth.code,mode[12],true);
+        callbackXE->e6SpatialDither(port,ddi,depth.code,mode[12],true,&truncation);
     if (!retained) return true;
     // The native caller consumes this plan on either exit, including when
     // power, the transcoder, the pipe, or the live MSA cannot be read.
@@ -7325,7 +7326,11 @@ bool XE::prepareDisplay13RGBMode(void *ctl,void *fb,void *path,uint32_t *mode,co
     const auto pipeMisc=io.read(0x70030+bank);
     if (pipeMisc==UINT32_MAX || (pipeMisc&0x08000800U) || ((pipeMisc>>5)&7)!=outputBPC) return false;
     if (spatial) {
-        const bool match=E6DisplayQuality::display13Matches(pipeMisc,mode[12]);
+        const bool match=E6DisplayQuality::display13Matches(pipeMisc,mode[12],truncation);
+        if (truncation) {
+            uint32_t rounding[]={1,ddi,pipe,mode[12],pipeMisc,uint32_t(match)};
+            IORegistryEntry::getRegistryRoot()->setProperty("WEXE6RoundingObserved",rounding,sizeof(rounding));
+        }
         uint32_t record[]={1,ddi,pipe,mode[12],pipeMisc,uint32_t(match)};
         IORegistryEntry::getRegistryRoot()->setProperty("WEXE6Display13Observed",record,sizeof(record));
         // Never write the live pipe for E6. A differing field must be
@@ -18847,7 +18852,7 @@ bool XE::prepareDisplay12RGBMode(void *controller,void *path,uint32_t *mode,bool
 
 // Successful base reads belong to a concrete port, not an FB index. Clear
 // failed/invalid reads so old EDID cannot constrain a replacement connection.
-struct TGLPanelDepthCache {void *port {}; uint32_t maximum {};};
+struct TGLPanelDepthCache {void *port {}; uint32_t maximum {}; bool reference {};};
 static TGLPanelDepthCache tglPanelDepthCache[2]; // protected by tglAUXLock
 void XE::resetPanelDepth() {
  if(!tglAUXLock)return;IOSimpleLockLock(tglAUXLock);
@@ -18855,18 +18860,26 @@ void XE::resetPanelDepth() {
 }
 // E6 opt-in: only the already-qualified internal donor mode paths.
 // A valid EDID transport limit is not evidence of the panel's physical FRC.
-bool XE::e6SpatialDither(void *port,unsigned ddi,unsigned streamCode,uint32_t &planned,bool display13) {
+bool XE::e6SpatialDither(void *port,unsigned ddi,unsigned streamCode,uint32_t &planned,bool display13,bool *truncation) {
+    if(truncation)*truncation=false;
     if (tglDeviceId!=0x46A3 || adlsDisplaySelected || display13FramebufferRequested!=display13 ||
         !checkKernelArgument("-wex-e6-spatial") || ddi>1 ||
         tglPanelDepthPort(port)!=ddi) return false;
     IOSimpleLockLock(tglAUXLock);
-    const auto maximum=tglPanelDepthCache[ddi].port==port ? tglPanelDepthCache[ddi].maximum : 0;
+    const auto cache=tglPanelDepthCache[ddi];
     IOSimpleLockUnlock(tglAUXLock);
+    if(cache.port!=port || !cache.reference) return false;
+    const auto maximum=cache.maximum;
     const auto before=planned;
     if (!E6DisplayQuality::spatialPlan(true,true,maximum,streamCode,planned,display13)) return false;
     // Plan evidence, never a claim that the native modeset has consumed it.
     uint32_t record[]={1,ddi,maximum,streamCode,before,planned};
     IORegistryEntry::getRegistryRoot()->setProperty("WEXE6SpatialPlan",record,sizeof(record));
+    if (truncation && E6DisplayQuality::truncationPlan(checkKernelArgument("-wex-e6-trunc"),cache.reference,display13,planned)) {
+        *truncation=true;
+        uint32_t rounding[]={1,ddi,record[5],planned};
+        IORegistryEntry::getRegistryRoot()->setProperty("WEXE6RoundingPlan",rounding,sizeof(rounding));
+    }
     return true;
 }
 
@@ -18887,7 +18900,8 @@ uint32_t XE::tglPanelDepthPort(void *port) {
 void XE::cachePanelDepth(void *port,uint32_t block,const uint8_t *data,uint32_t result) {
  if(block!=1)return;const auto ddi=tglPanelDepthPort(port);if(ddi>1)return;
  const auto maximum=!result?TGLPanelDepth::maximum(data,128):0;
- IOSimpleLockLock(tglAUXLock);tglPanelDepthCache[ddi]={port,maximum};IOSimpleLockUnlock(tglAUXLock);
+ const bool reference=maximum==6 && E6DisplayQuality::referencePanel(data,128);
+ IOSimpleLockLock(tglAUXLock);tglPanelDepthCache[ddi]={port,maximum,reference};IOSimpleLockUnlock(tglAUXLock);
 }
 
 void XE::wrapTGLModeTiming(void *controller,void *fb,void *timing) {

@@ -62,9 +62,12 @@ base=base.replace('struct XE {','''struct XE {
  static bool prepareDisplay12RGBMode(void*,void*,uint32_t*,bool);
  // This pre-E6 native producer replay models the default flag-off policy.
  // Opt-in behavior is covered by tgl_retained_depth and e6_display_quality.
- bool e6Enabled=false;
- bool e6SpatialDither(void*,unsigned ddi,unsigned code,uint32_t&plan,bool display13=false){
-  return E6DisplayQuality::spatialPlan(e6Enabled,ddi==0,6,code,plan,display13);
+ bool e6Enabled=false,e6Trunc=false;
+ bool e6SpatialDither(void*,unsigned ddi,unsigned code,uint32_t&plan,bool display13=false,bool *truncation=nullptr){
+  if(truncation)*truncation=false;
+  const bool spatial=E6DisplayQuality::spatialPlan(e6Enabled,ddi==0,6,code,plan,display13);
+  if(spatial && truncation)*truncation=E6DisplayQuality::truncationPlan(e6Trunc,true,display13,plan);
+  return spatial;
  }
  static uint32_t wrapTGLRegisterRead(void*,unsigned long);
  static void wrapTGLRegisterWrite(void*,unsigned long,uint32_t);
@@ -401,6 +404,14 @@ void firstMode(Fixture &f,Map &m) {
    assert(m.regs[0x70030]==0x01000040);
    m.regs[0x70030]=0x01000050;
    assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   state.e6Trunc=true;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
+   assert(test[12]==0x01000150);
+   assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   assert(m.regs[0x70030]==0x01000050);
+   m.regs[0x70030]=0x01000150;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   state.e6Trunc=false;
    test[12]=0x01000040;put(timing,0x8e,uint16_t(2));
    assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
    assert(test[12]==0x01000040);

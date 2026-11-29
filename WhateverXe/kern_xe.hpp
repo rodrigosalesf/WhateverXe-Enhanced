@@ -575,7 +575,7 @@ private:
  static uint32_t wrapTGLPanelTiming(void *controller);
 	static bool prepareDisplay12RGBMode(void *controller,void *path,uint32_t *mode,bool retained);
 	static uint32_t tglPanelDepthPort(void *port);
-	bool e6SpatialDither(void *port,unsigned ddi,unsigned streamCode,uint32_t &planned,bool display13=false);
+	bool e6SpatialDither(void *port,unsigned ddi,unsigned streamCode,uint32_t &planned,bool display13=false,bool *truncation=nullptr);
 	static void wrapTGLModeTiming(void *controller,void *fb,void *timing);
 	mach_vm_address_t orgTGLGamma10 {}, orgTGLRegisterWrite {}, orgTGLFastRegisterWrite {};
 	static void wrapTGLGamma10(void *path, void *transaction, uint32_t control);

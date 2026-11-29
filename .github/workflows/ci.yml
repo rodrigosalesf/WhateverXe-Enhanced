@@ -133,6 +133,8 @@ jobs:
           "$tidy" tests/xelp_flight_recorder.cpp -- -std=c++17 -isysroot "$sdk"
           xcrun clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -fsyntax-only tests/xelp_flight_recorder.cpp
           "$tidy" tests/hdmi_audio_payload.cpp -- -std=c++17 -IWhateverXe -isysroot "$sdk"
+          "$tidy" tests/e6_display_quality.cpp -- -std=c++17 -IWhateverXe -isysroot "$sdk"
+          xcrun clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -IWhateverXe -fsyntax-only tests/e6_display_quality.cpp
           xcrun clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -IWhateverXe -fsyntax-only tests/hdmi_audio_payload.cpp
       - name: CPU tests
         run: >-
@@ -159,12 +161,16 @@ jobs:
           --require e6_display_quality
           --require tgl_retained_depth
           --require e6_display_probe
+          --require display13_boot_handoff
+          --require tgl_panel_depth_route
           --require tgl_reset_poll
           --require xelp_forcewake_irq
       - name: Compile Metal diagnostics (no GPU execution on CI)
         run: |
           mkdir -p build/diagnostics
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/metal_probe.swift -o build/diagnostics/metal_probe
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_color_profile.swift -o build/diagnostics/e6_color_profile
+          build/diagnostics/e6_color_profile --self-test
       - name: Verify Metal diagnostic host-only logic
         shell: bash
         run: |

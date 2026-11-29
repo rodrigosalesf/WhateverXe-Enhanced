@@ -3,10 +3,36 @@
 #ifndef KERN_E6_DISPLAY_QUALITY_HPP
 #define KERN_E6_DISPLAY_QUALITY_HPP
 #include <stdint.h>
+#include "kern_tgl_panel_depth.hpp"
 namespace E6DisplayQuality {
 constexpr uint32_t DitherMask=0xfcU; // depth [7:5], enable [4], type [3:2]
 constexpr uint32_t Spatial6=0x50U;  // 6 bpc, enabled, spatial
 constexpr uint32_t Display13DitherMask=0x1cU; // separate output BPC [7:5]
+constexpr uint32_t PixelTruncate=0x100U; // TGL+ PIPE_MISC bit 8, i915
+// CMN15F5, confirmed by Innolux Acer datasheet and the actual EDID.
+// Unknown, damaged, replaced or different-depth panels get native policy.
+inline bool referencePanel(const uint8_t *edid,size_t length) {
+    if (TGLPanelDepth::maximum(edid,length)!=6 ||
+        edid[8]!=0x0d || edid[9]!=0xae || edid[10]!=0xf5 || edid[11]!=0x15) return false;
+    constexpr char model[]="N156HGA-EA3";
+    for (unsigned offset=54;offset<=108;offset+=18) {
+        if (edid[offset] || edid[offset+1] || edid[offset+2] ||
+            (edid[offset+3]!=0xfe && edid[offset+3]!=0xfc) || edid[offset+4]) continue;
+        bool match=true;
+        for(unsigned i=0;i<sizeof(model)-1;++i)
+            if(edid[offset+5+i]!=static_cast<uint8_t>(model[i])) match=false;
+        if(match && (edid[offset+16]==0x0a || edid[offset+16]==0x20)) return true;
+    }
+    return false;
+}
+// A/B only: match the Linux end-of-pipe truncation choice. No assertion
+// that truncation reduces banding. Never enable it on an unknown panel.
+inline bool truncationPlan(bool enabled,bool reference,bool display13,uint32_t &plan) {
+    if(!enabled || !reference || !display13 || plan==UINT32_MAX ||
+        (plan&0x08000800U) || (plan&DitherMask)!=Spatial6) return false;
+    plan|=PixelTruncate;
+    return true;
+}
 // The transport is already negotiated as 6 bpc (stream code 2). Do not
 // change link parameters, framebuffer format, gamma or unknown capabilities.
 inline bool spatialPlan(bool enabled,bool internal,unsigned advertisedBpc,
@@ -18,9 +44,10 @@ inline bool spatialPlan(bool enabled,bool internal,unsigned advertisedBpc,
     plan=(plan&~mask)|(Spatial6&mask);
     return true;
 }
-inline bool display13Matches(uint32_t live,uint32_t plan) {
+inline bool display13Matches(uint32_t live,uint32_t plan,bool truncation=false) {
     return live!=UINT32_MAX && !(live&0x08000800U) &&
-        (live&DitherMask)==Spatial6 && (plan&DitherMask)==Spatial6;
+        (live&DitherMask)==Spatial6 && (plan&DitherMask)==Spatial6 &&
+        (!truncation || ((live&plan&PixelTruncate)!=0));
 }
 }
 #endif

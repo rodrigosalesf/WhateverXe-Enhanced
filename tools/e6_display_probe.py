@@ -10,7 +10,8 @@ from xml.parsers.expat import ExpatError
 import zlib
 
 MAX_INPUT = 16 * 1024 * 1024
-PROPERTIES = ("TGLPanelDepthLast", "TGLRetainedDepthLast", "WEXE6SpatialPlan")
+PROPERTIES = ("TGLPanelDepthLast", "TGLRetainedDepthLast", "WEXE6SpatialPlan",
+              "WEXE6Display13Observed", "WEXE6RoundingPlan", "WEXE6RoundingObserved")
 MASK = 0xfc
 SPATIAL6 = 0x50
 
@@ -25,8 +26,17 @@ def panel(edid):
     manufacturer = int.from_bytes(edid[8:10], "big")
     letters = [(manufacturer >> shift) & 31 for shift in (10, 5, 0)]
     name = "".join(chr(64 + x) for x in letters) if all(1 <= x <= 26 for x in letters) else None
+    product = int.from_bytes(edid[10:12], "little")
+    model = any(edid[i:i+5] in (b"\x00\x00\x00\xfe\x00", b"\x00\x00\x00\xfc\x00") and
+                edid[i+5:i+16] == b"N156HGA-EA3" and edid[i+16] in (10, 32)
+                for i in range(54, 109, 18))
+    low = (edid[25] << 8) | edid[26]
+    xy = [(edid[27+i]*4 + ((low >> (14-2*i)) & 3))/1024 for i in range(8)]
+    reference = name == "CMN" and product == 0x15f5 and model and edid[20] == 0x95
     return {"status": "advertised", "manufacturer": name,
-            "product_code": int.from_bytes(edid[10:12], "little"),
+            "product_code": product, "reference_panel": reference,
+            "edid_gamma": None if edid[23] == 255 else (edid[23]+100)/100,
+            "edid_xy": dict(zip(("rx", "ry", "gx", "gy", "bx", "by", "wx", "wy"), xy)),
             "interface_code": edid[20] & 15, "advertised_bpc": 4 + 2 * code if 0 < code < 7 else None,
             "physical_bpc": None, "frc": None}
 
@@ -36,12 +46,14 @@ def dither(value):
         return {"status": "unavailable"}
     return {"status": "observed-word", "enabled": bool(value & 16),
             "target_code": (value >> 5) & 7, "type_code": (value >> 2) & 3,
-            "spatial6_bits": value & MASK == SPATIAL6}
+            "spatial6_bits": value & MASK == SPATIAL6,
+            "pixel_truncation_bit": bool(value & 0x100)}
 
 
 def decode(key, data):
     widths = {"TGLPanelDepthLast": (5, "Q"), "TGLRetainedDepthLast": (7, "I"),
-              "WEXE6SpatialPlan": (6, "I")}
+              "WEXE6SpatialPlan": (6, "I"), "WEXE6Display13Observed": (6, "I"),
+              "WEXE6RoundingPlan": (4, "I"), "WEXE6RoundingObserved": (6, "I")}
     count, fmt = widths[key]
     if not isinstance(data, bytes) or len(data) != struct.calcsize("<" + fmt * count):
         return {"status": "unsupported-layout"}
@@ -59,12 +71,52 @@ def decode(key, data):
                 after != ((before & ~MASK) | SPATIAL6)):
             return {"status": "unsupported-layout"}
         return {"status": "plan-only", "ddi": ddi, "before": dither(before), "after": dither(after)}
+    if key == "WEXE6RoundingPlan":
+        schema, ddi, before, after = words
+        if (schema != 1 or ddi > 1 or before == 0xffffffff or before & 0x08000800 or
+                before & MASK != SPATIAL6 or after != before | 0x100):
+            return {"status": "unsupported-layout"}
+        return {"status": "plan-only", "ddi": ddi, "before": dither(before), "after": dither(after)}
+    if key in ("WEXE6Display13Observed", "WEXE6RoundingObserved"):
+        schema, ddi, pipe, plan, live, match = words
+        if schema != 1 or ddi > 1 or pipe >= 3 or match not in (0, 1):
+            return {"status": "unsupported-layout"}
+        # A spatial record may also include the separately requested rounding check.
+        spatial = live != 0xffffffff and not live & 0x08000800 and live & MASK == SPATIAL6
+        rounded = bool(live & plan & 0x100)
+        if (plan & MASK != SPATIAL6 or plan & 0x08000800 or
+                (match and not spatial) or
+                (key == "WEXE6RoundingObserved" and (not plan & 0x100 or bool(match) != (spatial and rounded)))):
+            return {"status": "unsupported-layout"}
+        return {"status": "conditional-readback", "ddi": ddi, "pipe": pipe,
+                "plan": dither(plan), "live": dither(live), "reported_match": bool(match)}
     ddi, pipe, link, before, after, msa_before, msa_after = words
     if ddi >= 9 or pipe >= 4:
         return {"status": "unsupported-layout"}
     return {"status": "retained-observation", "ddi": ddi, "pipe": pipe,
             "stream_code": (link >> 20) & 7, "before": dither(before), "after": dither(after),
             "msa_before_code": (msa_before >> 5) & 7, "msa_after_code": (msa_after >> 5) & 7}
+
+
+def gamma_receipt(key, data):
+    pre = key.startswith("N97FBPreGamma")
+    count = 64 if pre else 128
+    if not isinstance(data, bytes) or len(data) != count*8:
+        return {"status": "unsupported-layout"}
+    r = struct.unpack("<" + "Q"*count, data)
+    if pre:
+        if r[0] != 2 or r[17] >= 3:
+            return {"status": "unsupported-layout"}
+        return {"status": "conditional-upload-receipt", "pipe": r[17],
+                "inputs": r[8], "outputs": r[9], "failures": r[10],
+                "complete": bool(r[11]) and r[8:11] == (35, 131, 0)}
+    if r[3] >= 3:
+        return {"status": "unsupported-layout"}
+    return {"status": "conditional-upload-receipt", "pipe": r[3],
+            "data_writes": r[22], "nested": r[23], "table_ready": bool(r[24]),
+            "mismatches": r[25], "overflow": r[26], "max_writes": r[105],
+            "max_failure": r[106], "channel_maxima": list(r[80:89:3]),
+            "channel_zero_counts": list(r[81:89:3]), "channel_descents": list(r[82:89:3])}
 
 
 def analyze(raw):
@@ -75,6 +127,7 @@ def analyze(raw):
         raise ValueError("expected ioreg list")
     found = {key: [] for key in PROPERTIES}
     panels = []
+    gamma = []
     stack = list(roots)
     seen = 0
     while stack:
@@ -86,13 +139,16 @@ def analyze(raw):
             if key in node:
                 found[key].append(decode(key, node[key]))
         for key, value in node.items():
+            if any(key == f"N97FB{kind}Pipe{pipe}{suffix}" for pipe in range(3)
+                   for kind, suffix in (("PreGamma", "UploadLast"), ("GammaUpload", "DataLast"))):
+                gamma.append({"property": key, **gamma_receipt(key, value)})
             if key == "IODisplayEDID" or key in ("TGLWEGPort0DDCBase", "TGLWEGPort1DDCBase"):
                 panels.append({"property": key, **panel(value)})
         children = node.get("IORegistryEntryChildren", [])
         if not isinstance(children, list):
             raise ValueError("invalid children")
         stack.extend(children)
-    return {"schema": 1, "panels": panels, "observations": found,
+    return {"schema": 2, "panels": panels, "observations": found, "gamma_receipts": gamma,
             "limitations": ["EDID describes advertised link depth, not native panel depth or FRC.",
                             "Records are conditional and may be stale; no atomic live hardware claim.",
                             "Plan-only is not proof of native consumption; absent records are unknown.",
@@ -123,6 +179,26 @@ def pattern(width, height):
             chunk(b"IEND", b""))
 
 
+def quantization_model():
+    """Idealized uniform RGB code-space ramp, not a device measurement."""
+    result = []
+    for internal in (6, 8, 10, 16):
+        steps = (1 << internal) - 1
+        for method in ("nearest", "truncate"):
+            errors = []
+            codes = set()
+            for value in range(65536):
+                first = (value*steps + 32767)//65535
+                target = (first*63 + (steps//2 if method == "nearest" else 0))//steps
+                codes.add(target)
+                errors.append(target/63 - value/65535)
+            result.append({"internal_bpc": internal, "output_bpc": 6, "method": method,
+                           "codes": len(codes), "mean_signed_error": sum(errors)/len(errors),
+                           "rmse": (sum(e*e for e in errors)/len(errors))**0.5})
+    return {"status": "simulation-only", "model": "uniform encoded RGB; no ICC, LUT, FRC or hardware dither",
+            "results": result}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
@@ -132,12 +208,15 @@ def main():
     generate.add_argument("output", type=Path)
     generate.add_argument("--width", type=int, default=1920)
     generate.add_argument("--height", type=int, default=1080)
+    sub.add_parser("quantization")
     args = parser.parse_args()
     try:
         if args.action == "inspect":
             with args.snapshot.open("rb") as stream:
                 raw = stream.read(MAX_INPUT + 1)
             print(json.dumps(analyze(raw), indent=2))
+        elif args.action == "quantization":
+            print(json.dumps(quantization_model(), indent=2))
         else:
             data = pattern(args.width, args.height)
             with args.output.open("xb") as stream:
