@@ -23,5 +23,15 @@ int main() {
         uint32_t plan=before;
         assert(!spatialPlan(true,true,6,2,plan) && plan==before);
     }
+    for (unsigned bits=0;bits<256;++bits) {
+        const uint32_t before=0x01000000U|bits;
+        auto plan=before;
+        const bool expected=(before&0xe0U)==0x40U;
+        assert(spatialPlan(true,true,6,2,plan,true)==expected);
+        assert(plan==(expected ? ((before&~Display13DitherMask)|0x10U) : before));
+        assert(display13Matches(before,plan)==(expected && (before&DitherMask)==Spatial6));
+    }
+    assert(!display13Matches(UINT32_MAX,0x50));
+    assert(!display13Matches(0x50,0x40));
     std::puts("PASS E6 spatial RGB policy and unchanged unrelated bits");
 }

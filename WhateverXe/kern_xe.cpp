@@ -7308,10 +7308,12 @@ bool XE::prepareDisplay13RGBMode(void *ctl,void *fb,void *path,uint32_t *mode,co
     // a Display12 dither target, which need not describe the RGB stream.
     constexpr unsigned pipeBPC[]={0,1,2,4};
     const auto outputBPC=pipeBPC[depth.code];
-    if (!retained) {
-        mode[12]=(mode[12]&~0xe0U)|(outputBPC<<5);
-        return true;
-    }
+    if (!retained) mode[12]=(mode[12]&~0xe0U)|(outputBPC<<5);
+    // Display13 separates port BPC from the dither enable/type. Reuse the
+    // already qualified native RGB modeset; only allow SDR internal eDP.
+    const bool spatial=field<uint16_t>(timing,0x8e)==1 &&
+        callbackXE->e6SpatialDither(port,ddi,depth.code,mode[12],true);
+    if (!retained) return true;
     // The native caller consumes this plan on either exit, including when
     // power, the transcoder, the pipe, or the live MSA cannot be read.
     mode[3]=depth.notification(mode[3]);
@@ -7322,6 +7324,14 @@ bool XE::prepareDisplay13RGBMode(void *ctl,void *fb,void *path,uint32_t *mode,co
     if (io.read(0x60400+bank)!=mode[1]) return false;
     const auto pipeMisc=io.read(0x70030+bank);
     if (pipeMisc==UINT32_MAX || (pipeMisc&0x08000800U) || ((pipeMisc>>5)&7)!=outputBPC) return false;
+    if (spatial) {
+        const bool match=E6DisplayQuality::display13Matches(pipeMisc,mode[12]);
+        uint32_t record[]={1,ddi,pipe,mode[12],pipeMisc,uint32_t(match)};
+        IORegistryEntry::getRegistryRoot()->setProperty("WEXE6Display13Observed",record,sizeof(record));
+        // Never write the live pipe for E6. A differing field must be
+        // applied through the native full mode path, or stay unverified.
+        if (!match) return false;
+    }
     const auto reg=0x60410+bank;
     const auto msa=io.read(reg);
     if (msa==UINT32_MAX || (msa&0xc006)) return false;
@@ -18843,17 +18853,17 @@ void XE::resetPanelDepth() {
  if(!tglAUXLock)return;IOSimpleLockLock(tglAUXLock);
  for(auto &cache:tglPanelDepthCache)cache={};IOSimpleLockUnlock(tglAUXLock);
 }
-// E6 opt-in: only the already-qualified internal TGL donor mode path.
+// E6 opt-in: only the already-qualified internal donor mode paths.
 // A valid EDID transport limit is not evidence of the panel's physical FRC.
-bool XE::e6SpatialDither(void *port,unsigned ddi,unsigned streamCode,uint32_t &planned) {
-    if (tglDeviceId!=0x46A3 || adlsDisplaySelected || display13FramebufferRequested ||
+bool XE::e6SpatialDither(void *port,unsigned ddi,unsigned streamCode,uint32_t &planned,bool display13) {
+    if (tglDeviceId!=0x46A3 || adlsDisplaySelected || display13FramebufferRequested!=display13 ||
         !checkKernelArgument("-wex-e6-spatial") || ddi>1 ||
         tglPanelDepthPort(port)!=ddi) return false;
     IOSimpleLockLock(tglAUXLock);
     const auto maximum=tglPanelDepthCache[ddi].port==port ? tglPanelDepthCache[ddi].maximum : 0;
     IOSimpleLockUnlock(tglAUXLock);
     const auto before=planned;
-    if (!E6DisplayQuality::spatialPlan(true,true,maximum,streamCode,planned)) return false;
+    if (!E6DisplayQuality::spatialPlan(true,true,maximum,streamCode,planned,display13)) return false;
     // Plan evidence, never a claim that the native modeset has consumed it.
     uint32_t record[]={1,ddi,maximum,streamCode,before,planned};
     IORegistryEntry::getRegistryRoot()->setProperty("WEXE6SpatialPlan",record,sizeof(record));

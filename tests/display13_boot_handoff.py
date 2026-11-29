@@ -28,6 +28,7 @@ struct IORegistryEntry {static IORegistryEntry*getRegistryRoot(){static IORegist
 base=r'''
 #include <cassert>
 #include "kern_display13_handoff.hpp"
+#include "kern_e6_display_quality.hpp"
 #include "kern_display13_panel.hpp"
 #include "kern_dsi_panel.hpp"
 #include "kern_dsi_restart.hpp"
@@ -61,7 +62,10 @@ base=base.replace('struct XE {','''struct XE {
  static bool prepareDisplay12RGBMode(void*,void*,uint32_t*,bool);
  // This pre-E6 native producer replay models the default flag-off policy.
  // Opt-in behavior is covered by tgl_retained_depth and e6_display_quality.
- bool e6SpatialDither(void*,unsigned,unsigned,uint32_t&){return false;}
+ bool e6Enabled=false;
+ bool e6SpatialDither(void*,unsigned ddi,unsigned code,uint32_t&plan,bool display13=false){
+  return E6DisplayQuality::spatialPlan(e6Enabled,ddi==0,6,code,plan,display13);
+ }
  static uint32_t wrapTGLRegisterRead(void*,unsigned long);
  static void wrapTGLRegisterWrite(void*,unsigned long,uint32_t);
  static uint32_t tglPanelDepthPort(void *p){return Display13FBMemory::field<uint32_t>(p,0x120);}
@@ -381,6 +385,29 @@ void firstMode(Fixture &f,Map &m) {
     exit(0);
   }
   const auto originalLink=params[1];const auto originalPipe=m.regs[0x70030];
+  // Exercise real Display13 planning and retained decision on SDR eDP.
+  // No live dither write: mismatch must return false to the native caller.
+  if (Display13FBMemory::field<uint32_t>(f.port,0x120)==0) {
+   uint32_t test[60];memcpy(test,params,sizeof(test));
+   put(timing,0x8e,uint16_t(1));
+   state.e6Enabled=true;
+   test[1]=m.regs[0x60400]=(originalLink&~0x700000U)|0x200000U;
+   test[3]=m.regs[0x60410]=1;
+   test[12]=m.regs[0x70030]=0x01000040;
+   IOLockLock(display13FBPower.lock);
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
+   assert(test[12]==0x01000050);
+   assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   assert(m.regs[0x70030]==0x01000040);
+   m.regs[0x70030]=0x01000050;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   test[12]=0x01000040;put(timing,0x8e,uint16_t(2));
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
+   assert(test[12]==0x01000040);
+   IOLockUnlock(display13FBPower.lock);
+   state.e6Enabled=false;put(timing,0x8e,uint16_t(0));
+   m.regs[0x60400]=originalLink;m.regs[0x70030]=originalPipe;
+  }
   const uint32_t pipeBPC[]={0,1,2,4}, msaBPC[]={0x20,0x40,0,0x60};
   for(unsigned depth=0;depth<4;++depth) {
    params[1]=m.regs[0x60400]=(originalLink&~0x700000U)|(depth<<20);

@@ -44,8 +44,8 @@ struct XE {
     static bool selectTGLBootDepth(bool update,void*,void*,void*,void*,const void*,void*) {return update;}
     static bool wrapTGLRetainedMode(void*,void*,void*,void*,const void*,void*);
     static uint32_t tglPanelDepthPort(void *p) {return p && currentScenario<4 ? 1 : 9;}
-    bool e6SpatialDither(void*,unsigned ddi,unsigned code,uint32_t &plan) {
-        return E6DisplayQuality::spatialPlan(e6Enabled,ddi==1 && currentScenario==0,6,code,plan);
+    bool e6SpatialDither(void*,unsigned ddi,unsigned code,uint32_t &plan,bool display13=false) {
+        return E6DisplayQuality::spatialPlan(e6Enabled,ddi==1 && currentScenario==0,6,code,plan,display13);
     }
 } xe, *callbackXE = &xe;
 #define FunctionCast(f,p) (p)
