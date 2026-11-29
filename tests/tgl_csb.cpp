@@ -50,7 +50,7 @@ struct Consumer {
 };
 
 static void fresh(State &state, IO &io) {
-	initialize(state, io);
+	assert(initialize(state, io));
 	assert(state.head == 11 && state.error == Error::None && io.tail == 11);
 	assert((io.resetOrder == std::vector<unsigned>{1, 2, 3, 1}));
 	for (auto v : io.slots) assert(v == Sentinel);
@@ -414,6 +414,38 @@ int main(int argc, char **argv) {
 			io.resetOrder.clear(); fresh(state, io);
 			io.tail = 0; io.slots[0] = 44;
 			assert(drain(state, io, inner) == Error::None && innerDispatches == 1 && !state.draining);
+		}
+	}
+	// Reset cannot clear live ring entries from a nested native callback.
+	for (bool duringAdmission : {false, true}) {
+		for (bool priorError : {false, true}) {
+			State state; IO io; fresh(state, io);
+			io.tail = 1; io.slots[0] = 42; io.slots[1] = 43;
+			unsigned dispatched = 0, resetAttempts = 0;
+			const auto expected = priorError ? Error::Rejected : Error::ResetDuringDrain;
+			auto reset = [&]() {
+				++resetAttempts;
+				if (priorError) state.error = Error::Rejected;
+				const auto writes = io.writes;
+				const auto order = io.resetOrder;
+				assert(!initialize(state, io));
+				assert(state.error == expected && io.writes == writes);
+				assert(io.resetOrder == order && io.tail == 1);
+			};
+			auto admit = [&](const Sample &) {
+				if (duringAdmission) reset();
+				return true;
+			};
+			auto accept = [&](const Sample &) {
+				++dispatched; reset(); return true;
+			};
+			assert(drain(state, io, admit, accept) == expected);
+			assert(resetAttempts == 1 && dispatched == unsigned(!duringAdmission));
+			assert(!state.draining && state.head == (duringAdmission ? ResetIndex : 0));
+			assert(io.slots[0] == (duringAdmission ? 42 : Sentinel) && io.slots[1] == 43);
+			assert(drain(state, io, admit, accept) == expected && resetAttempts == 1);
+			io.resetOrder.clear(); fresh(state, io);
+			assert(state.error == Error::None);
 		}
 	}
 	// Different engines may run independently under their native contracts.
