@@ -16151,7 +16151,9 @@ void tglCSBInitialize(void *streamer,uint32_t flags=0) {
  TGLCSBIO io(streamer,flags);auto &engine=tglCSBEngines[io.engine];
  // Called before the first submission, wake reset, or GPU-reset replay. Never
  // at reset's return: that method can submit GPU work before it returns.
- engine.streamer=streamer;engine.previousAcceptedRaw=TGLCSB::Sentinel;TGLCSB::initialize(engine.state,io);
+ if (!TGLCSB::initialize(engine.state,io))
+  PANIC("igfx","CSB12 reset overlaps active drain e=%u",io.engine);
+ engine.streamer=streamer;engine.previousAcceptedRaw=TGLCSB::Sentinel;
  engine.modeAtInit=*reinterpret_cast<volatile uint32_t *>(io.bar+io.modeReg);
  *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)=engine.state.head;
  engine.hardwareReady=true;++engine.resets;
@@ -16286,6 +16288,7 @@ bool XE::wrapTGLCSBInit(void *streamer,void *owner,void *loop,void *scheduler,un
   // storage here, but defer forcewake/MMIO until the first submission or the
   // native wake-reset entry point, where that hardware access is established.
   TGLCSBIO io(streamer,0);auto &e=tglCSBEngines[io.engine];
+  if (e.state.draining) PANIC("igfx","CSB12 construction overlaps active drain e=%u",io.engine);
   e.streamer=streamer;e.hardwareReady=false;
   io.writeTail(TGLCSB::ResetIndex);
   for (unsigned i=0;i<TGLCSB::Capacity;++i) io.writeEntry(i,TGLCSB::Sentinel);
@@ -16321,8 +16324,14 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
   }
   // Record both decisions before acknowledging a slot. Unknown events
   // remain rejected; recording is never an authorization to consume.
-  const bool admitted=handler<4 && (!TGLCSB::nativeSemaphoreWait(event) ||
+  bool admitted=handler<4 && (!TGLCSB::nativeSemaphoreWait(event) ||
    !(*reinterpret_cast<uint32_t *>(io.owner+0x1190)&0x18000));
+  // The existing donor two-item precondition must hold before the slot
+  // is acknowledged. Keep the later check as defense in depth.
+  if (admitted && handler==2) {
+   const auto active=*reinterpret_cast<uint32_t *>(io.streamer+0x50);
+   admitted=active<=1 && *reinterpret_cast<void **>(io.streamer+0x38+active*16);
+  }
   tglCSBRecordAdmission(io,engine,sample,event,admitted);
   return admitted;
  };
