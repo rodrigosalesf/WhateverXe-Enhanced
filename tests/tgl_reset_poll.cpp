@@ -11,21 +11,23 @@ struct IO {
     unsigned badStatus=0,badScratch=0;
     uint64_t ticks=0;
     bool stalled=false;
-    uint64_t delayTicks=10000;
+    uint64_t delayTicks=10000, statusTicks=0, scratchTicks=0, writeTicks=0;
+    bool regressOnScratch=false;
     bool regress=false;
     std::vector<Write> writes;
     uint64_t now(){return ticks;}
     uint32_t read(uint32_t reg){
         if(reg==0x941c){
-            ++statusReads;
+            ++statusReads;ticks+=statusTicks;
             if(statusReads==badStatus)return UINT32_MAX;
             return peer|((ack && statusReads>=ack)?0:mask);
         }
         assert(reg==0xcec4);++scratchReads;
+        if(regressOnScratch)--ticks;else ticks+=scratchTicks;
         return scratchReads==badScratch?UINT32_MAX:scratch;
     }
     void write(uint32_t reg,uint32_t value){
-        writes.push_back({reg,value});
+        writes.push_back({reg,value});ticks+=writeTicks;
         if(reg==0xcec4)scratch=value;
     }
     void delay(){++delays;if(regress)ticks=0;else if(!stalled)ticks+=delayTicks;}
@@ -67,6 +69,25 @@ int main(){
     IO backwards;backwards.ticks=100;backwards.regress=true;backwards.ack=2;
     assert(!TGLResetPoll::wait(backwards,backwards.mask));
     assert(backwards.statusReads==1 && backwards.delays==1);cleanup(backwards);
+    // The clock can expire inside the MMIO read or the scratch handshake,
+    // not only while waiting between polls. Never return a false success.
+    IO slowStatus;slowStatus.ack=1;slowStatus.statusTicks=2000001;
+    assert(!TGLResetPoll::wait(slowStatus,slowStatus.mask));
+    assert(slowStatus.statusReads==1 && slowStatus.scratchReads==0 &&
+        slowStatus.writes.size()==1);cleanup(slowStatus);
+    IO slowScratch;slowScratch.ack=1;slowScratch.scratchTicks=2000001;
+    assert(!TGLResetPoll::wait(slowScratch,slowScratch.mask));
+    assert(slowScratch.statusReads==1 && slowScratch.scratchReads==1 &&
+        slowScratch.writes.size()==1);cleanup(slowScratch);
+    IO slowHandshake;slowHandshake.ack=1;slowHandshake.writeTicks=700001;
+    assert(!TGLResetPoll::wait(slowHandshake,slowHandshake.mask));
+    assert(slowHandshake.writes.size()==4);cleanup(slowHandshake);
+    IO regressed;regressed.ack=1;regressed.statusTicks=100;regressed.regressOnScratch=true;
+    assert(!TGLResetPoll::wait(regressed,regressed.mask));
+    assert(regressed.writes.size()==1);cleanup(regressed);
+    IO exact;exact.ack=1;exact.statusTicks=2000000;exact.scratch=0;
+    assert(TGLResetPoll::wait(exact,exact.mask));
+    assert(exact.writes.empty());
     IO zero;assert(!TGLResetPoll::wait(zero,0));
     assert(!zero.statusReads && !zero.scratchReads && !zero.delays);
     assert(zero.writes.size()==1);cleanup(zero);
