@@ -17,6 +17,7 @@ void clock_get_uptime(uint64_t *v){*v=0;}void absolutetime_to_nanoseconds(uint64
 void IODelay(unsigned){assert(false);}void IOSleep(unsigned){assert(false);}
 static TGLPcodeGate tglPcodeGate;
 constexpr uint32_t kIOReturnNotReady=0xe00002d8;
+constexpr uint32_t kIOReturnBadArgument=0xe00002c2;
 #include "adapter.inc"
 #define FunctionCast(f,p) reinterpret_cast<decltype(&f)>(p)
 template<class... T> void tglDPCDRecord(T...){}
@@ -67,6 +68,13 @@ int main(){
  noAccess=mmap(nullptr,0x140000,PROT_NONE,MAP_PRIVATE|MAP_ANON,-1,0);assert(noAccess!=MAP_FAILED);
  reset();driver.tglBootstrapAUXReady=false;expectScope=false;run(0,0);assert(!tglBootstrapAUX.calls[0]);balanced();
  reset();tglBootstrapAUX.enabled=0;expectScope=false;run(1,0);assert(tglBootstrapAUX.bypass[1]==1);balanced();
+ reset();
+ assert(tglInvokeBootstrapAUX(true,3,ports[0],[]{++nativeCalls;return 0u;})==kIOReturnBadArgument);
+ assert(!nativeCalls && !tglBootstrapAUX.calls[0] && !tglBootstrapAUX.calls[1] && !tglBootstrapAUX.calls[2]);balanced();
+ reset();tglTCBootstrap.controller=nullptr;expectScope=false;run(0,0);
+ assert(tglBootstrapAUX.bypass[0]==1 && nativeCalls==1);balanced();
+ reset();assert(tglInvokeBootstrapAUX(true,0,nullptr,[]{++nativeCalls;return 0u;})==0);
+ assert(tglBootstrapAUX.bypass[0]==1 && nativeCalls==1);balanced();
  reset();config[0][0]=1;expectScope=false;run(0,0);assert(tglBootstrapAUX.bypass[0]==1);balanced();
  reset();*reinterpret_cast<void**>(ports[0]+0x578)=nullptr;expectScope=false;run(0,0);assert(tglBootstrapAUX.bypass[0]==1);balanced();
  reset();for(unsigned i=0;i<6;++i)for(unsigned k=0;k<3;++k)for(auto error:{0u,0xe00002bcu}){nativeResult=error;run(k,i);balanced();}
