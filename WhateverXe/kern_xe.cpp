@@ -16076,6 +16076,7 @@ struct TGLCSBEngine {
  TGLCSB::State state;
  bool hardwareReady {false};
  uint64_t consumed {}, retries {}, fallback {}, resets {}, lastRaw {};
+ uint64_t previousAcceptedRaw {TGLCSB::Sentinel};
  uint32_t modeAtInit {UINT32_MAX};
 // Exact donor kIGHwCsDesc has six 0x79-byte records, IDs0..5. The scheduler's
 // `index > 4` exit is AFTER construction, so it also constructs ID5.
@@ -16133,7 +16134,7 @@ void tglCSBInitialize(void *streamer,uint32_t flags=0) {
  TGLCSBIO io(streamer,flags);auto &engine=tglCSBEngines[io.engine];
  // Called before the first submission, wake reset, or GPU-reset replay. Never
  // at reset's return: that method can submit GPU work before it returns.
- engine.streamer=streamer;TGLCSB::initialize(engine.state,io);
+ engine.streamer=streamer;engine.previousAcceptedRaw=TGLCSB::Sentinel;TGLCSB::initialize(engine.state,io);
  engine.modeAtInit=*reinterpret_cast<volatile uint32_t *>(io.bar+io.modeReg);
  *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)=engine.state.head;
  engine.hardwareReady=true;++engine.resets;
@@ -16285,11 +16286,26 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
   *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)!=engine.state.head)
   PANIC("igfx","CSB12 native/software head mismatch e=%u",io.engine);
  TGLCSB::Sample lastSample;
- auto consume=[&](const TGLCSB::Sample &sample) {
-  lastSample=sample;
-  const auto event=TGLCSB::classify(sample.raw);const auto entry=TGLCSB::legacyEntry(event);
+ TGLCSB::Event event {};
+ unsigned handler=4;
+ auto admit=[&](const TGLCSB::Sample &sample) {
+  lastSample=sample;event=TGLCSB::classify(sample.raw);
   engine.lastRaw=sample.raw;engine.retries+=sample.retries;
   engine.fallback+=sample.source==TGLCSB::Source::MMIO;
+  handler=4;
+  switch (TGLCSB::handlerFor(event)) {
+   case TGLCSB::Handler::IdleToActive: handler=0;break;
+   case TGLCSB::Handler::NewQueue: handler=1;break;
+   case TGLCSB::Handler::ElementSwitch: handler=2;break;
+   case TGLCSB::Handler::ActiveToIdle: handler=3;break;
+   default: return false;
+  }
+  // Native wait retention must be qualified before acknowledging the slot.
+  return !TGLCSB::nativeSemaphoreWait(event) ||
+   !(*reinterpret_cast<uint32_t *>(io.owner+0x1190)&0x18000);
+ };
+ auto consume=[&](const TGLCSB::Sample &sample) {
+  const auto entry=TGLCSB::legacyEntry(event);
   *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)=engine.state.head;
   // Publish the consumed sentinel before a handler can enqueue further work.
   __asm__ volatile("sfence" ::: "memory");
@@ -16309,19 +16325,8 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
     __atomic_store_n(&r.ready,1,__ATOMIC_RELEASE);
    }
   }
-  unsigned handler=4;
-  switch (TGLCSB::handlerFor(event)) {
-   case TGLCSB::Handler::IdleToActive: handler=0;break;
-   case TGLCSB::Handler::NewQueue: handler=1;break;
-   case TGLCSB::Handler::ElementSwitch: handler=2;break;
-   case TGLCSB::Handler::ActiveToIdle: handler=3;break;
-   default: return false;
-  }
-  // Original validators still run inside handlers. No manufactured legacy
-  // flags, forced bank promotion, or pretend completion for unsupported waits.
-  if (TGLCSB::nativeSemaphoreWait(event) &&
-      (*reinterpret_cast<uint32_t *>(io.owner+0x1190)&0x18000))
-   return false; // Native dependency retention is disabled; do not lose work.
+  // Original validators still run inside handlers. Admission does not
+  // manufacture legacy flags, promote banks or retire unfinished work.
   if (handler==2) {
    // r93 faulted at donor3C612: the second work item was null, after the
    // donor's validator had checked only the FIRST item. Keep this fatal but
@@ -16341,10 +16346,11 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
    memcpy(record->q+47,banks+4,32);
    __atomic_store_n(&record->q[51],1,__ATOMIC_RELEASE);
   }
+  engine.previousAcceptedRaw=sample.raw;
   ++engine.consumed;return true;
  };
  const auto initialHead=engine.state.head;
- const auto error=TGLCSB::drain(engine.state,io,consume);
+ const auto error=TGLCSB::drain(engine.state,io,admit,consume);
  if (error!=TGLCSB::Error::None) {
   // Preserve the same fatal decision, including r103's Rejected raw-zero case,
   // but retain the existing CSB/load/VM history in the persisted panic too.
@@ -16355,9 +16361,9 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
   const auto ptr=*reinterpret_cast<volatile uint32_t *>(io.bar+io.pointerReg);
   const auto mode=*reinterpret_cast<volatile uint32_t *>(io.bar+io.modeReg);
   char reason[1800];
-  size_t used=snprintf(reason,sizeof(reason),"CSB12-intake e=%u error=%u head=%u->%u sampledTail=%u mmioTail=%u ptr=%x mode=%x initMode=%x raw=%llx consumed=%llu HWS40..118=",
+  size_t used=snprintf(reason,sizeof(reason),"CSB12-intake e=%u error=%u head=%u->%u sampledTail=%u mmioTail=%u ptr=%x mode=%x initMode=%x raw=%llx consumed=%llu priorAccepted=%llx HWS40..118=",
    io.engine,static_cast<unsigned>(error),initialHead,engine.state.head,io.sampledTail,io.mmioTail,
-   ptr,mode,engine.modeAtInit,engine.lastRaw,engine.consumed);
+   ptr,mode,engine.modeAtInit,error==TGLCSB::Error::Rejected?lastSample.raw:TGLCSB::Sentinel,engine.consumed,engine.previousAcceptedRaw);
   for (unsigned i=0;i<28 && used<sizeof(reason);++i) {
    const auto raw=*reinterpret_cast<volatile uint64_t *>(io.hwsp+0x40+i*8);
    const int n=snprintf(reason+used,sizeof(reason)-used,"%llx,",raw);
@@ -16379,7 +16385,8 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
    if (end<sizeof(reason)) snprintf(reason+end,sizeof(reason)-end," rejectedIndex=%u rejectedSource=%u rejectedRetries=%u",
     lastSample.index,static_cast<unsigned>(lastSample.source),static_cast<unsigned>(lastSample.retries));
   }
-  const uint32_t words[] {static_cast<uint32_t>(engine.lastRaw),static_cast<uint32_t>(engine.lastRaw>>32)};
+  const auto failedRaw=error==TGLCSB::Error::Rejected?lastSample.raw:TGLCSB::Sentinel;
+  const uint32_t words[] {static_cast<uint32_t>(failedRaw),static_cast<uint32_t>(failedRaw>>32)};
   tglHostCSBFatal(reason,words,streamer);
  }
 }

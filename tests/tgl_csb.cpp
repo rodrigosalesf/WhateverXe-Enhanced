@@ -208,6 +208,50 @@ int main(int argc, char **argv) {
 		assert(calls == 1 && io.tailReads == 1);
 		assert(io.slots[9] == 0x0003000003FF8000ULL);
 	}
+	// Physical E5/E5.1 incident replay: preserve the rejected slot and
+	// head before dispatch, including the semaphore-signal variant.
+	{
+		struct Incident { uint64_t raw, next; unsigned head, index, tail, id, detail, cls; bool semaphore; };
+		const Incident cases[] {
+			{0x0003000000030000ULL,0x0003000003FF8000ULL,7,8,8,6,0,0,false},
+			{0x019800040198001CULL,0x019800003FF8018ULL,1,2,3,816,4,3,true},
+			{0x0002800000028018ULL,0x0002800003FF8018ULL,0,1,2,5,0,3,false}
+		};
+		for (const auto &c : cases) {
+			const auto event = classify(c.raw);
+			assert(event.away.id == c.id && event.to.id == c.id);
+			assert(event.away.counter == 0 && event.to.counter == 0);
+			assert(!event.newQueue && event.detail == c.detail && event.engineClass == c.cls);
+			assert(event.semaphoreWaitMode == c.semaphore);
+			assert(event.kind == Kind::Invalid && handlerFor(event) == Handler::Invalid);
+			State state; IO io; fresh(state, io);
+			state.head = c.head; io.tail = c.tail;
+			io.slots[c.index] = c.raw; io.slots[(c.index+1)%Capacity] = c.next;
+			unsigned checks = 0, dispatched = 0;
+			auto admit = [&](const Sample &sample) {
+				++checks; assert(sample.raw == c.raw && sample.index == c.index);
+				assert(sample.source == Source::HWSP && sample.retries == 0);
+				return handlerFor(classify(sample.raw)) != Handler::Invalid;
+			};
+			auto accept = [&](const Sample &) { ++dispatched; return true; };
+			assert(drain(state, io, admit, accept) == Error::Rejected);
+			assert(state.head == c.head && checks == 1 && dispatched == 0 && io.writes == 0);
+			assert(io.slots[c.index] == c.raw && io.slots[(c.index+1)%Capacity] == c.next);
+			assert(drain(state, io, admit, accept) == Error::Rejected && checks == 1 && io.tailReads == 1);
+		}
+	}
+	// A qualified event still poisons before dispatch and advances exactly once.
+	{
+		State state; IO io; fresh(state, io); io.tail = 0;
+		io.slots[0] = 0x03FF800000008001ULL;
+		auto admit = [&](const Sample &sample) {
+			assert(state.head == 11 && io.slots[0] == sample.raw && io.writes == 0);
+			return handlerFor(classify(sample.raw)) == Handler::IdleToActive;
+		};
+		Consumer accept {io};
+		assert(drain(state, io, admit, accept) == Error::None);
+		assert(state.head == 0 && accept.samples.size() == 1 && io.writes == 1);
+	}
 	// Independent expected modular order for every valid head/tail combination.
 	for (unsigned head = 0; head < 12; ++head) {
 		for (unsigned tail = 0; tail < 12; ++tail) {

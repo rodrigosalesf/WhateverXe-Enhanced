@@ -221,8 +221,11 @@ Sample read(uint32_t index, IO &io) {
 // then dispatches the native handler. False means terminal inconsistency: the
 // caller must take a justified native failure/reset path, never retry dispatch.
 // This helper neither translates an event nor chooses a native handler.
-template<class IO, class Consumer>
-Error drain(State &state, IO &io, Consumer &accept) {
+// Pre-admission is read-only and happens before poisoning the HWSP slot or
+// changing the software/native head. Rejection remains sticky; never replay
+// an event or dispatch later work before a qualified reset.
+template<class IO, class Admission, class Consumer>
+Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 	if (state.error != Error::None)
 		return state.error;
 	// Reject corrupt software state before any device read or ForceWake.
@@ -239,6 +242,8 @@ Error drain(State &state, IO &io, Consumer &accept) {
 		const auto sample = read(next, io);
 		if (sample.raw == Sentinel)
 			return state.error = Error::Unavailable;
+		if (!admit(sample))
+			return state.error = Error::Rejected;
 		// Poison BEFORE dispatch can submit more GPU work and cause slot reuse.
 		// The integration must preserve the submission-side write barrier.
 		io.writeEntry(next, Sentinel);
@@ -247,6 +252,14 @@ Error drain(State &state, IO &io, Consumer &accept) {
 			return state.error = Error::Rejected;
 	}
 	return Error::None;
+}
+
+// Legacy CPU harnesses exercise the original post-consumption callback
+// contract. Kernel callers must use the explicit admission overload.
+template<class IO, class Consumer>
+Error drain(State &state, IO &io, Consumer &accept) {
+	auto admit = [](const Sample &) { return true; };
+	return drain(state, io, admit, accept);
 }
 }
 #endif
