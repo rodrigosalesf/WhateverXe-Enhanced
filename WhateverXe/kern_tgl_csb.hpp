@@ -148,7 +148,7 @@ inline Handler handlerFor(const Event &event) {
 	return Handler::Invalid;
 }
 
-enum class Error : uint8_t { None, NotInitialized, InvalidPointer, Unavailable, Rejected, ConflictingSample, ReentrantDrain };
+enum class Error : uint8_t { None, NotInitialized, InvalidPointer, Unavailable, Rejected, ConflictingSample, ReentrantDrain, ResetDuringDrain };
 enum class Source : uint8_t { HWSP, RetriedHWSP, MMIO, Conflicting };
 
 struct Sample {
@@ -175,7 +175,13 @@ constexpr uint32_t mmioOffset(uint32_t index) {
 // must finish CPU writes to HWSP. It must NOT reset contexts or retire work.
 // The native reset's context ownership operations still have to run separately.
 template<class IO>
-void initialize(State &state, IO &io) {
+bool initialize(State &state, IO &io) {
+	// A nested reset must not destroy the ring while its native handler is
+	// running. The caller must own native quiescence/serialization.
+	if (state.draining) {
+		if (state.error == Error::None) state.error = Error::ResetDuringDrain;
+		return false;
+	}
 	state.error = Error::NotInitialized;
 	io.resetPointers(ResetIndex);
 	io.writeTail(ResetIndex);
@@ -185,6 +191,7 @@ void initialize(State &state, IO &io) {
 	io.resetPointers(ResetIndex);
 	state.head = ResetIndex;
 	state.error = Error::None;
+	return true;
 }
 
 // IO readEntry is one aligned 64-bit HWSP load. nowNs is monotonic; delayUs(1)
