@@ -2,6 +2,8 @@
 
 [日本語](README_ja.md)
 
+**Enhanced fork:** see [current Enhanced status](STATUS.md) for release, CI and configuration-specific physical evidence. The compatibility tables below describe upstream coverage, not independent Enhanced qualification. E5.1 RC3 is experimental scheduler work; HDMI audio/wake are E7. Keep `-wex-noccs` off for baseline; `-wex-csbflight` is an opt-in diagnostic for the RC3 qualification only. [Controlled qualification plan](docs/E5.1-RC3-QUALIFICATION.md).
+
 WhateverXe is a Lilu plugin, derived from WhateverGreen, that adapts Apple graphics drivers for selected Intel Xe-LP integrated GPUs.
 Use the latest releases of [WhateverXe](https://github.com/b00t0x/WhateverXe/releases) and [WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases) together. See [CHANGELOG](CHANGELOG.md) for release notes.
 

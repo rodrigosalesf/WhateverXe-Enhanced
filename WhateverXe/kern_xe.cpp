@@ -103,6 +103,7 @@ void endTGLBootMode(void *path) {
 #include "kern_tgl_start_order.hpp"
 #include "kern_donor.hpp"
 #include "kern_tgl_csb.hpp"
+#include "kern_tgl_csb_recent.hpp"
 #include "kern_tgl_context_cache.hpp"
 #include "kern_tgl_gsync.hpp"
 #include "kern_tgl_rpcs.hpp"
@@ -16019,7 +16020,7 @@ void XE::wrapTGLHostSWInterrupt(void *streamer,void *source,int count) {
 struct TGLFatalLogStorage {
  volatile uint32_t claimed {};
  struct {
-  struct {char trail[1800],vm[1800],loads[1000];} csb;
+  struct {char trail[1800],vm[1800],loads[1000],recent[1400];TGLCSBRecent::Receipt receipts[8];} csb;
   struct {char detail[1400],boundary[1400],preStart[640];} guc;
  } bytes {};
  bool claim() {return __sync_bool_compare_and_swap(&claimed,0,1);}
@@ -16071,6 +16072,9 @@ bool xelpForceWakeIRQSerialize(void *,void *,OSSerialize *serializer) {
  const bool ok=data->serialize(serializer);data->release();return ok;
 }
 bool tglCSB12Enabled {false};
+// Opt-in qualification: fixed image-lifetime storage, no heap or IRQ allocation.
+bool tglCSBRecentEnabled {false};
+TGLCSBRecent::History<> tglCSBRecent[6];
 struct TGLCSBEngine {
  void *streamer {};
  TGLCSB::State state;
@@ -16129,6 +16133,19 @@ struct TGLCSBIO {
   __asm__ volatile("mfence" ::: "memory");
  }
 };
+
+// Native fields are read only under the existing caller's serialization.
+// The recorder never owns contexts or modifies scheduler state.
+__attribute__((noinline)) void tglCSBRecordAdmission(TGLCSBIO &io,const TGLCSBEngine &engine,
+ const TGLCSB::Sample &sample,const TGLCSB::Event &event,bool admitted) {
+ if(!tglCSBRecentEnabled)return;
+ TGLCSBRecent::Receipt r{};
+ r.timeNs=io.nowNs();r.generation=engine.resets;r.raw=sample.raw;
+ r.previousAccepted=engine.previousAcceptedRaw;r.head=engine.state.head;
+ r.tail=io.sampledTail;r.index=sample.index;r.kind=static_cast<uint8_t>(event.kind);
+ r.source=static_cast<uint8_t>(sample.source);r.retries=sample.retries;r.admitted=admitted;
+ tglCSBRecent[io.engine].append(r);
+}
 
 void tglCSBInitialize(void *streamer,uint32_t flags=0) {
  TGLCSBIO io(streamer,flags);auto &engine=tglCSBEngines[io.engine];
@@ -16257,6 +16274,8 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
   auto modes=OSSerializer::forTarget(nullptr,tglCSBModeSerialize);
   if (modes) {root->setProperty("TGLCSBModeAtInit",modes);modes->release();}
  }
+ tglCSBRecentEnabled=ok && checkKernelArgument("-wex-csbflight");
+ root->setProperty("WEXEnhancedCSBFlightEnabled",tglCSBRecentEnabled);
  tglCSB12Enabled=ok;patcher.clearError();return ok;
 }
 
@@ -16298,11 +16317,14 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
    case TGLCSB::Handler::NewQueue: handler=1;break;
    case TGLCSB::Handler::ElementSwitch: handler=2;break;
    case TGLCSB::Handler::ActiveToIdle: handler=3;break;
-   default: return false;
+   default: break;
   }
-  // Native wait retention must be qualified before acknowledging the slot.
-  return !TGLCSB::nativeSemaphoreWait(event) ||
-   !(*reinterpret_cast<uint32_t *>(io.owner+0x1190)&0x18000);
+  // Record both decisions before acknowledging a slot. Unknown events
+  // remain rejected; recording is never an authorization to consume.
+  const bool admitted=handler<4 && (!TGLCSB::nativeSemaphoreWait(event) ||
+   !(*reinterpret_cast<uint32_t *>(io.owner+0x1190)&0x18000));
+  tglCSBRecordAdmission(io,engine,sample,event,admitted);
+  return admitted;
  };
  auto consume=[&](const TGLCSB::Sample &sample) {
   const auto entry=TGLCSB::legacyEntry(event);
@@ -16894,6 +16916,29 @@ void XE::wrapTGLHostCSB(void *streamer,uint32_t *entry,uint32_t *index) {
 
 // Both routes run only AFTER the native validator has rejected list state.
 // Preserve failure, enriching the persisted panic rather than suppressing it.
+// Panic owns the preallocated output. Snapshot returns immediately on
+// contention; no new hardware reads or formatting under the recorder gate.
+static void tglCSBFormatRecent(uint64_t streamer) {
+ auto &storage=tglFatalLogStorage.bytes.csb;
+ auto &out=storage.recent;
+ if(!tglCSBRecentEnabled) {snprintf(out,sizeof(out),"disabled");return;}
+ unsigned e=0;
+ for(;e<arrsize(tglCSBEngines);++e)
+  if(streamer && reinterpret_cast<uintptr_t>(tglCSBEngines[e].streamer)==streamer)break;
+ if(e==arrsize(tglCSBEngines)) {snprintf(out,sizeof(out),"streamer-unidentified");return;}
+ auto &history=tglCSBRecent[e];
+ const auto count=history.snapshot(storage.receipts,arrsize(storage.receipts));
+ size_t used=snprintf(out,sizeof(out),"e=%u n=%u drops=%llu%s",e,count,history.drops(),count?"":" empty-or-busy");
+ for(unsigned i=0;i<count && used<sizeof(out);++i) {
+  const auto &r=storage.receipts[i];
+  const int n=snprintf(out+used,sizeof(out)-used,
+   " #%llu t=%llu gen=%llu h=%u tail=%u i=%u raw=%llx prev=%llx k=%u src=%u retry=%u admit=%u",
+   r.sequence,r.timeNs,r.generation,r.head,r.tail,r.index,r.raw,r.previousAccepted,
+   r.kind,r.source,r.retries,r.admitted);
+  if(n<0 || static_cast<size_t>(n)>=sizeof(out)-used)break;
+  used+=n;
+ }
+}
 static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *failedStreamer) {
  if(!tglFatalLogStorage.claim())PANIC("igfx","concurrent CSB fatal: %s entry=%x:%x",reason,entry?entry[1]:0,entry?entry[0]:0);
  uint64_t before=0,writes=0,immediate=0,finalBad=0;
@@ -16917,6 +16962,7 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
   if (count<0 || static_cast<size_t>(count)>=sizeof(trail)-used) break;
   used+=count;++kept;
  }
+ tglCSBFormatRecent(streamer);
  const auto &submit=tglHost.submit[0];
  const bool submitted=__atomic_load_n(&submit.ready,__ATOMIC_ACQUIRE)!=0;
  // r105: persist r104's existing immutable samples on failure too. No new
@@ -16956,8 +17002,8 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
   const auto &s=tglHost.submit[i-1];
   if (__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE) && s.q[1]==streamer && s.q[47]==97) {wake=s.q;break;}
  }
- PANIC("igfx","r113 %s entry=%x:%x maps=%u before=%llu writes=%llu immediateBad=%llu finalBad=%llu submits=%u waits=%u csbs=%u loads=%u irq=%u,%u,%u firstContextBad=%llu,%llu firstHWSBad=%llu wakeRefs=%llu/%llu/%llu lastLoadValid=%u lastHWS=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx lastMMIO=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx trail(newest)=%s preLOAD(newest)=%s VM(firstLOAD)=%s",
-  reason,entry ? entry[1] : 0,entry ? entry[0] : 0,tglHost.maps,before,writes,immediate,finalBad,
+ PANIC("igfx","r113 %s recentCSB=%s entry=%x:%x maps=%u before=%llu writes=%llu immediateBad=%llu finalBad=%llu submits=%u waits=%u csbs=%u loads=%u irq=%u,%u,%u firstContextBad=%llu,%llu firstHWSBad=%llu wakeRefs=%llu/%llu/%llu lastLoadValid=%u lastHWS=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx lastMMIO=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx trail(early-retained)=%s preLOAD(early-retained)=%s VM(firstLOAD)=%s",
+  reason,tglFatalLogStorage.bytes.csb.recent,entry ? entry[1] : 0,entry ? entry[0] : 0,tglHost.maps,before,writes,immediate,finalBad,
   tglHost.submits,tglHost.waits,tglHost.csbs,tglHost.loads,tglHost.irqCount[0],tglHost.irqCount[1],tglHost.irqCount[2],submitted ? submit.q[28] : UINT64_MAX,
   submitted ? submit.q[35] : UINT64_MAX,submitted ? submit.q[42] : UINT64_MAX,
   wake ? wake[48] : UINT64_MAX,wake ? wake[49] : UINT64_MAX,wake ? wake[114] : UINT64_MAX,latestLoad!=nullptr,

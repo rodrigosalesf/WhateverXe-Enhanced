@@ -1,0 +1,23 @@
+# Enhanced status — 2026-11-29
+Single Enhanced evidence index (upstream compatibility tables describe upstream, not this fork).
+Published experimental [E5 0.8.6](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5), rollback [E4 0.8.5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4).
+RC2 source 9767ce5fea6e6e9b74a388d8c57a8f892e7b83d5: [CI #155](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46226059916) passed CPU/build/static analysis/package. RC3 work is in [draft PR #31](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/31); latest CI must be checked separately. No RC3 hardware result.
+
+## Scope
+Acer Aspire A515-57, Core i5-12450H, physical PCI 8086:46a3 (48 EU Alder Lake-H); Tahoe 26.7.3 (25G342). Sequoia 15.8.3 observations are historical, not controlled comparisons. Record Graphics payload version, DVMT and memory channel configuration per run; missing values remain unknown.
+
+| Feature | Implemented | CI | Physical evidence |
+|---|---|---|---|
+| Metal 2 compute/render/texture/mipmaps | Yes | Host tests/compile | Passed bounded tests on reference machine |
+| Internal display, brightness, native/alternate resolution and extended HDMI picture | Yes | Host checks | Q2 accepted after manual alternate-resolution and extended-display confirmation |
+| Boot identity and restarts | Yes | Host checks | Q1 passed five observations |
+| Bounded resource/coherence test | Yes | Host checks | Q4 passed; system pressure and kernel leaks not proven |
+| Frequency/RC6/ForceWake telemetry | Partial | Host checks | Q5 functional pass, counters incomplete; no power-saving claim |
+| Prolonged mixed workload | In progress | CI cannot test GPU | Q6 failed; three CSB12 panics across E5 and prior E5.1 |
+| RC2 pre-admission | Yes | #155 passed | Not yet physically qualified |
+| RC3 recent CSB recorder | Opt-in code in this branch | New CI required | Not yet tested |
+| Same-identity CSB recovery | No verified solution | Regression rejects unexplained events | Failed; root cause unknown |
+| HDMI audio and sleep/wake | E7 deferred | Offline preparation only | Not qualified; HDMI picture does not imply audio/wake |
+| Metal 3 | E6 research | Not enabled | Not proven |
+
+NoCCS (-wex-noccs) was an opt-in experiment; property readback succeeded, prolonged workload still panicked. Leave off for baseline. E5.1 now denotes scheduler stability; older E5.1–E5.3 HDMI labels are historical, active audio/recovery work is parked in E7 PR #27. E6 starts only after the current stability gate is met. No stable release or universal compatibility claim.

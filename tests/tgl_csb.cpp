@@ -1,5 +1,6 @@
 // CPU-only tests: clang++ -std=c++14 -fsanitize=address,undefined tests/tgl_csb.cpp
 #include "../WhateverXe/kern_tgl_csb.hpp"
+#include "../WhateverXe/kern_tgl_csb_recent.hpp"
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -124,6 +125,29 @@ int main(int argc, char **argv) {
 		return 0;
 	}
 	eventTests();
+	// Recent history wraps, preserves exact admission decisions, separates
+	// engine instances and retains generation (no reset-epoch inference).
+	{
+		TGLCSBRecent::History<> first, second;
+		TGLCSBRecent::Receipt r{},out[8]{};
+		assert(first.snapshot(out,8)==0);
+		assert(first.snapshot(nullptr,8)==0);
+		for(unsigned i=0;i<10000;++i) {
+			r.raw=i;r.generation=i/5000;r.admitted=i!=9999;r.head=i%12;
+			assert(first.append(r));
+		}
+		assert(first.drops()==0 && second.snapshot(out,8)==0);
+		assert(first.snapshot(out,8)==8);
+		for(unsigned i=0;i<8;++i) {
+			assert(out[i].sequence==10000-i && out[i].raw==9999-i);
+			assert(out[i].generation==1 && out[i].admitted==(i!=0));
+		}
+		TGLCSBRecent::Receipt oldest{};
+		assert(first.newest(63,oldest) && oldest.sequence==9937);
+		assert(!first.newest(64,oldest) && oldest.sequence==9937);
+		assert(second.append(r) && second.newest(0,oldest) && oldest.sequence==1);
+	}
+
 	// Model masked-register semantics, including r89's observed 0x7007.
 	// Only documented read/write fields may change. This does not model GPU
 	// ring behavior; the predicted HWSP/MMIO alignment needs a live test.
