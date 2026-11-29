@@ -7087,7 +7087,8 @@ void XE::wrapDisplay13TCEnableClocks(void *controller,void *raw,void *other,uint
     if(!c.lock)return;IOLockLock(c.lock);const auto ddi=display13TCTarget(port);
     bool ok=false;uint32_t rate=0;Display13Power::Result power;
     auto stage=Display13TC::Clock::LinkStage::Preflight;
-    if(controller==c.controller && (!other || other==raw) && ddi<7 && !c.tcBusy[ddi-3]) {
+    if(port && controller && controller==c.controller && (!other || other==raw) &&
+        ddi>=3 && ddi<7 && !c.tcBusy[ddi-3]) {
         const auto tc=ddi-3;Display13FBTCIO io{port,tc};Display13TC::Port p;Display13TC::Port::resolve(ddi,p);
         if(self->adlnOutputWiring.dp&(1U<<ddi)) {
             const auto linkRate=Display13FBMemory::field<uint32_t>(port,0x128);
@@ -7132,7 +7133,8 @@ void XE::wrapDisplay13TCDisableClocks(void *controller,void *raw,void *other) {
         IORegistryEntry::getRegistryRoot()->setProperty("WEXDisplay13ClockStopRejected",true);return;
     }
     if(!c.lock)return;IOLockLock(c.lock);const auto ddi=display13TCTarget(port,true);bool ok=false;
-    if(controller==c.controller && (!other || other==raw) && ddi<7 && !c.tcBusy[ddi-3]) {
+    if(port && controller && controller==c.controller && (!other || other==raw) &&
+        ddi>=3 && ddi<7 && !c.tcBusy[ddi-3]) {
         Display13FBTCIO io{port,ddi-3};Display13TC::Port p;Display13TC::Port::resolve(ddi,p);
         ok=Display13TC::Clock::stopLink(io,p);
         if(ok){c.tcSignalReady[ddi-3]=false;c.tcDPLink[ddi-3]={};}

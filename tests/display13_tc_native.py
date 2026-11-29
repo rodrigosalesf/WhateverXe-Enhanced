@@ -19,6 +19,13 @@ assert 'entries[SetMode].symbol,wrapDisplay13TCSetMode' in install
 assert 'wrapDisplay13TCSignal,' not in install # one common SST signal hook
 assert '{innerBeforeOffset,innerBefore,innerAfter,sizeof(innerAfter)}' in install
 assert '{outerBeforeOffset,outerBefore,outerAfter,sizeof(outerAfter)}' in install
+# Both clock wrappers must reject null owners and out-of-range TC indices
+# before subtracting three or dereferencing a port.
+for name in ('wrapDisplay13TCEnableClocks', 'wrapDisplay13TCDisableClocks'):
+    body=re.search(r'void XE::'+name+r'\(.*?\n\}',s,re.S).group()
+    guard='if(port && controller && controller==c.controller && (!other || other==raw) &&'
+    assert guard in body
+    assert 'ddi>=3 && ddi<7 && !c.tcBusy[ddi-3]' in body
 print('PASS TC native mode-patch destinations, installation scope and single signal dispatcher')
 if len(sys.argv)>1:
     path=Path(sys.argv[1]);donor=path.read_bytes()
