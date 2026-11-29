@@ -148,7 +148,7 @@ inline Handler handlerFor(const Event &event) {
 	return Handler::Invalid;
 }
 
-enum class Error : uint8_t { None, NotInitialized, InvalidPointer, Unavailable, Rejected, ConflictingSample };
+enum class Error : uint8_t { None, NotInitialized, InvalidPointer, Unavailable, Rejected, ConflictingSample, ReentrantDrain };
 enum class Source : uint8_t { HWSP, RetriedHWSP, MMIO, Conflicting };
 
 struct Sample {
@@ -161,6 +161,8 @@ struct Sample {
 struct State {
 	uint32_t head {ResetIndex};
 	Error error {Error::NotInitialized};
+	// Under the existing native serialization only; not a cross-CPU lock.
+	bool draining {};
 };
 
 // Offset relative to the first CSB MMIO bank, not the engine base.
@@ -235,6 +237,17 @@ template<class IO, class Admission, class Consumer>
 Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 	if (state.error != Error::None)
 		return state.error;
+	// A native callback must not recursively drain the same engine. Do not
+	// wait, report success, or authorize a second consumer. Preserve the
+	// first error for the outer caller. Native cross-CPU serialization is
+	// still required; this guard deliberately does not replace it.
+	if (state.draining)
+		return state.error = Error::ReentrantDrain;
+	struct DrainScope {
+		bool &active;
+		explicit DrainScope(bool &flag) : active(flag) { active = true; }
+		~DrainScope() { active = false; }
+	} scope(state.draining);
 	// Reject corrupt software state before any device read or ForceWake.
 	if (state.head >= Capacity)
 		return state.error = Error::InvalidPointer;
@@ -251,13 +264,19 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 			return state.error = Error::ConflictingSample;
 		if (sample.raw == Sentinel)
 			return state.error = Error::Unavailable;
-		if (!admit(sample))
+		const bool admitted = admit(sample);
+		if (state.error != Error::None)
+			return state.error;
+		if (!admitted)
 			return state.error = Error::Rejected;
 		// Poison BEFORE dispatch can submit more GPU work and cause slot reuse.
 		// The integration must preserve the submission-side write barrier.
 		io.writeEntry(next, Sentinel);
 		state.head = next;
-		if (!accept(sample))
+		const bool accepted = accept(sample);
+		if (state.error != Error::None)
+			return state.error;
+		if (!accepted)
 			return state.error = Error::Rejected;
 	}
 	return Error::None;
