@@ -11,6 +11,8 @@ struct IO {
     unsigned badStatus=0,badScratch=0;
     uint64_t ticks=0;
     bool stalled=false;
+    uint64_t delayTicks=10000;
+    bool regress=false;
     std::vector<Write> writes;
     uint64_t now(){return ticks;}
     uint32_t read(uint32_t reg){
@@ -26,7 +28,7 @@ struct IO {
         writes.push_back({reg,value});
         if(reg==0xcec4)scratch=value;
     }
-    void delay(){++delays;if(!stalled)ticks+=10000;}
+    void delay(){++delays;if(regress)ticks=0;else if(!stalled)ticks+=delayTicks;}
 };
 static void cleanup(const IO &io){
     assert(!io.writes.empty());
@@ -58,6 +60,13 @@ int main(){
             assert(io.writes.size()==(at==1?1U:4U));cleanup(io);
         }
     }
+    // Scheduler delay exceeds the budget: no late ACK or extra scratch writes.
+    IO late;late.ack=2;late.delayTicks=2000001;
+    assert(!TGLResetPoll::wait(late,late.mask));
+    assert(late.statusReads==1 && late.delays==1);cleanup(late);
+    IO backwards;backwards.ticks=100;backwards.regress=true;backwards.ack=2;
+    assert(!TGLResetPoll::wait(backwards,backwards.mask));
+    assert(backwards.statusReads==1 && backwards.delays==1);cleanup(backwards);
     IO zero;assert(!TGLResetPoll::wait(zero,0));
     assert(!zero.statusReads && !zero.scratchReads && !zero.delays);
     assert(zero.writes.size()==1);cleanup(zero);

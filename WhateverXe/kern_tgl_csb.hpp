@@ -1,4 +1,4 @@
-// Tiger Lake host-scheduler CSB intake. Opt-in donor hooks use -tglcsb12.
+// Tiger Lake host-scheduler CSB intake. Qualified host path installs donor hooks.
 // Contract: Intel TGL PRM vol.8 / vol.2c and Linux v6.12 execlists CSB handling.
 #ifndef kern_tgl_csb_hpp
 #define kern_tgl_csb_hpp
@@ -225,8 +225,11 @@ template<class IO, class Consumer>
 Error drain(State &state, IO &io, Consumer &accept) {
 	if (state.error != Error::None)
 		return state.error;
+	// Reject corrupt software state before any device read or ForceWake.
+	if (state.head >= Capacity)
+		return state.error = Error::InvalidPointer;
 	const uint32_t tail = io.readTail();
-	if (tail >= Capacity || state.head >= Capacity)
+	if (tail >= Capacity)
 		return state.error = Error::InvalidPointer;
 	if (state.head == tail)
 		return Error::None;

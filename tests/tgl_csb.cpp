@@ -296,6 +296,8 @@ int main(int argc, char **argv) {
 	{
 		State state; IO io; fresh(state, io); Consumer accept {io}; state.head = 12;
 		assert(drain(state, io, accept) == Error::InvalidPointer && io.entryReads == 0);
+		assert(io.tailReads == 0 && io.mmioReads == 0 && io.writes == 0);
+		assert(drain(state, io, accept) == Error::InvalidPointer && io.tailReads == 0);
 	}
 	{
 		State state; IO io; Consumer accept {io};
