@@ -10,6 +10,11 @@ from xml.parsers.expat import ExpatError
 
 MAX_INPUT = 16 * 1024 * 1024
 U64_MAX = (1 << 64) - 1
+# TGLCSB::Error values; retained schema 1, codes appended in RC5–RC7.
+CSB_ERRORS = (
+    "none", "not-initialized", "invalid-pointer", "unavailable", "rejected",
+    "conflicting-sample", "reentrant-drain", "reset-during-drain",
+)
 # Exact observed driver keys only. Unknown fields and registry identity are omitted.
 FIELDS = {
     "Device Utilization %": "percent",
@@ -81,9 +86,10 @@ def decode_csb(raw):
         _, head, error, consumed, retries, fallback, resets, _, schema, ready = struct.unpack_from(
             "<10Q", raw, index * 80)
         # Unconstructed engines can report zero counters and reset head.
-        if schema != 1 or head >= 12 or error > 4 or ready not in (0, 1):
+        if schema != 1 or head >= 12 or error >= len(CSB_ERRORS) or ready not in (0, 1):
             return {"status": "unsupported-or-inconsistent-layout"}
         engines.append({"engine_index": index, "head": head, "error": error,
+                        "error_name": CSB_ERRORS[error],
                         "consumed": consumed, "retries": retries, "mmio_fallback": fallback,
                         "resets": resets, "hardware_ready": bool(ready)})
     return {"status": "observed-nonatomic", "engines": engines}
@@ -165,6 +171,7 @@ def analyze_scheduler(raw):
         stack.extend(children)
     return {"schema": 1, **found, "limitations": [
         "CSB and power data are not an atomic snapshot.",
+        "Engine indexes identify donor records, not independently verified hardware engine types.",
         "A requested frequency is not the measured frequency; zero is not proof of idle.",
         "NoCCS configuration readback is not proof of compute engine routing.",
         "RC6 residency requires a verified same-epoch interval; no percentage inferred.",
