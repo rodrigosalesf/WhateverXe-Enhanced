@@ -5287,8 +5287,10 @@ static bool adlnBeginClockGuard(Display13FBClockGuard &g) {
 		uint32_t read(uint32_t r) {reg=r;value=inner.read(r);if(reads<40)trace[reads++]=(uint64_t(r)<<32)|value;return value;}
 		void write(uint32_t r,uint32_t v) {inner.write(r,v);}
 	} io {{irq.base}};
-	auto failure=[&](uint32_t reason) {
-		uint64_t r[] {1,reason,io.reg,io.value,irq.handlers,irq.quiescing,irq.state.enabled,c.sequence,c.bridge.bootPath};
+	auto failure=[&io](uint32_t reason) {
+		const auto &power=display13FBPower;
+		const auto &interrupt=display13FBIRQ;
+		uint64_t r[] {1,reason,io.reg,io.value,interrupt.handlers,interrupt.quiescing,interrupt.state.enabled,power.sequence,power.bridge.bootPath};
 		auto root=IORegistryEntry::getRegistryRoot();
 		root->setProperty("N97FBClockGuardFailure",r,sizeof(r));
 		uint64_t trace[42] {1,io.reads};memcpy(trace+2,io.trace,sizeof(io.trace));
@@ -5834,8 +5836,9 @@ bool XE::wrapDisplay13AllocateResources(void *fb) {
 
 uint32_t XE::retireDisplay13Paths(void *raw) {
     auto fb=static_cast<IOService *>(raw);auto &c=display13FBPower;
-    const auto fail=[&]() {
-        if(c.lock){IOLockLock(c.lock);adlnFault(c.memoryFaulted,__LINE__);IOLockUnlock(c.lock);}
+    const auto fail=[]() {
+        auto &power=display13FBPower;
+        if(power.lock){IOLockLock(power.lock);adlnFault(power.memoryFaulted,__LINE__);IOLockUnlock(power.lock);}
         return kIOReturnNotReady;
     };
     if(!fb || fb->getMetaClass()->getClassSize()<0x4b90 ||
@@ -7354,10 +7357,11 @@ bool XE::selectBootMode(void *ctl,void *fb,void *path,void *params,const void *t
     const auto native=FunctionCast(wrapBootModeCompare,callbackXE->orgBootModeCompare);
     const auto original=[&] {
         if (native(ctl,fb,path,params,timing,scaler)) return true;
-        if (!c.lock) return false;
-        IOLockLock(c.lock);
+        auto &power=display13FBPower;
+        if (!power.lock) return false;
+        IOLockLock(power.lock);
         const bool ready=prepareDisplay13RGBMode(ctl,fb,path,static_cast<uint32_t *>(params),timing,true);
-        IOLockUnlock(c.lock);
+        IOLockUnlock(power.lock);
         return !ready;
     };
     if(!c.lock || !params || !timing)return original();
@@ -7802,22 +7806,23 @@ bool XE::display13LeasePower(void *power,uint32_t pg,bool acquire) {
 }
 bool XE::display13LeaseStop(void *controller,void *port) {
  auto &c=display13FBPower;if(!c.lock || controller!=c.controller)return false;
- const auto stopped=[&]() {
-  IOLockLock(c.lock);auto p=display13SSTPort(port);bool ok=false;
+ const auto stopped=[port]() {
+  auto &power=display13FBPower;
+  IOLockLock(power.lock);auto p=display13SSTPort(port);bool ok=false;
   if(p) {
    const auto ddi=Display13FBMemory::field<uint32_t>(p,0x120);Display13TC::Port phy;
    if(ddi<2) {
-    Display13FBPowerIO io{c.map};const auto mux=io.read(0x164280);
-    ok=mux!=UINT32_MAX && (mux&(1U<<(10+ddi))) && !c.bridge.nativeDDIRefs(ddi) && !c.mainLink[ddi].owner;
+    Display13FBPowerIO io{power.map};const auto mux=io.read(0x164280);
+    ok=mux!=UINT32_MAX && (mux&(1U<<(10+ddi))) && !power.bridge.nativeDDIRefs(ddi) && !power.mainLink[ddi].owner;
    } else if(Display13TC::Port::resolve(ddi,phy)) {
     Display13FBTCIO io{static_cast<OSObject *>(port),ddi-3};
     if(io.powerHeld()) {
      const auto pll=io.read(phy.pll);
-     ok=pll!=UINT32_MAX && !(pll&0xcc000000U) && !c.bridge.nativeDDIRefs(ddi) && !c.tcSignalReady[ddi-3];
+     ok=pll!=UINT32_MAX && !(pll&0xcc000000U) && !power.bridge.nativeDDIRefs(ddi) && !power.tcSignalReady[ddi-3];
     }
    }
   }
-  IOLockUnlock(c.lock);return ok;
+  IOLockUnlock(power.lock);return ok;
  };
  if(stopped())return true;
  // Native abort is void and can have left a retained clock. The TC teardown
@@ -8133,7 +8138,8 @@ uint32_t XE::wrapDisplay13TrainingPattern(void *path,uint32_t pattern) {
  // Never hold the nonrecursive power lock over donor training or AUX calls.
  // Both register stages revalidate the graph, logical leases and live power.
  const auto program=[&](bool before) {
-  IOLockLock(c.lock);bool ok=false;
+  auto &power=display13FBPower;
+  IOLockLock(power.lock);bool ok=false;
   auto p=display13SSTPort(Display13FBMemory::field<void *>(path,0x3648));
   auto fb=Display13FBMemory::field<IOService *>(path,0x32B0);
   auto binding=p ? adlnInspectPathBinding(fb,object,s->adlnPlatform,s->adlnOutputWiring,false) : TGLFBBinding::Readout{};
@@ -8141,9 +8147,9 @@ uint32_t XE::wrapDisplay13TrainingPattern(void *path,uint32_t pattern) {
      reservedPipe==Display13FBMemory::field<uint32_t>(path,0x3640)) {
    binding.status=TGLFBBinding::Status::Complete;binding.ddi=reservedDDI;binding.pipe=reservedPipe;
   }
-  Display13FBPowerIO io{c.map};
-  if(binding.status==TGLFBBinding::Status::Complete && c.bridge.outputHeld(io,binding.ddi,binding.pipe)) {
-   Display13FBSSTIO registers{c.map};
+  Display13FBPowerIO io{power.map};
+  if(binding.status==TGLFBBinding::Status::Complete && power.bridge.outputHeld(io,binding.ddi,binding.pipe)) {
+   Display13FBSSTIO registers{power.map};
    const auto read=[&](uint32_t r){return registers.read(r);};
    const auto write=[&](uint32_t r,uint32_t v){registers.write(r,v);};
    if(before) {
@@ -8160,7 +8166,7 @@ uint32_t XE::wrapDisplay13TrainingPattern(void *path,uint32_t pattern) {
     ok=r.ready && r.after!=UINT32_MAX && !(r.after&0x08000000U) && (!r.active || r.after==r.wanted);
    }
   }
-  IOLockUnlock(c.lock);return ok;
+  IOLockUnlock(power.lock);return ok;
  };
  if(!program(true))return kIOReturnNotReady;
  const auto result=FunctionCast(wrapDisplay13TrainingPattern,s->orgDisplay13TrainingPattern)(path,pattern);
@@ -18059,23 +18065,24 @@ template<class Operation> static uint32_t tglInvokeBootstrapAUX(bool ready,unsig
   __atomic_fetch_add(&stats.acquireErrors[kind],1,__ATOMIC_RELAXED);return kIOReturnNotReady;
  }
  auto result=state.cold.invokeAUX(io,owner,ddi,[&] {
-  __atomic_fetch_add(&stats.scoped[kind][ddi-3],1,__ATOMIC_RELAXED);
-  io.coldLock();const auto refs=state.cold.refs[ddi][static_cast<uint32_t>(TGLTCCold::Use::AUX)];io.coldUnlock();
-  auto peak=__atomic_load_n(&stats.peak[ddi-3],__ATOMIC_RELAXED);
-  while(refs>peak && !__atomic_compare_exchange_n(&stats.peak[ddi-3],&peak,refs,false,__ATOMIC_RELAXED,__ATOMIC_RELAXED)){}
+  auto &auxStats=tglBootstrapAUX;
+  __atomic_fetch_add(&auxStats.scoped[kind][ddi-3],1,__ATOMIC_RELAXED);
+  io.coldLock();const auto refs=tglTCBootstrap.cold.refs[ddi][static_cast<uint32_t>(TGLTCCold::Use::AUX)];io.coldUnlock();
+  auto peak=__atomic_load_n(&auxStats.peak[ddi-3],__ATOMIC_RELAXED);
+  while(refs>peak && !__atomic_compare_exchange_n(&auxStats.peak[ddi-3],&peak,refs,false,__ATOMIC_RELAXED,__ATOMIC_RELAXED)){}
   unsigned slot=32;
   if(kind==2){
    for(unsigned i=0;i<32;++i){uintptr_t empty=0;
-    if(__atomic_compare_exchange_n(&stats.i2cThreads[ddi-3][i],&empty,io.thread,false,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED)){slot=i;break;}
+    if(__atomic_compare_exchange_n(&auxStats.i2cThreads[ddi-3][i],&empty,io.thread,false,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED)){slot=i;break;}
    }
-   if(slot==32)__atomic_fetch_add(&stats.scopeOverflow,1,__ATOMIC_RELAXED);
+   if(slot==32)__atomic_fetch_add(&auxStats.scopeOverflow,1,__ATOMIC_RELAXED);
   }else if(kind==1){
-   for(auto &ownerThread:stats.i2cThreads[ddi-3])if(__atomic_load_n(&ownerThread,__ATOMIC_ACQUIRE)==io.thread){
-    __atomic_fetch_add(&stats.nestedWrites[ddi-3],1,__ATOMIC_RELAXED);break;
+   for(auto &ownerThread:auxStats.i2cThreads[ddi-3])if(__atomic_load_n(&ownerThread,__ATOMIC_ACQUIRE)==io.thread){
+    __atomic_fetch_add(&auxStats.nestedWrites[ddi-3],1,__ATOMIC_RELAXED);break;
    }
   }
   const auto native=operation();
-  if(slot<32)__atomic_store_n(&stats.i2cThreads[ddi-3][slot],0,__ATOMIC_RELEASE);
+  if(slot<32)__atomic_store_n(&auxStats.i2cThreads[ddi-3][slot],0,__ATOMIC_RELEASE);
   return native;
  });
  if(!result.executed){__atomic_fetch_add(&stats.acquireErrors[kind],1,__ATOMIC_RELAXED);return kIOReturnNotReady;}
@@ -20084,7 +20091,8 @@ uint32_t XE::wrapTGLDisableDisplay(void *controller, void *fb, void *path, uint8
 	auto port = path ? *reinterpret_cast<void **>(static_cast<uint8_t *>(path) + 0x3648) : nullptr;
 	auto &tx = tglClockOffTransaction;
 	const auto thread = reinterpret_cast<uintptr_t>(current_thread());
-	const bool owned = s->tglClockOffCaller && tglClockOrderTarget(controller, port, path, fb) &&
+	const bool owned = s->tglClockOffCaller && controller && port && path && fb &&
+		tglClockOrderTarget(controller, port, path, fb) &&
 		__sync_bool_compare_and_swap(&tx.thread, 0, thread);
 	if (owned) {
 		tx.controller = controller; tx.port = port; tx.path = path;
@@ -20132,7 +20140,7 @@ void XE::wrapTGLDisableClocks(void *controller, void *port, void *otherPort) {
 		auto path = owned ? tx.path : FunctionCast(wrapTGLPathLookup, s->orgTGLPathLookup)(port);
 		auto fb = path ? *reinterpret_cast<void **>(static_cast<uint8_t *>(path) + 0x32B0) : nullptr;
 		auto base = tglClockOrderTarget(controller, port, path, fb);
-		if (base) {
+		if (base && path) {
 			const auto ddi = (*reinterpret_cast<uint32_t **>(static_cast<uint8_t *>(port) + 0x548))[0];
 			const auto pipeIndex = *reinterpret_cast<uint32_t *>(static_cast<uint8_t *>(path) + 0x3640);
 			const uint32_t clockReg = 0x46140 + 4 * pipeIndex;

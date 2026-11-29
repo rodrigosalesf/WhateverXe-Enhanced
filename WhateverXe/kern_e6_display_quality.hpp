@@ -44,9 +44,14 @@ inline bool spatialPlan(bool enabled,bool internal,unsigned advertisedBpc,
     plan=(plan&~mask)|(Spatial6&mask);
     return true;
 }
+// Validate both sides of the retained native mode contract. Invalid plans
+// must not authorize retaining a mode even when live spatial bits match.
+inline bool validSpatialRGB(uint32_t value) {
+    return value!=UINT32_MAX && !(value&0x08000800U) &&
+        (value&DitherMask)==Spatial6;
+}
 inline bool display13Matches(uint32_t live,uint32_t plan,bool truncation=false) {
-    return live!=UINT32_MAX && !(live&0x08000800U) &&
-        (live&DitherMask)==Spatial6 && (plan&DitherMask)==Spatial6 &&
+    return validSpatialRGB(live) && validSpatialRGB(plan) &&
         (!truncation || ((live&plan&PixelTruncate)!=0));
 }
 }

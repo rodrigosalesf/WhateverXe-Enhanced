@@ -33,6 +33,15 @@ int main() {
     }
     assert(!display13Matches(UINT32_MAX,0x50));
     assert(!display13Matches(0x50,0x40));
+    // Both plan and readback must be SDR RGB spatial-6. Preserve unrelated
+    // flags; invalid words or YUV on either side may not retain the mode.
+    for (uint32_t invalid : {UINT32_MAX,0x08000050U,0x850U,0x54U,0x40U}) {
+        assert(!display13Matches(0x01800150U,invalid));
+        assert(!display13Matches(invalid,0x01800150U));
+        assert(!display13Matches(0x01800150U,invalid,true));
+    }
+    assert(display13Matches(0x01800150U,0x01800150U,true));
+    assert(!display13Matches(0x01800050U,0x01800150U,true));
     // Owner's actual EDID, no serial. Model and checksum must both match.
     uint8_t edid[128]={0x00,0xff,0xff,0xff,0xff,0xff,0xff,0x00,0x0d,0xae,0xf5,0x15};
     edid[18]=1;edid[19]=4;edid[20]=0x95;edid[75]=0xfe;

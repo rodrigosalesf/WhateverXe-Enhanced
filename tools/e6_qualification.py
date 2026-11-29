@@ -2,6 +2,7 @@
 """Consolidated, read-only physical E6 collection and matched-arm comparison."""
 import argparse
 import json
+import math
 from pathlib import Path
 import re
 import subprocess
@@ -165,19 +166,35 @@ def compare(before, after):
     # brightness, angle and donor payload are independent manual controls.
     if not same or before.get("errors") or after.get("errors"):
         return {"status": "incomparable", "reason": "missing evidence or OS/profile/mode mismatch"}
+    if (FLAGS[2] in before.get("flags", [])) != (FLAGS[2] in after.get("flags", [])):
+        return {"status": "incomparable", "reason": "trace configuration mismatch"}
+    expected = {(f, p) for f in ("rgba8Unorm", "rgb10a2Unorm", "rgba16Float")
+                for p in ("gray", "dark-gray", "mixed-rgb", "alpha-blend")}
+
     def metrics(report):
         benchmark = report.get("benchmark", {})
         if benchmark.get("exit_code") != 0:
             return {}
-        return {(item["format"], row["pattern"]): row
-                for item in benchmark["report"]["results"] if item["status"] == "measured-offscreen"
-                for row in item["rows"]}
+        rows = {}
+        for item in benchmark.get("report", {}).get("results", []):
+            if item.get("status") != "measured-offscreen":
+                return {}
+            for row in item.get("rows", []):
+                key = (item.get("format"), row.get("pattern"))
+                rmse, codes = row.get("rmse"), row.get("distinct_red")
+                if (key not in expected or key in rows or
+                        type(rmse) not in (float, int) or not math.isfinite(rmse) or
+                        not 0 <= rmse <= 1 or type(codes) is not int or
+                        not 1 <= codes <= 4096):
+                    return {}
+                rows[key] = row
+        return rows
     gpu_a = before.get("benchmark", {}).get("report", {}).get("device")
     gpu_b = after.get("benchmark", {}).get("report", {}).get("device")
     if not gpu_a or gpu_a != gpu_b:
         return {"status": "incomparable", "reason": "different or missing GPU identity"}
     old, new = metrics(before), metrics(after)
-    if set(old) != set(new) or len(old) != 12:
+    if set(old) != expected or set(new) != expected:
         return {"status": "incomparable", "reason": "missing benchmark rows"}
     return {"status": "matched-offscreen-comparison", "before_uuid": before["uuid"],
             "after_uuid": after["uuid"], "visual_status": "manual-comparison-pending",

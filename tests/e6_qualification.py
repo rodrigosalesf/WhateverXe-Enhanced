@@ -77,6 +77,23 @@ class Qualification(unittest.TestCase):
         b["errors"] = [{"stage":"display"}]
         self.assertEqual(q.compare(a,b)["status"], "incomparable")
 
+    def test_compare_rejects_invalid_metrics(self):
+        a = fixture()
+        for value in (float("nan"), float("inf"), -0.1, True):
+            b = copy.deepcopy(a)
+            b["benchmark"]["report"]["results"][0]["rows"][0]["rmse"] = value
+            self.assertEqual(q.compare(a,b)["status"], "incomparable")
+        b = copy.deepcopy(a)
+        b["benchmark"]["report"]["results"][0]["rows"].append(
+            copy.deepcopy(b["benchmark"]["report"]["results"][0]["rows"][0]))
+        self.assertEqual(q.compare(a,b)["status"], "incomparable")
+        b = copy.deepcopy(a)
+        b["benchmark"]["report"]["results"][0]["rows"][0]["pattern"] = "unknown"
+        self.assertEqual(q.compare(a,b)["status"], "incomparable")
+        b = copy.deepcopy(a)
+        b["flags"] = ["-wex-display13-trace"]
+        self.assertEqual(q.compare(a,b)["status"], "incomparable")
+
 
 if __name__ == "__main__":
     unittest.main()
