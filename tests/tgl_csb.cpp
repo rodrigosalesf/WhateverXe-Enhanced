@@ -15,7 +15,7 @@ struct IO {
 	uint32_t tail {ResetIndex}, tailReads {}, entryReads {}, mmioReads {}, writes {}, delays {};
 	uint64_t clock {}, publishAt {UINT64_MAX}, publishValue {0x123456789abcdef0ULL};
 	uint32_t publishIndex {};
-	bool fenced {}, advanceClock {true};
+	bool fenced {}, advanceClock {true}, publishOnMMIO {};
 	std::vector<unsigned> resetOrder;
 	void resetPointers(uint32_t n) { assert(n == 11); resetOrder.push_back(1); }
 	void writeTail(uint32_t n) { tail = n; resetOrder.push_back(2); }
@@ -32,6 +32,7 @@ struct IO {
 	void writeEntry(uint32_t i, uint64_t n) { slots.at(i) = n; ++writes; }
 	uint64_t readMMIO64(uint32_t offset) {
 		assert(fenced && offset % 8 == 0); ++mmioReads;
+		if (publishOnMMIO) slots.at(publishIndex) = publishValue;
 		return mmio.at(offset / 8);
 	}
 };
@@ -312,6 +313,42 @@ int main(int argc, char **argv) {
 		assert(drain(state, io, accept) == Error::None);
 		assert(accept.samples[0].raw == 0x200000000ULL + index);
 		assert(accept.samples[0].source == Source::MMIO && io.delays == 10);
+	}
+	// Indexed MMIO can race a late HWSP publication. Conflicting values
+	// must leave the actual HWSP slot, software head and later work intact.
+	for (unsigned index = 0; index < Capacity; ++index) {
+		for (bool agrees : {false, true}) {
+			State state; IO io; fresh(state, io);
+			const auto head = (index + Capacity - 1) % Capacity;
+			state.head = head; io.tail = index;
+			io.mmio.fill(Sentinel);
+			const uint64_t raw = 0x03FF800000008001ULL;
+			io.mmio[mmioOffset(index)/8] = raw;
+			io.publishOnMMIO = true; io.publishIndex = index;
+			io.publishValue = agrees ? raw : 0x0003000000030000ULL;
+			unsigned admissions = 0, dispatches = 0;
+			auto admit = [&](const Sample &sample) {
+				++admissions; assert(sample.raw == raw && sample.source == Source::MMIO);
+				return true;
+			};
+			auto accept = [&](const Sample &sample) {
+				++dispatches; assert(sample.index == index && state.head == index);
+				assert(io.slots[index] == Sentinel); return true;
+			};
+			const auto expected = agrees ? Error::None : Error::ConflictingSample;
+			assert(drain(state, io, admit, accept) == expected);
+			assert(io.mmioReads == 1 && io.delays == 10 && io.entryReads == 12);
+			if (agrees) {
+				assert(admissions == 1 && dispatches == 1 && io.writes == 1);
+			} else {
+				assert(admissions == 0 && dispatches == 0 && io.writes == 0);
+				assert(state.head == head && io.slots[index] == io.publishValue);
+				io.tail = (index + 1) % Capacity;
+				io.slots[io.tail] = 42;
+				assert(drain(state, io, admit, accept) == expected);
+				assert(io.tailReads == 1 && io.slots[io.tail] == 42);
+			}
+		}
 	}
 	// Unavailable data is terminal until reset; no handler or repeated dispatch.
 	{
