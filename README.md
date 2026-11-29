@@ -1,17 +1,21 @@
 # WhateverXe Enhanced
 
-[![Enhanced E4](https://img.shields.io/badge/Enhanced-E4-blue)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4)
+[![Enhanced E5](https://img.shields.io/badge/Enhanced-E5-blue)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5)
 [![Metal workloads](https://img.shields.io/badge/Metal-40%2C000%20verified%20operations-brightgreen)](#real-hardware-validation)
 [![Tested OS](https://img.shields.io/badge/Tested%20OS-Sequoia%2015.8.3-lightgrey)](#real-hardware-validation)
 [![Status](https://img.shields.io/badge/status-experimental-orange)](#known-limits-and-next-steps)
 
 An experimental extension of [b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe), a Lilu plugin derived from WhateverGreen for selected Intel Xe-LP integrated GPUs. Enhanced focuses on defensive kernel code, framebuffer reliability, hardware diagnostics and reproducible graphics validation while retaining upstream architecture and credits.
 
-**Current published milestone: E4**, based on WhateverXe 0.8.5. **Development: E5** (experimental, not yet released).
+**Current published milestone: E5**, based on WhateverXe 0.8.6 (experimental prerelease). **Next development milestone: E6 — Metal 3.** E5 hardware qualification remains pending.
 
-[Download Enhanced E4](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4) · [E4 source](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.5-enhanced-e4) · [Installation guide (PT-BR)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/publish-e4/INSTALL-E4-PT-BR.md) · [Report your hardware results](https://github.com/rodrigosalesf/WhateverXe-Enhanced/issues/new)
+[Download Enhanced E5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5) · [E5 source](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.6-enhanced-e5) · [E5 validation and limits](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/E5-FINALIZATION.md) · [E4 rollback release](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4) · [E4 source](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.5-enhanced-e4) · [E4 installation guide (PT-BR)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/publish-e4/INSTALL-E4-PT-BR.md) · [Report your hardware results](https://github.com/rodrigosalesf/WhateverXe-Enhanced/issues/new)
 
-> **Important:** The homepage is on the `main` branch; Enhanced E4 source and binaries are maintained under their own branch/tag and Releases. Use the E4 release or pinned source rather than building `main` to obtain these enhancements. This is an experimental fork, not an official upstream release.
+> **Important:** The homepage is on the `main` branch; Enhanced E5 source and binaries are maintained under their own branch/tag and Releases. Use the E5 prerelease or pinned source rather than building `main` to obtain these enhancements. The previous E4 release remains available for rollback. This is an experimental fork, not an official upstream release.
+
+## E5 experimental prerelease
+
+Published November 28, 2026 at commit `c59720b8da72503bae3a71809870cc68e8f78c37`. [CI #143](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46204254623) validated the integrated source; [CI #145](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46205077541) rebuilt the tagged source, ran CPU and host-only checks, and verified the published DEBUG/RELEASE ZIPs and checksums. E5 retains the graphics baseline, upstream 0.8.6 fixes, scoped display restoration safeguards and expanded diagnostics for Metal workloads, telemetry, power, frame pacing, memory and safe installation. These results are not new physical GPU qualification. HDMI audio and external-display wake recovery are deferred to E7. E4 hardware observations below remain historical and do not establish E5 hardware results.
 
 ## Implemented improvements — E1 to E4
 
@@ -102,7 +106,7 @@ Select the target GPU with `--registry-id` when multiple devices are present. A 
 | E2 | Hardware intelligence | Implemented |
 | E3 | Display and diagnostics | Implemented |
 | E4 | Graphics stability and Metal validation | Published; initial hardware validation |
-| E5 | Graphics stability, power and diagnostics | Engineering integrated; experimental release pending |
+| E5 | Graphics stability, power and diagnostics | Published experimental prerelease; hardware qualification pending |
 | E6 | **Metal 3 & Advanced Graphics** | Planned; revised 10-module sequence |
 | E7 | HDMI audio and recovery; multimedia and hardware video acceleration | Planned |
 | E8 | Advanced macOS Graphics Integration | Planned |
@@ -137,7 +141,7 @@ Acceptance criteria on the affected hardware: an HDMI audio output is detected a
 
 ### E5 qualification scope: diagnostics, performance and safe deployment
 
-The E5 graphics engineering deliverables are integrated in `enhanced-e5`; hardware qualification and the experimental release remain separate gates. HDMI audio and external display recovery are deferred to E7. The following criteria describe remaining validation and do not imply hardware qualification.
+The E5 graphics engineering deliverables are integrated in `enhanced-e5` and published as an experimental prerelease; hardware qualification remains a separate gate. HDMI audio and external display recovery are deferred to E7. The following criteria describe remaining validation and do not imply hardware qualification.
 
 | Workstream | Planned scope | Acceptance criteria |
 | --- | --- | --- |
