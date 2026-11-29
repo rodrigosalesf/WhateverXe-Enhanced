@@ -1,7 +1,7 @@
 # Enhanced status — 2026-11-29
 Single Enhanced evidence index (upstream compatibility tables describe upstream, not this fork).
 Published experimental [E5 0.8.6](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5), rollback [E4 0.8.5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4).
-RC2 source 9767ce5fea6e6e9b74a388d8c57a8f892e7b83d5: [CI #155](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46226059916) passed CPU/build/static analysis/package. RC3 work is in [draft PR #31](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/31); latest CI must be checked separately. No RC3 hardware result.
+RC2 source 9767ce5fea6e6e9b74a388d8c57a8f892e7b83d5: [CI #155](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46226059916) passed CPU/build/static analysis/package. RC6 source 4c3f13d357f44e5931db9163ac3dc87f54d418df: [CI #170](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46232952980) passed. Consolidated RC7–RC9 work is in [draft PR #31](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/31); check CI on the exact current head separately. No RC2–RC9 physical qualification result.
 
 ## Scope
 Acer Aspire A515-57, Core i5-12450H, physical PCI 8086:46a3 (48 EU Alder Lake-H); Tahoe 26.7.3 (25G342). Sequoia 15.8.3 observations are historical, not controlled comparisons. Record Graphics payload version, DVMT and memory channel configuration per run; missing values remain unknown.
@@ -15,7 +15,10 @@ Acer Aspire A515-57, Core i5-12450H, physical PCI 8086:46a3 (48 EU Alder Lake-H)
 | Frequency/RC6/ForceWake telemetry | Partial | Host checks | Q5 functional pass, counters incomplete; no power-saving claim |
 | Prolonged mixed workload | In progress | CI cannot test GPU | Q6 failed; three CSB12 panics across E5 and prior E5.1 |
 | RC2 pre-admission | Yes | #155 passed | Not yet physically qualified |
-| RC3 recent CSB recorder | Opt-in code in this branch | New CI required | Not yet tested |
+| RC3 recent CSB recorder | Opt-in kernel code | #161 passed | Not yet tested |
+| RC4–RC6 recovery deadline and intake guards | Yes | #170 passed | Not yet tested |
+| RC7–RC9 grouped reset/admission guards and telemetry | Code and regression tests | New CI required | Not yet tested |
+| Deferred recovery and native cross-CPU ownership | Not qualified or enabled | Host checks cannot prove ownership | Pending |
 | Same-identity CSB recovery | No verified solution | Regression rejects unexplained events | Failed; root cause unknown |
 | HDMI audio and sleep/wake | E7 deferred | Offline preparation only | Not qualified; HDMI picture does not imply audio/wake |
 | Metal 3 | E6 research | Not enabled | Not proven |
