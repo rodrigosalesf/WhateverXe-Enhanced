@@ -14,5 +14,17 @@ int main() {
    assert(!nested && !irq);
   });
   assert(saved==prior && irq==prior && calls==2 && sets==4);
+  // Model an IRQ arriving during a counted operation. Deferred work must
+  // observe the native lock released, and prior-disabled callers stay masked.
+  bool held=false,pending=false;unsigned dispatched=0;
+  auto dispatch=[&]{assert(!held);++dispatched;pending=false;};
+  auto setDeferred=[&](bool value){bool old=irq;irq=value;
+   if(value && pending)dispatch();
+   return old;};
+  XELPForceWakeIRQ::protect(setDeferred,[&]{
+   assert(!irq);held=true;pending=true;assert(!dispatched);held=false;
+  });
+  assert(irq==prior && dispatched==unsigned(prior) && pending==!prior);
+  if(!prior){setDeferred(true);assert(dispatched==1 && !pending);}
  }
 }

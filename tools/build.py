@@ -12,6 +12,7 @@ def main():
  p.add_argument('--lilu',type=Path,default=ROOT/'Lilu.kext')
  p.add_argument('--output',type=Path,default=ROOT/'build')
  p.add_argument('--release',action='store_true')
+ p.add_argument('--analyze-only',action='store_true',help='Clang analyzer on scheduler and lifecycle translation units; no kext link')
  a=p.parse_args();out=a.output.resolve();out.mkdir(parents=True,exist_ok=True)
  sdk=a.sdk.resolve();lilu=a.lilu.resolve()/'Contents/Resources'
  base=['xcrun','clang++','-arch','x86_64','-std=c++17',('-O2' if a.release else '-O0'),'-g','-mkernel','-fapple-kext','-fno-exceptions','-fno-rtti','-fno-stack-protector','-fno-builtin','-fno-asynchronous-unwind-tables','-mno-red-zone','-fstack-usage','-nostdinc','-DKERNEL','-DKERNEL_PRIVATE','-D__APPLE__','-D__MACH__','-I'+str(sdk/'Headers'),'-I'+str(lilu),'-I'+str(ROOT/'WhateverXe'),'-mmacosx-version-min=10.15','-Wall','-Wextra','-Wno-unused-parameter','-Wno-deprecated-declarations','-Wno-vla','-Wno-ossharedptr-misuse']
@@ -19,6 +20,7 @@ def main():
  base+=['-fdebug-compilation-dir=.', '-ffile-prefix-map='+str(ROOT)+'=/WhateverXe',
         '-ffile-prefix-map='+str(sdk)+'=/MacKernelSDK', '-ffile-prefix-map='+str(lilu)+'=/Lilu']
  manifest={}
+ analysis={}
  for name,version,sources in [('WhateverXe','0.8.6',sorted((ROOT/'WhateverXe').glob('*.cpp'))+[lilu/'Library/plugin_start.cpp']),('AppleIntelTGLCompat','0.8.1',[ROOT/'AppleIntelTGLCompat/AppleIntelTGLCompat.cpp'])]:
   bundle=out/(name+'.kext')/'Contents';(bundle/'MacOS').mkdir(parents=True,exist_ok=True);objdir=out/name;objdir.mkdir(exist_ok=True)
   objects=[]
@@ -30,8 +32,19 @@ def main():
     cmd=[x for x in cmd if x not in ['-mkernel','-mmacosx-version-min=10.15']]
     cmd+=['-mmacosx-version-min=10.6','-DAPPLE_KEXT_ASSERTIONS=1','-DDRIVER_PRIVATE','-DAPPLE','-DNeXT','-fno-common','-fasm-blocks','-mmmx','-msse','-msse2','-msse3','-mssse3','-mfpmath=sse','-ftree-vectorize','-fno-non-call-exceptions']
    if not a.release:cmd+=['-DDEBUG=1']
+   if a.analyze_only:
+    if name=='WhateverXe' and source.name in {'kern_xe.cpp','kern_host.cpp','kern_start.cpp'}:
+     report=out/(source.stem+'.plist')
+     report.unlink(missing_ok=True)
+     analyzer=[x for x in cmd if x!='-fstack-usage']
+     run(analyzer+['--analyze','-Xanalyzer','-analyzer-output=plist','-o',report,source])
+     diagnostics=plistlib.loads(report.read_bytes()).get('diagnostics')
+     if not isinstance(diagnostics,list):raise ValueError('invalid Clang analyzer report')
+     analysis[source.name]=len(diagnostics)
+    continue
    obj.with_suffix('.su').unlink(missing_ok=True)
    run(cmd+['-c',source,'-o',obj]);objects.append(obj)
+  if a.analyze_only:continue
   if name=='WhateverXe':
    (out/'boot-stack.json').write_text(json.dumps(check_boot_stack(objects),indent=2)+'\n')
   exe=bundle/'MacOS'/name
@@ -65,6 +78,10 @@ def main():
    assert not any(x in unresolved for x in ['__ZN2XE','__ZN6XeHost','__ZN11DVMTCalcFix']), 'unresolved local implementation'
   manifest[name]={'identifier':ident,'version':version,'configuration':'RELEASE' if a.release else 'DEBUG','sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'source_sha256':{str(s.relative_to(ROOT)) if s.is_relative_to(ROOT) else 'Lilu/'+str(s.relative_to(lilu)):hashlib.sha256(s.read_bytes()).hexdigest() for s in sources}}
   if name=='AppleIntelTGLCompat':manifest[name]['personality_sha256']=hashlib.sha256((ROOT/'AppleIntelTGLCompat/GraphicsPolicy.plist').read_bytes()).hexdigest()
+ if a.analyze_only:
+  if set(analysis)!={'kern_xe.cpp','kern_host.cpp','kern_start.cpp'}:raise ValueError('incomplete analyzer coverage')
+  (out/'analysis-summary.json').write_text(json.dumps(analysis,indent=2)+'\n')
+  print(json.dumps(analysis,indent=2));return
  manifest['headers']={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for d in ['WhateverXe','AppleIntelTGLCompat'] for p in sorted((ROOT/d).iterdir()) if p.suffix in {'.hpp','.inc'}}
  (out/'build-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
  print(json.dumps({n:v['sha256'] for n,v in manifest.items() if n!='headers'},indent=2))

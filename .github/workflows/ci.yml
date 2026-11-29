@@ -148,6 +148,7 @@ jobs:
           --require xelp_flight_recorder
           --require xelp_flight_recorder_mutants
           --require install_preflight
+          --require wex_patch_preflight
       - name: Compile Metal diagnostics (no GPU execution on CI)
         run: |
           mkdir -p build/diagnostics
@@ -178,6 +179,16 @@ jobs:
         run: python3 tools/build.py --output build/DEBUG
       - name: Build RELEASE
         run: python3 tools/build.py --release --output build/RELEASE
+      - name: Clang analyzer - scheduler and lifecycle baseline
+        timeout-minutes: 10
+        run: python3 tools/build.py --analyze-only --output build/clang-analysis
+      - name: Upload Clang analyzer baseline
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Clang-analysis
+          path: build/clang-analysis/*.plist
+          if-no-files-found: warn
       - name: Package
         shell: bash
         env:

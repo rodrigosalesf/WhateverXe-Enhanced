@@ -26,6 +26,7 @@
 #include "kern_xelp_device.hpp"
 #include "kern_xelp_memory_layout.hpp"
 #include "kern_xelp_forcewake_irq.hpp"
+#include "kern_wex_patch_preflight.hpp"
 #include "kern_display13_boot.hpp"
 #include "kern_display13_dsi_trial.hpp"
 #include "kern_dsi_readout.hpp"
@@ -16167,9 +16168,20 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
   {"__ZN26IGHardwareCommandStreamer526processContextStatusBufferEj",wrapTGLCSBProcess,orgTGLCSBProcess}
  };
  const uint32_t offsets[] {0x39A78,0x3A292,0x3A396,0x3B1C2};
- bool ok=size>0x3CC84;
+ const WEXPatchPreflight::Image image {address,size};
+ // Validate the complete known range and both exact lookup windows before
+ // computing donor addresses or resolving symbols. No new offsets.
+ bool ok=image.contains(0x3CC84,1) && image.lookupWindow(0x28E45,7) &&
+  image.lookupWindow(0x3A3A4,11);
+ if (!ok) {
+  auto root=IORegistryEntry::getRegistryRoot();
+  root->setProperty("WEXEnhancedCSB12Preflight",false);
+  root->setProperty("TGLCSB12ModePatched",false);
+  root->setProperty("TGLCSB12Routed",false);
+  tglCSB12Enabled=false;patcher.clearError();return false;
+ }
  for (unsigned i=0;i<arrsize(routes);++i)
-  ok=ok && patcher.solveSymbol<mach_vm_address_t>(index,routes[i].symbol,address,size)==address+offsets[i];
+  ok=ok && image.symbol(patcher.solveSymbol<mach_vm_address_t>(index,routes[i].symbol,address,size),offsets[i]);
  const char *methods[] {
   "__ZN26IGHardwareCommandStreamer522csbProcessIdleToActiveEPK28SGfxContextStatusBufferEntry",
   "__ZN26IGHardwareCommandStreamer519csbProcessPreemptedEPK28SGfxContextStatusBufferEntry",
@@ -16179,13 +16191,13 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
  const uint32_t methodOffsets[] {0x3C03C,0x3C1CC,0x3C5D8,0x3C854};
  for (unsigned i=0;i<4;++i) {
   auto p=patcher.solveSymbol<mach_vm_address_t>(index,methods[i],address,size);
-  ok=ok && p==address+methodOffsets[i];tglCSBMethods[i]=reinterpret_cast<TGLCSBMethod>(p);
+  ok=ok && image.symbol(p,methodOffsets[i]);tglCSBMethods[i]=reinterpret_cast<TGLCSBMethod>(p);
  }
  const char *wake[] {"__ZN16IntelAccelerator13SafeForceWakeEbj","__ZN16IntelAccelerator22SafeForceWakeInterruptEbj"};
  const uint32_t wakeOffsets[] {0x28C2A,0x2DA26};
  for (unsigned i=0;i<2;++i) {
   auto p=patcher.solveSymbol<mach_vm_address_t>(index,wake[i],address,size);
-  ok=ok && p==address+wakeOffsets[i];tglCSBForceWake[i]=reinterpret_cast<TGLCSBForceWake>(p);
+  ok=ok && image.symbol(p,wakeOffsets[i]);tglCSBForceWake[i]=reinterpret_cast<TGLCSBForceWake>(p);
  }
  // r107: the 12-entry consumer requires the matching hardware capacity.
  // PRM vol2c printed1037 / Linux enable_execlists: GFX_MODE bit3=1.
