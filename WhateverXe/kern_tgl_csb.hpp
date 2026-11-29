@@ -225,8 +225,16 @@ Sample read(uint32_t index, IO &io) {
 		// values, neither is qualified for dispatch. Do not overwrite it.
 		io.readFence();
 		const auto late = io.readEntry(index);
-		if (sample.raw != Sentinel && late != Sentinel && late != sample.raw)
-			sample.source = Source::Conflicting;
+		if (late != Sentinel) {
+			if (sample.raw == Sentinel) {
+				// The indexed register was not yet available, but DMA has
+				// published a fresh slot after the sentinel poll. Prefer it.
+				sample.raw = late;
+				sample.source = Source::RetriedHWSP;
+			} else if (late != sample.raw) {
+				sample.source = Source::Conflicting;
+			}
+		}
 	}
 	return sample;
 }

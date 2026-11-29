@@ -60,11 +60,26 @@ def snapshot():
     keys += tuple(f"N97FB{kind}Pipe{pipe}{suffix}" for pipe in range(3)
                   for kind, suffix in (("PreGamma", "UploadLast"),
                                        ("GammaUpload", "DataLast")))
-    pieces = []
+    return snapshot_keys(keys)
+
+
+def snapshot_keys(keys):
+    pieces, missing, errors = [], [], []
     for key in keys:
-        raw = successful(["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-k", key])
-        pieces.append(probe.analyze(raw))
-    return merge_snapshots(pieces)
+        try:
+            raw = successful(["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-k", key])
+            if not raw.strip():
+                missing.append(key)
+                continue
+            pieces.append(probe.analyze(raw))
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            errors.append({"key": key, "kind": type(exc).__name__})
+    # Preserve usable evidence, but never treat a malformed response as a
+    # valid empty registry. Required policy receipts are still mandatory.
+    display = merge_snapshots(pieces) if pieces else probe.analyze(b'<?xml version="1.0"?><plist version="1.0"><array/></plist>')
+    display["empty_queries"] = missing
+    display["query_errors"] = errors
+    return display
 
 
 def policy_status(display, arm):
@@ -128,6 +143,8 @@ def collect(expected, arm, output):
             report[key] = action()
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             report["errors"].append({"stage": key, "kind": type(exc).__name__})
+    for error in report.get("display", {}).get("query_errors", []):
+        report["errors"].append({"stage": "display-query", **error})
     report["hardware_policy_status"] = policy_status(report.get("display", {}), arm)
     if report["hardware_policy_status"] not in ("not-requested", "conditional-match"):
         report["errors"].append({"stage": "hardware-policy",

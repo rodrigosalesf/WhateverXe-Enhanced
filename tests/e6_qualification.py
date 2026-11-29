@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Host qualification guard and matched-arm tests."""
 import copy
+import plistlib
+from unittest.mock import patch
 from pathlib import Path
 import sys
 import unittest
@@ -60,6 +62,17 @@ class Qualification(unittest.TestCase):
         merged = q.merge_snapshots([base, second, third])
         self.assertEqual(merged["observations"]["WEXE6Display13Observed"], [row])
         self.assertEqual(len(merged["gamma_receipts"]), 1)
+
+    def test_snapshot_preserves_good_queries(self):
+        raw = plistlib.dumps([{"WEXE6Display13Observed": bytes.fromhex(
+            "010000000000000000000000500180015001800101000000")}])
+        with patch.object(q, "successful", side_effect=[b"", b"not a plist", raw]):
+            display = q.snapshot_keys(["absent", "malformed", "observed"])
+        self.assertEqual(display["empty_queries"], ["absent"])
+        self.assertEqual(display["query_errors"][0]["key"], "malformed")
+        self.assertTrue(display["observations"]["WEXE6Display13Observed"])
+        self.assertEqual(q.policy_status(display, "e6-spatial"), "conditional-match")
+        self.assertEqual(q.policy_status(display, "e6-trunc"), "missing")
 
     def test_compare(self):
         a = fixture()

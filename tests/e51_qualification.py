@@ -19,6 +19,13 @@ def sample():
 
 
 class QualificationTests(unittest.TestCase):
+    def test_duration_bounds(self):
+        for value in ("180", "1800", "3600"):
+            self.assertEqual(probe.duration_seconds(value), int(value))
+        for value in ("179", "3601"):
+            with self.assertRaises(probe.argparse.ArgumentTypeError):
+                probe.duration_seconds(value)
+
     def test_uuid(self):
         value = "4AE64DEA-7599-38C6-BEDC-A497C6036275"
         row = "60 org.b00t0x.WhateverXe (0.8.6) " + value.lower()

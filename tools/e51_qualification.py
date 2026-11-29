@@ -13,6 +13,14 @@ import q6_checkpoint as checkpoint
 
 ROOT = Path(__file__).resolve().parents[1]
 DURATION = 180
+MAX_DURATION = 3600
+
+
+def duration_seconds(value):
+    seconds = int(value)
+    if not DURATION <= seconds <= MAX_DURATION:
+        raise argparse.ArgumentTypeError("duration must be 180 to 3600 seconds")
+    return seconds
 ITERATIONS = 1000
 UUID_RE = re.compile(r"\b[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\b")
 
@@ -81,11 +89,11 @@ def verified(text, registry):
                for name in ("compute-output-verified", "render-pixels-verified"))
 
 
-def worker(probe, registry):
+def worker(probe, registry, duration=DURATION):
     start = time.monotonic()
     cycles = 0
-    while time.monotonic() - start < DURATION:
-        print(f"Stress GPU: {int(time.monotonic() - start)} / {DURATION}", flush=True)
+    while time.monotonic() - start < duration:
+        print(f"Stress GPU: {int(time.monotonic() - start)} / {duration}", flush=True)
         output = command(str(probe), "--registry-id", registry, "--iterations",
                          str(ITERATIONS), timeout=90)
         print(output, end="", flush=True)
@@ -121,10 +129,11 @@ def run(args):
     meta = {"commit": command("git", "-C", str(ROOT), "rev-parse", "HEAD").strip(),
             "loaded_uuid": before_uuid,
             "macos_build": command("/usr/bin/sw_vers", "-buildVersion").strip(),
-            "registry_id": args.registry_id}
-    rc = checkpoint.execute(output / "stress", "E5.1-short", meta,
+            "registry_id": args.registry_id, "requested_seconds": args.duration}
+    rc = checkpoint.execute(output / "stress", "E5.1-bounded", meta,
                             [sys.executable, str(Path(__file__).resolve()), "worker",
-                             "--probe", str(probe), "--registry-id", args.registry_id], 2)
+                             "--probe", str(probe), "--registry-id", args.registry_id,
+                             "--duration", str(args.duration)], 2)
     if rc:
         checkpoint.checkpoint(output / "summary.json", {"status": "workload-failed",
                               "metadata": meta, "long_duration_verified": False})
@@ -136,7 +145,8 @@ def run(args):
         findings.append("boot-session-changed")
     if loaded_uuid(command("/usr/bin/kmutil", "showloaded")) != before_uuid:
         findings.append("loaded-uuid-changed")
-    record = {"status": "review-required" if findings else "short-workload-pass",
+    record = {"status": "review-required" if findings else (
+                  "short-workload-pass" if args.duration == DURATION else "extended-workload-pass"),
               "findings": findings, "metadata": meta, "long_duration_verified": False,
               "manual_review_required": ["display-and-input", "video-playback",
                                          "ordinary-use", "rollback", "panic-history"]}
@@ -155,11 +165,12 @@ def main():
     child.add_argument("--probe", type=Path, required=True)
     for item in (local, child):
         item.add_argument("--registry-id", required=True)
+        item.add_argument("--duration", type=duration_seconds, default=DURATION)
     args = parser.parse_args()
     if not re.fullmatch(r"0x[0-9a-f]+", args.registry_id):
         parser.error("registry-id must be lowercase hexadecimal")
     try:
-        return run(args) if args.action == "run" else worker(args.probe, args.registry_id)
+        return run(args) if args.action == "run" else worker(args.probe, args.registry_id, args.duration)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(2, f"Qualification stopped: {error}\n")
 

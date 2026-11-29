@@ -240,7 +240,8 @@ int main(int argc, char **argv) {
 		const Incident cases[] {
 			{0x0003000000030000ULL,0x0003000003FF8000ULL,7,8,8,6,0,0,false},
 			{0x019800040198001CULL,0x019800003FF8018ULL,1,2,3,816,4,3,true},
-			{0x0002800000028018ULL,0x0002800003FF8018ULL,0,1,2,5,0,3,false}
+			{0x0002800000028018ULL,0x0002800003FF8018ULL,0,1,2,5,0,3,false},
+			{0x0004000000040000ULL,Sentinel,10,11,11,8,0,0,false}
 		};
 		for (const auto &c : cases) {
 			const auto event = classify(c.raw);
@@ -348,6 +349,32 @@ int main(int argc, char **argv) {
 				assert(drain(state, io, admit, accept) == expected);
 				assert(io.tailReads == 1 && io.slots[io.tail] == 42);
 			}
+		}
+	}
+	// A DMA write can arrive during the indexed fallback even if MMIO
+	// returns its sentinel. Recheck the fresh slot without inventing a
+	// completion, and admit it only through the normal semantic validator.
+	for (unsigned index = 0; index < Capacity; ++index) {
+		for (bool valid : {false, true}) {
+			State state; IO io; fresh(state, io);
+			const auto head = (index + Capacity - 1) % Capacity;
+			state.head = head; io.tail = index; io.mmio.fill(Sentinel);
+			io.publishOnMMIO = true; io.publishIndex = index;
+			io.publishValue = valid ? 0x03FF800000008001ULL : 0x0004000000040000ULL;
+			unsigned admissions = 0;
+			auto admit = [&](const Sample &sample) {
+				++admissions;
+				assert(sample.raw == io.publishValue && sample.index == index);
+				assert(sample.source == Source::RetriedHWSP && sample.retries == 10);
+				return handlerFor(classify(sample.raw)) != Handler::Invalid;
+			};
+			Consumer accept {io};
+			assert(drain(state, io, admit, accept) == (valid ? Error::None : Error::Rejected));
+			assert(admissions == 1 && io.mmioReads == 1);
+			assert(state.head == (valid ? index : head));
+			assert(io.writes == (valid ? 1U : 0U));
+			assert(accept.samples.size() == (valid ? 1U : 0U));
+			assert(io.slots[index] == (valid ? Sentinel : io.publishValue));
 		}
 	}
 	// Unavailable data is terminal until reset; no handler or repeated dispatch.
