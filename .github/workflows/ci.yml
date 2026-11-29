@@ -112,6 +112,8 @@ jobs:
             build/quality-venv/bin/ruff check "tools/$module.py" "tests/$module.py"
           done
           build/quality-venv/bin/ruff check tests/xelp_flight_recorder_mutants.py
+          build/quality-venv/bin/ruff check tools/q6_checkpoint.py
+          python3 tools/q6_checkpoint.py self-test
           mkdir -p build/quality-bin
           # Use the exact upstream Intel macOS release instead of assuming Go is installed.
           archive=build/quality-bin/actionlint.tar.gz
