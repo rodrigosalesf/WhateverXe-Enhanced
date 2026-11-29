@@ -150,5 +150,6 @@
   "-wex-display13-offline": [],
   "-wex-dsi-hdmi-test": [],
   "-wex-dsi-power-test": [],
-  "-wex-noccs": []
+  "-wex-noccs": [],
+  "-wex-csbflight": []
 }
