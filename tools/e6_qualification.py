@@ -36,16 +36,62 @@ def successful(args, timeout=30):
     return result.stdout
 
 
+def merge_snapshots(pieces):
+    if not pieces:
+        raise ValueError("missing registry evidence")
+    first = pieces[0]
+    for key in ("panels", "gamma_receipts", "scanout_receipts"):
+        first[key] = unique_rows(row for piece in pieces for row in piece[key])
+    for key in probe.PROPERTIES:
+        first["observations"][key] = unique_rows(
+            row for piece in pieces for row in piece["observations"][key])
+    return first
+
+
+def unique_rows(rows):
+    return list({json.dumps(row, sort_keys=True): row for row in rows}.values())
+
+
 def snapshot():
-    # Query only the root's known evidence and display EDID separately.
-    # A failed read is not a missing feature or successful qualification.
+    # Query each evidence key: the records need not share a registry node.
+    keys = (*probe.PROPERTIES, "IODisplayEDID", "TGLWEGPort0DDCBase",
+            "TGLWEGPort1DDCBase")
+    keys += tuple(f"N97FB{kind}Pipe{pipe}{suffix}" for pipe in range(3)
+                  for kind, suffix in (("PreGamma", "UploadLast"),
+                                       ("GammaUpload", "DataLast")))
     pieces = []
-    for key in ("TGLPanelDepthLast", "IODisplayEDID"):
+    for key in keys:
         raw = successful(["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-k", key])
         pieces.append(probe.analyze(raw))
-    first, second = pieces
-    first["panels"] += second["panels"]
-    return first
+    return merge_snapshots(pieces)
+
+
+def policy_status(display, arm):
+    if arm not in ("e6-spatial", "e6-trunc"):
+        return "not-requested"
+    observations = display.get("observations", {})
+    keys = ["WEXE6Display13Observed"]
+    if arm == "e6-trunc":
+        keys.append("WEXE6RoundingObserved")
+    identities = []
+    for key in keys:
+        rows = observations.get(key, [])
+        if not rows:
+            return "missing"
+        for row in rows:
+            if (row.get("status") != "conditional-readback" or
+                    row.get("reported_match") is not True or
+                    not all(row.get(side, {}).get("spatial6_bits") is True
+                            for side in ("plan", "live"))):
+                return "unconfirmed"
+            if arm == "e6-trunc" and not all(
+                    row.get(side, {}).get("pixel_truncation_bit") is True
+                    for side in ("plan", "live")):
+                return "unconfirmed"
+            identities.append((row.get("ddi"), row.get("pipe")))
+    if len(set(identities)) != 1:
+        return "ambiguous"
+    return "conditional-match"
 
 
 def swift(name, directory):
@@ -81,6 +127,10 @@ def collect(expected, arm, output):
             report[key] = action()
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             report["errors"].append({"stage": key, "kind": type(exc).__name__})
+    report["hardware_policy_status"] = policy_status(report.get("display", {}), arm)
+    if report["hardware_policy_status"] not in ("not-requested", "conditional-match"):
+        report["errors"].append({"stage": "hardware-policy",
+                                 "kind": report["hardware_policy_status"]})
     with tempfile.TemporaryDirectory() as temp:
         for key, name in (("profile", "e6_color_profile"), ("benchmark", "e6_color_benchmark")):
             try:
