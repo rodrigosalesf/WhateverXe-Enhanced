@@ -187,6 +187,27 @@ int main(int argc, char **argv) {
 		assert(drain(state, io, accept) == Error::Rejected);
 		assert(rejected == 1 && dispatched == 0);
 	}
+	// The exact Q6 value can also be presented by indexed MMIO when
+	// the HWSP entry is unavailable. Its origin is not proof of validity.
+	// A newly arriving tail does not license replay or consume later work.
+	{
+		State state; IO io; fresh(state, io);
+		state.head = 7; io.tail = 8; io.mmio.fill(Sentinel);
+		io.mmio[mmioOffset(8)/8] = 0x0003000000030000ULL;
+		unsigned calls = 0;
+		auto accept = [&](const Sample &sample) {
+			++calls;
+			assert(sample.index == 8 && sample.source == Source::MMIO);
+			assert(sample.retries == 10 && handlerFor(classify(sample.raw)) == Handler::Invalid);
+			io.tail = 9; io.slots[9] = 0x0003000003FF8000ULL;
+			return false;
+		};
+		assert(drain(state, io, accept) == Error::Rejected);
+		assert(state.head == 8 && calls == 1 && io.mmioReads == 1);
+		assert(drain(state, io, accept) == Error::Rejected);
+		assert(calls == 1 && io.tailReads == 1);
+		assert(io.slots[9] == 0x0003000003FF8000ULL);
+	}
 	// Independent expected modular order for every valid head/tail combination.
 	for (unsigned head = 0; head < 12; ++head) {
 		for (unsigned tail = 0; tail < 12; ++tail) {

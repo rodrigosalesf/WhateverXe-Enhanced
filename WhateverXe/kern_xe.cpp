@@ -15346,7 +15346,7 @@ bool XE::wrapTGLAcceleratorStart(IOService *that, IOService *provider) {
 			auto prior=dev ? OSDynamicCast(OSNumber,dev->getObject("EnableMultiContext")) : nullptr;
 			if (prior && prior->unsigned64BitValue()<=1) {
 				auto copy=OSDictionary::withDictionary(dev);
-				auto zero=OSNumber::withNumber(0U,32);
+				auto zero=OSNumber::withNumber(static_cast<unsigned long long>(0),32);
 				if (copy && zero && copy->setObject("EnableMultiContext",zero) &&
 				    that->setProperty("Development",copy)) {
 					auto observed=OSDynamicCast(OSDictionary,that->getProperty("Development"));
@@ -16187,6 +16187,24 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
   auto p=patcher.solveSymbol<mach_vm_address_t>(index,wake[i],address,size);
   ok=ok && p==address+wakeOffsets[i];tglCSBForceWake[i]=reinterpret_cast<TGLCSBForceWake>(p);
  }
+ // r107: the 12-entry consumer requires the matching hardware capacity.
+ // PRM vol2c printed1037 / Linux enable_execlists: GFX_MODE bit3=1.
+ // Change only the native initModeRegisters store operand, before HWS setup
+ // and first submission, never a live mode toggle. First qualification must
+ // start from power-on reset; subsequent hardware reset uses native ordering.
+ const uint8_t modeFind[] {0xC7,0x04,0x30,0x00,0x00,0x08,0x00};
+ const uint8_t modeReplace[] {0xC7,0x04,0x30,0x08,0x00,0x08,0x00};
+ auto modeSite=reinterpret_cast<uint8_t *>(address+0x28E45);
+ ok=ok && patcher.solveSymbol<mach_vm_address_t>(index,"__ZN16IntelAccelerator17initModeRegistersEv",address,size)==address+0x28E1A &&
+  !memcmp(modeSite,modeFind,sizeof(modeFind));
+ // Qualify both coupled capacity/reset operands before any CSB-specific
+ // write or route. A mismatch must not leave only the capacity changed.
+ const uint8_t find[] {0xB8,7,0,0,0,0x89,0x87,4,0x1C,0,0};
+ const uint8_t replace[] {0xB8,11,0,0,0,0x89,0x87,4,0x1C,0,0};
+ auto site=reinterpret_cast<uint8_t *>(address+0x3A3A4);
+ ok=ok && !memcmp(site,find,sizeof(find));
+ patcher.clearError();
+ IORegistryEntry::getRegistryRoot()->setProperty("WEXEnhancedCSB12Preflight",ok);
  // Both native TGL and Display13 filters can dispatch GT submission in IRQ.
  // Qualify the common counted entry before installing any CSB submission hooks.
  // Keep its native refcounts/client/ACK; do not substitute the uncounted client.
@@ -16205,32 +16223,18 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
    root->setProperty("WhateverXeForceWakeIRQ",data);data->release();
   }
  }
- // r107: the 12-entry consumer requires the matching hardware capacity.
- // PRM vol2c printed1037 / Linux enable_execlists: GFX_MODE bit3=1.
- // Change only the native initModeRegisters store operand, before HWS setup
- // and first submission, never a live mode toggle. First qualification must
- // start from power-on reset; subsequent hardware reset uses native ordering.
- const uint8_t modeFind[] {0xC7,0x04,0x30,0x00,0x00,0x08,0x00};
- const uint8_t modeReplace[] {0xC7,0x04,0x30,0x08,0x00,0x08,0x00};
- auto modeSite=reinterpret_cast<uint8_t *>(address+0x28E45);
- ok=ok && patcher.solveSymbol<mach_vm_address_t>(index,"__ZN16IntelAccelerator17initModeRegistersEv",address,size)==address+0x28E1A &&
-  !memcmp(modeSite,modeFind,sizeof(modeFind));
+
  if (ok) {
   KernelPatcher::LookupPatch modePatch {currentGraphics,modeFind,modeReplace,sizeof(modeFind),1};
   patcher.applyLookupPatch(&modePatch,modeSite,sizeof(modeFind)+1);
   ok=patcher.getError()==KernelPatcher::Error::NoError && !memcmp(modeSite,modeReplace,sizeof(modeReplace));
  }
  IORegistryEntry::getRegistryRoot()->setProperty("TGLCSB12ModePatched",ok);
- // The original reset writes head/tail itself before context replay. Keep those
- // stores but change their reset value, so it cannot undo initialize() above.
- const uint8_t find[] {0xB8,7,0,0,0,0x89,0x87,4,0x1C,0,0};
- const uint8_t replace[] {0xB8,11,0,0,0,0x89,0x87,4,0x1C,0,0};
- auto site=reinterpret_cast<uint8_t *>(address+0x3A3A4);
- ok=ok && !memcmp(site,find,sizeof(find));patcher.clearError();
+ patcher.clearError();
  if (ok) {
   KernelPatcher::LookupPatch patch {currentGraphics,find,replace,sizeof(find),1};
   patcher.applyLookupPatch(&patch,site,sizeof(find)+1);
-  ok=!memcmp(site,replace,sizeof(replace));
+  ok=patcher.getError()==KernelPatcher::Error::NoError && !memcmp(site,replace,sizeof(replace));
  }
  if (ok) ok=patcher.routeMultiple(index,routes,arrsize(routes),address,size);
  auto root=IORegistryEntry::getRegistryRoot();root->setProperty("TGLCSB12Routed",ok);
@@ -16268,7 +16272,9 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
  if (engine.streamer!=streamer ||
   *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)!=engine.state.head)
   PANIC("igfx","CSB12 native/software head mismatch e=%u",io.engine);
+ TGLCSB::Sample lastSample;
  auto consume=[&](const TGLCSB::Sample &sample) {
+  lastSample=sample;
   const auto event=TGLCSB::classify(sample.raw);const auto entry=TGLCSB::legacyEntry(event);
   engine.lastRaw=sample.raw;engine.retries+=sample.retries;
   engine.fallback+=sample.source==TGLCSB::Source::MMIO;
@@ -16356,6 +16362,11 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
   if (used<sizeof(reason)) snprintf(reason+used,sizeof(reason)-used," afterPtr=%x afterTail=%x",
    *reinterpret_cast<volatile uint32_t *>(io.bar+io.pointerReg),
    *reinterpret_cast<volatile uint32_t *>(io.hwsp+0xBC));
+  if (error==TGLCSB::Error::Rejected) {
+   const auto end=strlen(reason);
+   if (end<sizeof(reason)) snprintf(reason+end,sizeof(reason)-end," rejectedIndex=%u rejectedSource=%u rejectedRetries=%u",
+    lastSample.index,static_cast<unsigned>(lastSample.source),static_cast<unsigned>(lastSample.retries));
+  }
   const uint32_t words[] {static_cast<uint32_t>(engine.lastRaw),static_cast<uint32_t>(engine.lastRaw>>32)};
   tglHostCSBFatal(reason,words,streamer);
  }
