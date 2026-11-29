@@ -151,5 +151,6 @@
   "-wex-dsi-hdmi-test": [],
   "-wex-dsi-power-test": [],
   "-wex-noccs": [],
-  "-wex-csbflight": []
+  "-wex-csbflight": [],
+  "-wex-e6-spatial": []
 }

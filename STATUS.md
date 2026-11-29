@@ -27,3 +27,6 @@ NoCCS (-wex-noccs) was an opt-in experiment; property readback succeeded, prolon
 
 ## Final consolidation
 See [E5.1 finalization](docs/E5.1-FINALIZATION.md) and [E6 roadmap](docs/E6-ROADMAP.md). The final candidate is not yet qualified; retain draft PR and approved RC9 as rollback reference. No claim of long-duration stability, resolved prior panics, or safe asynchronous recovery.
+
+## E6 isolated development
+First opt-in 6-bpc spatial dither plan and visual evidence tools are in the E6 branch only; CI and hardware qualification pending. See [E6 development](docs/E6-DEVELOPMENT.md). E5.1 RC Final is unchanged and remains pending physical qualification.

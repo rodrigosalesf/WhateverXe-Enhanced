@@ -94,6 +94,7 @@ void endTGLBootMode(void *path) {
 #include "kern_adls_boot.hpp"
 #include "kern_tgl_combo_signal.hpp"
 #include "kern_tgl_panel_depth.hpp"
+#include "kern_e6_display_quality.hpp"
 #include "kern_xelp_panel_power.hpp"
 #include "kern_display13_panel.hpp"
 #include "kern_tgl_pcode_gate.hpp"
@@ -18797,6 +18798,7 @@ bool XE::prepareDisplay12RGBMode(void *controller,void *path,uint32_t *mode,bool
 	const auto offset = pipe * 0x1000U;
     Display13Handoff::RGBStreamDepth depth {};
     if (!Display13Handoff::RGBStreamDepth::requested(mode,ddi,depth)) return false;
+    const bool spatial = self->e6SpatialDither(port,ddi,depth.code,mode[12]);
     if (depth.code==3) {
         // TGL PRM Vol. 2c, PIPE_MISC: only 8/10/6 bpc can be dither
         // targets. A 12-bpc RGB transport must disable dithering and
@@ -18815,6 +18817,9 @@ bool XE::prepareDisplay12RGBMode(void *controller,void *path,uint32_t *mode,bool
     const auto pipeMisc=read(access,0x70030+offset);
     const auto msa=read(access,0x60410+offset);
     if (pipeMisc==UINT32_MAX || msa==UINT32_MAX || (msa&0xc006) || (pipeMisc&0x08000800U)) return true;
+    // Let the existing native full modeset own all dither changes. Never
+    // switch the dither algorithm by writing to an already-running pipe.
+    if (spatial && ((pipeMisc ^ plannedPipe) & 0xfcU)) return true;
     const auto correctedMSA=depth.notification(msa);
 	auto correctedPipe = pipeMisc;
 	if (depth.code==3)
@@ -18838,6 +18843,23 @@ void XE::resetPanelDepth() {
  if(!tglAUXLock)return;IOSimpleLockLock(tglAUXLock);
  for(auto &cache:tglPanelDepthCache)cache={};IOSimpleLockUnlock(tglAUXLock);
 }
+// E6 opt-in: only the already-qualified internal TGL donor mode path.
+// A valid EDID transport limit is not evidence of the panel's physical FRC.
+bool XE::e6SpatialDither(void *port,unsigned ddi,unsigned streamCode,uint32_t &planned) {
+    if (tglDeviceId!=0x46A3 || adlsDisplaySelected || display13FramebufferRequested ||
+        !checkKernelArgument("-wex-e6-spatial") || ddi>1 ||
+        tglPanelDepthPort(port)!=ddi) return false;
+    IOSimpleLockLock(tglAUXLock);
+    const auto maximum=tglPanelDepthCache[ddi].port==port ? tglPanelDepthCache[ddi].maximum : 0;
+    IOSimpleLockUnlock(tglAUXLock);
+    const auto before=planned;
+    if (!E6DisplayQuality::spatialPlan(true,true,maximum,streamCode,planned)) return false;
+    // Plan evidence, never a claim that the native modeset has consumed it.
+    uint32_t record[]={1,ddi,maximum,streamCode,before,planned};
+    IORegistryEntry::getRegistryRoot()->setProperty("WEXE6SpatialPlan",record,sizeof(record));
+    return true;
+}
+
 uint32_t XE::tglPanelDepthPort(void *port) {
  auto s=callbackXE;auto p=static_cast<uint8_t *>(port);
  auto c=static_cast<uint8_t *>(s->tglObservationController);

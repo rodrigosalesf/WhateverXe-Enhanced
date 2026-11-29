@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, enhanced-e5]
+    branches: [main, enhanced-e5, e6/advanced-display-quality]
     tags: ['*']
   pull_request:
   workflow_dispatch:
@@ -113,6 +113,7 @@ jobs:
           done
           build/quality-venv/bin/ruff check tests/xelp_flight_recorder_mutants.py
           build/quality-venv/bin/ruff check tools/q6_checkpoint.py tools/e51_qualification.py tests/e51_qualification.py
+          build/quality-venv/bin/ruff check tools/e6_display_probe.py tests/e6_display_probe.py
           python3 tools/q6_checkpoint.py self-test
           mkdir -p build/quality-bin
           # Use the exact upstream Intel macOS release instead of assuming Go is installed.
@@ -155,6 +156,9 @@ jobs:
           --require tgl_csb_integration
           --require tgl_load_observation
           --require e51_qualification
+          --require e6_display_quality
+          --require tgl_retained_depth
+          --require e6_display_probe
           --require tgl_reset_poll
           --require xelp_forcewake_irq
       - name: Compile Metal diagnostics (no GPU execution on CI)
