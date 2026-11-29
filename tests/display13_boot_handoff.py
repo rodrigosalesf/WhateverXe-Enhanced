@@ -643,6 +643,9 @@ int main(int argc,char **argv){
   irq.provider=f.ctl;irq.loop=&loop;irq.enabled=true;put(f.ctl,0xe20,&irq);
   state.orgAlderLakeNSetupWorkLoop=reinterpret_cast<uintptr_t>(nativeSetup);
   c.pipe[0].memoryFramebuffer=reinterpret_cast<IOService*>(f.fb);
+  // A null receiver must not reach the donor or mutate the existing bridge.
+  XE::wrapAlderLakeNSetupWorkLoop(nullptr,&loop);
+  assert(!locked && !c.bridge.bootAdopted && !c.bridge.state.faulted && !c.workLoop);
   put(f.fb,0x44de,uint8_t(1));put(f.fb,0x1e7,uint8_t(1));put(f.fb,0x3fd8,0U);
   put(f.fb,0x4a00,1U);put(f.fb,0x4a08,f.path+0);
   put(f.port,0x550,mode);if(foreign)put(f.port,0x578,static_cast<void*>(f.fb));

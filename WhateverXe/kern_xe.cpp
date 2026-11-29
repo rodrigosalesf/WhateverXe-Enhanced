@@ -8862,6 +8862,8 @@ bool XE::wrapDisplay13FramebufferStart(IOService *that,IOService *provider) {
 
 
 void XE::wrapAlderLakeNSetupWorkLoop(IOService *controller,IOWorkLoop *workLoop) {
+	// The native method and our diagnostic field reads require a real receiver.
+	if(!controller)return;
 	FunctionCast(wrapAlderLakeNSetupWorkLoop,callbackXE->orgAlderLakeNSetupWorkLoop)(controller,workLoop);
 	auto &c=display13FBPower;if(!c.lock)return;
 	auto pciOwner=controller ? OSDynamicCast(IOPCIDevice,controller->getProvider()) : nullptr;
