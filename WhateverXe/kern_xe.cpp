@@ -16360,7 +16360,11 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
   io.acquire();
   const auto ptr=*reinterpret_cast<volatile uint32_t *>(io.bar+io.pointerReg);
   const auto mode=*reinterpret_cast<volatile uint32_t *>(io.bar+io.modeReg);
-  char reason[1800];
+  // Keep the IRQ stack budget unchanged. Forty hex words require at most
+  // 40*(16 digits + comma) bytes. Reserve 512 more for all fixed text,
+  // scalar fields and NUL; even the worst-case snapshot fits in 1536.
+  char reason[1536];
+  static_assert(sizeof(reason)>=40*17+512,"CSB panic snapshot capacity");
   size_t used=snprintf(reason,sizeof(reason),"CSB12-intake e=%u error=%u head=%u->%u sampledTail=%u mmioTail=%u ptr=%x mode=%x initMode=%x raw=%llx consumed=%llu priorAccepted=%llx HWS40..118=",
    io.engine,static_cast<unsigned>(error),initialHead,engine.state.head,io.sampledTail,io.mmioTail,
    ptr,mode,engine.modeAtInit,error==TGLCSB::Error::Rejected?lastSample.raw:TGLCSB::Sentinel,engine.consumed,engine.previousAcceptedRaw);
