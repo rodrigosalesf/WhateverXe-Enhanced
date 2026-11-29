@@ -60,6 +60,8 @@ def preflight(report):
         findings.append("no-ready-engine")
     if any(row["error"] for row in engines if row["hardware_ready"]):
         findings.append("active-engine-error")
+    if any(row["error"] not in (0, 1) for row in engines if not row["hardware_ready"]):
+        findings.append("inactive-engine-error")
     recovery = report["recovery"][0]
     if recovery["calls"] != recovery["returns"]:
         findings.append("recovery-unbalanced")
@@ -113,12 +115,15 @@ def verified(text, registry):
 def worker(probe, registry, duration=DURATION, sample_dir=None):
     start = time.monotonic()
     cycles = 0
-    last_sample = start
     previous = None
     if sample_dir is not None:
         previous = json.loads((sample_dir / "scheduler-before.json").read_text())
     while time.monotonic() - start < duration:
         print(f"Stress GPU: {int(time.monotonic() - start)} / {duration}", flush=True)
+        if sample_dir is not None:
+            checkpoint.checkpoint(sample_dir / "cycle-live.json",
+                                  {"cycle": cycles + 1, "state": "running",
+                                   "elapsed_seconds": round(time.monotonic()-start, 3)})
         output = command(str(probe), "--registry-id", registry, "--iterations",
                          str(ITERATIONS), timeout=90)
         print(output, end="", flush=True)
@@ -126,7 +131,7 @@ def worker(probe, registry, duration=DURATION, sample_dir=None):
             return 1
         cycles += 1
         now = time.monotonic()
-        if previous is not None and (now-last_sample >= 60 or now-start >= duration):
+        if previous is not None:
             current = snapshot()
             findings = compare(previous, current)
             checkpoint.checkpoint(sample_dir / "scheduler-live.json",
@@ -135,7 +140,10 @@ def worker(probe, registry, duration=DURATION, sample_dir=None):
             if findings:
                 print(json.dumps({"scheduler_findings": findings}), flush=True)
                 return 1
-            previous, last_sample = current, now
+            previous = current
+            checkpoint.checkpoint(sample_dir / "cycle-live.json",
+                                  {"cycle": cycles, "state": "verified",
+                                   "elapsed_seconds": round(now-start, 3)})
     print(f"Verified complete cycles: {cycles}", flush=True)
     return 0
 

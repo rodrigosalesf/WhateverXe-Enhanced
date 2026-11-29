@@ -3,7 +3,9 @@
 import copy
 from pathlib import Path
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import e51_qualification as probe
@@ -20,7 +22,7 @@ def sample():
 
 class QualificationTests(unittest.TestCase):
     def test_duration_bounds(self):
-        for value in ("180", "1800", "3600"):
+        for value in ("180", "900", "1800", "3600"):
             self.assertEqual(probe.duration_seconds(value), int(value))
         for value in ("179", "3601"):
             with self.assertRaises(probe.argparse.ArgumentTypeError):
@@ -40,6 +42,31 @@ class QualificationTests(unittest.TestCase):
         self.assertIn("active-engine-error", probe.preflight(old))
         old["csb"][0]["engines"][0]["engine_index"] = 6
         self.assertIn("unexpected-engine-layout", probe.preflight(old))
+
+    def test_inactive_fatal_error_rejected_before_workload(self):
+        old = sample()
+        old["csb"][0]["engines"][4]["error"] = 4
+        self.assertIn("inactive-engine-error", probe.preflight(old))
+
+    def test_worker_stops_on_first_cycle_scheduler_error(self):
+        old = sample()
+        new = copy.deepcopy(old)
+        new["csb"][0]["engines"][0]["error"] = 4
+        new["csb"][0]["engines"][0]["consumed"] += 1
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            probe.checkpoint.checkpoint(root / "scheduler-before.json", old)
+            with mock.patch.object(probe.time, "monotonic", return_value=0), \
+                    mock.patch.object(probe, "command", return_value="verified") as command, \
+                    mock.patch.object(probe, "verified", return_value=True), \
+                    mock.patch.object(probe, "snapshot", return_value=new):
+                self.assertEqual(probe.worker("probe", "0x123", 180, root), 1)
+                command.assert_called_once()
+            report = probe.json.loads((root / "scheduler-live.json").read_text())
+            self.assertEqual(report["cycles"], 1)
+            self.assertIn("engine-0-error", report["findings"])
+            cycle = probe.json.loads((root / "cycle-live.json").read_text())
+            self.assertEqual(cycle, {"cycle": 1, "state": "running", "elapsed_seconds": 0})
 
     def test_uuid(self):
         value = "4AE64DEA-7599-38C6-BEDC-A497C6036275"
