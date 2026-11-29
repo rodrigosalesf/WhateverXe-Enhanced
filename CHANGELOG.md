@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.6-enhanced-e5.1
+
+- Final candidate: preserves RC2–RC9 CSB admission, reset deadline, sample consistency, recursive drain and reset overlap guards, and opt-in recent receipts.
+- Bounds existing LOAD observer reads and rejects absent input pointers; no additional MMIO, scheduling or recovery policy changes.
+- Flags suspect memory accounting values without rewriting counters; adds a UUID-bound three-minute qualification harness and host regression tests.
+- RC9 short physical evidence is encouraging; final candidate requires its own CI and hardware check. Prior same-identity panics, cross-CPU ownership and deferred recovery remain unresolved. Long-duration stability, frequency gains, media acceleration and battery savings are not certified.
+- Tahoe 4K playback difficulty was also reported with upstream; exact codec/driver A/B remains incomplete. E6 covers Metal 3 and media research; E7 covers HDMI audio and sleep/wake.
+- See [final qualification](docs/E5.1-FINALIZATION.md). Publish only after review and physical gate; do not confuse a draft or CI pass with qualification.
+
 ## 0.8.6-enhanced-e5
 
 - Integrates upstream 0.8.6 and the E5 read-only diagnostics, scoped graphics restoration safeguards, Metal validation tools and installation preflight.

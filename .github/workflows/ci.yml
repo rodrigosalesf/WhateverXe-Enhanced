@@ -112,6 +112,8 @@ jobs:
             build/quality-venv/bin/ruff check "tools/$module.py" "tests/$module.py"
           done
           build/quality-venv/bin/ruff check tests/xelp_flight_recorder_mutants.py
+          build/quality-venv/bin/ruff check tools/q6_checkpoint.py tools/e51_qualification.py tests/e51_qualification.py
+          python3 tools/q6_checkpoint.py self-test
           mkdir -p build/quality-bin
           # Use the exact upstream Intel macOS release instead of assuming Go is installed.
           archive=build/quality-bin/actionlint.tar.gz
@@ -148,6 +150,13 @@ jobs:
           --require xelp_flight_recorder
           --require xelp_flight_recorder_mutants
           --require install_preflight
+          --require wex_patch_preflight
+          --require tgl_csb
+          --require tgl_csb_integration
+          --require tgl_load_observation
+          --require e51_qualification
+          --require tgl_reset_poll
+          --require xelp_forcewake_irq
       - name: Compile Metal diagnostics (no GPU execution on CI)
         run: |
           mkdir -p build/diagnostics
@@ -178,6 +187,18 @@ jobs:
         run: python3 tools/build.py --output build/DEBUG
       - name: Build RELEASE
         run: python3 tools/build.py --release --output build/RELEASE
+      - name: Clang analyzer - scheduler and lifecycle baseline
+        timeout-minutes: 10
+        run: python3 tools/build.py --analyze-only --output build/clang-analysis
+      - name: Upload Clang analyzer baseline
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Clang-analysis
+          path: |
+            build/clang-analysis/*.plist
+            build/clang-analysis/analysis-summary.json
+          if-no-files-found: warn
       - name: Package
         shell: bash
         env:
@@ -206,7 +227,7 @@ jobs:
 
   release:
     name: Create draft release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && (github.repository == 'b00t0x/WhateverXe' || (github.repository == 'rodrigosalesf/WhateverXe-Enhanced' && github.ref == 'refs/tags/v0.8.6-enhanced-e5'))
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && (github.repository == 'b00t0x/WhateverXe' || (github.repository == 'rodrigosalesf/WhateverXe-Enhanced' && (github.ref == 'refs/tags/v0.8.6-enhanced-e5' || github.ref == 'refs/tags/v0.8.6-enhanced-e5.1')))
     needs: [build, hdmi-reference-abi]
     runs-on: ubuntu-latest
     timeout-minutes: 5

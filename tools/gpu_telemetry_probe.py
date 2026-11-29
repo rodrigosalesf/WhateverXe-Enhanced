@@ -3,12 +3,18 @@
 import argparse
 import json
 import plistlib
+import struct
 import subprocess
 import sys
 from xml.parsers.expat import ExpatError
 
 MAX_INPUT = 16 * 1024 * 1024
 U64_MAX = (1 << 64) - 1
+# TGLCSB::Error values; retained schema 1, codes appended in RC5–RC7.
+CSB_ERRORS = (
+    "none", "not-initialized", "invalid-pointer", "unavailable", "rejected",
+    "conflicting-sample", "reentrant-drain", "reset-during-drain",
+)
 # Exact observed driver keys only. Unknown fields and registry identity are omitted.
 FIELDS = {
     "Device Utilization %": "percent",
@@ -18,6 +24,10 @@ FIELDS = {
     "context2DCount": "counter",
     "contextVideoCount": "counter",
     "agpTextureCreationBytes": "texture-bytes",
+    "inUseSysMemoryBytes": "texture-bytes",
+    "inUseVidMemoryBytes": "texture-bytes",
+    "orphanedReusableSysMemoryBytes": "texture-bytes",
+    "orphanedNonReusableSysMemoryBytes": "texture-bytes",
     "gartSizeBytes": "bytes",
     "gartUsedBytes": "bytes",
     "gartCacheBytes": "bytes",
@@ -71,13 +81,117 @@ def analyze(raw):
                             "No raw device names, identifiers, or unrelated registry properties are exported."]}
 
 
+def decode_csb(raw):
+    """Read the exact six-engine, ten-u64 schema; never export pointers."""
+    if not isinstance(raw, bytes) or len(raw) != 6 * 10 * 8:
+        return {"status": "unsupported-layout"}
+    engines = []
+    for index in range(6):
+        _, head, error, consumed, retries, fallback, resets, _, schema, ready = struct.unpack_from(
+            "<10Q", raw, index * 80)
+        # Unconstructed engines can report zero counters and reset head.
+        if schema != 1 or head >= 12 or error >= len(CSB_ERRORS) or ready not in (0, 1):
+            return {"status": "unsupported-or-inconsistent-layout"}
+        engines.append({"engine_index": index, "head": head, "error": error,
+                        "error_name": CSB_ERRORS[error],
+                        "consumed": consumed, "retries": retries, "mmio_fallback": fallback,
+                        "resets": resets, "hardware_ready": bool(ready)})
+    return {"status": "observed-nonatomic", "engines": engines}
+
+
+def decode_power(raw):
+    """Exact upstream TGLPowerSample schema 285; readout only."""
+    if not isinstance(raw, bytes) or len(raw) != 16 * 8:
+        return {"status": "unsupported-layout"}
+    q = struct.unpack("<16Q", raw)
+    if q[0] != 285 or q[1] not in (0, 1):
+        return {"status": "unsupported-layout"}
+    result = {"status": "unavailable", "sample_index": q[11],
+              "rps_calls": q[12], "rps_answers": q[13]}
+    if not q[1] or q[11] >= 512:
+        return result
+    if any(value >= 2**32 - 1 for value in q[3:7]):
+        result["status"] = "invalid-register-word"
+        return result
+    result.update(status="observed", time_ns=q[2], rc6_ticks=q[4],
+                  actual_mhz=round(((q[3] >> 11) & 511) * 50 / 3, 3),
+                  native_activity_raw=q[5], native_frequency_raw=q[6],
+                  requested_raw=q[7], boost_raw=q[8], guc_flag=q[9])
+    # The response is an encoded request, not measured clock speed.
+    encoded = q[14]
+    if q[13] and 0 < encoded < 2**32 and encoded & ((1 << 23) - 1) == 0:
+        result["host_rps_answer_mhz"] = round((encoded >> 23) * 50 / 3, 3)
+    return result
+
+
+def decode_recovery(raw):
+    """Decode completed native recovery records only; no pointers exported."""
+    if not isinstance(raw, bytes) or len(raw) != (2 + 16 * 16) * 8:
+        return {"status": "unsupported-layout"}
+    calls, returns = struct.unpack_from("<2Q", raw)
+    records = []
+    for slot in range(16):
+        q = struct.unpack_from("<16Q", raw, 16 + slot * 128)
+        if not q[15]:
+            continue
+        if q[15] != 1 or q[0] != 123 or q[1] != slot + 1 or q[3] < q[2]:
+            return {"status": "unsupported-or-inconsistent-layout"}
+        if q[11] not in (0, 1) or q[12] not in (0, 1, 2):
+            return {"status": "unsupported-or-inconsistent-layout"}
+        records.append({"sequence": q[1], "reset_ok": bool(q[11]),
+                        "stamp_status": ("not-run", "complete", "timed-out")[q[12]],
+                        "failures_before": q[9], "failures_after": q[10]})
+    return {"status": "observed-nonatomic", "calls": calls, "returns": returns,
+            "retained_records": records, "record_capacity": 16}
+
+
+def analyze_scheduler(raw):
+    if len(raw) > MAX_INPUT:
+        raise ValueError("snapshot too large")
+    roots = plistlib.loads(raw)
+    if not isinstance(roots, list) or any(not isinstance(root, dict) for root in roots):
+        raise ValueError("unexpected registry structure")
+    # Traverse explicitly supplied snapshot; retain observations separately.
+    # No registry IDs, names, pointers or raw event payloads are exported.
+    found = {"csb": [], "power": [], "recovery": [], "noccs_configured": []}
+    stack = list(roots)
+    seen = 0
+    while stack:
+        node = stack.pop()
+        seen += 1
+        if seen > 100000 or not isinstance(node, dict):
+            raise ValueError("invalid registry tree")
+        if "TGLCSB12Live" in node:
+            found["csb"].append(decode_csb(node["TGLCSB12Live"]))
+        if "TGLPowerSample" in node:
+            found["power"].append(decode_power(node["TGLPowerSample"]))
+        if "TGLRecoveryLive" in node:
+            found["recovery"].append(decode_recovery(node["TGLRecoveryLive"]))
+        if type(node.get("WEXEnhancedNoCCSConfigured")) is bool:
+            found["noccs_configured"].append(node["WEXEnhancedNoCCSConfigured"])
+        children = node.get("IORegistryEntryChildren", [])
+        if not isinstance(children, list):
+            raise ValueError("invalid children")
+        stack.extend(children)
+    return {"schema": 1, **found, "limitations": [
+        "CSB and power data are not an atomic snapshot.",
+        "Engine indexes identify donor records, not independently verified hardware engine types.",
+        "A requested frequency is not the measured frequency; zero is not proof of idle.",
+        "NoCCS configuration readback is not proof of compute engine routing.",
+        "RC6 residency requires a verified same-epoch interval; no percentage inferred.",
+        "No new MMIO access, power policy or recovery operation is performed."]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--snapshot", help="offline ioreg XML or binary plist")
+    parser.add_argument("--scheduler-snapshot", help="offline full ioreg plist; exact CSB/power schemas")
     args = parser.parse_args()
+    if args.snapshot and args.scheduler_snapshot:
+        parser.error("choose one snapshot mode")
     try:
-        if args.snapshot:
-            with open(args.snapshot, "rb") as f:
+        if args.snapshot or args.scheduler_snapshot:
+            with open(args.snapshot or args.scheduler_snapshot, "rb") as f:
                 raw = f.read(MAX_INPUT + 1)
         else:
             if sys.platform != "darwin":
@@ -89,7 +203,7 @@ def main():
             if p.returncode:
                 raise ValueError("registry unavailable")
             raw = p.stdout
-        report = analyze(raw)
+        report = analyze_scheduler(raw) if args.scheduler_snapshot else analyze(raw)
     except (OSError, ValueError, TypeError, OverflowError, RecursionError,
             ExpatError, plistlib.InvalidFileException, subprocess.TimeoutExpired):
         parser.exit(2, "Invalid or unavailable accelerator snapshot.\n")

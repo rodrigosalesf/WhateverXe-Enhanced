@@ -90,6 +90,7 @@ template<class Pipe> bool publishedSurface(const Pipe (&pipes)[3],const void *fr
 // rebuilds that list; the initial boot handoff used the joined-index-zero list.
 // Keep the single-path restriction and never fall back to a stale other list.
 inline size_t pathCountOffset(const void *framebuffer) {
+    if(!framebuffer)return 0;
     const auto index=field<int32_t>(framebuffer,0x3FD8);
     return index==-1 ? 0x49E8 : index==0 ? 0x4A00 : 0;
 }

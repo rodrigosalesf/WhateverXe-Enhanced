@@ -26,6 +26,13 @@ def snapshot():
 
 
 class MemoryTests(unittest.TestCase):
+    def test_texture_accounting_high_bit(self):
+        value = 18446744072802095104
+        report = probe.analyze_registry_text(f'"agpTextureCreationBytes"={value}')
+        row = report["counters"]["agpTextureCreationBytes"]["distinct_values"][0]
+        self.assertEqual(row["raw_decimal"], str(value))
+        self.assertEqual(row["status"], "high-bit-set")
+
     def test_registry_series_deltas_require_one_unambiguous_observation(self):
         high = str(2**63 + 8)
         report = probe.analyze_registry_series([

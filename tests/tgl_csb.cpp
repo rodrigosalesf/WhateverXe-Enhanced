@@ -1,5 +1,6 @@
 // CPU-only tests: clang++ -std=c++14 -fsanitize=address,undefined tests/tgl_csb.cpp
 #include "../WhateverXe/kern_tgl_csb.hpp"
+#include "../WhateverXe/kern_tgl_csb_recent.hpp"
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -14,7 +15,7 @@ struct IO {
 	uint32_t tail {ResetIndex}, tailReads {}, entryReads {}, mmioReads {}, writes {}, delays {};
 	uint64_t clock {}, publishAt {UINT64_MAX}, publishValue {0x123456789abcdef0ULL};
 	uint32_t publishIndex {};
-	bool fenced {}, advanceClock {true};
+	bool fenced {}, advanceClock {true}, publishOnMMIO {};
 	std::vector<unsigned> resetOrder;
 	void resetPointers(uint32_t n) { assert(n == 11); resetOrder.push_back(1); }
 	void writeTail(uint32_t n) { tail = n; resetOrder.push_back(2); }
@@ -31,6 +32,7 @@ struct IO {
 	void writeEntry(uint32_t i, uint64_t n) { slots.at(i) = n; ++writes; }
 	uint64_t readMMIO64(uint32_t offset) {
 		assert(fenced && offset % 8 == 0); ++mmioReads;
+		if (publishOnMMIO) slots.at(publishIndex) = publishValue;
 		return mmio.at(offset / 8);
 	}
 };
@@ -48,7 +50,7 @@ struct Consumer {
 };
 
 static void fresh(State &state, IO &io) {
-	initialize(state, io);
+	assert(initialize(state, io));
 	assert(state.head == 11 && state.error == Error::None && io.tail == 11);
 	assert((io.resetOrder == std::vector<unsigned>{1, 2, 3, 1}));
 	for (auto v : io.slots) assert(v == Sentinel);
@@ -124,6 +126,29 @@ int main(int argc, char **argv) {
 		return 0;
 	}
 	eventTests();
+	// Recent history wraps, preserves exact admission decisions, separates
+	// engine instances and retains generation (no reset-epoch inference).
+	{
+		TGLCSBRecent::History<> first, second;
+		TGLCSBRecent::Receipt r{},out[8]{};
+		assert(first.snapshot(out,8)==0);
+		assert(first.snapshot(nullptr,8)==0);
+		for(unsigned i=0;i<10000;++i) {
+			r.raw=i;r.generation=i/5000;r.admitted=i!=9999;r.head=i%12;
+			assert(first.append(r));
+		}
+		assert(first.drops()==0 && second.snapshot(out,8)==0);
+		assert(first.snapshot(out,8)==8);
+		for(unsigned i=0;i<8;++i) {
+			assert(out[i].sequence==10000-i && out[i].raw==9999-i);
+			assert(out[i].generation==1 && out[i].admitted==(i!=0));
+		}
+		TGLCSBRecent::Receipt oldest{};
+		assert(first.newest(63,oldest) && oldest.sequence==9937);
+		assert(!first.newest(64,oldest) && oldest.sequence==9937);
+		assert(second.append(r) && second.newest(0,oldest) && oldest.sequence==1);
+	}
+
 	// Model masked-register semantics, including r89's observed 0x7007.
 	// Only documented read/write fields may change. This does not model GPU
 	// ring behavior; the predicted HWSP/MMIO alignment needs a live test.
@@ -159,6 +184,98 @@ int main(int argc, char **argv) {
 		assert(accepted == 3 && rejected == 1 && state.head == 3);
 		assert(io.slots[4] == sequence[4]);
 		assert(drain(state, io, accept) == Error::Rejected && rejected == 1);
+	}
+	// E5-Q6 2026-11-28: actual RCS rejection, ID6/counter0 -> same
+	// submission with newQueue clear. Do not infer a lite restore or completion.
+	{
+		const uint64_t raw = 0x0003000000030000ULL;
+		const auto event = classify(raw);
+		assert(event.away.id == 6 && event.to.id == 6);
+		assert(event.away.counter == 0 && event.to.counter == 0);
+		assert(!event.newQueue && event.detail == 0);
+		assert(event.kind == Kind::Invalid && handlerFor(event) == Handler::Invalid);
+		State state; IO io; fresh(state, io);
+		state.head = 7; io.tail = 8; io.slots[8] = raw;
+		io.slots[9] = 0x0003000003FF8000ULL;
+		unsigned dispatched = 0, rejected = 0;
+		auto accept = [&](const Sample &sample) {
+			assert(sample.index == 8 && sample.raw == raw);
+			if (handlerFor(classify(sample.raw)) == Handler::Invalid) {
+				++rejected; return false;
+			}
+			++dispatched; return true;
+		};
+		assert(drain(state, io, accept) == Error::Rejected);
+		assert(state.head == 8 && rejected == 1 && dispatched == 0);
+		assert(io.slots[9] == 0x0003000003FF8000ULL);
+		io.tail = 9;
+		assert(drain(state, io, accept) == Error::Rejected);
+		assert(rejected == 1 && dispatched == 0);
+	}
+	// The exact Q6 value can also be presented by indexed MMIO when
+	// the HWSP entry is unavailable. Its origin is not proof of validity.
+	// A newly arriving tail does not license replay or consume later work.
+	{
+		State state; IO io; fresh(state, io);
+		state.head = 7; io.tail = 8; io.mmio.fill(Sentinel);
+		io.mmio[mmioOffset(8)/8] = 0x0003000000030000ULL;
+		unsigned calls = 0;
+		auto accept = [&](const Sample &sample) {
+			++calls;
+			assert(sample.index == 8 && sample.source == Source::MMIO);
+			assert(sample.retries == 10 && handlerFor(classify(sample.raw)) == Handler::Invalid);
+			io.tail = 9; io.slots[9] = 0x0003000003FF8000ULL;
+			return false;
+		};
+		assert(drain(state, io, accept) == Error::Rejected);
+		assert(state.head == 8 && calls == 1 && io.mmioReads == 1);
+		assert(drain(state, io, accept) == Error::Rejected);
+		assert(calls == 1 && io.tailReads == 1);
+		assert(io.slots[9] == 0x0003000003FF8000ULL);
+	}
+	// Physical E5/E5.1 incident replay: preserve the rejected slot and
+	// head before dispatch, including the semaphore-signal variant.
+	{
+		struct Incident { uint64_t raw, next; unsigned head, index, tail, id, detail, cls; bool semaphore; };
+		const Incident cases[] {
+			{0x0003000000030000ULL,0x0003000003FF8000ULL,7,8,8,6,0,0,false},
+			{0x019800040198001CULL,0x019800003FF8018ULL,1,2,3,816,4,3,true},
+			{0x0002800000028018ULL,0x0002800003FF8018ULL,0,1,2,5,0,3,false}
+		};
+		for (const auto &c : cases) {
+			const auto event = classify(c.raw);
+			assert(event.away.id == c.id && event.to.id == c.id);
+			assert(event.away.counter == 0 && event.to.counter == 0);
+			assert(!event.newQueue && event.detail == c.detail && event.engineClass == c.cls);
+			assert(event.semaphoreWaitMode == c.semaphore);
+			assert(event.kind == Kind::Invalid && handlerFor(event) == Handler::Invalid);
+			State state; IO io; fresh(state, io);
+			state.head = c.head; io.tail = c.tail;
+			io.slots[c.index] = c.raw; io.slots[(c.index+1)%Capacity] = c.next;
+			unsigned checks = 0, dispatched = 0;
+			auto admit = [&](const Sample &sample) {
+				++checks; assert(sample.raw == c.raw && sample.index == c.index);
+				assert(sample.source == Source::HWSP && sample.retries == 0);
+				return handlerFor(classify(sample.raw)) != Handler::Invalid;
+			};
+			auto accept = [&](const Sample &) { ++dispatched; return true; };
+			assert(drain(state, io, admit, accept) == Error::Rejected);
+			assert(state.head == c.head && checks == 1 && dispatched == 0 && io.writes == 0);
+			assert(io.slots[c.index] == c.raw && io.slots[(c.index+1)%Capacity] == c.next);
+			assert(drain(state, io, admit, accept) == Error::Rejected && checks == 1 && io.tailReads == 1);
+		}
+	}
+	// A qualified event still poisons before dispatch and advances exactly once.
+	{
+		State state; IO io; fresh(state, io); io.tail = 0;
+		io.slots[0] = 0x03FF800000008001ULL;
+		auto admit = [&](const Sample &sample) {
+			assert(state.head == 11 && io.slots[0] == sample.raw && io.writes == 0);
+			return handlerFor(classify(sample.raw)) == Handler::IdleToActive;
+		};
+		Consumer accept {io};
+		assert(drain(state, io, admit, accept) == Error::None);
+		assert(state.head == 0 && accept.samples.size() == 1 && io.writes == 1);
 	}
 	// Independent expected modular order for every valid head/tail combination.
 	for (unsigned head = 0; head < 12; ++head) {
@@ -197,6 +314,42 @@ int main(int argc, char **argv) {
 		assert(accept.samples[0].raw == 0x200000000ULL + index);
 		assert(accept.samples[0].source == Source::MMIO && io.delays == 10);
 	}
+	// Indexed MMIO can race a late HWSP publication. Conflicting values
+	// must leave the actual HWSP slot, software head and later work intact.
+	for (unsigned index = 0; index < Capacity; ++index) {
+		for (bool agrees : {false, true}) {
+			State state; IO io; fresh(state, io);
+			const auto head = (index + Capacity - 1) % Capacity;
+			state.head = head; io.tail = index;
+			io.mmio.fill(Sentinel);
+			const uint64_t raw = 0x03FF800000008001ULL;
+			io.mmio[mmioOffset(index)/8] = raw;
+			io.publishOnMMIO = true; io.publishIndex = index;
+			io.publishValue = agrees ? raw : 0x0003000000030000ULL;
+			unsigned admissions = 0, dispatches = 0;
+			auto admit = [&](const Sample &sample) {
+				++admissions; assert(sample.raw == raw && sample.source == Source::MMIO);
+				return true;
+			};
+			auto accept = [&](const Sample &sample) {
+				++dispatches; assert(sample.index == index && state.head == index);
+				assert(io.slots[index] == Sentinel); return true;
+			};
+			const auto expected = agrees ? Error::None : Error::ConflictingSample;
+			assert(drain(state, io, admit, accept) == expected);
+			assert(io.mmioReads == 1 && io.delays == 10 && io.entryReads == 12);
+			if (agrees) {
+				assert(admissions == 1 && dispatches == 1 && io.writes == 1);
+			} else {
+				assert(admissions == 0 && dispatches == 0 && io.writes == 0);
+				assert(state.head == head && io.slots[index] == io.publishValue);
+				io.tail = (index + 1) % Capacity;
+				io.slots[io.tail] = 42;
+				assert(drain(state, io, admit, accept) == expected);
+				assert(io.tailReads == 1 && io.slots[io.tail] == 42);
+			}
+		}
+	}
 	// Unavailable data is terminal until reset; no handler or repeated dispatch.
 	{
 		State state; IO io; fresh(state, io); Consumer accept {io};
@@ -231,6 +384,83 @@ int main(int argc, char **argv) {
 			assert(accept.samples.back().raw == 0x100000000ULL + sequence);
 		}
 	}
+	// Recursive entry through a callback must never acquire a second
+	// consumer, overwrite the original error, or consume later work.
+	for (bool duringAdmission : {false, true}) {
+		for (bool callbackResult : {false, true}) {
+			State state; IO io; fresh(state, io);
+			io.tail = 1; io.slots[0] = 42; io.slots[1] = 43;
+			unsigned outerAdmissions = 0, outerDispatches = 0, innerDispatches = 0;
+			auto inner = [&](const Sample &) { ++innerDispatches; return true; };
+			auto reenter = [&]() {
+				assert(drain(state, io, inner) == Error::ReentrantDrain);
+				assert(io.tailReads == 1 && innerDispatches == 0);
+			};
+			auto admit = [&](const Sample &) {
+				++outerAdmissions;
+				if (duringAdmission) reenter();
+				return !duringAdmission || callbackResult;
+			};
+			auto accept = [&](const Sample &) {
+				++outerDispatches; reenter(); return callbackResult;
+			};
+			assert(drain(state, io, admit, accept) == Error::ReentrantDrain);
+			assert(!state.draining && outerAdmissions == 1 && innerDispatches == 0);
+			assert(outerDispatches == unsigned(!duringAdmission));
+			assert(state.head == (duringAdmission ? ResetIndex : 0));
+			assert(io.writes == unsigned(!duringAdmission));
+			assert(io.slots[0] == (duringAdmission ? 42 : Sentinel) && io.slots[1] == 43);
+			assert(drain(state, io, inner) == Error::ReentrantDrain && io.tailReads == 1);
+			io.resetOrder.clear(); fresh(state, io);
+			io.tail = 0; io.slots[0] = 44;
+			assert(drain(state, io, inner) == Error::None && innerDispatches == 1 && !state.draining);
+		}
+	}
+	// Reset cannot clear live ring entries from a nested native callback.
+	for (bool duringAdmission : {false, true}) {
+		for (bool priorError : {false, true}) {
+			State state; IO io; fresh(state, io);
+			io.tail = 1; io.slots[0] = 42; io.slots[1] = 43;
+			unsigned dispatched = 0, resetAttempts = 0;
+			const auto expected = priorError ? Error::Rejected : Error::ResetDuringDrain;
+			auto reset = [&]() {
+				++resetAttempts;
+				if (priorError) state.error = Error::Rejected;
+				const auto writes = io.writes;
+				const auto order = io.resetOrder;
+				assert(!initialize(state, io));
+				assert(state.error == expected && io.writes == writes);
+				assert(io.resetOrder == order && io.tail == 1);
+			};
+			auto admit = [&](const Sample &) {
+				if (duringAdmission) reset();
+				return true;
+			};
+			auto accept = [&](const Sample &) {
+				++dispatched; reset(); return true;
+			};
+			assert(drain(state, io, admit, accept) == expected);
+			assert(resetAttempts == 1 && dispatched == unsigned(!duringAdmission));
+			assert(!state.draining && state.head == (duringAdmission ? ResetIndex : 0));
+			assert(io.slots[0] == (duringAdmission ? 42 : Sentinel) && io.slots[1] == 43);
+			assert(drain(state, io, admit, accept) == expected && resetAttempts == 1);
+			io.resetOrder.clear(); fresh(state, io);
+			assert(state.error == Error::None);
+		}
+	}
+	// Different engines may run independently under their native contracts.
+	{
+		State a, b; IO first, second; fresh(a, first); fresh(b, second);
+		first.tail = second.tail = 0; first.slots[0] = 21; second.slots[0] = 22;
+		Consumer consumeSecond {second};
+		auto consumeFirst = [&](const Sample &) {
+			assert(drain(b, second, consumeSecond) == Error::None);
+			return true;
+		};
+		assert(drain(a, first, consumeFirst) == Error::None);
+		assert(a.head == 0 && b.head == 0 && !a.draining && !b.draining);
+		assert(first.writes == 1 && second.writes == 1 && consumeSecond.samples.size() == 1);
+	}
 	// Tail is a snapshot: arrivals during dispatch belong to the next batch.
 	{
 		State state; IO io; fresh(state, io);
@@ -248,6 +478,8 @@ int main(int argc, char **argv) {
 	{
 		State state; IO io; fresh(state, io); Consumer accept {io}; state.head = 12;
 		assert(drain(state, io, accept) == Error::InvalidPointer && io.entryReads == 0);
+		assert(io.tailReads == 0 && io.mmioReads == 0 && io.writes == 0);
+		assert(drain(state, io, accept) == Error::InvalidPointer && io.tailReads == 0);
 	}
 	{
 		State state; IO io; Consumer accept {io};

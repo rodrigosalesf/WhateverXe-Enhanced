@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import plistlib
+import struct
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,13 @@ class TelemetryTests(unittest.TestCase):
             self.assertEqual(probe.classify(n, "texture-bytes"), {"status": "suspect-high-bit", "value": n})
         self.assertEqual(probe.classify(74960896, "texture-bytes")["status"], "observed")
         self.assertEqual(probe.classify(2**63, "bytes")["status"], "observed")
+
+    def test_accounting_anomaly_is_not_corrected_or_hidden(self):
+        value = 18446744073627763200
+        fields = probe.summarize({"inUseSysMemoryBytes": value, "agpTextureCreationBytes": value})["fields"]
+        for key in ("inUseSysMemoryBytes", "agpTextureCreationBytes"):
+            self.assertEqual(fields[key], {"status": "suspect-high-bit", "value": value})
+        self.assertEqual(fields["inUseVidMemoryBytes"], {"status": "missing"})
 
     def test_memory_relationship(self):
         for size, used, expected in ((7516192768, 297131008, "within-reported-size"),
@@ -70,6 +78,84 @@ class TelemetryTests(unittest.TestCase):
         for roots in ({}, ["invalid"]):
             with self.assertRaises(ValueError):
                 probe.analyze(plistlib.dumps(roots))
+
+    def test_scheduler_csb_exact_layout_and_redaction(self):
+        words = []
+        for i in range(6):
+            words.extend([0xDEADBEEF, i, 4 if i == 0 else 0, 100, 2, 1, 3,
+                          0x12345678, 1, int(i == 0)])
+        raw = struct.pack("<60Q", *words)
+        report = probe.decode_csb(raw)
+        self.assertEqual(report["status"], "observed-nonatomic")
+        self.assertEqual(report["engines"][0]["error"], 4)
+        self.assertEqual(report["engines"][0]["mmio_fallback"], 1)
+        self.assertNotIn(str(0xDEADBEEF), json.dumps(report))
+        self.assertNotIn(str(0x12345678), json.dumps(report))
+        self.assertEqual(probe.decode_csb(raw[:-1])["status"], "unsupported-layout")
+        words[1] = 12
+        self.assertEqual(probe.decode_csb(struct.pack("<60Q", *words))["status"],
+                         "unsupported-or-inconsistent-layout")
+
+    def test_csb_new_errors_and_engine_separation(self):
+        words = []
+        for i, error in enumerate((0, 4, 5, 6, 7, 1)):
+            words.extend([0xDEADBEEF, i, error, 100 + i, i, i, 3,
+                          0x12345678, 1, 1])
+        report = probe.decode_csb(struct.pack("<60Q", *words))
+        self.assertEqual(report["status"], "observed-nonatomic")
+        self.assertEqual([row["error_name"] for row in report["engines"]],
+                         ["none", "rejected", "conflicting-sample",
+                          "reentrant-drain", "reset-during-drain", "not-initialized"])
+        self.assertEqual([row["consumed"] for row in report["engines"]], list(range(100, 106)))
+        self.assertNotIn(str(0xDEADBEEF), json.dumps(report))
+        self.assertNotIn(str(0x12345678), json.dumps(report))
+        words[2] = 8
+        self.assertEqual(probe.decode_csb(struct.pack("<60Q", *words))["status"],
+                         "unsupported-or-inconsistent-layout")
+
+    def test_scheduler_power_actual_and_requested_are_distinct(self):
+        q = [285, 1, 1000, 36 << 11, 100, 0, 0, 24, 24, 0, 0, 2, 10, 9, 72 << 23, 0]
+        report = probe.decode_power(struct.pack("<16Q", *q))
+        self.assertEqual(report["actual_mhz"], 600)
+        self.assertEqual(report["host_rps_answer_mhz"], 1200)
+        self.assertEqual(report["rc6_ticks"], 100)
+        q[11] = 512
+        self.assertEqual(probe.decode_power(struct.pack("<16Q", *q))["status"], "unavailable")
+        q[11] = 2
+        q[4] = 2**32 - 1
+        self.assertEqual(probe.decode_power(struct.pack("<16Q", *q))["status"],
+                         "invalid-register-word")
+        q[0] = 284
+        self.assertEqual(probe.decode_power(struct.pack("<16Q", *q))["status"], "unsupported-layout")
+
+    def test_recovery_records_and_redaction(self):
+        q = [2, 1] + [0] * (16 * 16)
+        q[2:18] = [123, 1, 10, 20, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF,
+                   0xDEADBEEF, 3, 4, 5, 1, 2, 7, 6, 1]
+        raw = struct.pack("<258Q", *q)
+        report = probe.decode_recovery(raw)
+        self.assertEqual(report["calls"], 2)
+        self.assertEqual(report["returns"], 1)
+        self.assertEqual(report["retained_records"], [
+            {"sequence": 1, "reset_ok": True, "stamp_status": "timed-out",
+             "failures_before": 4, "failures_after": 5}])
+        self.assertNotIn(str(0xDEADBEEF), json.dumps(report))
+        self.assertEqual(probe.decode_recovery(raw[:-1])["status"], "unsupported-layout")
+        q[17] = 2
+        self.assertEqual(probe.decode_recovery(struct.pack("<258Q", *q))["status"],
+                         "unsupported-or-inconsistent-layout")
+
+    def test_scheduler_snapshot_separation_and_missing(self):
+        report = probe.analyze_scheduler(plistlib.dumps([
+            {"WEXEnhancedNoCCSConfigured": True, "IORegistryEntryName": "PRIVATE",
+             "IORegistryEntryChildren": [{"TGLPowerSample": b"bad"}]},
+            {"WEXEnhancedNoCCSConfigured": False}]))
+        self.assertEqual(sorted(report["noccs_configured"]), [False, True])
+        self.assertEqual(report["power"], [{"status": "unsupported-layout"}])
+        self.assertEqual(report["csb"], [])
+        self.assertNotIn("PRIVATE", json.dumps(report))
+        with self.assertRaises(ValueError):
+            probe.analyze_scheduler(plistlib.dumps([{"IORegistryEntryChildren": "bad"}]))
 
     def test_cli(self):
         with tempfile.TemporaryDirectory() as directory:

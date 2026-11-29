@@ -122,6 +122,8 @@ static void testSlotClaims() {
 }
 
 int main() {
+    assert(pathCountOffset(nullptr)==0);
+    assert(singlePath<uintptr_t>(nullptr)==0);
     testDSIBacking();
     for(unsigned ddi=3;ddi<=6;++ddi) {
         Fixture f;const auto tc=ddi-3;

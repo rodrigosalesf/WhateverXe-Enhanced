@@ -26,6 +26,7 @@
 #include "kern_xelp_device.hpp"
 #include "kern_xelp_memory_layout.hpp"
 #include "kern_xelp_forcewake_irq.hpp"
+#include "kern_wex_patch_preflight.hpp"
 #include "kern_display13_boot.hpp"
 #include "kern_display13_dsi_trial.hpp"
 #include "kern_dsi_readout.hpp"
@@ -102,6 +103,8 @@ void endTGLBootMode(void *path) {
 #include "kern_tgl_start_order.hpp"
 #include "kern_donor.hpp"
 #include "kern_tgl_csb.hpp"
+#include "kern_tgl_load_observation.hpp"
+#include "kern_tgl_csb_recent.hpp"
 #include "kern_tgl_context_cache.hpp"
 #include "kern_tgl_gsync.hpp"
 #include "kern_tgl_rpcs.hpp"
@@ -3767,12 +3770,11 @@ extern "C" __attribute__((noinline, used)) void tglGuCDMAPreStartSnapshot(volati
 // No added forcewake, MMIO writes, sleeps, allocation or registry publication.
 // Readbacks may drain posted writes and affect timing; this is an observer.
 extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,const uint8_t *d,volatile uint8_t *base,const uint64_t *intended,bool before) {
- if (!tglHost.owner || owner!=tglHost.owner || !d || base!=tglHostBase()) return;
+ if (!tglHost.owner || owner!=tglHost.owner || !d || !base || !intended || base!=tglHostBase()) return;
  uint32_t sq,load,ptr,csb;
  memcpy(&sq,d+0x19,4);memcpy(&load,d+0x1D,4);
  memcpy(&ptr,d+0x25,4);memcpy(&csb,d+0x29,4);
- if (sq<0x510 || (sq|load|ptr|csb)&3 || sq>tglHost.barSize-64 || load>tglHost.barSize-4 ||
-  ptr>tglHost.barSize-4 || csb>tglHost.barSize-0x80) return;
+ if (!TGLLoadObservation::validOffsets(tglHost.barSize,sq,load,ptr,csb)) return;
  const auto thread=reinterpret_cast<uintptr_t>(current_thread());
  const uint32_t wakeRegs[] {0xA188,0x130044,0xA278,0xD84,0xA540,0xD50,0xA560,0xD70};
  if (before) {
@@ -3782,7 +3784,7 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
    const auto &s=tglHost.submit[i-1];
    if (!__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE) || s.q[46]!=thread) continue;
    auto x=reinterpret_cast<uint8_t *>(s.q[1]);
-   if (*reinterpret_cast<const uint8_t **>(x+0x28)==d) {q[16]=s.q[1];break;}
+   if (x && *reinterpret_cast<const uint8_t **>(x+0x28)==d) {q[16]=s.q[1];break;}
   }
   q[1]=thread;q[2]=reinterpret_cast<uintptr_t>(owner);q[3]=reinterpret_cast<uintptr_t>(d);
   q[4]=d[0];q[5]=sq;q[6]=load;q[7]=reinterpret_cast<uintptr_t>(base);
@@ -3827,7 +3829,7 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
   const auto &s=tglHost.submit[i-1];if (!__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE)) continue;
   if (s.q[46]!=q[1] || s.q[3]!=q[4]) continue;
   auto x=reinterpret_cast<uint8_t *>(s.q[1]);
-  if (*reinterpret_cast<const uint8_t **>(x+0x28)!=d) continue;
+  if (!x || *reinterpret_cast<const uint8_t **>(x+0x28)!=d) continue;
   q[16]=s.q[1];q[17]=*reinterpret_cast<uint32_t *>(x+0x50);
   tglHostBanks(x,q+18);q[30]=*reinterpret_cast<uint32_t *>(x+0x1C04);
   auto hws=*reinterpret_cast<volatile uint8_t **>(x+0x68);q[31]=reinterpret_cast<uintptr_t>(hws);
@@ -15331,6 +15333,36 @@ bool XE::wrapTGLAcceleratorStart(IOService *that, IOService *provider) {
 		that->setProperty("Development",copy);copy->release();
 		pci->setProperty("N97NativeStartAllowed",true);
 	}
+	// Enhanced E5.1: opt-in, physical Acer ADL-H target only. Use the
+	// donor's existing Development configuration before native start; do not
+	// alter executable bytes, live registers, queue ownership or CSB capacity.
+	// Related reports: b00t0x/WhateverXe#163, skmaiti2050, kitsuneislife/nmx-intel.
+	if (checkKernelArgument("-wex-noccs")) {
+		auto root=IORegistryEntry::getRegistryRoot();
+		auto physical=OSDynamicCast(IOPCIDevice,provider);
+		const bool eligible=physical && physical->configRead32(0)==0x46A38086 &&
+			checkKernelArgument("-disablegfxfirmware");
+		bool configured=false;
+		if (eligible) {
+			auto dev=OSDynamicCast(OSDictionary,that->getProperty("Development"));
+			auto prior=dev ? OSDynamicCast(OSNumber,dev->getObject("EnableMultiContext")) : nullptr;
+			if (prior && prior->unsigned64BitValue()<=1) {
+				auto copy=OSDictionary::withDictionary(dev);
+				auto zero=OSNumber::withNumber(static_cast<unsigned long long>(0),32);
+				if (copy && zero && copy->setObject("EnableMultiContext",zero) &&
+				    that->setProperty("Development",copy)) {
+					auto observed=OSDynamicCast(OSDictionary,that->getProperty("Development"));
+					auto value=observed ? OSDynamicCast(OSNumber,observed->getObject("EnableMultiContext")) : nullptr;
+					configured=value && value->unsigned64BitValue()==0;
+				}
+				if (zero) zero->release();
+				if (copy) copy->release();
+			}
+		}
+		root->setProperty("WEXEnhancedNoCCSEligible",eligible);
+		root->setProperty("WEXEnhancedNoCCSConfigured",configured);
+		// Configured means property readback, NOT confirmed engine routing.
+	}
 	// The current kernel personality uses 0x1080040, rejected by AppleGVA before
 	// AVD_CreateAVDAccelerator. The paired TGL VA donor returns 0x1080080.
 	// Align this registry identity only; keep the real PCI ID and TGL bundle.
@@ -15988,13 +16020,13 @@ void XE::wrapTGLHostSWInterrupt(void *streamer,void *source,int count) {
 struct TGLFatalLogStorage {
  volatile uint32_t claimed {};
  struct {
-  struct {char trail[1800],vm[1800],loads[1000];} csb;
+  struct {char trail[1800],vm[1800],loads[1000],recent[1400];TGLCSBRecent::Receipt receipts[8];} csb;
   struct {char detail[1400],boundary[1400],preStart[640];} guc;
  } bytes {};
  bool claim() {return __sync_bool_compare_and_swap(&claimed,0,1);}
 };
 static TGLFatalLogStorage tglFatalLogStorage;
-static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *failedStreamer=nullptr);
+static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *failedStreamer=nullptr,unsigned failedEngine=UINT32_MAX);
 
 namespace {
 // r90 opt-in intake integration. The native scheduler owns serialization and
@@ -16040,11 +16072,15 @@ bool xelpForceWakeIRQSerialize(void *,void *,OSSerialize *serializer) {
  const bool ok=data->serialize(serializer);data->release();return ok;
 }
 bool tglCSB12Enabled {false};
+// Opt-in qualification: fixed image-lifetime storage, no heap or IRQ allocation.
+bool tglCSBRecentEnabled {false};
+TGLCSBRecent::History<> tglCSBRecent[6];
 struct TGLCSBEngine {
  void *streamer {};
  TGLCSB::State state;
  bool hardwareReady {false};
  uint64_t consumed {}, retries {}, fallback {}, resets {}, lastRaw {};
+ uint64_t previousAcceptedRaw {TGLCSB::Sentinel};
  uint32_t modeAtInit {UINT32_MAX};
 // Exact donor kIGHwCsDesc has six 0x79-byte records, IDs0..5. The scheduler's
 // `index > 4` exit is AFTER construction, so it also constructs ID5.
@@ -16098,11 +16134,26 @@ struct TGLCSBIO {
  }
 };
 
+// Native fields are read only under the existing caller's serialization.
+// The recorder never owns contexts or modifies scheduler state.
+__attribute__((noinline)) void tglCSBRecordAdmission(TGLCSBIO &io,const TGLCSBEngine &engine,
+ const TGLCSB::Sample &sample,const TGLCSB::Event &event,bool admitted) {
+ if(!tglCSBRecentEnabled)return;
+ TGLCSBRecent::Receipt r{};
+ r.timeNs=io.nowNs();r.generation=engine.resets;r.raw=sample.raw;
+ r.previousAccepted=engine.previousAcceptedRaw;r.head=engine.state.head;
+ r.tail=io.sampledTail;r.index=sample.index;r.kind=static_cast<uint8_t>(event.kind);
+ r.source=static_cast<uint8_t>(sample.source);r.retries=sample.retries;r.admitted=admitted;
+ tglCSBRecent[io.engine].append(r);
+}
+
 void tglCSBInitialize(void *streamer,uint32_t flags=0) {
  TGLCSBIO io(streamer,flags);auto &engine=tglCSBEngines[io.engine];
  // Called before the first submission, wake reset, or GPU-reset replay. Never
  // at reset's return: that method can submit GPU work before it returns.
- engine.streamer=streamer;TGLCSB::initialize(engine.state,io);
+ if (!TGLCSB::initialize(engine.state,io))
+  PANIC("igfx","CSB12 reset overlaps active drain e=%u",io.engine);
+ engine.streamer=streamer;engine.previousAcceptedRaw=TGLCSB::Sentinel;
  engine.modeAtInit=*reinterpret_cast<volatile uint32_t *>(io.bar+io.modeReg);
  *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)=engine.state.head;
  engine.hardwareReady=true;++engine.resets;
@@ -16137,9 +16188,20 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
   {"__ZN26IGHardwareCommandStreamer526processContextStatusBufferEj",wrapTGLCSBProcess,orgTGLCSBProcess}
  };
  const uint32_t offsets[] {0x39A78,0x3A292,0x3A396,0x3B1C2};
- bool ok=size>0x3CC84;
+ const WEXPatchPreflight::Image image {address,size};
+ // Validate the complete known range and both exact lookup windows before
+ // computing donor addresses or resolving symbols. No new offsets.
+ bool ok=image.contains(0x3CC84,1) && image.lookupWindow(0x28E45,7) &&
+  image.lookupWindow(0x3A3A4,11);
+ if (!ok) {
+  auto root=IORegistryEntry::getRegistryRoot();
+  root->setProperty("WEXEnhancedCSB12Preflight",false);
+  root->setProperty("TGLCSB12ModePatched",false);
+  root->setProperty("TGLCSB12Routed",false);
+  tglCSB12Enabled=false;patcher.clearError();return false;
+ }
  for (unsigned i=0;i<arrsize(routes);++i)
-  ok=ok && patcher.solveSymbol<mach_vm_address_t>(index,routes[i].symbol,address,size)==address+offsets[i];
+  ok=ok && image.symbol(patcher.solveSymbol<mach_vm_address_t>(index,routes[i].symbol,address,size),offsets[i]);
  const char *methods[] {
   "__ZN26IGHardwareCommandStreamer522csbProcessIdleToActiveEPK28SGfxContextStatusBufferEntry",
   "__ZN26IGHardwareCommandStreamer519csbProcessPreemptedEPK28SGfxContextStatusBufferEntry",
@@ -16149,14 +16211,32 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
  const uint32_t methodOffsets[] {0x3C03C,0x3C1CC,0x3C5D8,0x3C854};
  for (unsigned i=0;i<4;++i) {
   auto p=patcher.solveSymbol<mach_vm_address_t>(index,methods[i],address,size);
-  ok=ok && p==address+methodOffsets[i];tglCSBMethods[i]=reinterpret_cast<TGLCSBMethod>(p);
+  ok=ok && image.symbol(p,methodOffsets[i]);tglCSBMethods[i]=reinterpret_cast<TGLCSBMethod>(p);
  }
  const char *wake[] {"__ZN16IntelAccelerator13SafeForceWakeEbj","__ZN16IntelAccelerator22SafeForceWakeInterruptEbj"};
  const uint32_t wakeOffsets[] {0x28C2A,0x2DA26};
  for (unsigned i=0;i<2;++i) {
   auto p=patcher.solveSymbol<mach_vm_address_t>(index,wake[i],address,size);
-  ok=ok && p==address+wakeOffsets[i];tglCSBForceWake[i]=reinterpret_cast<TGLCSBForceWake>(p);
+  ok=ok && image.symbol(p,wakeOffsets[i]);tglCSBForceWake[i]=reinterpret_cast<TGLCSBForceWake>(p);
  }
+ // r107: the 12-entry consumer requires the matching hardware capacity.
+ // PRM vol2c printed1037 / Linux enable_execlists: GFX_MODE bit3=1.
+ // Change only the native initModeRegisters store operand, before HWS setup
+ // and first submission, never a live mode toggle. First qualification must
+ // start from power-on reset; subsequent hardware reset uses native ordering.
+ const uint8_t modeFind[] {0xC7,0x04,0x30,0x00,0x00,0x08,0x00};
+ const uint8_t modeReplace[] {0xC7,0x04,0x30,0x08,0x00,0x08,0x00};
+ auto modeSite=reinterpret_cast<uint8_t *>(address+0x28E45);
+ ok=ok && patcher.solveSymbol<mach_vm_address_t>(index,"__ZN16IntelAccelerator17initModeRegistersEv",address,size)==address+0x28E1A &&
+  !memcmp(modeSite,modeFind,sizeof(modeFind));
+ // Qualify both coupled capacity/reset operands before any CSB-specific
+ // write or route. A mismatch must not leave only the capacity changed.
+ const uint8_t find[] {0xB8,7,0,0,0,0x89,0x87,4,0x1C,0,0};
+ const uint8_t replace[] {0xB8,11,0,0,0,0x89,0x87,4,0x1C,0,0};
+ auto site=reinterpret_cast<uint8_t *>(address+0x3A3A4);
+ ok=ok && !memcmp(site,find,sizeof(find));
+ patcher.clearError();
+ IORegistryEntry::getRegistryRoot()->setProperty("WEXEnhancedCSB12Preflight",ok);
  // Both native TGL and Display13 filters can dispatch GT submission in IRQ.
  // Qualify the common counted entry before installing any CSB submission hooks.
  // Keep its native refcounts/client/ACK; do not substitute the uncounted client.
@@ -16175,32 +16255,18 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
    root->setProperty("WhateverXeForceWakeIRQ",data);data->release();
   }
  }
- // r107: the 12-entry consumer requires the matching hardware capacity.
- // PRM vol2c printed1037 / Linux enable_execlists: GFX_MODE bit3=1.
- // Change only the native initModeRegisters store operand, before HWS setup
- // and first submission, never a live mode toggle. First qualification must
- // start from power-on reset; subsequent hardware reset uses native ordering.
- const uint8_t modeFind[] {0xC7,0x04,0x30,0x00,0x00,0x08,0x00};
- const uint8_t modeReplace[] {0xC7,0x04,0x30,0x08,0x00,0x08,0x00};
- auto modeSite=reinterpret_cast<uint8_t *>(address+0x28E45);
- ok=ok && patcher.solveSymbol<mach_vm_address_t>(index,"__ZN16IntelAccelerator17initModeRegistersEv",address,size)==address+0x28E1A &&
-  !memcmp(modeSite,modeFind,sizeof(modeFind));
+
  if (ok) {
   KernelPatcher::LookupPatch modePatch {currentGraphics,modeFind,modeReplace,sizeof(modeFind),1};
   patcher.applyLookupPatch(&modePatch,modeSite,sizeof(modeFind)+1);
   ok=patcher.getError()==KernelPatcher::Error::NoError && !memcmp(modeSite,modeReplace,sizeof(modeReplace));
  }
  IORegistryEntry::getRegistryRoot()->setProperty("TGLCSB12ModePatched",ok);
- // The original reset writes head/tail itself before context replay. Keep those
- // stores but change their reset value, so it cannot undo initialize() above.
- const uint8_t find[] {0xB8,7,0,0,0,0x89,0x87,4,0x1C,0,0};
- const uint8_t replace[] {0xB8,11,0,0,0,0x89,0x87,4,0x1C,0,0};
- auto site=reinterpret_cast<uint8_t *>(address+0x3A3A4);
- ok=ok && !memcmp(site,find,sizeof(find));patcher.clearError();
+ patcher.clearError();
  if (ok) {
   KernelPatcher::LookupPatch patch {currentGraphics,find,replace,sizeof(find),1};
   patcher.applyLookupPatch(&patch,site,sizeof(find)+1);
-  ok=!memcmp(site,replace,sizeof(replace));
+  ok=patcher.getError()==KernelPatcher::Error::NoError && !memcmp(site,replace,sizeof(replace));
  }
  if (ok) ok=patcher.routeMultiple(index,routes,arrsize(routes),address,size);
  auto root=IORegistryEntry::getRegistryRoot();root->setProperty("TGLCSB12Routed",ok);
@@ -16210,6 +16276,8 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
   auto modes=OSSerializer::forTarget(nullptr,tglCSBModeSerialize);
   if (modes) {root->setProperty("TGLCSBModeAtInit",modes);modes->release();}
  }
+ tglCSBRecentEnabled=ok && checkKernelArgument("-wex-csbflight");
+ root->setProperty("WEXEnhancedCSBFlightEnabled",tglCSBRecentEnabled);
  tglCSB12Enabled=ok;patcher.clearError();return ok;
 }
 
@@ -16220,6 +16288,7 @@ bool XE::wrapTGLCSBInit(void *streamer,void *owner,void *loop,void *scheduler,un
   // storage here, but defer forcewake/MMIO until the first submission or the
   // native wake-reset entry point, where that hardware access is established.
   TGLCSBIO io(streamer,0);auto &e=tglCSBEngines[io.engine];
+  if (e.state.draining) PANIC("igfx","CSB12 construction overlaps active drain e=%u",io.engine);
   e.streamer=streamer;e.hardwareReady=false;
   io.writeTail(TGLCSB::ResetIndex);
   for (unsigned i=0;i<TGLCSB::Capacity;++i) io.writeEntry(i,TGLCSB::Sentinel);
@@ -16238,10 +16307,36 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
  if (engine.streamer!=streamer ||
   *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)!=engine.state.head)
   PANIC("igfx","CSB12 native/software head mismatch e=%u",io.engine);
- auto consume=[&](const TGLCSB::Sample &sample) {
-  const auto event=TGLCSB::classify(sample.raw);const auto entry=TGLCSB::legacyEntry(event);
+ TGLCSB::Sample lastSample;
+ TGLCSB::Event event {};
+ unsigned handler=4;
+ auto admit=[&](const TGLCSB::Sample &sample) {
+  lastSample=sample;event=TGLCSB::classify(sample.raw);
   engine.lastRaw=sample.raw;engine.retries+=sample.retries;
   engine.fallback+=sample.source==TGLCSB::Source::MMIO;
+  handler=4;
+  switch (TGLCSB::handlerFor(event)) {
+   case TGLCSB::Handler::IdleToActive: handler=0;break;
+   case TGLCSB::Handler::NewQueue: handler=1;break;
+   case TGLCSB::Handler::ElementSwitch: handler=2;break;
+   case TGLCSB::Handler::ActiveToIdle: handler=3;break;
+   default: break;
+  }
+  // Record both decisions before acknowledging a slot. Unknown events
+  // remain rejected; recording is never an authorization to consume.
+  bool admitted=handler<4 && (!TGLCSB::nativeSemaphoreWait(event) ||
+   !(*reinterpret_cast<uint32_t *>(io.owner+0x1190)&0x18000));
+  // The existing donor two-item precondition must hold before the slot
+  // is acknowledged. Keep the later check as defense in depth.
+  if (admitted && handler==2) {
+   const auto active=*reinterpret_cast<uint32_t *>(io.streamer+0x50);
+   admitted=active<=1 && *reinterpret_cast<void **>(io.streamer+0x38+active*16);
+  }
+  tglCSBRecordAdmission(io,engine,sample,event,admitted);
+  return admitted;
+ };
+ auto consume=[&](const TGLCSB::Sample &sample) {
+  const auto entry=TGLCSB::legacyEntry(event);
   *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)=engine.state.head;
   // Publish the consumed sentinel before a handler can enqueue further work.
   __asm__ volatile("sfence" ::: "memory");
@@ -16261,19 +16356,8 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
     __atomic_store_n(&r.ready,1,__ATOMIC_RELEASE);
    }
   }
-  unsigned handler=4;
-  switch (TGLCSB::handlerFor(event)) {
-   case TGLCSB::Handler::IdleToActive: handler=0;break;
-   case TGLCSB::Handler::NewQueue: handler=1;break;
-   case TGLCSB::Handler::ElementSwitch: handler=2;break;
-   case TGLCSB::Handler::ActiveToIdle: handler=3;break;
-   default: return false;
-  }
-  // Original validators still run inside handlers. No manufactured legacy
-  // flags, forced bank promotion, or pretend completion for unsupported waits.
-  if (TGLCSB::nativeSemaphoreWait(event) &&
-      (*reinterpret_cast<uint32_t *>(io.owner+0x1190)&0x18000))
-   return false; // Native dependency retention is disabled; do not lose work.
+  // Original validators still run inside handlers. Admission does not
+  // manufacture legacy flags, promote banks or retire unfinished work.
   if (handler==2) {
    // r93 faulted at donor3C612: the second work item was null, after the
    // donor's validator had checked only the FIRST item. Keep this fatal but
@@ -16282,7 +16366,7 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
    const auto active=*reinterpret_cast<uint32_t *>(io.streamer+0x50);
    if (active>1 || !*reinterpret_cast<void **>(io.streamer+0x38+active*16)) {
     const uint32_t words[] {entry.flags,entry.identity};
-    tglHostCSBFatal("ElementSwitch-second-item-null",words);
+    tglHostCSBFatal("ElementSwitch-second-item-null",words,streamer,io.engine);
    }
   }
   tglCSBMethods[handler](streamer,&entry);
@@ -16293,10 +16377,11 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
    memcpy(record->q+47,banks+4,32);
    __atomic_store_n(&record->q[51],1,__ATOMIC_RELEASE);
   }
+  engine.previousAcceptedRaw=sample.raw;
   ++engine.consumed;return true;
  };
  const auto initialHead=engine.state.head;
- const auto error=TGLCSB::drain(engine.state,io,consume);
+ const auto error=TGLCSB::drain(engine.state,io,admit,consume);
  if (error!=TGLCSB::Error::None) {
   // Preserve the same fatal decision, including r103's Rejected raw-zero case,
   // but retain the existing CSB/load/VM history in the persisted panic too.
@@ -16306,10 +16391,14 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
   io.acquire();
   const auto ptr=*reinterpret_cast<volatile uint32_t *>(io.bar+io.pointerReg);
   const auto mode=*reinterpret_cast<volatile uint32_t *>(io.bar+io.modeReg);
-  char reason[1800];
-  size_t used=snprintf(reason,sizeof(reason),"CSB12-intake e=%u error=%u head=%u->%u sampledTail=%u mmioTail=%u ptr=%x mode=%x initMode=%x raw=%llx consumed=%llu HWS40..118=",
+  // Keep the IRQ stack budget unchanged. Forty hex words require at most
+  // 40*(16 digits + comma) bytes. Reserve 512 more for all fixed text,
+  // scalar fields and NUL; even the worst-case snapshot fits in 1536.
+  char reason[1536];
+  static_assert(sizeof(reason)>=40*17+512,"CSB panic snapshot capacity");
+  size_t used=snprintf(reason,sizeof(reason),"CSB12-intake e=%u error=%u head=%u->%u sampledTail=%u mmioTail=%u ptr=%x mode=%x initMode=%x raw=%llx consumed=%llu priorAccepted=%llx HWS40..118=",
    io.engine,static_cast<unsigned>(error),initialHead,engine.state.head,io.sampledTail,io.mmioTail,
-   ptr,mode,engine.modeAtInit,engine.lastRaw,engine.consumed);
+   ptr,mode,engine.modeAtInit,error==TGLCSB::Error::Rejected?lastSample.raw:TGLCSB::Sentinel,engine.consumed,engine.previousAcceptedRaw);
   for (unsigned i=0;i<28 && used<sizeof(reason);++i) {
    const auto raw=*reinterpret_cast<volatile uint64_t *>(io.hwsp+0x40+i*8);
    const int n=snprintf(reason+used,sizeof(reason)-used,"%llx,",raw);
@@ -16326,8 +16415,14 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
   if (used<sizeof(reason)) snprintf(reason+used,sizeof(reason)-used," afterPtr=%x afterTail=%x",
    *reinterpret_cast<volatile uint32_t *>(io.bar+io.pointerReg),
    *reinterpret_cast<volatile uint32_t *>(io.hwsp+0xBC));
-  const uint32_t words[] {static_cast<uint32_t>(engine.lastRaw),static_cast<uint32_t>(engine.lastRaw>>32)};
-  tglHostCSBFatal(reason,words,streamer);
+  if (error==TGLCSB::Error::Rejected) {
+   const auto end=strlen(reason);
+   if (end<sizeof(reason)) snprintf(reason+end,sizeof(reason)-end," rejectedIndex=%u rejectedSource=%u rejectedRetries=%u",
+    lastSample.index,static_cast<unsigned>(lastSample.source),static_cast<unsigned>(lastSample.retries));
+  }
+  const auto failedRaw=error==TGLCSB::Error::Rejected?lastSample.raw:TGLCSB::Sentinel;
+  const uint32_t words[] {static_cast<uint32_t>(failedRaw),static_cast<uint32_t>(failedRaw>>32)};
+  tglHostCSBFatal(reason,words,streamer,io.engine);
  }
 }
 
@@ -16830,7 +16925,30 @@ void XE::wrapTGLHostCSB(void *streamer,uint32_t *entry,uint32_t *index) {
 
 // Both routes run only AFTER the native validator has rejected list state.
 // Preserve failure, enriching the persisted panic rather than suppressing it.
-static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *failedStreamer) {
+// Panic owns the preallocated output. Snapshot returns immediately on
+// contention; no new hardware reads or formatting under the recorder gate.
+static void tglCSBFormatRecent(unsigned e) {
+ auto &storage=tglFatalLogStorage.bytes.csb;
+ auto &out=storage.recent;
+ if(!tglCSBRecentEnabled) {snprintf(out,sizeof(out),"disabled");return;}
+ // Only the currently validated native CSB IO supplies an engine index.
+ // Older generic fatal callers have no index; never guess by racing a
+ // different streamer's initialization or native ownership state.
+ if(e>=arrsize(tglCSBRecent)) {snprintf(out,sizeof(out),"engine-unidentified");return;}
+ auto &history=tglCSBRecent[e];
+ const auto count=history.snapshot(storage.receipts,arrsize(storage.receipts));
+ size_t used=snprintf(out,sizeof(out),"e=%u n=%u drops=%llu%s",e,count,history.drops(),count?"":" empty-or-busy");
+ for(unsigned i=0;i<count && used<sizeof(out);++i) {
+  const auto &r=storage.receipts[i];
+  const int n=snprintf(out+used,sizeof(out)-used,
+   " #%llu t=%llu gen=%llu h=%u tail=%u i=%u raw=%llx prev=%llx k=%u src=%u retry=%u admit=%u",
+   r.sequence,r.timeNs,r.generation,r.head,r.tail,r.index,r.raw,r.previousAccepted,
+   r.kind,r.source,r.retries,r.admitted);
+  if(n<0 || static_cast<size_t>(n)>=sizeof(out)-used)break;
+  used+=n;
+ }
+}
+static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *failedStreamer,unsigned failedEngine) {
  if(!tglFatalLogStorage.claim())PANIC("igfx","concurrent CSB fatal: %s entry=%x:%x",reason,entry?entry[1]:0,entry?entry[0]:0);
  uint64_t before=0,writes=0,immediate=0,finalBad=0;
  for (uint32_t i=0;i<tglHost.maps && i<arrsize(tglHost.map);++i) {
@@ -16853,6 +16971,7 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
   if (count<0 || static_cast<size_t>(count)>=sizeof(trail)-used) break;
   used+=count;++kept;
  }
+ tglCSBFormatRecent(failedEngine);
  const auto &submit=tglHost.submit[0];
  const bool submitted=__atomic_load_n(&submit.ready,__ATOMIC_ACQUIRE)!=0;
  // r105: persist r104's existing immutable samples on failure too. No new
@@ -16892,8 +17011,8 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
   const auto &s=tglHost.submit[i-1];
   if (__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE) && s.q[1]==streamer && s.q[47]==97) {wake=s.q;break;}
  }
- PANIC("igfx","r113 %s entry=%x:%x maps=%u before=%llu writes=%llu immediateBad=%llu finalBad=%llu submits=%u waits=%u csbs=%u loads=%u irq=%u,%u,%u firstContextBad=%llu,%llu firstHWSBad=%llu wakeRefs=%llu/%llu/%llu lastLoadValid=%u lastHWS=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx lastMMIO=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx trail(newest)=%s preLOAD(newest)=%s VM(firstLOAD)=%s",
-  reason,entry ? entry[1] : 0,entry ? entry[0] : 0,tglHost.maps,before,writes,immediate,finalBad,
+ PANIC("igfx","r113 %s recentCSB=%s entry=%x:%x maps=%u before=%llu writes=%llu immediateBad=%llu finalBad=%llu submits=%u waits=%u csbs=%u loads=%u irq=%u,%u,%u firstContextBad=%llu,%llu firstHWSBad=%llu wakeRefs=%llu/%llu/%llu lastLoadValid=%u lastHWS=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx lastMMIO=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx trail(early-retained)=%s preLOAD(early-retained)=%s VM(firstLOAD)=%s",
+  reason,tglFatalLogStorage.bytes.csb.recent,entry ? entry[1] : 0,entry ? entry[0] : 0,tglHost.maps,before,writes,immediate,finalBad,
   tglHost.submits,tglHost.waits,tglHost.csbs,tglHost.loads,tglHost.irqCount[0],tglHost.irqCount[1],tglHost.irqCount[2],submitted ? submit.q[28] : UINT64_MAX,
   submitted ? submit.q[35] : UINT64_MAX,submitted ? submit.q[42] : UINT64_MAX,
   wake ? wake[48] : UINT64_MAX,wake ? wake[49] : UINT64_MAX,wake ? wake[114] : UINT64_MAX,latestLoad!=nullptr,

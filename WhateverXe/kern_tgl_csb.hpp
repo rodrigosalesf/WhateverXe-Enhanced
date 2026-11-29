@@ -1,4 +1,4 @@
-// Tiger Lake host-scheduler CSB intake. Opt-in donor hooks use -tglcsb12.
+// Tiger Lake host-scheduler CSB intake. Qualified host path installs donor hooks.
 // Contract: Intel TGL PRM vol.8 / vol.2c and Linux v6.12 execlists CSB handling.
 #ifndef kern_tgl_csb_hpp
 #define kern_tgl_csb_hpp
@@ -148,8 +148,8 @@ inline Handler handlerFor(const Event &event) {
 	return Handler::Invalid;
 }
 
-enum class Error : uint8_t { None, NotInitialized, InvalidPointer, Unavailable, Rejected };
-enum class Source : uint8_t { HWSP, RetriedHWSP, MMIO };
+enum class Error : uint8_t { None, NotInitialized, InvalidPointer, Unavailable, Rejected, ConflictingSample, ReentrantDrain, ResetDuringDrain };
+enum class Source : uint8_t { HWSP, RetriedHWSP, MMIO, Conflicting };
 
 struct Sample {
 	uint64_t raw {Sentinel};
@@ -161,6 +161,8 @@ struct Sample {
 struct State {
 	uint32_t head {ResetIndex};
 	Error error {Error::NotInitialized};
+	// Under the existing native serialization only; not a cross-CPU lock.
+	bool draining {};
 };
 
 // Offset relative to the first CSB MMIO bank, not the engine base.
@@ -173,7 +175,13 @@ constexpr uint32_t mmioOffset(uint32_t index) {
 // must finish CPU writes to HWSP. It must NOT reset contexts or retire work.
 // The native reset's context ownership operations still have to run separately.
 template<class IO>
-void initialize(State &state, IO &io) {
+bool initialize(State &state, IO &io) {
+	// A nested reset must not destroy the ring while its native handler is
+	// running. The caller must own native quiescence/serialization.
+	if (state.draining) {
+		if (state.error == Error::None) state.error = Error::ResetDuringDrain;
+		return false;
+	}
 	state.error = Error::NotInitialized;
 	io.resetPointers(ResetIndex);
 	io.writeTail(ResetIndex);
@@ -183,6 +191,7 @@ void initialize(State &state, IO &io) {
 	io.resetPointers(ResetIndex);
 	state.head = ResetIndex;
 	state.error = Error::None;
+	return true;
 }
 
 // IO readEntry is one aligned 64-bit HWSP load. nowNs is monotonic; delayUs(1)
@@ -211,6 +220,13 @@ Sample read(uint32_t index, IO &io) {
 	if (sample.raw == Sentinel) {
 		sample.source = Source::MMIO;
 		sample.raw = io.readMMIO64(mmioOffset(index));
+		// A late HWSP publication can become visible during the indexed
+		// MMIO read. If both paths now present different non-sentinel
+		// values, neither is qualified for dispatch. Do not overwrite it.
+		io.readFence();
+		const auto late = io.readEntry(index);
+		if (sample.raw != Sentinel && late != Sentinel && late != sample.raw)
+			sample.source = Source::Conflicting;
 	}
 	return sample;
 }
@@ -221,12 +237,29 @@ Sample read(uint32_t index, IO &io) {
 // then dispatches the native handler. False means terminal inconsistency: the
 // caller must take a justified native failure/reset path, never retry dispatch.
 // This helper neither translates an event nor chooses a native handler.
-template<class IO, class Consumer>
-Error drain(State &state, IO &io, Consumer &accept) {
+// Pre-admission is read-only and happens before poisoning the HWSP slot or
+// changing the software/native head. Rejection remains sticky; never replay
+// an event or dispatch later work before a qualified reset.
+template<class IO, class Admission, class Consumer>
+Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 	if (state.error != Error::None)
 		return state.error;
+	// A native callback must not recursively drain the same engine. Do not
+	// wait, report success, or authorize a second consumer. Preserve the
+	// first error for the outer caller. Native cross-CPU serialization is
+	// still required; this guard deliberately does not replace it.
+	if (state.draining)
+		return state.error = Error::ReentrantDrain;
+	struct DrainScope {
+		bool &active;
+		explicit DrainScope(bool &flag) : active(flag) { active = true; }
+		~DrainScope() { active = false; }
+	} scope(state.draining);
+	// Reject corrupt software state before any device read or ForceWake.
+	if (state.head >= Capacity)
+		return state.error = Error::InvalidPointer;
 	const uint32_t tail = io.readTail();
-	if (tail >= Capacity || state.head >= Capacity)
+	if (tail >= Capacity)
 		return state.error = Error::InvalidPointer;
 	if (state.head == tail)
 		return Error::None;
@@ -234,16 +267,34 @@ Error drain(State &state, IO &io, Consumer &accept) {
 	while (state.head != tail) {
 		const uint32_t next = state.head + 1 == Capacity ? 0 : state.head + 1;
 		const auto sample = read(next, io);
+		if (sample.source == Source::Conflicting)
+			return state.error = Error::ConflictingSample;
 		if (sample.raw == Sentinel)
 			return state.error = Error::Unavailable;
+		const bool admitted = admit(sample);
+		if (state.error != Error::None)
+			return state.error;
+		if (!admitted)
+			return state.error = Error::Rejected;
 		// Poison BEFORE dispatch can submit more GPU work and cause slot reuse.
 		// The integration must preserve the submission-side write barrier.
 		io.writeEntry(next, Sentinel);
 		state.head = next;
-		if (!accept(sample))
+		const bool accepted = accept(sample);
+		if (state.error != Error::None)
+			return state.error;
+		if (!accepted)
 			return state.error = Error::Rejected;
 	}
 	return Error::None;
+}
+
+// Legacy CPU harnesses exercise the original post-consumption callback
+// contract. Kernel callers must use the explicit admission overload.
+template<class IO, class Consumer>
+Error drain(State &state, IO &io, Consumer &accept) {
+	auto admit = [](const Sample &) { return true; };
+	return drain(state, io, admit, accept);
 }
 }
 #endif

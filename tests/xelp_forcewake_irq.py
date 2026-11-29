@@ -8,7 +8,12 @@ p=argparse.ArgumentParser();p.add_argument('--donor',type=pathlib.Path);a=p.pars
 s=(r/'WhateverXe/kern_xe.cpp').read_text()
 start=s.index('void xelpRegularForceWakeProtected(');end=s.index('bool xelpForceWakeIRQSerialize',start);body=s[start:end]
 # Regression: a shared wrapper must actually be routed for TGL, not only ADL-N.
-route=s[s.index(' const char *wake[]'):s.index(' // r107:',s.index(' const char *wake[]'))]
+# Delimit the actual installer, not the movable r107 comment. Keep the
+# protected entry checks scoped to its wake routing, before capacity writes.
+installer=s[s.index('bool XE::installTGLCSB12('):s.index('bool XE::wrapTGLCSBInit(')]
+route=installer[installer.index(' const char *wake[]'):installer.index('KernelPatcher::LookupPatch modePatch')]
+assert installer.index('!memcmp(modeSite,modeFind,sizeof(modeFind))') < installer.index('patcher.routeMultipleShort(index,&protect')
+assert installer.index('!memcmp(site,find,sizeof(find))') < installer.index('patcher.routeMultipleShort(index,&protect')
 assert 'if(ok) {' in route and 'if(ok && adlnDetected)' not in route
 assert 'protect {wake[0],xelpRegularForceWakeProtected,xelpRegularForceWakeOriginal}' in route
 assert 'WhateverXeForceWakeIRQProtected' in route
