@@ -114,6 +114,27 @@ def decode_power(raw):
     return result
 
 
+def decode_recovery(raw):
+    """Decode completed native recovery records only; no pointers exported."""
+    if not isinstance(raw, bytes) or len(raw) != (2 + 16 * 16) * 8:
+        return {"status": "unsupported-layout"}
+    calls, returns = struct.unpack_from("<2Q", raw)
+    records = []
+    for slot in range(16):
+        q = struct.unpack_from("<16Q", raw, 16 + slot * 128)
+        if not q[15]:
+            continue
+        if q[15] != 1 or q[0] != 123 or q[1] != slot + 1 or q[3] < q[2]:
+            return {"status": "unsupported-or-inconsistent-layout"}
+        if q[11] not in (0, 1) or q[12] not in (0, 1, 2):
+            return {"status": "unsupported-or-inconsistent-layout"}
+        records.append({"sequence": q[1], "reset_ok": bool(q[11]),
+                        "stamp_status": ("not-run", "complete", "timed-out")[q[12]],
+                        "failures_before": q[9], "failures_after": q[10]})
+    return {"status": "observed-nonatomic", "calls": calls, "returns": returns,
+            "retained_records": records, "record_capacity": 16}
+
+
 def analyze_scheduler(raw):
     if len(raw) > MAX_INPUT:
         raise ValueError("snapshot too large")
@@ -122,7 +143,7 @@ def analyze_scheduler(raw):
         raise ValueError("unexpected registry structure")
     # Traverse explicitly supplied snapshot; retain observations separately.
     # No registry IDs, names, pointers or raw event payloads are exported.
-    found = {"csb": [], "power": [], "noccs_configured": []}
+    found = {"csb": [], "power": [], "recovery": [], "noccs_configured": []}
     stack = list(roots)
     seen = 0
     while stack:
@@ -134,6 +155,8 @@ def analyze_scheduler(raw):
             found["csb"].append(decode_csb(node["TGLCSB12Live"]))
         if "TGLPowerSample" in node:
             found["power"].append(decode_power(node["TGLPowerSample"]))
+        if "TGLRecoveryLive" in node:
+            found["recovery"].append(decode_recovery(node["TGLRecoveryLive"]))
         if type(node.get("WEXEnhancedNoCCSConfigured")) is bool:
             found["noccs_configured"].append(node["WEXEnhancedNoCCSConfigured"])
         children = node.get("IORegistryEntryChildren", [])

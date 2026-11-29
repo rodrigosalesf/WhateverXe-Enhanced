@@ -104,6 +104,23 @@ class TelemetryTests(unittest.TestCase):
         q[0] = 284
         self.assertEqual(probe.decode_power(struct.pack("<16Q", *q))["status"], "unsupported-layout")
 
+    def test_recovery_records_and_redaction(self):
+        q = [2, 1] + [0] * (16 * 16)
+        q[2:18] = [123, 1, 10, 20, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF,
+                   0xDEADBEEF, 3, 4, 5, 1, 2, 7, 6, 1]
+        raw = struct.pack("<258Q", *q)
+        report = probe.decode_recovery(raw)
+        self.assertEqual(report["calls"], 2)
+        self.assertEqual(report["returns"], 1)
+        self.assertEqual(report["retained_records"], [
+            {"sequence": 1, "reset_ok": True, "stamp_status": "timed-out",
+             "failures_before": 4, "failures_after": 5}])
+        self.assertNotIn(str(0xDEADBEEF), json.dumps(report))
+        self.assertEqual(probe.decode_recovery(raw[:-1])["status"], "unsupported-layout")
+        q[17] = 2
+        self.assertEqual(probe.decode_recovery(struct.pack("<258Q", *q))["status"],
+                         "unsupported-or-inconsistent-layout")
+
     def test_scheduler_snapshot_separation_and_missing(self):
         report = probe.analyze_scheduler(plistlib.dumps([
             {"WEXEnhancedNoCCSConfigured": True, "IORegistryEntryName": "PRIVATE",
