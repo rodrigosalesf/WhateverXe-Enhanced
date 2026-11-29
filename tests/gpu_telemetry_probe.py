@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import plistlib
+import struct
 import subprocess
 import sys
 import tempfile
@@ -70,6 +71,50 @@ class TelemetryTests(unittest.TestCase):
         for roots in ({}, ["invalid"]):
             with self.assertRaises(ValueError):
                 probe.analyze(plistlib.dumps(roots))
+
+    def test_scheduler_csb_exact_layout_and_redaction(self):
+        words = []
+        for i in range(6):
+            words.extend([0xDEADBEEF, i, 4 if i == 0 else 0, 100, 2, 1, 3,
+                          0x12345678, 1, int(i == 0)])
+        raw = struct.pack("<60Q", *words)
+        report = probe.decode_csb(raw)
+        self.assertEqual(report["status"], "observed-nonatomic")
+        self.assertEqual(report["engines"][0]["error"], 4)
+        self.assertEqual(report["engines"][0]["mmio_fallback"], 1)
+        self.assertNotIn(str(0xDEADBEEF), json.dumps(report))
+        self.assertNotIn(str(0x12345678), json.dumps(report))
+        self.assertEqual(probe.decode_csb(raw[:-1])["status"], "unsupported-layout")
+        words[1] = 12
+        self.assertEqual(probe.decode_csb(struct.pack("<60Q", *words))["status"],
+                         "unsupported-or-inconsistent-layout")
+
+    def test_scheduler_power_actual_and_requested_are_distinct(self):
+        q = [285, 1, 1000, 36 << 11, 100, 0, 0, 24, 24, 0, 0, 2, 10, 9, 72 << 23, 0]
+        report = probe.decode_power(struct.pack("<16Q", *q))
+        self.assertEqual(report["actual_mhz"], 600)
+        self.assertEqual(report["host_rps_answer_mhz"], 1200)
+        self.assertEqual(report["rc6_ticks"], 100)
+        q[11] = 512
+        self.assertEqual(probe.decode_power(struct.pack("<16Q", *q))["status"], "unavailable")
+        q[11] = 2
+        q[4] = 2**32 - 1
+        self.assertEqual(probe.decode_power(struct.pack("<16Q", *q))["status"],
+                         "invalid-register-word")
+        q[0] = 284
+        self.assertEqual(probe.decode_power(struct.pack("<16Q", *q))["status"], "unsupported-layout")
+
+    def test_scheduler_snapshot_separation_and_missing(self):
+        report = probe.analyze_scheduler(plistlib.dumps([
+            {"WEXEnhancedNoCCSConfigured": True, "IORegistryEntryName": "PRIVATE",
+             "IORegistryEntryChildren": [{"TGLPowerSample": b"bad"}]},
+            {"WEXEnhancedNoCCSConfigured": False}]))
+        self.assertEqual(sorted(report["noccs_configured"]), [False, True])
+        self.assertEqual(report["power"], [{"status": "unsupported-layout"}])
+        self.assertEqual(report["csb"], [])
+        self.assertNotIn("PRIVATE", json.dumps(report))
+        with self.assertRaises(ValueError):
+            probe.analyze_scheduler(plistlib.dumps([{"IORegistryEntryChildren": "bad"}]))
 
     def test_cli(self):
         with tempfile.TemporaryDirectory() as directory:
