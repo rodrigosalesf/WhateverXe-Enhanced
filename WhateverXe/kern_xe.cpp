@@ -4909,7 +4909,7 @@ static uintptr_t adlnSharedCallback;
 static bool adlnSharedRegistered;
 static uintptr_t display13FBExpectedOwner(const void *controller) {
  auto owner=__atomic_load_n(&adlnSharedOwner,__ATOMIC_ACQUIRE);
- return owner && controller==display13FBGTT.controller &&
+ return controller && owner && controller==display13FBGTT.controller &&
   Display13FBMemory::field<IOService *>(controller,0xC0)==owner ? reinterpret_cast<uintptr_t>(owner) : 0;
 }
 static bool adlnSharedBinding(const void *controller,const void *owner) {
