@@ -26,6 +26,12 @@ for name in ('wrapDisplay13TCEnableClocks', 'wrapDisplay13TCDisableClocks'):
     guard='if(port && controller && controller==c.controller && (!other || other==raw) &&'
     assert guard in body
     assert 'ddi>=3 && ddi<7 && !c.tcBusy[ddi-3]' in body
+# Guard the live TC path before constructing its IO adapter. The native
+# Combo branch remains distinct from the TC-only ready() contract.
+light=re.search(r'uint32_t XE::wrapDisplay13TCLightUp\(.*?\n\}',s,re.S).group()
+assert light.index('if(!port || port->getMetaClass()->getClassSize()<0x580)') < light.index('} io{')
+assert light.index('if(!controller || !fb || !path || !object || !timing ||') < light.index('display13TCTarget(object)')
+assert light.index('ddi<3 || ddi>=7 || pipeIndex>=3)return false;') < light.index('c.tcBusy[ddi-3]')
 print('PASS TC native mode-patch destinations, installation scope and single signal dispatcher')
 if len(sys.argv)>1:
     path=Path(sys.argv[1]);donor=path.read_bytes()

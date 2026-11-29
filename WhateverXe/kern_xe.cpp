@@ -7228,14 +7228,18 @@ uint32_t XE::wrapDisplay13TCLightUp(void *controller,void *rawFB,void *rawPath,c
     auto fb=static_cast<IOService *>(rawFB);auto path=static_cast<OSObject *>(rawPath);
     if(!c.lock || !path || path->getMetaClass()->getClassSize()<0x3730)return kIOReturnNotReady;
     auto port=Display13FBMemory::field<OSObject *>(path,0x3648);
-    if(port && port->getMetaClass()->getClassSize()>=0x580 && Display13FBMemory::field<uint32_t>(port,0x120)<3)
+    if(!port || port->getMetaClass()->getClassSize()<0x580)return kIOReturnNotReady;
+    if(Display13FBMemory::field<uint32_t>(port,0x120)<3)
         return FunctionCast(wrapDisplay13TCLightUp,self->orgDisplay13TCLightUp)(controller,rawFB,rawPath,timing);
     struct IO {
         XE *self;void *controller;IOService *fb;OSObject *path,*object;const void *timing;
         unsigned ddi {UINT32_MAX},pipeIndex {UINT32_MAX};
         bool dp {};
         bool ready(bool clock) {
-            auto &c=display13FBPower;IOLockLock(c.lock);
+            // Revalidate admission before field access or TC array indexing.
+            if(!controller || !fb || !path || !object || !timing ||
+                ddi<3 || ddi>=7 || pipeIndex>=3)return false;
+            auto &c=display13FBPower;if(!c.lock)return false;IOLockLock(c.lock);
             const auto current=display13TCTarget(object);
             const auto binding=adlnInspectPathBinding(fb,path,self->adlnPlatform,self->adlnOutputWiring,false);
             auto scaler=Display13FBMemory::field<OSObject *>(path,0x32C0);
