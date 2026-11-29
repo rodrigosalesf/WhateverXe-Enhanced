@@ -384,6 +384,51 @@ int main(int argc, char **argv) {
 			assert(accept.samples.back().raw == 0x100000000ULL + sequence);
 		}
 	}
+	// Recursive entry through a callback must never acquire a second
+	// consumer, overwrite the original error, or consume later work.
+	for (bool duringAdmission : {false, true}) {
+		for (bool callbackResult : {false, true}) {
+			State state; IO io; fresh(state, io);
+			io.tail = 1; io.slots[0] = 42; io.slots[1] = 43;
+			unsigned outerAdmissions = 0, outerDispatches = 0, innerDispatches = 0;
+			auto inner = [&](const Sample &) { ++innerDispatches; return true; };
+			auto reenter = [&]() {
+				assert(drain(state, io, inner) == Error::ReentrantDrain);
+				assert(io.tailReads == 1 && innerDispatches == 0);
+			};
+			auto admit = [&](const Sample &) {
+				++outerAdmissions;
+				if (duringAdmission) reenter();
+				return !duringAdmission || callbackResult;
+			};
+			auto accept = [&](const Sample &) {
+				++outerDispatches; reenter(); return callbackResult;
+			};
+			assert(drain(state, io, admit, accept) == Error::ReentrantDrain);
+			assert(!state.draining && outerAdmissions == 1 && innerDispatches == 0);
+			assert(outerDispatches == unsigned(!duringAdmission));
+			assert(state.head == (duringAdmission ? ResetIndex : 0));
+			assert(io.writes == unsigned(!duringAdmission));
+			assert(io.slots[0] == (duringAdmission ? 42 : Sentinel) && io.slots[1] == 43);
+			assert(drain(state, io, inner) == Error::ReentrantDrain && io.tailReads == 1);
+			io.resetOrder.clear(); fresh(state, io);
+			io.tail = 0; io.slots[0] = 44;
+			assert(drain(state, io, inner) == Error::None && innerDispatches == 1 && !state.draining);
+		}
+	}
+	// Different engines may run independently under their native contracts.
+	{
+		State a, b; IO first, second; fresh(a, first); fresh(b, second);
+		first.tail = second.tail = 0; first.slots[0] = 21; second.slots[0] = 22;
+		Consumer consumeSecond {second};
+		auto consumeFirst = [&](const Sample &) {
+			assert(drain(b, second, consumeSecond) == Error::None);
+			return true;
+		};
+		assert(drain(a, first, consumeFirst) == Error::None);
+		assert(a.head == 0 && b.head == 0 && !a.draining && !b.draining);
+		assert(first.writes == 1 && second.writes == 1 && consumeSecond.samples.size() == 1);
+	}
 	// Tail is a snapshot: arrivals during dispatch belong to the next batch.
 	{
 		State state; IO io; fresh(state, io);
