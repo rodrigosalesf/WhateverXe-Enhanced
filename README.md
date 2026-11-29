@@ -1,19 +1,19 @@
 # WhateverXe Enhanced
 
-[![Enhanced E4](https://img.shields.io/badge/Enhanced-E4-blue)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4)
+[![Enhanced E5](https://img.shields.io/badge/Enhanced-E5-blue)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5)
 [![Metal workloads](https://img.shields.io/badge/Metal-40%2C000%20verified%20operations-brightgreen)](#real-hardware-validation)
-[![Tested OS](https://img.shields.io/badge/Tested%20OS-Sequoia%2015.8.3-lightgrey)](#real-hardware-validation)
+[![Tested OS](https://img.shields.io/badge/Tested%20OS-Sequoia%20%7C%20Tahoe-lightgrey)](#real-hardware-validation)
 [![Status](https://img.shields.io/badge/status-experimental-orange)](#known-limits-and-next-steps)
 
 An experimental extension of [b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe), a Lilu plugin derived from WhateverGreen for selected Intel Xe-LP integrated GPUs. Enhanced focuses on defensive kernel code, framebuffer reliability, hardware diagnostics and reproducible graphics validation while retaining upstream architecture and credits.
 
-**Current published milestone: E4**, based on WhateverXe 0.8.5. **Development: E5** (experimental, not yet released).
+**Current published milestone: E5**, experimental, based on WhateverXe 0.8.6. **Development: E6 — Advanced Display Quality**, in final qualification; E5.1 scheduler stability remains a release dependency.
 
-[Download Enhanced E4](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4) · [E4 source](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.5-enhanced-e4) · [Installation guide (PT-BR)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/publish-e4/INSTALL-E4-PT-BR.md) · [Report your hardware results](https://github.com/rodrigosalesf/WhateverXe-Enhanced/issues/new)
+[Download Enhanced E5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5) · [E6 candidate](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/32) · [E4 rollback](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4) · [E4 source](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.5-enhanced-e4) · [Installation guide (PT-BR)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/publish-e4/INSTALL-E4-PT-BR.md) · [Report your hardware results](https://github.com/rodrigosalesf/WhateverXe-Enhanced/issues/new)
 
-> **Important:** The homepage is on the `main` branch; Enhanced E4 source and binaries are maintained under their own branch/tag and Releases. Use the E4 release or pinned source rather than building `main` to obtain these enhancements. This is an experimental fork, not an official upstream release.
+> **Important:** The main branch is the project homepage. Use the published E5 release or explicitly identified experimental candidate for Enhanced binaries. Keep a bootable rollback EFI. E6 is not yet an official release.
 
-## Implemented improvements — E1 to E4
+## Implemented improvements — E1 to E6
 
 The E4 source tag is 35 commits ahead of the upstream baseline `d965747f8814cd1eed381e1b50b96a6a0e2d074a`, with 40 changed files (including 16 kernel-source files and 20 test files), 1,052 inserted lines and 60 removed lines at the time of comparison on November 25, 2026. These are source-diff statistics, not performance measurements.
 
@@ -23,12 +23,21 @@ The E4 source tag is 35 commits ahead of the upstream baseline `d965747f8814cd1e
 | **E2 — Hardware Intelligence** | Aligned and bounded MMIO access; DSM reservation validation and stale-state revocation; EDRAM preflight/output invalidation; physical PCI identity, mobile GT topology and framebuffer-gate diagnostics; explicit invalid-fuse/ownership rejection reasons. | Automated regression checks; Enhanced runtime properties observed |
 | **E3 — Display & Diagnostics** | Defensive DVMT refresh; DDI/port decoding and receiver lane validation; reject inaccessible AUX reads and clear stale state; validate AUX backlight capabilities; preserve PWM behavior; framebuffer wake-input and IRQ checks; initial Metal compute probe. | Automated regression checks; compute workload passed on target |
 | **E4 — Graphics Stability & Validation** | Invalidate stale GT capacity/EDRAM results; validate native GGTT allocation-slot consistency; avoid redundant render-context cache writes; reject invalid reset-poll input and bound waits; add vertex/fragment shader compilation, offscreen render, pixel readback, repeatable workloads and latency reporting. | Automated regression checks; compute and render workloads passed on target |
+| **E5 — Graphics stability, power and diagnostics** | Extended Metal validation, telemetry, resource and deployment checks. | Published experimental; bounded hardware validation. |
+| **E5.1 — Scheduler stability** | Admission/reset guards and qualification harness. | Draft PR #31; prolonged stability pending. |
+| **E6 — Advanced Display Quality** | Panel-gated spatial dithering and experimental truncation; precision benchmarks. | Draft PR #32; CI passed, positive visual report and register evidence. |
 
 [Review the exact E4 source diff](https://github.com/rodrigosalesf/WhateverXe-Enhanced/compare/d965747f8814cd1eed381e1b50b96a6a0e2d074a...v0.8.5-enhanced-e4) · [Regression-test contracts and limits](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.5-enhanced-e4/tests/README.md) · [Metal Probe source](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.5-enhanced-e4/tools/metal_probe.swift)
 
 Automated checks model selected kernel/driver behavior. Passing them does not by itself establish physical MMIO behavior, complete display compatibility or successful recovery from a real GPU hang. Metal Probe is a separate user-space diagnostic, not a modification to Apple's shader compiler.
 
 ## Real hardware validation
+
+### E6 reference hardware — November 29, 2026
+
+Acer Aspire A515-57, Intel UHD Xe-LP 8086:46a3, Tahoe 26.7.3 (25G342). Loaded RELEASE UUID F4C834A5-CF98-3EF3-92F1-0CAC929BAF58 matches [CI 46270931848](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46270931848). With -wex-e6-spatial -wex-e6-trunc, PIPE_MISC plan/live matched at 0x01800150. macOS reported a 30-bit ARGB2101010 framebuffer and Metal 2; the physical panel remains 6-bpc. The maintainer reported substantial visual improvement. Controlled visual comparison and prolonged stability remain pending. Shutdown-logo discoloration reported; similar artifacts predate E6 according to the maintainer, but the cause remains unverified.
+
+### Historical E4 evidence
 
 **Maintainer test report — November 25, 2026**
 
@@ -102,16 +111,17 @@ Select the target GPU with `--registry-id` when multiple devices are present. A 
 | E2 | Hardware intelligence | Implemented |
 | E3 | Display and diagnostics | Implemented |
 | E4 | Graphics stability and Metal validation | Published; initial hardware validation |
-| E5 | Graphics stability, power and diagnostics | Engineering integrated; experimental release pending |
-| E6 | **Metal 3 & Advanced Graphics** | Planned; revised 10-module sequence |
-| E7 | HDMI audio and recovery; multimedia and hardware video acceleration | Planned |
-| E8 | Advanced macOS Graphics Integration | Planned |
+| E5 | Graphics stability, power and diagnostics | Published experimental |
+| E5.1 | Scheduler stability | Candidate; final physical qualification pending |
+| E6 | **Advanced Display Quality** | Positive initial visual and register evidence; final qualification pending |
+| E7 | HDMI audio, external-display recovery and sleep/wake | Deferred; draft PR #27 |
+| E8 | Advanced Graphics & Media Acceleration (Metal 3 research) | Planned; provisional numbering |
 | E9 | Hardware Optimization & Reliability | Planned |
 | E10 | Full Xe-LP Graphics Qualification | Planned |
 
 ### Development sequence and release gates
 
-Maintainer decision, 2026-11-28: close E5 against the integrated graphics baseline and release checks, then begin E6. Retain working HDMI video as a regression check. Move HDMI audio, reconnection and HDMI wake recovery to E7. Preserve draft PR #27 and historical identifiers for traceability.
+Maintainer decisions, 2026-11-28–29: E5 is published experimentally; E5.1 scheduler stability remains in qualification. E6 now prioritizes image quality. E7 retains HDMI audio, reconnection and sleep/wake recovery; Metal 3 and media research move to E8 (provisional numbering). Preserve draft PR #27 and historical identifiers for traceability.
 
 For each module: review exact source/donor and licensing, implement a scoped change, run mandatory CPU and regression tests and DEBUG/RELEASE builds on GitHub Actions, review the PR, integrate into the milestone branch, and record evidence and remaining hardware checks. Compile-only, simulated, and physical results must be distinguished. Never bypass failed checks to meet a schedule. Maintain the published E4 baseline and a bootable rollback.
 
@@ -137,7 +147,7 @@ Acceptance criteria on the affected hardware: an HDMI audio output is detected a
 
 ### E5 qualification scope: diagnostics, performance and safe deployment
 
-The E5 graphics engineering deliverables are integrated in `enhanced-e5`; hardware qualification and the experimental release remain separate gates. HDMI audio and external display recovery are deferred to E7. The following criteria describe remaining validation and do not imply hardware qualification.
+The E5 graphics engineering deliverables are integrated in `enhanced-e5`; full hardware qualification remains a separate gate. HDMI audio and external display recovery are deferred to E7. The following criteria describe remaining validation and do not imply hardware qualification.
 
 | Workstream | Planned scope | Acceptance criteria |
 | --- | --- | --- |
@@ -149,6 +159,50 @@ The E5 graphics engineering deliverables are integrated in `enhanced-e5`; hardwa
 | E5.12 — Safe installation and ABI validation | Plan a read-only preflight, EFI backup/rollback guidance, executable identity and Mach-O symbol/OS compatibility checks, and a recovery boot procedure. | Explicit compatibility checks, preserved AMFIAnchor trust model and bootable fallback; no silent EFI or security-setting changes. |
 
 The [MeowXE3 findings](https://github.com/cuadra8998/MeowXE3/blob/main/docs/FINDINGS.md), [development notes](https://github.com/cuadra8998/MeowXE3/blob/main/docs/CONTINUING.md) and [regression tests](https://github.com/cuadra8998/MeowXE3/tree/main/tools/tests) are complementary research references. They describe a different Xe3/Linux-driver architecture, not a drop-in dependency or a demonstrated HDMI-audio fix. Their reported performance results are not Enhanced benchmarks. Preserve the existing Xe-LP driver architecture, AMFIAnchor security model and BSD-3-Clause licensing; independently implement ideas and review per-file license compatibility and attribution before incorporating any third-party code. Do not import Xe3 firmware, alternate accelerators, a fixed minimum clock or AMFI-disabling settings.
+
+### E6 — Advanced Display Quality
+
+| Module | Scope | Current evidence |
+| --- | --- | --- |
+| E6.1 | Display Color Pipeline Research | Donor and i915 path mapped; native qualification pending |
+| E6.2 | Adaptive Color Depth | Reference 6-bpc panel admission; other depths and external cases pending |
+| E6.3 | Hardware Spatial Dithering | Spatial and optional truncation plan/live matched; temporal/hybrid unqualified |
+| E6.4 | Advanced Gradient Rendering | Offscreen precision benchmark implemented; physical comparison pending |
+| E6.5 | Color Banding Reduction | Positive subjective visual report; controlled comparison pending |
+| E6.6 | Color Pipeline Precision | 30-bit framebuffer reported; end-to-end precision unproven |
+| E6.7 | Transparency Quality | Validation procedure; controlled Liquid Glass comparison pending |
+| E6.8 | Gamma & Color Management | Native LUT retained; ICC/gamma tools; optical validation pending |
+| E6.9 | Panel-Specific Optimization | Reference CMN15F5 / Innolux N156HGA-EA3 guard; other panels unqualified |
+| E6.10 | Advanced Display Quality Final Integration | CI green; code review, stability, rollback and publication pending |
+
+[Detailed E6 roadmap](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/f1a6c9c1047468547355b022bd9468e2a79dd7c7/docs/E6-ROADMAP.md) · [Development and qualification](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/f1a6c9c1047468547355b022bd9468e2a79dd7c7/docs/E6-DEVELOPMENT.md) · [PR #32](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/32) · [Frozen visual reference](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/e6/visual-reference-20261129).
+
+### E7 — HDMI Audio, Display Recovery & Power Management
+
+- Digital HDMI audio route, codec and ELD investigation; actual stereo playback and internal audio regression.
+- HDMI hotplug, external display recovery, real suspend/resume and post-wake brightness/audio.
+- Preserve Metal and internal display; no speculative recovery or universal support claims.
+
+[Deferred development PR #27](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/27).
+
+### E8 — Advanced Graphics & Media Acceleration (planned; provisional numbering)
+
+| Module | Planned work |
+| --- | --- |
+| E8.1 | Metal 3 feature/ABI research and actual GPU workloads |
+| E8.2 | VP9 hardware decode feasibility |
+| E8.3 | AV1 hardware decode feasibility |
+| E8.4 | H.264/HEVC hardware encode |
+| E8.5 | VideoToolbox / Intel media integration |
+| E8.6 | WebGPU and Metal interoperability |
+| E8.7 | 4K60 playback validation |
+| E8.8 | Media energy efficiency |
+| E8.9 | Integrated benchmarks, regression tests, documentation and rollback |
+
+[Detailed E8 roadmap](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/f1a6c9c1047468547355b022bd9468e2a79dd7c7/docs/E8-ROADMAP.md). Preserve genuine Metal 2; no spoofed family flags, unsupported codecs or guaranteed Metal 3. Prior macOS integration objectives remain in the long-term backlog; their numbering is not yet reassigned.
+
+<details>
+<summary>Historical roadmap (superseded numbering, retained for traceability)</summary>
 
 ### E6 — Metal 3 & Advanced Graphics (revised development sequence)
 
@@ -200,6 +254,9 @@ Require actual hardware-selected sessions, verified decoded/encoded outputs, and
 
 Qualify each OS/build and connector combination independently. Existing upstream compatibility is not new Enhanced evidence. Do not promise unavailable ports or HDR/DRM features.
 
+
+</details>
+
 ### E9 — Hardware Optimization & Reliability
 
 | Module | Planned work |
@@ -235,7 +292,7 @@ If you have tested Enhanced, please [open an Issue](https://github.com/rodrigosa
 
 [Original Japanese README](README_ja.md) · [Upstream changelog](CHANGELOG.md)
 
-The following documentation retains upstream installation guidance, compatibility boundaries and attribution. For an Enhanced installation, use the [E4 release](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4) in place of the upstream WhateverXe binary, with the compatible [WhateverXe Graphics package](https://github.com/b00t0x/WhateverXe-Graphics/releases). Keep a bootable backup EFI.
+The following documentation retains upstream installation guidance, compatibility boundaries and attribution. For an Enhanced installation, use the [E5 experimental release](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5) in place of the upstream WhateverXe binary, with the compatible [WhateverXe Graphics package](https://github.com/b00t0x/WhateverXe-Graphics/releases). Keep a bootable backup EFI.
 
 ## Compatibility
 
@@ -280,7 +337,7 @@ See [tested features and known issues](#tested-features-and-known-issues) for OS
 
 ## Installation
 
-1. Add Lilu 1.7.2 or later and `WhateverXe.kext` from the [Enhanced E4 **RELEASE** ZIP](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4) to OpenCore, with WEX after Lilu. Install [AMFIAnchor](https://github.com/b00t0x/AMFIAnchor/releases/latest) and [`AMFIAnchorInjector.kext`](https://github.com/b00t0x/AMFIAnchor/tree/main/Injectors) as described in the [OpenCore instructions](https://github.com/b00t0x/AMFIAnchor/blob/main/README.md#install-with-opencore).
+1. Add Lilu 1.7.2 or later and `WhateverXe.kext` from the [Enhanced E5 **RELEASE** ZIP](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5) to OpenCore, with WEX after Lilu. Install [AMFIAnchor](https://github.com/b00t0x/AMFIAnchor/releases/latest) and [`AMFIAnchorInjector.kext`](https://github.com/b00t0x/AMFIAnchor/tree/main/Injectors) as described in the [OpenCore instructions](https://github.com/b00t0x/AMFIAnchor/blob/main/README.md#install-with-opencore).
 2. Set `csr-active-config=03080000` (`0x803`) and apply the [configuration](#configuration).
 3. Boot the target macOS, install the latest [WhateverXe Graphics pkg](https://github.com/b00t0x/WhateverXe-Graphics/releases), then restart. [Package installation and removal](https://github.com/b00t0x/WhateverXe-Graphics#install).
 
@@ -349,7 +406,7 @@ System sleep/wake support is **experimental**. Tested configurations are MiniBoo
 
 ## Build and test
 
-Check out the [E4 tag](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.5-enhanced-e4) to build Enhanced rather than the upstream baseline on `main`.
+Check out the [E5 tag](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.6-enhanced-e5) to build Enhanced rather than the upstream baseline on `main`.
 
 Requires macOS, Xcode command-line tools, Python 3.9+, MacKernelSDK and Lilu 1.7.2 development headers/library. Place `MacKernelSDK/` and `Lilu.kext/` in the repository root, or pass `--sdk` and `--lilu`.
 
