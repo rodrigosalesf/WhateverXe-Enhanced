@@ -89,6 +89,23 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(probe.decode_csb(struct.pack("<60Q", *words))["status"],
                          "unsupported-or-inconsistent-layout")
 
+    def test_csb_new_errors_and_engine_separation(self):
+        words = []
+        for i, error in enumerate((0, 4, 5, 6, 7, 1)):
+            words.extend([0xDEADBEEF, i, error, 100 + i, i, i, 3,
+                          0x12345678, 1, 1])
+        report = probe.decode_csb(struct.pack("<60Q", *words))
+        self.assertEqual(report["status"], "observed-nonatomic")
+        self.assertEqual([row["error_name"] for row in report["engines"]],
+                         ["none", "rejected", "conflicting-sample",
+                          "reentrant-drain", "reset-during-drain", "not-initialized"])
+        self.assertEqual([row["consumed"] for row in report["engines"]], list(range(100, 106)))
+        self.assertNotIn(str(0xDEADBEEF), json.dumps(report))
+        self.assertNotIn(str(0x12345678), json.dumps(report))
+        words[2] = 8
+        self.assertEqual(probe.decode_csb(struct.pack("<60Q", *words))["status"],
+                         "unsupported-or-inconsistent-layout")
+
     def test_scheduler_power_actual_and_requested_are_distinct(self):
         q = [285, 1, 1000, 36 << 11, 100, 0, 0, 24, 24, 0, 0, 2, 10, 9, 72 << 23, 0]
         report = probe.decode_power(struct.pack("<16Q", *q))
