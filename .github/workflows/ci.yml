@@ -152,6 +152,7 @@ jobs:
           --require install_preflight
           --require wex_patch_preflight
           --require tgl_csb
+          --require tgl_csb_integration
           --require tgl_reset_poll
           --require xelp_forcewake_irq
       - name: Compile Metal diagnostics (no GPU execution on CI)
