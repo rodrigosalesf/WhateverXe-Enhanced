@@ -3,6 +3,8 @@
 import argparse
 import json
 import math
+import plistlib
+from xml.parsers.expat import ExpatError
 from pathlib import Path
 import re
 import subprocess
@@ -72,7 +74,8 @@ def snapshot_keys(keys):
                 missing.append(key)
                 continue
             pieces.append(probe.analyze(raw))
-        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        except (ValueError, OSError, plistlib.InvalidFileException, ExpatError,
+                subprocess.SubprocessError) as exc:
             errors.append({"key": key, "kind": type(exc).__name__})
     # Preserve usable evidence, but never treat a malformed response as a
     # valid empty registry. Required policy receipts are still mandatory.

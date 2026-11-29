@@ -267,14 +267,22 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 	if (state.head >= Capacity)
 		return state.error = Error::InvalidPointer;
 	const uint32_t tail = io.readTail();
+	if (state.error != Error::None)
+		return state.error;
 	if (tail >= Capacity)
 		return state.error = Error::InvalidPointer;
 	if (state.head == tail)
 		return Error::None;
 	io.readFence();
+	if (state.error != Error::None)
+		return state.error;
 	while (state.head != tail) {
 		const uint32_t next = state.head + 1 == Capacity ? 0 : state.head + 1;
 		const auto sample = read(next, io);
+		// A nested reset/drain during an IO operation latches the first
+		// failure. Never let admission or a later read error overwrite it.
+		if (state.error != Error::None)
+			return state.error;
 		if (sample.source == Source::Conflicting)
 			return state.error = Error::ConflictingSample;
 		if (sample.raw == Sentinel)
@@ -287,6 +295,8 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 		// Poison BEFORE dispatch can submit more GPU work and cause slot reuse.
 		// The integration must preserve the submission-side write barrier.
 		io.writeEntry(next, Sentinel);
+		if (state.error != Error::None)
+			return state.error;
 		state.head = next;
 		const bool accepted = accept(sample);
 		if (state.error != Error::None)

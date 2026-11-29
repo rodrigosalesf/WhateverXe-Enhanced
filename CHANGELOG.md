@@ -1,5 +1,13 @@
 # Changelog
 
+## Enhanced E6 — unreleased
+
+- Model-scoped optional spatial dithering and truncation, matched conditional register evidence on reference Acer, Metal offscreen RGB8/RGB10A2/FP16 tests; not physical panel precision certification.
+- CSB intake late-DMA fallback, sticky-error boundary checks, null streamer admission, bounded panic formatting and real incident regression fixtures.
+- Improved IORegistry collector and bounded 3–60 minute workload harness with periodic scheduler evidence and baseline rejection.
+- CI #213 passed host tests/build/analyzer; physical CI #211 failed prolonged scheduler test. Same-identity rejection, recovery ABI and red shutdown logo remain unresolved. No final release, merge or claim of sustained stability.
+- EFI/audio frozen; E7 audio/wake and E8 Metal 3 deferred.
+
 ## 0.8.6-enhanced-e5.1
 
 - Final candidate: preserves RC2–RC9 CSB admission, reset deadline, sample consistency, recursive drain and reset overlap guards, and opt-in recent receipts.

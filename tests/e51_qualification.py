@@ -26,6 +26,21 @@ class QualificationTests(unittest.TestCase):
             with self.assertRaises(probe.argparse.ArgumentTypeError):
                 probe.duration_seconds(value)
 
+    def test_preflight_rejects_unready_and_unbalanced_recovery(self):
+        old = sample()
+        self.assertEqual(probe.preflight(old), [])
+        old["recovery"][0]["calls"] = 1
+        self.assertIn("recovery-unbalanced", probe.preflight(old))
+        old = sample()
+        for engine in old["csb"][0]["engines"]:
+            engine["hardware_ready"] = False
+        self.assertIn("no-ready-engine", probe.preflight(old))
+        old = sample()
+        old["csb"][0]["engines"][0]["error"] = 4
+        self.assertIn("active-engine-error", probe.preflight(old))
+        old["csb"][0]["engines"][0]["engine_index"] = 6
+        self.assertIn("unexpected-engine-layout", probe.preflight(old))
+
     def test_uuid(self):
         value = "4AE64DEA-7599-38C6-BEDC-A497C6036275"
         row = "60 org.b00t0x.WhateverXe (0.8.6) " + value.lower()

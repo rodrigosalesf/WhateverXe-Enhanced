@@ -377,6 +377,38 @@ int main(int argc, char **argv) {
 			assert(io.slots[index] == (valid ? Sentinel : io.publishValue));
 		}
 	}
+	// Model a nested reset during a tail/fence/sample read. The first
+	// latched failure wins even when the returned value is invalid.
+	for (unsigned phase = 0; phase < 3; ++phase) {
+		struct NestedIO : IO {
+			State *state {};
+			unsigned phase {};
+			uint32_t readTail() {
+				auto value = IO::readTail();
+				if (phase == 0) { state->error = Error::ResetDuringDrain; return Capacity; }
+				return value;
+			}
+			void readFence() {
+				IO::readFence();
+				if (phase == 1) state->error = Error::ReentrantDrain;
+			}
+			uint64_t readEntry(uint32_t i) {
+				auto value = IO::readEntry(i);
+				if (phase == 2) state->error = Error::ResetDuringDrain;
+				return value;
+			}
+		} io;
+		State state; fresh(state, io); io.state = &state; io.phase = phase;
+		io.tail = 0; io.slots[0] = 0x03FF800000008001ULL;
+		unsigned admitted = 0, accepted = 0;
+		auto admit = [&](const Sample &) { ++admitted; return true; };
+		auto consume = [&](const Sample &) { ++accepted; return true; };
+		auto expected = phase == 1 ? Error::ReentrantDrain : Error::ResetDuringDrain;
+		assert(drain(state, io, admit, consume) == expected);
+		assert(state.error == expected && state.head == ResetIndex && !state.draining);
+		assert(io.writes == 0 && admitted == 0 && accepted == 0);
+		assert(io.slots[0] == 0x03FF800000008001ULL);
+	}
 	// Unavailable data is terminal until reset; no handler or repeated dispatch.
 	{
 		State state; IO io; fresh(state, io); Consumer accept {io};

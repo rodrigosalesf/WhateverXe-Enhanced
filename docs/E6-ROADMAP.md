@@ -33,3 +33,18 @@ Initial reference: Acer Aspire A515-57, Alder Lake-H 8086:46a3, owner-reported 6
 See [E6 development and research](E6-DEVELOPMENT.md). Reference panel CMN15F5 / Innolux N156HGA-EA3. Spatial dither was already active and owner saw no improvement. Prioritize measured color-pipeline precision, gamma receipts and ICC-matched A/B; model-gated optional rounding comparison only. Keep temporal modes and global gamma overrides unimplemented until proven. All ten modules remain a single release gate, not separately published RCs.
 
 The consolidated qualification implementation and full module-by-module evidence/acceptance matrix are in [E6-DEVELOPMENT.md](E6-DEVELOPMENT.md). CI host-only success cannot close the physical gate.
+
+
+## E6.10 final integration (single coordinated release gate)
+| Workstream | Current scope and exit condition |
+|---|---|
+| E6.10.1 Scheduler | Exact same-identity rejection replay; late publication and sticky errors hardened. Actual rejection unresolved; prove native ownership and fix before physical stress. |
+| E6.10.2 Recovery | Existing bounded domain poll and reset hook; native quiescence/replay ownership not proven for rejected events. Never issue speculative reset from CSB interrupt. |
+| E6.10.3 Power/memory | Audit existing ForceWake, RC6/RPS, GGTT/PPGTT; no new policy until qualified. No leak or efficiency certification. |
+| E6.10.4 Safety | CI213 analyzer zero; 338 warnings, 170 direct sites classified; fix scoped warnings, review remainder and new CI. |
+| E6.10.5 Shutdown | Red logo persists; cause and safe reverse handoff unproven. |
+| E6.10.6 Graphics | Preserve CI211 matched receipts and offscreen benchmarks; rerun exact candidate and manual optical/ICC/mode checks. |
+| E6.10.7 Stability | Gate 3/15/30/60 min, video, everyday use, no panic/reset and rollback; previous CI211 failed at cycle5. |
+| E6.10.8 Release | Draft PR32; no merge, tag or stable publication until physical acceptance. |
+
+EFI and audio frozen; E7 HDMI audio/wake and E8 Metal3 separate. This table is a single plan, not completion certification.

@@ -34,3 +34,7 @@ First opt-in 6-bpc spatial dither plan and visual evidence tools are in the E6 b
 E6 Display13 candidate: physical 6-bpc spatial dither plan/live matched, but owner reported no visible gain. Consolidated follow-up: model admission, optional rounding experiment, profile/EDID and gamma receipt tools, quantitative simulation and expanded CI. Not visually qualified; E5.1 and PR #31 unchanged.
 
 E6 consolidated follow-up: offscreen gradient and alpha benchmark, scanout decoding, matched comparison collector, gamma ABI hardening and triage of 20 analyzer findings. Physical measurements remain pending; no new color quality claim or release.
+
+
+## E6 physical gate — blocked
+CI #211 matched UUID B2733B05-C6C7-3BEB-923C-31ED370660A4 and retained 30-bit framebuffer, Metal 2 and spatial/truncation policy. Physical stress failed during cycle 5 with RCS CSB12 Rejected (raw 0x0004000000040000). CI #213 (1de53a5) passed 247 executed host tests, builds and zero analyzer findings; donor-dependent cases skipped, 338 warnings in kern_xe compilation. Latest integration addresses distinct intake/reentry and test-evidence defects, not the reproduced semantic failure. [Draft PR #32](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/32) must remain unmerged. Do not use CI artifacts as a stable release or repeat long stress until actual incident addressed. See [E6.10 roadmap](docs/E6-ROADMAP.md) and [evidence](docs/E6-DEVELOPMENT.md). E8 now holds Metal3 research, E7 audio/wake; EFI/audio frozen.

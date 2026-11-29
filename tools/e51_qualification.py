@@ -2,6 +2,8 @@
 """Bounded E5.1 qualification; no EFI changes or long-duration certification."""
 import argparse
 import json
+import plistlib
+from xml.parsers.expat import ExpatError
 from pathlib import Path
 import re
 import subprocess
@@ -45,13 +47,32 @@ def snapshot():
     return telemetry.analyze_scheduler(raw)
 
 
-def compare(before, after):
+def preflight(report):
+    if (len(report.get("csb", [])) != 1 or len(report.get("recovery", [])) != 1 or
+            report["csb"][0].get("status") != "observed-nonatomic" or
+            report["recovery"][0].get("status") != "observed-nonatomic"):
+        return ["missing-or-ambiguous-scheduler-evidence"]
+    engines = report["csb"][0]["engines"]
+    if len(engines) != 6 or any(row["engine_index"] != i for i, row in enumerate(engines)):
+        return ["unexpected-engine-layout"]
     findings = []
-    for report in (before, after):
-        if (len(report["csb"]) != 1 or len(report["recovery"]) != 1 or
-                report["csb"][0].get("status") != "observed-nonatomic" or
-                report["recovery"][0].get("status") != "observed-nonatomic"):
-            return ["missing-or-ambiguous-scheduler-evidence"]
+    if not any(row["hardware_ready"] for row in engines):
+        findings.append("no-ready-engine")
+    if any(row["error"] for row in engines if row["hardware_ready"]):
+        findings.append("active-engine-error")
+    recovery = report["recovery"][0]
+    if recovery["calls"] != recovery["returns"]:
+        findings.append("recovery-unbalanced")
+    if any(report["noccs_configured"]):
+        findings.append("noccs-experiment-enabled")
+    return findings
+
+
+def compare(before, after):
+    findings = sorted(set(preflight(before) + preflight(after)))
+    if any(item in findings for item in ("missing-or-ambiguous-scheduler-evidence",
+                                        "unexpected-engine-layout")):
+        return findings
     old, new = before["csb"][0]["engines"], after["csb"][0]["engines"]
     if len(old) != 6 or len(new) != 6:
         return ["unexpected-engine-count"]
@@ -89,9 +110,13 @@ def verified(text, registry):
                for name in ("compute-output-verified", "render-pixels-verified"))
 
 
-def worker(probe, registry, duration=DURATION):
+def worker(probe, registry, duration=DURATION, sample_dir=None):
     start = time.monotonic()
     cycles = 0
+    last_sample = start
+    previous = None
+    if sample_dir is not None:
+        previous = json.loads((sample_dir / "scheduler-before.json").read_text())
     while time.monotonic() - start < duration:
         print(f"Stress GPU: {int(time.monotonic() - start)} / {duration}", flush=True)
         output = command(str(probe), "--registry-id", registry, "--iterations",
@@ -100,6 +125,17 @@ def worker(probe, registry, duration=DURATION):
         if not verified(output, registry):
             return 1
         cycles += 1
+        now = time.monotonic()
+        if previous is not None and (now-last_sample >= 60 or now-start >= duration):
+            current = snapshot()
+            findings = compare(previous, current)
+            checkpoint.checkpoint(sample_dir / "scheduler-live.json",
+                                  {"elapsed_seconds": round(now-start, 3), "cycles": cycles,
+                                   "findings": findings, "scheduler": current})
+            if findings:
+                print(json.dumps({"scheduler_findings": findings}), flush=True)
+                return 1
+            previous, last_sample = current, now
     print(f"Verified complete cycles: {cycles}", flush=True)
     return 0
 
@@ -126,6 +162,12 @@ def run(args):
                    check=True, timeout=120)
     before = snapshot()
     checkpoint.checkpoint(output / "scheduler-before.json", before)
+    initial_findings = preflight(before)
+    if initial_findings:
+        checkpoint.checkpoint(output / "summary.json",
+                              {"status": "baseline-rejected", "findings": initial_findings,
+                               "long_duration_verified": False})
+        return 1
     meta = {"commit": command("git", "-C", str(ROOT), "rev-parse", "HEAD").strip(),
             "loaded_uuid": before_uuid,
             "macos_build": command("/usr/bin/sw_vers", "-buildVersion").strip(),
@@ -133,7 +175,7 @@ def run(args):
     rc = checkpoint.execute(output / "stress", "E5.1-bounded", meta,
                             [sys.executable, str(Path(__file__).resolve()), "worker",
                              "--probe", str(probe), "--registry-id", args.registry_id,
-                             "--duration", str(args.duration)], 2)
+                             "--duration", str(args.duration), "--sample-dir", str(output)], 2)
     if rc:
         checkpoint.checkpoint(output / "summary.json", {"status": "workload-failed",
                               "metadata": meta, "long_duration_verified": False})
@@ -163,6 +205,7 @@ def main():
     local.add_argument("--out", type=Path, required=True)
     child = sub.add_parser("worker")
     child.add_argument("--probe", type=Path, required=True)
+    child.add_argument("--sample-dir", type=Path)
     for item in (local, child):
         item.add_argument("--registry-id", required=True)
         item.add_argument("--duration", type=duration_seconds, default=DURATION)
@@ -170,8 +213,9 @@ def main():
     if not re.fullmatch(r"0x[0-9a-f]+", args.registry_id):
         parser.error("registry-id must be lowercase hexadecimal")
     try:
-        return run(args) if args.action == "run" else worker(args.probe, args.registry_id, args.duration)
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return run(args) if args.action == "run" else worker(args.probe, args.registry_id, args.duration, args.sample_dir)
+    except (OSError, ValueError, plistlib.InvalidFileException, ExpatError,
+            subprocess.SubprocessError) as error:
         parser.exit(2, f"Qualification stopped: {error}\n")
 
 

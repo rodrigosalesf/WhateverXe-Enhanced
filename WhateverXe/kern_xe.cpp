@@ -16125,13 +16125,13 @@ struct TGLCSBIO {
  unsigned engine, wakeVariant;
  bool mmioTail, awake {false};
  TGLCSBIO(void *object,uint32_t flags) : streamer(static_cast<uint8_t *>(object)),
-  owner(*reinterpret_cast<uint8_t **>(streamer+0x10)),
-  hwsp(*reinterpret_cast<volatile uint8_t **>(streamer+0x68)),
+  owner(streamer ? *reinterpret_cast<uint8_t **>(streamer+0x10) : nullptr),
+  hwsp(streamer ? *reinterpret_cast<volatile uint8_t **>(streamer+0x68) : nullptr),
   bar(owner ? *reinterpret_cast<volatile uint8_t **>(owner+0x1240) : nullptr),
   engine(0),wakeVariant((flags&0x40)!=0),
   mmioTail(owner && (owner[0x1190]&0x80)) {
-  auto descriptor=*reinterpret_cast<uint8_t **>(streamer+0x28);
-  if (!owner || !hwsp || (reinterpret_cast<uintptr_t>(hwsp)&63) || !bar || !descriptor)
+  auto descriptor=streamer ? *reinterpret_cast<uint8_t **>(streamer+0x28) : nullptr;
+  if (!streamer || !owner || !hwsp || (reinterpret_cast<uintptr_t>(hwsp)&63) || !bar || !descriptor)
    PANIC("igfx","CSB12 invalid native storage");
   engine=descriptor[0];memcpy(&pointerReg,descriptor+0x25,4);memcpy(&entryReg,descriptor+0x29,4);memcpy(&modeReg,descriptor+0x39,4);
   if (engine>=arrsize(tglCSBEngines) || (pointerReg&3) || (entryReg&7) || (modeReg&3) ||
@@ -16428,21 +16428,32 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
   // scalar fields and NUL; even the worst-case snapshot fits in 1536.
   char reason[1536];
   static_assert(sizeof(reason)>=40*17+512,"CSB panic snapshot capacity");
-  size_t used=snprintf(reason,sizeof(reason),"CSB12-intake e=%u error=%u head=%u->%u sampledTail=%u mmioTail=%u ptr=%x mode=%x initMode=%x raw=%llx consumed=%llu priorAccepted=%llx HWS40..118=",
+  const int formatted=snprintf(reason,sizeof(reason),"CSB12-intake e=%u error=%u head=%u->%u sampledTail=%u mmioTail=%u ptr=%x mode=%x initMode=%x raw=%llx consumed=%llu priorAccepted=%llx HWS40..118=",
    io.engine,static_cast<unsigned>(error),initialHead,engine.state.head,io.sampledTail,io.mmioTail,
    ptr,mode,engine.modeAtInit,error==TGLCSB::Error::Rejected?lastSample.raw:TGLCSB::Sentinel,engine.consumed,engine.previousAcceptedRaw);
+  // snprintf returns a signed count, possibly negative or larger than the
+  // buffer. Clamp before using it as a byte offset; preserve a terminated
+  // fallback diagnostic on formatting failure.
+  size_t used=0;
+  if (formatted<0) {
+   constexpr char fallback[]="CSB12-intake (format error)";
+   memcpy(reason,fallback,sizeof(fallback));used=sizeof(fallback)-1;
+  } else {
+   const auto count=static_cast<size_t>(formatted);
+   used=count<sizeof(reason)?count:sizeof(reason)-1;
+  }
   for (unsigned i=0;i<28 && used<sizeof(reason);++i) {
    const auto raw=*reinterpret_cast<volatile uint64_t *>(io.hwsp+0x40+i*8);
    const int n=snprintf(reason+used,sizeof(reason)-used,"%llx,",raw);
    if (n<0 || static_cast<size_t>(n)>=sizeof(reason)-used) break;
-   used+=n;
+   used+=static_cast<size_t>(n);
   }
   if (used+7<sizeof(reason)) {memcpy(reason+used," MMIO=",7);used+=6;}
   for (unsigned i=0;i<12 && used<sizeof(reason);++i) {
    const auto raw=io.readMMIO64(TGLCSB::mmioOffset(i));
    const int n=snprintf(reason+used,sizeof(reason)-used,"%llx,",raw);
    if (n<0 || static_cast<size_t>(n)>=sizeof(reason)-used) break;
-   used+=n;
+   used+=static_cast<size_t>(n);
   }
   if (used<sizeof(reason)) snprintf(reason+used,sizeof(reason)-used," afterPtr=%x afterTail=%x",
    *reinterpret_cast<volatile uint32_t *>(io.bar+io.pointerReg),
