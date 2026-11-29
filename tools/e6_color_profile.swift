@@ -31,7 +31,9 @@ func run() throws -> [String: Any] {
             row["pixel_height"] = mode.pixelHeight
             row["refresh_hz"] = mode.refreshRate
         }
-        if let color = CGDisplayCopyColorSpace(id) {
+        // Explicit optional works with both nullable and nonnull SDK imports.
+        let displayColor: CGColorSpace? = CGDisplayCopyColorSpace(id)
+        if let color = displayColor {
             row["components"] = color.numberOfComponents
             if let profile = color.copyICCData() {
                 let data = profile as Data
