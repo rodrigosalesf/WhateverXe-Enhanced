@@ -37,7 +37,7 @@ def main():
      report=out/(source.stem+'.plist')
      report.unlink(missing_ok=True)
      analyzer=[x for x in cmd if x!='-fstack-usage']
-     run(analyzer+['--analyze','-Xanalyzer','-analyzer-output=plist','-o',report,source])
+     run(analyzer+['--analyze','-Xanalyzer','-analyzer-output=plist-multi-file','-o',report,source])
      diagnostics=plistlib.loads(report.read_bytes()).get('diagnostics')
      if not isinstance(diagnostics,list):raise ValueError('invalid Clang analyzer report')
      analysis[source.name]=len(diagnostics)

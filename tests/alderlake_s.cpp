@@ -5,6 +5,8 @@
 #include <initializer_list>
 using namespace AlderLakeS;
 int main() {
+    for(unsigned ddi : {1U,2U,7U,UINT32_MAX}) {Port bad;assert(!Port::resolve(ddi,bad));}
+    Wiring noWiring;assert(!noWiring.bound(&noWiring,nullptr));
     uint32_t fuses[]={1,3,0,0xF0,0xE00FA};GT gt;
     assert(GT::decode(0x46908086,0xC,fuses,gt) && gt.eus==32 && gt.nativeSubslices==4 && gt.l3Banks==4 && gt.urbKiB==256);
     unsigned cases=0;

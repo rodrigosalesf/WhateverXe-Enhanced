@@ -29,6 +29,7 @@ struct Port {
         if(ddi>6 || !(PortMask&(1U<<ddi)))return false;
         const auto phy=XELP::ADLSComboResources::phy(ddi);
         const uint32_t off[]={10,11,24,4,5};
+        if(phy>=sizeof(off)/sizeof(off[0]))return false;
         out={ddi,phy,0x64000+0x100*ddi,phy<3?0x164280U:0x1642BCU,
              2*(phy%3),1U<<off[phy],1U<<(ddi?ddi+21:16)};
         return true;
@@ -78,7 +79,7 @@ struct Wiring {
     }
     bool matches(const uint32_t *c) const {return matches(c,false) || matches(c,true) || matchesPanel(c);}
     bool bound(const void *platform,const uint32_t *c) const {
-        return platform && matches(c) && c==reinterpret_cast<const uint32_t *>(
+        return platform && c && matches(c) && c==reinterpret_cast<const uint32_t *>(
             static_cast<const uint8_t *>(platform)+0x20+24*c[0]);
     }
     bool boundDP(const void *platform,const uint32_t *c) const {return matches(c,true) && bound(platform,c);}

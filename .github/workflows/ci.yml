@@ -190,7 +190,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Clang-analysis
-          path: build/clang-analysis/*.plist
+          path: |
+            build/clang-analysis/*.plist
+            build/clang-analysis/analysis-summary.json
           if-no-files-found: warn
       - name: Package
         shell: bash
