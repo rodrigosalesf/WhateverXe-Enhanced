@@ -163,6 +163,9 @@ static bool tglSameTailSerialize(void *,void *,OSSerialize *);
 static bool tglGSYNCReady,tglGSYNCObserveReady;
 static constexpr uint32_t tglTahoeDisabledTrials=31; // 1 completion, 2 indirect, 4 same-tail, 8 GSYNC, 16 RPCS
 static bool tglSameTailRestoreEnabled;
+// Immutable boot choices: publish before any accelerator route is installed.
+static bool tglE6HoldRenderWakeTrial;
+static bool tglE6EarlyContextTrial;
 // schema, attempts, writes, already disabled, guard failures, readback failures,
 // first before/after, last before/after, first/last ordinal, first complete,
 // pre-STOP value/ACK/valid. Sequential receipt, not an atomic GPU snapshot.
@@ -4466,6 +4469,8 @@ bool XE::xelpInstallHostRPS(KernelPatcher &patcher,size_t index,mach_vm_address_
 }
 
 void XE::processKernel(KernelPatcher &patcher, DeviceInfo *info) {
+    tglE6HoldRenderWakeTrial=checkKernelArgument("-wex-tgl-hold-render-wake");
+    tglE6EarlyContextTrial=checkKernelArgument("-wex-adln-kernel-early");
 	// This must precede tglLoadHDMIWiring, tglPrepareMMIOUC and TGL FIA reads.
 	auto physicalGPU = OSDynamicCast(IOPCIDevice, info->videoBuiltin);
 	selectProfile(XELP::deviceProfile(physicalGPU));
@@ -16091,20 +16096,26 @@ void xelpRegularForceWakeProtected(void *owner,bool enable,unsigned domains) {
  }
  // Protect every regular caller, including telemetry interrupted by IRQ submit.
  // Preserve native counted client1 and restore the caller's prior interrupt state.
- const auto prior=XELPForceWakeIRQ::protect([](boolean_t enabled) {return ml_set_interrupts_enabled(enabled);},[&] {
-  uint64_t start,end,ns;clock_get_uptime(&start);
-  __atomic_fetch_add(&xelpForceWakeIRQ[0],1ULL,__ATOMIC_RELAXED);
+ // E6: keep the native call and raw timestamps inside the protected
+ // interval, but restore the caller's IF before converting or publishing.
+ // No early unlock, no refcount changes, no skipped hardware ACK.
+ uint64_t start=0,end=0;
+ XELPForceWakeIRQ::protectThen([](boolean_t enabled) {return ml_set_interrupts_enabled(enabled);},[&] {
+  clock_get_uptime(&start);
   reinterpret_cast<TGLCSBForceWake>(xelpRegularForceWakeOriginal)(owner,enable,domains);
-  clock_get_uptime(&end);absolutetime_to_nanoseconds(end-start,&ns);
+  clock_get_uptime(&end);
+ },[&](boolean_t prior) {
+  uint64_t ns=0;absolutetime_to_nanoseconds(end-start,&ns);
+  __atomic_fetch_add(&xelpForceWakeIRQ[0],1ULL,__ATOMIC_RELAXED);
   __atomic_fetch_add(&xelpForceWakeIRQ[2],1ULL,__ATOMIC_RELAXED);
   auto maximum=__atomic_load_n(&xelpForceWakeIRQ[3],__ATOMIC_RELAXED);
   while(ns>maximum && !__atomic_compare_exchange_n(&xelpForceWakeIRQ[3],&maximum,ns,false,__ATOMIC_RELAXED,__ATOMIC_RELAXED)) {}
-  __atomic_fetch_add(&xelpForceWakeIRQ[4],ns>=100000,__ATOMIC_RELAXED);
-  __atomic_fetch_add(&xelpForceWakeIRQ[5],ns>=1000000,__ATOMIC_RELAXED);
+  if(ns>=100000)__atomic_fetch_add(&xelpForceWakeIRQ[4],1ULL,__ATOMIC_RELAXED);
+  if(ns>=1000000)__atomic_fetch_add(&xelpForceWakeIRQ[5],1ULL,__ATOMIC_RELAXED);
   __atomic_fetch_add(&xelpForceWakeIRQ[7],ns,__ATOMIC_RELAXED);
-  __atomic_fetch_add(&xelpForceWakeIRQ[8],ns>=10000000,__ATOMIC_RELAXED);
+  if(ns>=10000000)__atomic_fetch_add(&xelpForceWakeIRQ[8],1ULL,__ATOMIC_RELAXED);
+  if(!prior)__atomic_fetch_add(&xelpForceWakeIRQ[1],1ULL,__ATOMIC_RELAXED);
  });
- if(!prior)__atomic_fetch_add(&xelpForceWakeIRQ[1],1ULL,__ATOMIC_RELAXED);
 }
 bool xelpForceWakeIRQSerialize(void *,void *,OSSerialize *serializer) {
  uint64_t q[10] {1};
@@ -17232,7 +17243,7 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
  uint32_t executionSlot=UINT32_MAX;
  if(renderWakeOwner && callbackXE->adlnDetected && n<arrsize(tglHost.submit)) {
   auto q=tglHost.submit[n].q;
-  const bool earlyTrial=checkKernelArgument("-wex-adln-kernel-early") && adlnKernelContextEntered && adlnKernelContextReceipt[3]>=3;
+  const bool earlyTrial=tglE6EarlyContextTrial && adlnKernelContextEntered && adlnKernelContextReceipt[3]>=3;
   if(!tglHost.startupDone && !earlyTrial)executionSlot=0;
   else if(!__atomic_load_n(&tglExecutionStart,__ATOMIC_ACQUIRE)) {
    tglExecutionStreamer=reinterpret_cast<uintptr_t>(streamer);tglExecutionSubmit=n;
@@ -17271,7 +17282,7 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
   // submit-only bracket; not a production PM policy. Subsequent submits stay
   // balanced. The original path is unchanged without the explicit argument.
   static uint32_t retained;
-  const bool keep=checkKernelArgument("-wex-tgl-hold-render-wake") &&
+  const bool keep=tglE6HoldRenderWakeTrial &&
    __atomic_exchange_n(&retained,1U,__ATOMIC_RELAXED)==0;
   if (keep) IORegistryEntry::getRegistryRoot()->setProperty("TGLRenderWakeLifetimeTrial",309,32);
   else tglCSBForceWake[0](renderWakeOwner,false,1);
