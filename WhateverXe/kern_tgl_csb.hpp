@@ -174,6 +174,17 @@ inline bool postingReadEligible(bool enabled,bool owner,unsigned engine,uint32_t
     return enabled && owner && engine==0 && reg==0x23a0U &&
         hardwareReady && state.error==Error::None && state.head<Capacity;
 }
+// Recheck admission at the last possible point, under the same native
+// serialization and counted render wake. An inaccessible ACK or missing
+// render ACK must not issue the experimental pointer read. No wake/reset.
+template<class Ack,class Post>
+inline bool postingRead(bool qualified,Ack ack,Post post) {
+    if(!qualified)return false;
+    const auto value=ack();
+    if(value==UINT32_MAX || !(value&2U))return false;
+    post();
+    return true;
+}
 // Offset relative to the first CSB MMIO bank, not the engine base.
 constexpr uint32_t mmioOffset(uint32_t index) {
 	return index < 6 ? index * 8 : 0x50 + (index - 6) * 8;

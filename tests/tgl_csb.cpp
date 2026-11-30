@@ -554,6 +554,14 @@ int main(int argc, char **argv) {
         assert(postingReadEligible(flags&1,flags&2,engine,reg,state,flags&4)==expected);
         assert(state.head==head && unsigned(state.error)==error && state.draining);
     }
+    // The optional posting read must not access the ACK or pointer unless
+    // the existing ownership gate remains true at the native submit boundary.
+    for(bool qualified:{false,true})for(uint32_t ack:{0U,1U,2U,3U,UINT32_MAX}) {
+        unsigned ackReads=0,posts=0;
+        const bool expected=qualified && ack!=UINT32_MAX && (ack&2U);
+        assert(postingRead(qualified,[&]{++ackReads;return ack;},[&]{++posts;})==expected);
+        assert(ackReads==unsigned(qualified) && posts==unsigned(expected));
+    }
     assert(handlerFor(classify(0x0004000000040000ULL))==Handler::Invalid);
 	puts("CSB intake and PRM event classification passed, including r82 rejection without replay");
 }

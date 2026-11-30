@@ -17,9 +17,19 @@ int main() {
  Program p;assert(program(b.data(),b.size(),p));
  assert(p.instruction==0x46681000 && p.surface==0x46801000 && p.vertex==0x46671000);
  assert(!program(b.data(),2695,p));assert(program(b.data(),2696,p));
- auto mutate=[&](unsigned o,uint32_t value){auto copy=b;memcpy(copy.data()+o,&value,4);assert(!program(copy.data(),copy.size(),p));};
+ const Program saved=p;
+ assert(!program(nullptr,b.size(),p) && !memcmp(&p,&saved,sizeof(p)));
+ auto mutate=[&](unsigned o,uint32_t value){auto copy=b;memcpy(copy.data()+o,&value,4);assert(!program(copy.data(),copy.size(),p));assert(!memcmp(&p,&saved,sizeof(p)));};
  mutate(0x514,0x61010013);mutate(0x8DC,0x05000000);mutate(0x7B0,0);mutate(0x8FC,0x40);mutate(0x938,0x46671100);
  uint64_t gpu[4];assert(surfaces(s.data(),s.size(),gpu));assert(gpu[0]==0x43393000 && gpu[1]==0x44514000 && gpu[3]==0x43C53100);
  assert(!surfaces(s.data(),255,gpu));auto copy=s;copy[0x20]=1;assert(!surfaces(copy.data(),copy.size(),gpu));
  copy=s;copy[0xA2]^=1;assert(!surfaces(copy.data(),copy.size(),gpu));
+ const uint64_t expectedGpu[4] {bases[0],bases[1],bases[2],bases[3]};
+ assert(!memcmp(gpu,expectedGpu,sizeof(gpu)));
+ assert(!surfaces(nullptr,s.size(),gpu) && !memcmp(gpu,expectedGpu,sizeof(gpu)));
+ assert(!surfaces(s.data(),s.size(),nullptr));
+ // A late producer mismatch must not publish a partially decoded address.
+ copy=s;uint32_t different=bases[2]+0x1000;memcpy(copy.data()+2*64+32,&different,4);
+ assert(!surfaces(copy.data(),copy.size(),gpu) && !memcmp(gpu,expectedGpu,sizeof(gpu)));
+ mutate(0x554,0); // late invalid bindless address; keep prior complete result.
 }

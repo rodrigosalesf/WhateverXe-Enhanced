@@ -17163,6 +17163,7 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
  }
  uint8_t *renderWakeOwner=nullptr;
  volatile uint32_t *csbPostingRegister=nullptr;
+ uint64_t csbPostingGeneration=0;
  if (tglCSB12Enabled) {
   TGLCSBIO io(streamer,flags);auto &e=tglCSBEngines[io.engine];
   if (e.streamer!=streamer) PANIC("igfx","CSB12 submission before native init");
@@ -17174,8 +17175,10 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
   // correction to the verified multithreaded wake path, with skip disabled.
   if (io.engine==0 && (nativeFlags&0x1800)==0x800) renderWakeOwner=io.owner;
   if(renderWakeOwner && TGLCSB::postingReadEligible(tglE6CSBPostingTrial,
-      io.owner==tglHost.owner,io.engine,io.pointerReg,e.state,e.hardwareReady))
+      io.owner==tglHost.owner,io.engine,io.pointerReg,e.state,e.hardwareReady)) {
    csbPostingRegister=reinterpret_cast<volatile uint32_t *>(io.bar+io.pointerReg);
+   csbPostingGeneration=e.resets;
+  }
  }
  auto x=static_cast<uint8_t *>(streamer); uint32_t n=arrsize(tglHost.submit);
  if (tglHost.owner && *reinterpret_cast<void **>(x+0x10)==tglHost.owner)
@@ -17307,7 +17310,18 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
  if(renderWakeOwner)tglSubmitHistoryRecord(renderWakeOwner,streamer,n,0);
  // Inside the existing counted RCS forcewake bracket, immediately before
  // native submission. No FIFO reads, delay loop, queue mutation or retry.
- if(csbPostingRegister)(void)*csbPostingRegister;
+ if(csbPostingRegister && renderWakeOwner==tglHost.owner &&
+    streamer==tglCSBEngines[0].streamer) {
+  const auto &e=tglCSBEngines[0];
+  if(auto base=tglHostBase()) {
+   const bool qualified=csbPostingGeneration==e.resets &&
+    csbPostingRegister==reinterpret_cast<volatile uint32_t *>(base+0x23a0) &&
+    TGLCSB::postingReadEligible(tglE6CSBPostingTrial,true,0,0x23a0,e.state,e.hardwareReady);
+   TGLCSB::postingRead(qualified,
+    [&]{return *reinterpret_cast<volatile uint32_t *>(base+0xd84);},
+    [&]{(void)*csbPostingRegister;});
+  }
+ }
  FunctionCast(wrapTGLHostSubmit,callbackXE->orgTGLHostSubmit)(streamer,flags);
  if(renderWakeOwner)tglSubmitHistoryRecord(renderWakeOwner,streamer,n,1);
  adlnQueueTraceSubmitFinish(queueTraceMask,renderWakeOwner);

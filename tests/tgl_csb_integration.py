@@ -38,8 +38,13 @@ assert len(CSB_ERRORS) == len(expected)
 submit_start = source.index("void XE::wrapTGLHostSubmit(")
 submit = source[submit_start:source.index("\n}", submit_start)]
 assert submit.index("TGLCSB::postingReadEligible(") < submit.index("tglCSBForceWake[0](renderWakeOwner,true,1)")
-assert submit.index("tglCSBForceWake[0](renderWakeOwner,true,1)") < submit.index("if(csbPostingRegister)(void)*csbPostingRegister;")
-assert submit.index("if(csbPostingRegister)(void)*csbPostingRegister;") < submit.index("FunctionCast(wrapTGLHostSubmit,callbackXE->orgTGLHostSubmit)")
+post = submit.index("TGLCSB::postingRead(qualified,")
+assert submit.index("tglCSBForceWake[0](renderWakeOwner,true,1)") < post
+assert post < submit.index("FunctionCast(wrapTGLHostSubmit,callbackXE->orgTGLHostSubmit)")
+assert "csbPostingGeneration==e.resets" in submit
+assert "csbPostingRegister==reinterpret_cast<volatile uint32_t *>(base+0x23a0)" in submit
+assert "base+0xd84" in submit[post:]
+assert "TGLCSB::postingReadEligible(tglE6CSBPostingTrial,true,0,0x23a0,e.state,e.hardwareReady)" in submit
 assert "io.owner==tglHost.owner,io.engine,io.pointerReg,e.state,e.hardwareReady" in submit
 
 fixture = r'''
