@@ -191,7 +191,8 @@ constexpr uint32_t mmioOffset(uint32_t index) {
 }
 
 // Caller holds the streamer's existing serialization and has quiesced the GPU.
-// IO resetPointers must use the masked register write and a posting read; flush
+// IO resetPointers must use the masked register write and a posting read;
+// false denotes inaccessible MMIO. Flush
 // must finish CPU writes to HWSP. It must NOT reset contexts or retire work.
 // The native reset's context ownership operations still have to run separately.
 template<class IO>
@@ -203,12 +204,18 @@ bool initialize(State &state, IO &io) {
 		return false;
 	}
 	state.error = Error::NotInitialized;
-	io.resetPointers(ResetIndex);
+	if (!io.resetPointers(ResetIndex)) {
+		state.error = Error::Unavailable;
+		return false;
+	}
 	io.writeTail(ResetIndex);
 	for (uint32_t i = 0; i < Capacity; ++i)
 		io.writeEntry(i, Sentinel);
 	io.flushEntriesAndTail();
-	io.resetPointers(ResetIndex);
+	if (!io.resetPointers(ResetIndex)) {
+		state.error = Error::Unavailable;
+		return false;
+	}
 	state.head = ResetIndex;
 	state.error = Error::None;
 	return true;

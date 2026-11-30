@@ -16219,10 +16219,12 @@ struct TGLCSBIO {
   acquire();return *reinterpret_cast<volatile uint64_t *>(bar+entryReg+offset);
  }
  void writeTail(uint32_t n) { *reinterpret_cast<volatile uint32_t *>(hwsp+0xBC)=n; }
- void resetPointers(uint32_t n) {
+ bool resetPointers(uint32_t n) {
   acquire();auto reg=reinterpret_cast<volatile uint32_t *>(bar+pointerReg);
   *reg=TGLCSB::pointerResetWrite(n);
-  (void)*reg; // posting read, including the second reset after CPU flush
+  // All ones means inaccessible MMIO, not a confirmed reset. Retain
+  // the native posting read; do not add a new polling or write sequence.
+  return *reg!=UINT32_MAX;
  }
  void flushEntriesAndTail() {
   __asm__ volatile("mfence" ::: "memory");
@@ -16250,7 +16252,7 @@ void tglCSBInitialize(void *streamer,uint32_t flags=0) {
  // Called before the first submission, wake reset, or GPU-reset replay. Never
  // at reset's return: that method can submit GPU work before it returns.
  if (!TGLCSB::initialize(engine.state,io))
-  PANIC("igfx","CSB12 reset overlaps active drain e=%u",io.engine);
+  PANIC("igfx","CSB12 reset failed e=%u error=%u",io.engine,static_cast<unsigned>(engine.state.error));
  engine.streamer=streamer;engine.previousAcceptedRaw=TGLCSB::Sentinel;
  engine.modeAtInit=*reinterpret_cast<volatile uint32_t *>(io.bar+io.modeReg);
  *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)=engine.state.head;

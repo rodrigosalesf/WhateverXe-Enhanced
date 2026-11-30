@@ -17,7 +17,8 @@ struct IO {
 	uint32_t publishIndex {};
 	bool fenced {}, advanceClock {true}, publishOnMMIO {};
 	std::vector<unsigned> resetOrder;
-	void resetPointers(uint32_t n) { assert(n == 11); resetOrder.push_back(1); }
+	unsigned failPointerAt {}, pointerCalls {};
+	bool resetPointers(uint32_t n) { assert(n == 11); resetOrder.push_back(1); return ++pointerCalls != failPointerAt; }
 	void writeTail(uint32_t n) { tail = n; resetOrder.push_back(2); }
 	void flushEntriesAndTail() { resetOrder.push_back(3); }
 	uint32_t readTail() { ++tailReads; fenced = false; return tail; }
@@ -55,6 +56,23 @@ static void fresh(State &state, IO &io) {
 	assert((io.resetOrder == std::vector<unsigned>{1, 2, 3, 1}));
 	for (auto v : io.slots) assert(v == Sentinel);
 	io.writes = 0;
+}
+
+static void resetFailureTests() {
+    // An inaccessible posted read must not publish a new software head.
+    for (unsigned failAt : {1U,2U}) {
+        State state; IO io; state.head=5; state.error=Error::Rejected;
+        io.tail=5; io.slots.fill(42); io.failPointerAt=failAt;
+        assert(!initialize(state,io));
+        assert(state.error==Error::Unavailable && state.head==5 && !state.draining);
+        assert(io.pointerCalls==failAt);
+        assert(io.writes==(failAt==1?0U:Capacity));
+        assert(io.tail==(failAt==1?5U:ResetIndex));
+        for(auto slot:io.slots)assert(slot==(failAt==1?42U:Sentinel));
+        Consumer consumer{io};
+        assert(drain(state,io,consumer)==Error::Unavailable && io.tailReads==0);
+        io.failPointerAt=0;io.resetOrder.clear();fresh(state,io);
+    }
 }
 
 static void eventTests() {
@@ -125,6 +143,7 @@ int main(int argc, char **argv) {
 		printf("%08x:%08x\n", entry.identity, entry.flags);
 		return 0;
 	}
+	resetFailureTests();
 	eventTests();
 	// Recent history wraps, preserves exact admission decisions, separates
 	// engine instances and retains generation (no reset-epoch inference).
