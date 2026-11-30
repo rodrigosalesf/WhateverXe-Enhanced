@@ -338,7 +338,7 @@ int main(int argc, char **argv) {
 			};
 			const auto expected = agrees ? Error::None : Error::ConflictingSample;
 			assert(drain(state, io, admit, accept) == expected);
-			assert(io.mmioReads == 1 && io.delays == 10 && io.entryReads == 12);
+			assert(io.mmioReads == 1 && io.delays == 10 && io.entryReads == (agrees ? 13U : 12U));
 			if (agrees) {
 				assert(admissions == 1 && dispatches == 1 && io.writes == 1);
 			} else {
@@ -349,6 +349,28 @@ int main(int argc, char **argv) {
 				assert(drain(state, io, admit, accept) == expected);
 				assert(io.tailReads == 1 && io.slots[io.tail] == 42);
 			}
+		}
+	}
+	// Reproduce a publication during the read-only admission callback.
+	// MMIO was valid at its first cross-check, but not necessarily at commit.
+	for (unsigned index=0; index<Capacity; ++index) {
+		for (bool agrees : {false,true}) {
+			State state; IO io; fresh(state,io);
+			state.head=(index+Capacity-1)%Capacity;io.tail=index;
+			io.mmio.fill(Sentinel);
+			const uint64_t raw=0x03FF800000008001ULL;
+			io.mmio[mmioOffset(index)/8]=raw;
+			auto admit=[&](const Sample &sample) {
+				assert(sample.raw==raw && sample.source==Source::MMIO);
+				io.slots[index]=agrees?raw:0x0004000000040000ULL;
+				return true;
+			};
+			Consumer consume{io};
+			const auto result=drain(state,io,admit,consume);
+			assert(result==(agrees?Error::None:Error::ConflictingSample));
+			assert(io.writes==unsigned(agrees) && consume.samples.size()==unsigned(agrees));
+			assert(state.head==(agrees?index:(index+Capacity-1)%Capacity));
+			assert(io.slots[index]==(agrees?Sentinel:0x0004000000040000ULL));
 		}
 	}
 	// A DMA write can arrive during the indexed fallback even if MMIO

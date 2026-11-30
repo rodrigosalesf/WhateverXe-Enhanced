@@ -312,6 +312,17 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 			return state.error;
 		if (!admitted)
 			return state.error = Error::Rejected;
+		// Admission can take time. A DMA publication after the indexed
+		// fallback's first cross-check must not be overwritten by a
+		// conflicting MMIO value. Keep the accepted HWSP fast path unchanged.
+		if (sample.source == Source::MMIO) {
+			io.readFence();
+			if (state.error != Error::None) return state.error;
+			const auto late = io.readEntry(next);
+			if (state.error != Error::None) return state.error;
+			if (late != Sentinel && late != sample.raw)
+				return state.error = Error::ConflictingSample;
+		}
 		// Poison BEFORE dispatch can submit more GPU work and cause slot reuse.
 		// The integration must preserve the submission-side write barrier.
 		io.writeEntry(next, Sentinel);
