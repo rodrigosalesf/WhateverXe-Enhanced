@@ -130,8 +130,10 @@ int main() {
         assert(E6RPS::encode(req,boost,caps,false)==units(f));
     }
     unsigned reads=0;
-    assert(E6RPS::encodeWithRecommendation(3,4,acerCaps,false,[&]{++reads;return 0x600U;})==units(4));
-    assert(E6RPS::encodeWithRecommendation(3,4,UINT32_MAX,true,[&]{++reads;return 0x600U;})==0);
+    const auto disabled=E6RPS::encodeWithRecommendation(3,4,acerCaps,false,[&]{++reads;return 0x600U;});
+    assert(disabled==units(4));
+    const auto invalidCaps=E6RPS::encodeWithRecommendation(3,4,UINT32_MAX,true,[&]{++reads;return 0x600U;});
+    assert(invalidCaps==0);
     assert(!reads);
     // Exhaustive low-word and flag comparison against an independent oracle.
     for(unsigned flags=0;flags<32;++flags)for(unsigned bits=0;bits<512;++bits) {

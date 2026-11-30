@@ -1,5 +1,6 @@
 #include "../WhateverXe/kern_xelp_queue_memory.hpp"
 #include <cassert>
+#include <cstddef>
 #include <cstring>
 #include <vector>
 int main() {
@@ -13,7 +14,7 @@ int main() {
  word(0x67C,0x46671000);word(0x938,0x46671060);word(0x620,0x40);word(0x8FC,0x60);
  const uint32_t bases[] {0x43393000,0x44514000,0x44514000,0x43C53100};
  for(unsigned i=0;i<4;++i){const uint32_t v[16] {(i==0 || i==3)?0x20094000U:0x20097000U,
-   (i==0 || i==2)?0xCA000000U:0x8A000000U,0x03FF01FF,0x1FFF,0,0,0,0x09770000,bases[i],0,0,0,0,0,0,0};memcpy(s.data()+i*64,v,64);}
+   (i==0 || i==2)?0xCA000000U:0x8A000000U,0x03FF01FF,0x1FFF,0,0,0,0x09770000,bases[i],0,0,0,0,0,0,0};memcpy(s.data()+std::size_t{i}*64,v,64);}
  Program p;assert(program(b.data(),b.size(),p));
  assert(p.instruction==0x46681000 && p.surface==0x46801000 && p.vertex==0x46671000);
  assert(!program(b.data(),2695,p));assert(program(b.data(),2696,p));
@@ -29,7 +30,7 @@ int main() {
  assert(!surfaces(nullptr,s.size(),gpu) && !memcmp(gpu,expectedGpu,sizeof(gpu)));
  assert(!surfaces(s.data(),s.size(),nullptr));
  // A late producer mismatch must not publish a partially decoded address.
- copy=s;uint32_t different=bases[2]+0x1000;memcpy(copy.data()+2*64+32,&different,4);
+ copy=s;uint32_t different=bases[2]+0x1000;memcpy(copy.data()+std::size_t{2}*64+32,&different,4);
  assert(!surfaces(copy.data(),copy.size(),gpu) && !memcmp(gpu,expectedGpu,sizeof(gpu)));
  mutate(0x554,0); // late invalid bindless address; keep prior complete result.
  // Exercise high address words on each independently validated base. The

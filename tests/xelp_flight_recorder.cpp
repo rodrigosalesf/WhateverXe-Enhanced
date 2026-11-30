@@ -61,8 +61,15 @@ static void checkInvalidEvents() {
     recorder.reset(true);
     assert(recorder.record(Kind::ForceWake, 10));
     assert(!recorder.record(Kind::Recovery, 9));
-    assert(!recorder.record(static_cast<Kind>(0), 11));
-    assert(!recorder.record(static_cast<Kind>(255), 11));
+    // Deliberately exercise unnamed values of the fixed uint8_t enum.
+    // The recorder must reject both; these are negative inputs, not valid events.
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+    const auto invalidZero = static_cast<Kind>(0);
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+    const auto invalidMax = static_cast<Kind>(255);
+    const bool zeroAccepted = recorder.record(invalidZero, 11);
+    const bool maxAccepted = recorder.record(invalidMax, 11);
+    assert(!zeroAccepted && !maxAccepted);
     assert(recorder.record(Kind::Recovery, 10));
     Event event {};
     assert(recorder.read(1, event) && event.sequence == 2 && event.timestamp == 10);
