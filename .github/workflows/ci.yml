@@ -116,7 +116,6 @@ jobs:
           build/quality-venv/bin/ruff check tools/e6_display_probe.py tests/e6_display_probe.py
           build/quality-venv/bin/ruff check tools/e6_qualification.py tests/e6_qualification.py
           build/quality-venv/bin/ruff check tools/e6_ui_probe.py tests/e6_ui_probe.py
-          python3 tests/e6_ui_probe.py
           python3 tools/q6_checkpoint.py self-test
           mkdir -p build/quality-bin
           # Use the exact upstream Intel macOS release instead of assuming Go is installed.
@@ -165,6 +164,7 @@ jobs:
           --require tgl_retained_depth
           --require e6_display_probe
           --require e6_qualification
+          --require e6_ui_probe
           --require display13_boot_handoff
           --require tgl_panel_depth_route
           --require tgl_reset_poll
