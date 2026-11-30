@@ -1,0 +1,201 @@
+name: E6 engineering quality
+on:
+  push:
+    branches: [e6/advanced-display-quality, main, enhanced-e5]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engineering-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  codeql:
+    name: CodeQL (source-only C++ and Python)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [c-cpp, python]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: /language:${{ matrix.language }}
+
+  static-host:
+    name: Clang-Tidy and Cppcheck (host baseline)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install compiler and analyzers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-tidy cppcheck
+      - name: Analyze focused host translation units
+        run: |
+          set -euo pipefail
+          mkdir -p quality-results
+          clang-tidy --version | tee quality-results/clang-tidy-version.txt
+          cppcheck --version | tee quality-results/cppcheck-version.txt
+          units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp)
+          for unit in "${units[@]}"; do
+            clang-tidy "$unit" --checks='clang-analyzer-*,bugprone-*,performance-*' -- -std=c++17 -IWhateverXe 2>&1 | tee "quality-results/$(basename "$unit").tidy.txt"
+          done
+          cppcheck --enable=warning,performance,portability --std=c++17 --language=c++ --inline-suppr -IWhateverXe --xml --xml-version=2 "${units[@]}" 2>quality-results/cppcheck.xml
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: host-static-analysis
+          path: quality-results/
+          if-no-files-found: error
+
+  workflow-audit:
+    name: Actionlint and Zizmor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Actionlint (all workflows)
+        run: |
+          set -euo pipefail
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.11
+          "$(go env GOPATH)/bin/actionlint" -shellcheck= -pyflakes=
+      - name: Zizmor security baseline
+        uses: zizmorcore/zizmor-action@0dce2577a4760a2749d8cfb7a84b7d5585ebcb7d # v0.5.0
+        with:
+          version: v1.21.0
+          advanced-security: 'false'
+          online-audits: 'false'
+          annotations: 'true'
+
+  scorecard:
+    name: OpenSSF Scorecard (local report only)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@4eaacf0543bb3f2c246792bd56e8cdeffafb205a # v2.4.3
+        with:
+          results_file: scorecard.json
+          results_format: json
+          publish_results: false
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: openssf-scorecard
+          path: scorecard.json
+          if-no-files-found: error
+
+  benchmark:
+    name: Google Benchmark (CPU-only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install and compile
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends g++ libbenchmark-dev
+          mkdir -p quality-results
+          g++ -O2 -std=c++17 -IWhateverXe tools/ci/host_benchmark.cpp -lbenchmark -pthread -o /tmp/wex-host-benchmark
+      - name: Collect repeated measurements
+        run: |
+          /tmp/wex-host-benchmark --benchmark_repetitions=5 --benchmark_out=quality-results/benchmark.json --benchmark_out_format=json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: host-benchmark
+          path: quality-results/benchmark.json
+          if-no-files-found: error
+
+  thread-sanitizer:
+    name: ThreadSanitizer (serialized recorder and independent classifiers)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Instrument and run host concurrency
+        run: |
+          set -euo pipefail
+          mkdir -p quality-results
+          g++ -std=c++17 -O1 -g -fsanitize=thread -fno-omit-frame-pointer -IWhateverXe tools/ci/host_concurrency.cpp -pthread -o /tmp/wex-host-tsan
+          TSAN_OPTIONS=halt_on_error=1 /tmp/wex-host-tsan 2>&1 | tee quality-results/tsan.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: thread-sanitizer
+          path: quality-results/
+          if-no-files-found: error
+
+  pvs-studio:
+    name: PVS-Studio (licensed opt-in host analysis)
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'rodrigosalesf/WhateverXe-Enhanced' && github.ref == 'refs/heads/e6/advanced-display-quality' && vars.WEX_ENABLE_PVS == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install vendor analyzer
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location https://wcdn.pvs-studio.com/etc/pubkey.txt | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/viva64.gpg
+          sudo curl --fail --silent --show-error --location https://wcdn.pvs-studio.com/etc/viva64.list -o /etc/apt/sources.list.d/viva64.list
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pvs-studio g++
+      - name: Activate and analyze focused units
+        env:
+          PVS_USER: ${{ secrets.PVS_STUDIO_USER }}
+          PVS_KEY: ${{ secrets.PVS_STUDIO_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$PVS_USER" && test -n "$PVS_KEY"
+          pvs-studio-analyzer credentials "$PVS_USER" "$PVS_KEY"
+          unset PVS_USER PVS_KEY
+          mkdir -p quality-results
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path.cwd()
+          paths = ["tests/tgl_csb.cpp", "tests/xelp_queue_memory.cpp", "tests/e6_display_quality.cpp", "tests/xelp_flight_recorder.cpp"]
+          entries = [{"directory": str(root), "file": str(root / p), "arguments": ["g++", "-std=c++17", "-I" + str(root / "WhateverXe"), "-c", str(root / p)]} for p in paths]
+          Path("compile_commands.json").write_text(json.dumps(entries))
+          PY
+          pvs-studio-analyzer analyze -f compile_commands.json -o quality-results/pvs.log -j 2
+          plog-converter -t sarif -o quality-results/pvs.sarif quality-results/pvs.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: pvs-studio-host
+          path: quality-results/
+          if-no-files-found: error
