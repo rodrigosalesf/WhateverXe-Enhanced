@@ -40,6 +40,17 @@ int main(int argc,char **argv) {
     verify(Base,64,1024,read);
     rows[0]={Base,1};
     verify(Base,64,1024,read);
+    // Mirror the suffix-heavy regression and leave a hole between two
+    // resolved ends. Older records must still fill the exact missing pages.
+    for(auto &row:rows)row={Base,31*4096};
+    verify(Base,64,1024,read);
+    rows[0]={Base+31*4096,33*4096};
+    verify(Base,64,1024,read);
+    for(auto &row:rows)row={Base,31*4096};
+    rows[1023]={Base+33*4096,31*4096};
+    verify(Base,64,1024,read);
+    rows[0]={Base+31*4096,8192};
+    verify(Base,64,1024,read);
     for(unsigned n=1;n<=64;++n) {
         rows[0]={Base,64*4096};
         rows[1]={Base+uint64_t(n-1)*4096,1};
