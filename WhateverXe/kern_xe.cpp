@@ -635,15 +635,19 @@ uintptr_t tglOriginalPMNotify {};
 uint64_t tglHostRPSCalls {}, tglHostRPSAnswered {};
 uint32_t tglHostRPSLast {}, tglHostRPSCap {};
 // Set only at the existing exact-donor install gate; read atomically in callback.
-bool tglE6RPSResponse {},tglE6RPSV3 {};
+bool tglE6RPSResponse {},tglE6RPSV3 {},tglE6RPSEfficient {};
 static uint32_t tglHostRPSEncode(uint32_t requested,uint32_t boost,uint32_t caps,volatile uint8_t *base) {
  // Existing exact-donor opt-in gate is physical 46A3 Tahoe only.
  // The caller validates the mapping through 0x146000; the read-only MCHBAR
  // mirror 0x145EF0 is within it. No read when disabled or ineligible.
- return E6RPS::encodeWithRecommendation(requested,boost,caps,
-  __atomic_load_n(&tglE6RPSResponse,__ATOMIC_ACQUIRE),[base] {
+ const bool enabled=__atomic_load_n(&tglE6RPSResponse,__ATOMIC_ACQUIRE);
+ auto recommendation=[base] {
    return *reinterpret_cast<volatile uint32_t *>(base+E6RPS::RecommendationRegister);
-  },__atomic_load_n(&tglE6RPSV3,__ATOMIC_ACQUIRE));
+ };
+ if(enabled && __atomic_load_n(&tglE6RPSEfficient,__ATOMIC_ACQUIRE))
+  return E6RPS::encodeEfficient(requested,boost,caps,recommendation);
+ return E6RPS::encodeWithRecommendation(requested,boost,caps,enabled,recommendation,
+  __atomic_load_n(&tglE6RPSV3,__ATOMIC_ACQUIRE));
 }
 uint32_t tglHostPMNotify(void *controller,uint32_t priority,uint32_t event,uint64_t *usage,uint32_t *frequency) {
  __atomic_fetch_add(&tglHostRPSCalls,1ULL,__ATOMIC_RELAXED);
@@ -4475,8 +4479,11 @@ bool XE::xelpInstallHostRPS(KernelPatcher &patcher,size_t index,mach_vm_address_
         checkKernelArgument("-wex-e6-rps-response");
     if(response) {
         __atomic_store_n(&tglE6RPSV3,checkKernelArgument("-wex-e6-rps-v3"),__ATOMIC_RELEASE);
+        __atomic_store_n(&tglE6RPSEfficient,checkKernelArgument("-wex-e6-rps-rpe"),__ATOMIC_RELEASE);
         __atomic_store_n(&tglE6RPSResponse,true,__ATOMIC_RELEASE);
     }
+    IORegistryEntry::getRegistryRoot()->setProperty("WEXE6RPSEfficientEnabled",
+        __atomic_load_n(&tglE6RPSEfficient,__ATOMIC_ACQUIRE));
     IORegistryEntry::getRegistryRoot()->setProperty("WEXE6RPSV3Enabled",
         __atomic_load_n(&tglE6RPSV3,__ATOMIC_ACQUIRE));
     IORegistryEntry::getRegistryRoot()->setProperty("WEXE6RPSResponseEnabled",
@@ -13162,6 +13169,10 @@ void XE::finishDisplay13TCShutdown(void *controller) {
   gated=acquired=reinterpret_cast<bool (*)(IOWorkLoop *)>(self->adlnWorkLoopTryClose)(gate);
  uint32_t record[8] {1,static_cast<uint32_t>(gated),0,0,0,0,0,0};
  if(gated)for(unsigned tc=0;tc<4;++tc) {
+  // Native mode0 drops the owner lock. Requalify the same lifecycle
+  // and workloop after every return before acting on another port.
+  if(controller!=c.controller || c.workLoop!=gate || !c.tcSupported ||
+     !c.bridge.begun || c.bridge.state.suspended)break;
   auto port=c.tcObject[tc];
   // Other framebuffers may not have shut down yet. Their live references
   // remain intact; a later hwShutdown handles them after link/PLL stop.
