@@ -54,11 +54,12 @@ class Qualification(unittest.TestCase):
         import struct
         for arm, trial, word, flags in (
                 ("e6-st1", 1, 0x154, [q.FLAGS[i] for i in (0, 1, 4)]),
-                ("e6-round", 2, 0x50, [q.FLAGS[i] for i in (0, 5)])):
+                ("e6-round", 2, 0x50, [q.FLAGS[i] for i in (0, 5)]),
+                ("e6-st2", 3, 0x158, [q.FLAGS[i] for i in (0, 1, 4, 7)])):
             self.assertTrue(q.flags_match(arm, flags))
             self.assertFalse(q.flags_match(arm, flags + [q.FLAGS[6]]))
             self.assertTrue(q.flags_match(arm, flags + [q.FLAGS[3], q.FLAGS[6]]))
-            other = q.FLAGS[5] if trial == 1 else q.FLAGS[4]
+            other = q.FLAGS[4] if trial == 2 else q.FLAGS[5]
             self.assertFalse(q.flags_match(arm, flags + [other]))
             row = q.probe.decode("WEXE6ExperimentObserved", struct.pack("<7I", 1, 0, 0, trial, word, word, 1))
             report = {"observations": {"WEXE6ExperimentObserved": [row]}}
@@ -66,6 +67,11 @@ class Qualification(unittest.TestCase):
             self.assertEqual(q.policy_status(report, "e6-round" if trial == 1 else "e6-st1"), "unconfirmed")
             row["live"]["type_code"] = 3
             self.assertEqual(q.policy_status(report, arm), "unconfirmed")
+        self.assertFalse(q.flags_match("e6-st1", [q.FLAGS[i] for i in (0, 1, 4, 7)]))
+        self.assertFalse(q.flags_match("e6-st2", [q.FLAGS[i] for i in (0, 1, 7)]))
+        a, b = fixture(), fixture()
+        b["flags"] = [q.FLAGS[8]]
+        self.assertEqual(q.compare(a, b)["status"], "incomparable")
         a, b = fixture(), fixture()
         a["flags"] = [q.FLAGS[3]]
         b["flags"] = [q.FLAGS[3], q.FLAGS[6]]

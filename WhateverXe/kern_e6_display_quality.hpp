@@ -48,17 +48,18 @@ inline bool spatialPlan(bool enabled,bool internal,unsigned advertisedBpc,
 }
 // Explicit experimental alternatives on the already qualified 6-bpc path.
 // ST1 retains the known truncation baseline; round-up is a separate arm.
-// No unsupported ST2/TEMP, live writes, link/format changes or auto-enable.
-constexpr uint32_t ST1=0x54U;
-inline unsigned experimentPlan(bool st1,bool round,bool reference,bool display13,bool truncation,uint32_t &plan) {
+// ST2 is an isolated override of ST1, not a verified physical capability.
+// No TEMP, live writes, link/format changes or auto-enable.
+constexpr uint32_t ST1=0x54U, ST2=0x58U;
+inline unsigned experimentPlan(bool st1,bool round,bool reference,bool display13,bool truncation,uint32_t &plan,bool st2=false) {
     if(!reference || !display13 || st1==round || plan==UINT32_MAX || (plan&0x08000800U) || (plan&DitherMask)!=Spatial6)return 0;
-    if(st1 && truncation && (plan&PixelTruncate)) {plan=(plan&~DitherMask)|ST1;return 1;}
+    if(st1 && truncation && (plan&PixelTruncate)) {plan=(plan&~DitherMask)|(st2?ST2:ST1);return st2?3:1;}
     if(round && !truncation) {plan&=~PixelTruncate;return 2;}
     return 0;
 }
 inline bool experimentMatches(unsigned experiment,uint32_t live,uint32_t plan) {
-    if(experiment!=1 && experiment!=2)return false;
-    const auto expected=experiment==1 ? ST1|PixelTruncate : Spatial6;
+    if(experiment!=1 && experiment!=2 && experiment!=3)return false;
+    const auto expected=experiment==3 ? ST2|PixelTruncate : (experiment==1 ? ST1|PixelTruncate : Spatial6);
     const auto mask=DitherMask|PixelTruncate;
     return live!=UINT32_MAX && plan!=UINT32_MAX && !((live|plan)&0x08000800U) && (plan&mask)==expected && (live&mask)==expected;
 }

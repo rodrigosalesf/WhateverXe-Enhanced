@@ -166,6 +166,7 @@ static constexpr uint32_t tglTahoeDisabledTrials=31; // 1 completion, 2 indirect
 static bool tglSameTailRestoreEnabled;
 // Immutable boot choices: publish before any accelerator route is installed.
 static bool tglE6HoldRenderWakeTrial;
+static bool tglE6CSBPostingTrial;
 static bool tglE6EarlyContextTrial;
 // schema, attempts, writes, already disabled, guard failures, readback failures,
 // first before/after, last before/after, first/last ordinal, first complete,
@@ -4485,6 +4486,7 @@ bool XE::xelpInstallHostRPS(KernelPatcher &patcher,size_t index,mach_vm_address_
 
 void XE::processKernel(KernelPatcher &patcher, DeviceInfo *info) {
     tglE6HoldRenderWakeTrial=checkKernelArgument("-wex-tgl-hold-render-wake");
+    tglE6CSBPostingTrial=checkKernelArgument("-wex-e6-csb-post");
     tglE6EarlyContextTrial=checkKernelArgument("-wex-adln-kernel-early");
 	// This must precede tglLoadHDMIWiring, tglPrepareMMIOUC and TGL FIA reads.
 	auto physicalGPU = OSDynamicCast(IOPCIDevice, info->videoBuiltin);
@@ -16363,6 +16365,9 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
  }
  tglCSBRecentEnabled=ok && checkKernelArgument("-wex-csbflight");
  root->setProperty("WEXEnhancedCSBFlightEnabled",tglCSBRecentEnabled);
+ tglE6CSBPostingTrial=tglE6CSBPostingTrial && ok && xeProfile.identity==0x46A38086U &&
+     XELP::kernelOS(version)==XELP::OS::Tahoe && checkKernelArgument("-disablegfxfirmware");
+ root->setProperty("WEXE6CSBPostingConfigured",tglE6CSBPostingTrial);
  tglCSB12Enabled=ok;patcher.clearError();return ok;
 }
 
@@ -17157,6 +17162,7 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
    PANIC("igfx","AlderLakeN native request rejected: standalone IRQ source is not enabled");
  }
  uint8_t *renderWakeOwner=nullptr;
+ volatile uint32_t *csbPostingRegister=nullptr;
  if (tglCSB12Enabled) {
   TGLCSBIO io(streamer,flags);auto &e=tglCSBEngines[io.engine];
   if (e.streamer!=streamer) PANIC("igfx","CSB12 submission before native init");
@@ -17167,6 +17173,9 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
   // interrupt client used by CSB reads has no nesting count. Restrict this
   // correction to the verified multithreaded wake path, with skip disabled.
   if (io.engine==0 && (nativeFlags&0x1800)==0x800) renderWakeOwner=io.owner;
+  if(renderWakeOwner && TGLCSB::postingReadEligible(tglE6CSBPostingTrial,
+      io.owner==tglHost.owner,io.engine,io.pointerReg,e.state,e.hardwareReady))
+   csbPostingRegister=reinterpret_cast<volatile uint32_t *>(io.bar+io.pointerReg);
  }
  auto x=static_cast<uint8_t *>(streamer); uint32_t n=arrsize(tglHost.submit);
  if (tglHost.owner && *reinterpret_cast<void **>(x+0x10)==tglHost.owner)
@@ -17296,6 +17305,9 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
    reinterpret_cast<uint64_t>(streamer),tglCSBEngines[0].resets,read,force);
  } else if(tglSameTailEnabled && streamer==tglCSBEngines[0].streamer)tglSameTailState.previous={};
  if(renderWakeOwner)tglSubmitHistoryRecord(renderWakeOwner,streamer,n,0);
+ // Inside the existing counted RCS forcewake bracket, immediately before
+ // native submission. No FIFO reads, delay loop, queue mutation or retry.
+ if(csbPostingRegister)(void)*csbPostingRegister;
  FunctionCast(wrapTGLHostSubmit,callbackXE->orgTGLHostSubmit)(streamer,flags);
  if(renderWakeOwner)tglSubmitHistoryRecord(renderWakeOwner,streamer,n,1);
  adlnQueueTraceSubmitFinish(queueTraceMask,renderWakeOwner);
@@ -18966,7 +18978,8 @@ bool XE::e6SpatialDither(void *port,unsigned ddi,unsigned streamCode,uint32_t &p
     if(display13 && experiment && truncation) {
         const auto baseline=planned;
         *experiment=E6DisplayQuality::experimentPlan(checkKernelArgument("-wex-e6-st1"),
-            checkKernelArgument("-wex-e6-round"),cache.reference,display13,*truncation,planned);
+            checkKernelArgument("-wex-e6-round"),cache.reference,display13,*truncation,planned,
+            checkKernelArgument("-wex-e6-st2"));
         if(*experiment) {
             uint32_t trial[]={1,ddi,*experiment,baseline,planned};
             IORegistryEntry::getRegistryRoot()->setProperty("WEXE6ExperimentPlan",trial,sizeof(trial));

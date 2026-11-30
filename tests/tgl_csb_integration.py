@@ -35,6 +35,12 @@ enum = re.search(r"enum class Error\s*:\s*uint8_t\s*\{([^}]+)\}", header)
 assert enum
 assert tuple(word.strip() for word in enum[1].split(",")) == expected
 assert len(CSB_ERRORS) == len(expected)
+submit_start = source.index("void XE::wrapTGLHostSubmit(")
+submit = source[submit_start:source.index("\n}", submit_start)]
+assert submit.index("TGLCSB::postingReadEligible(") < submit.index("tglCSBForceWake[0](renderWakeOwner,true,1)")
+assert submit.index("tglCSBForceWake[0](renderWakeOwner,true,1)") < submit.index("if(csbPostingRegister)(void)*csbPostingRegister;")
+assert submit.index("if(csbPostingRegister)(void)*csbPostingRegister;") < submit.index("FunctionCast(wrapTGLHostSubmit,callbackXE->orgTGLHostSubmit)")
+assert "io.owner==tglHost.owner,io.engine,io.pointerReg,e.state,e.hardwareReady" in submit
 
 fixture = r'''
 #include "kern_tgl_csb.hpp"

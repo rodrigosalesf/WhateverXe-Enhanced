@@ -67,10 +67,10 @@ class DisplayTests(unittest.TestCase):
                                       struct.pack("<4I", 1, 0, 0x50, 0x150))["status"], "plan-only")
 
     def test_experimental_receipts(self):
-        for trial, before, after in ((1, 0x150, 0x154), (2, 0x150, 0x50)):
+        for trial, before, after in ((1, 0x150, 0x154), (2, 0x150, 0x50), (3, 0x150, 0x158)):
             self.assertEqual(probe.decode("WEXE6ExperimentPlan",
                                           struct.pack("<5I", 1, 0, trial, before, after))["status"], "plan-only")
-            for live in (0x50, 0x54, 0x150, 0x154, 0xffffffff):
+            for live in (0x50, 0x54, 0x150, 0x154, 0x158, 0xffffffff):
                 match = int(live == after)
                 words = (1, 0, 0, trial, after, live, match)
                 self.assertEqual(probe.decode("WEXE6ExperimentObserved",

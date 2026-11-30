@@ -544,5 +544,16 @@ int main(int argc, char **argv) {
 		State state; IO io; Consumer accept {io};
 		assert(drain(state, io, accept) == Error::NotInitialized && io.tailReads == 0);
 	}
+    // Posting read never admits a rejected event or changes the state.
+    for(unsigned flags=0;flags<8;++flags)for(unsigned engine=0;engine<6;++engine)
+    for(unsigned error=0;error<=unsigned(Error::ResetDuringDrain);++error)
+    for(unsigned head=0;head<=Capacity;++head)for(auto reg:{0x23a0U,0x23a4U,0U,UINT32_MAX}) {
+        State state;state.head=head;state.error=static_cast<Error>(error);
+        state.draining=true;
+        const bool expected=flags==7 && engine==0 && !error && head<Capacity && reg==0x23a0U;
+        assert(postingReadEligible(flags&1,flags&2,engine,reg,state,flags&4)==expected);
+        assert(state.head==head && unsigned(state.error)==error && state.draining);
+    }
+    assert(handlerFor(classify(0x0004000000040000ULL))==Handler::Invalid);
 	puts("CSB intake and PRM event classification passed, including r82 rejection without replay");
 }

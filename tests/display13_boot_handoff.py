@@ -62,14 +62,14 @@ base=base.replace('struct XE {','''struct XE {
  static bool prepareDisplay12RGBMode(void*,void*,uint32_t*,bool);
  // This pre-E6 native producer replay models the default flag-off policy.
  // Opt-in behavior is covered by tgl_retained_depth and e6_display_quality.
- bool e6Enabled=false,e6Trunc=false,e6ST1=false,e6Round=false;
+ bool e6Enabled=false,e6Trunc=false,e6ST1=false,e6Round=false,e6ST2=false;
  bool e6SpatialDither(void*,unsigned ddi,unsigned code,uint32_t&plan,bool display13=false,bool *truncation=nullptr,unsigned *experiment=nullptr){
   if(truncation)*truncation=false;
   if(experiment)*experiment=0;
   const bool spatial=E6DisplayQuality::spatialPlan(e6Enabled,ddi==0,6,code,plan,display13);
   if(spatial && truncation)*truncation=E6DisplayQuality::truncationPlan(e6Trunc,true,display13,plan);
   if(spatial && display13 && truncation && experiment)
-   *experiment=E6DisplayQuality::experimentPlan(e6ST1,e6Round,true,display13,*truncation,plan);
+   *experiment=E6DisplayQuality::experimentPlan(e6ST1,e6Round,true,display13,*truncation,plan,e6ST2);
   return spatial;
  }
  static uint32_t wrapTGLRegisterRead(void*,unsigned long);
@@ -420,6 +420,19 @@ void firstMode(Fixture &f,Map &m) {
    assert(test[12]==0x01000154);
    assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
    assert(m.regs[0x70030]==0x01000150);
+   m.regs[0x70030]=0x01000154;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   // ST2 is a separate hybrid encoding; no live write or ST1 retention.
+   state.e6ST2=true;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
+   assert(test[12]==0x01000158);
+   assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   assert(m.regs[0x70030]==0x01000154);
+   m.regs[0x70030]=0x01000158;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   state.e6ST2=false;
+   assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   assert(m.regs[0x70030]==0x01000158);
    m.regs[0x70030]=0x01000154;
    assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
    // Explicit round-up is a separate experiment, not an ST1 combination.

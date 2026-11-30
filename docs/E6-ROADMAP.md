@@ -57,3 +57,6 @@ Maintainer direction: the eight workstreams (temporal/hybrid dithering, color pr
 
 ## Integrated experimental candidate after CI254
 Maintainer requested a single experimental batch. Three isolated opt-in active policies added on the existing reference hardware gate: ST1 with the existing spatial+truncation baseline, explicit round-up with spatial (no truncation), bounded RPS V3 with existing response flag. Retained mode must match the exact selected trial before success; no direct live register write. See [experimental test guide](E6-EXPERIMENTAL-TEST.md). These are candidates, not completed physical quality or stability gates. CSB12 remains a blocker for sustained load; do not admit an unknown event or guess allocator ownership. E6 remains open; no release/merge.
+
+## CI258 physical reference and integrated follow-up
+Group1 ST1+truncation+V3: matched native readback and nine of twelve subjective improvements, no reported flicker/artifacts; round arm rejected by owner. Keep Group1 reference and CI241 rollback. Next candidate adds separate ST2 trial and i915-inspired RCS CSB posting-read experiment, both off by default. See E6-EXPERIMENTAL-TEST.md. Neither readback nor the posting workaround closes the semantic CSB12 failure, native allocator, recovery, shutdown or physical stability gates. No sustained workload, merge or release before qualification.

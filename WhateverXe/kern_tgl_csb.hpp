@@ -165,6 +165,15 @@ struct State {
 	bool draining {};
 };
 
+// Opt-in RCS posting-read experiment inspired by i915 TGL promotion
+// workaround. Only the already validated descriptor register, existing
+// counted render wake scope and nonfailed initialized scheduler qualify.
+// It never returns an event or changes any queue/head/retirement state.
+inline bool postingReadEligible(bool enabled,bool owner,unsigned engine,uint32_t reg,
+                               const State &state,bool hardwareReady) {
+    return enabled && owner && engine==0 && reg==0x23a0U &&
+        hardwareReady && state.error==Error::None && state.head<Capacity;
+}
 // Offset relative to the first CSB MMIO bank, not the engine base.
 constexpr uint32_t mmioOffset(uint32_t index) {
 	return index < 6 ? index * 8 : 0x50 + (index - 6) * 8;

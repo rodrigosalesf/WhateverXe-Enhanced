@@ -16,14 +16,15 @@ import e6_display_probe as probe
 ROOT = Path(__file__).resolve().parents[1]
 UUID = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
 FLAGS = ("-wex-e6-spatial", "-wex-e6-trunc", "-wex-display13-trace", "-wex-e6-rps-response",
-         "-wex-e6-st1", "-wex-e6-round", "-wex-e6-rps-v3")
-ARMS = ("upstream", "e51", "e6-off", "e6-spatial", "e6-trunc", "e6-st1", "e6-round")
+         "-wex-e6-st1", "-wex-e6-round", "-wex-e6-rps-v3", "-wex-e6-st2", "-wex-e6-csb-post")
+ARMS = ("upstream", "e51", "e6-off", "e6-spatial", "e6-trunc", "e6-st1", "e6-round", "e6-st2")
 
 
 def flags_match(arm, flags):
-    wanted = (arm in ("e6-spatial", "e6-trunc", "e6-st1", "e6-round"),
-              arm in ("e6-trunc", "e6-st1"), arm == "e6-st1", arm == "e6-round")
-    actual = tuple(FLAGS[i] in flags for i in (0, 1, 4, 5))
+    wanted = (arm in ("e6-spatial", "e6-trunc", "e6-st1", "e6-round", "e6-st2"),
+              arm in ("e6-trunc", "e6-st1", "e6-st2"), arm in ("e6-st1", "e6-st2"),
+              arm == "e6-round", arm == "e6-st2")
+    actual = tuple(FLAGS[i] in flags for i in (0, 1, 4, 5, 7))
     return arm in ARMS and actual == wanted and (FLAGS[6] not in flags or FLAGS[3] in flags)
 
 
@@ -96,8 +97,8 @@ def snapshot_keys(keys):
 
 def policy_status(display, arm):
     observations = display.get("observations", {})
-    if arm in ("e6-st1", "e6-round"):
-        trial = 1 if arm == "e6-st1" else 2
+    if arm in ("e6-st1", "e6-round", "e6-st2"):
+        trial = {"e6-st1": 1, "e6-round": 2, "e6-st2": 3}[arm]
         rows = observations.get("WEXE6ExperimentObserved", [])
         if not rows:
             return "missing"
@@ -107,8 +108,8 @@ def policy_status(display, arm):
                     row.get("reported_match") is not True or not all(
                         row.get(side, {}).get("enabled") is True and
                         row.get(side, {}).get("target_code") == 2 and
-                        row.get(side, {}).get("type_code") == (1 if trial == 1 else 0) and
-                        row.get(side, {}).get("pixel_truncation_bit") is (trial == 1)
+                        row.get(side, {}).get("type_code") == {1: 1, 2: 0, 3: 2}[trial] and
+                        row.get(side, {}).get("pixel_truncation_bit") is (trial != 2)
                         for side in ("plan", "live"))):
                 return "unconfirmed"
             identities.add((row.get("ddi"), row.get("pipe")))
@@ -215,6 +216,8 @@ def compare(before, after):
     if any((FLAGS[i] in before.get("flags", [])) != (FLAGS[i] in after.get("flags", []))
            for i in (3, 6)):
         return {"status": "incomparable", "reason": "RPS response configuration mismatch"}
+    if (FLAGS[8] in before.get("flags", [])) != (FLAGS[8] in after.get("flags", [])):
+        return {"status": "incomparable", "reason": "CSB posting-read configuration mismatch"}
     expected = {(f, p) for f in ("rgba8Unorm", "rgb10a2Unorm", "rgba16Float")
                 for p in ("gray", "dark-gray", "mixed-rgb", "alpha-blend")}
 

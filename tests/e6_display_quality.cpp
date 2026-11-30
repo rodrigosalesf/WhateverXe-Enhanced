@@ -169,5 +169,22 @@ int main() {
         const auto base=run(false,false),v2=run(true,false),v3=run(true,true);
         assert(run(false,true)==base && v3>=v2 && v3-v2<=units(1));
     }
+    // ST2 must preserve all existing arms unless ST1 itself is eligible.
+    for(unsigned flags=0;flags<32;++flags)for(unsigned bits=0;bits<512;++bits) {
+        const bool st1=flags&1,round=flags&2,reference=flags&4,d13=flags&8,trunc=flags&16;
+        const auto orig=0x01800000U|bits;
+        auto old=orig,trial=orig;
+        const auto base=experimentPlan(st1,round,reference,d13,trunc,old);
+        const auto selected=experimentPlan(st1,round,reference,d13,trunc,trial,true);
+        assert(selected==(base==1?3:base));
+        assert(trial==(base==1?((old&~0xcU)|8U):old));
+        if(selected==3) {
+            assert(experimentMatches(3,trial,trial));
+            assert(!experimentMatches(3,old,trial));
+            assert(!experimentMatches(1,trial,trial));
+            assert(!experimentMatches(3,trial&~0x100U,trial));
+            assert(!experimentMatches(3,UINT32_MAX,trial));
+        }
+    }
     std::puts("PASS E6 spatial RGB, truncation, isolated visual trials and bounded RPS V3");
 }
