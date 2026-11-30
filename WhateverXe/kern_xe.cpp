@@ -10364,10 +10364,15 @@ void XE::display13WMArmUpdate(IOService *fb) {
 				const auto base=Display13FBMemory::field<uint32_t>(c.controller,0xDC0);
 				const auto index=Display13FBMemory::field<uint32_t>(fb,0x4AD0);
 				const auto first=Display13FBMemory::field<uint32_t>(fb,0x1F4),second=Display13FBMemory::field<uint32_t>(fb,0x1F8);
-				const auto wells=readout.read(0x45404);
-				const auto observed=Display13FBIRQ::powered(wells,pipe) ? readout.read(0x70084+0x1000*pipe) : UINT32_MAX;
-				const auto native=Display13WM::directCursorSurface(base,pipe,index,first,second,observed);
-				const auto cursorBaseline=native.valid && native.applied ? native.surface : c.pipe[pipe].wmSurface[1];
+				const auto baseline=c.pipe[pipe].wmSurface[1];
+				auto native=Display13WM::directCursorSurface(base,pipe,index,first,second,UINT32_MAX);
+				uint32_t wells=UINT32_MAX,observed=UINT32_MAX;
+				if(Display13WM::directCursorNeedsRead(native,baseline,recordDirectCursor)) {
+					wells=readout.read(0x45404);
+					if(Display13FBIRQ::powered(wells,pipe))observed=readout.read(0x70084+0x1000*pipe);
+					native.applied=native.valid && observed==native.surface;
+				}
+				const auto cursorBaseline=native.valid && native.applied ? native.surface : baseline;
                 // Ordinary flips keep the same CPU intent and native trigger,
                 // but do not read diagnostic-only registers or publish OSData.
                 if(recordDirectCursor) {

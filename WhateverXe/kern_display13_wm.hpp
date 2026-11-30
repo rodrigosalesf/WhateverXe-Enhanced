@@ -264,6 +264,12 @@ inline DirectCursorSurface directCursorSurface(uint32_t base,unsigned pipe,unsig
     r.valid=true;r.surface=index ? second : first;r.applied=observed==r.surface;
     return r;
 }
+// Without a WM owner or explicit trace, an invalid candidate or one
+// identical to the cached baseline cannot change the resulting intent.
+// The full native latch/retirement checks are independent of this shortcut.
+constexpr bool directCursorNeedsRead(const DirectCursorSurface &candidate,uint32_t baseline,bool receipt) {
+    return receipt || (candidate.valid && candidate.surface!=baseline);
+}
 struct TriggerPacket { uint32_t reg,value,dirty; };
 // Keep full receipts for memory ownership transitions or explicit tracing.
 constexpr bool directCursorReceipt(bool wmOwner,bool trace) {return wmOwner || trace;}
