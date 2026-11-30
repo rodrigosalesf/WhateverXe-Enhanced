@@ -634,7 +634,7 @@ uintptr_t tglOriginalPMNotify {};
 uint64_t tglHostRPSCalls {}, tglHostRPSAnswered {};
 uint32_t tglHostRPSLast {}, tglHostRPSCap {};
 // Set only at the existing exact-donor install gate; read atomically in callback.
-bool tglE6RPSResponse {};
+bool tglE6RPSResponse {},tglE6RPSV3 {};
 static uint32_t tglHostRPSEncode(uint32_t requested,uint32_t boost,uint32_t caps,volatile uint8_t *base) {
  // Existing exact-donor opt-in gate is physical 46A3 Tahoe only.
  // The caller validates the mapping through 0x146000; the read-only MCHBAR
@@ -642,7 +642,7 @@ static uint32_t tglHostRPSEncode(uint32_t requested,uint32_t boost,uint32_t caps
  return E6RPS::encodeWithRecommendation(requested,boost,caps,
   __atomic_load_n(&tglE6RPSResponse,__ATOMIC_ACQUIRE),[base] {
    return *reinterpret_cast<volatile uint32_t *>(base+E6RPS::RecommendationRegister);
-  });
+  },__atomic_load_n(&tglE6RPSV3,__ATOMIC_ACQUIRE));
 }
 uint32_t tglHostPMNotify(void *controller,uint32_t priority,uint32_t event,uint64_t *usage,uint32_t *frequency) {
  __atomic_fetch_add(&tglHostRPSCalls,1ULL,__ATOMIC_RELAXED);
@@ -4472,7 +4472,12 @@ bool XE::xelpInstallHostRPS(KernelPatcher &patcher,size_t index,mach_vm_address_
         XELP::kernelOS(version)==XELP::OS::Tahoe &&
         checkKernelArgument("-disablegfxfirmware") &&
         checkKernelArgument("-wex-e6-rps-response");
-    if(response)__atomic_store_n(&tglE6RPSResponse,true,__ATOMIC_RELEASE);
+    if(response) {
+        __atomic_store_n(&tglE6RPSV3,checkKernelArgument("-wex-e6-rps-v3"),__ATOMIC_RELEASE);
+        __atomic_store_n(&tglE6RPSResponse,true,__ATOMIC_RELEASE);
+    }
+    IORegistryEntry::getRegistryRoot()->setProperty("WEXE6RPSV3Enabled",
+        __atomic_load_n(&tglE6RPSV3,__ATOMIC_ACQUIRE));
     IORegistryEntry::getRegistryRoot()->setProperty("WEXE6RPSResponseEnabled",
         __atomic_load_n(&tglE6RPSResponse,__ATOMIC_ACQUIRE));
     return ready;
@@ -7344,9 +7349,9 @@ bool XE::prepareDisplay13RGBMode(void *ctl,void *fb,void *path,uint32_t *mode,co
     if (!retained) mode[12]=(mode[12]&~0xe0U)|(outputBPC<<5);
     // Display13 separates port BPC from the dither enable/type. Reuse the
     // already qualified native RGB modeset; only allow SDR internal eDP.
-    bool truncation=false;
+    bool truncation=false;unsigned experiment=0;
     const bool spatial=field<uint16_t>(timing,0x8e)==1 &&
-        callbackXE->e6SpatialDither(port,ddi,depth.code,mode[12],true,&truncation);
+        callbackXE->e6SpatialDither(port,ddi,depth.code,mode[12],true,&truncation,&experiment);
     if (!retained) return true;
     // The native caller consumes this plan on either exit, including when
     // power, the transcoder, the pipe, or the live MSA cannot be read.
@@ -7359,13 +7364,19 @@ bool XE::prepareDisplay13RGBMode(void *ctl,void *fb,void *path,uint32_t *mode,co
     const auto pipeMisc=io.read(0x70030+bank);
     if (pipeMisc==UINT32_MAX || (pipeMisc&0x08000800U) || ((pipeMisc>>5)&7)!=outputBPC) return false;
     if (spatial) {
-        const bool match=E6DisplayQuality::display13Matches(pipeMisc,mode[12],truncation);
-        if (truncation) {
-            uint32_t rounding[]={1,ddi,pipe,mode[12],pipeMisc,uint32_t(match)};
-            IORegistryEntry::getRegistryRoot()->setProperty("WEXE6RoundingObserved",rounding,sizeof(rounding));
+        const bool match=experiment ? E6DisplayQuality::experimentMatches(experiment,pipeMisc,mode[12]) :
+            E6DisplayQuality::display13Matches(pipeMisc,mode[12],truncation);
+        if(experiment) {
+            uint32_t record[]={1,ddi,pipe,experiment,mode[12],pipeMisc,uint32_t(match)};
+            IORegistryEntry::getRegistryRoot()->setProperty("WEXE6ExperimentObserved",record,sizeof(record));
+        } else {
+            if (truncation) {
+                uint32_t rounding[]={1,ddi,pipe,mode[12],pipeMisc,uint32_t(match)};
+                IORegistryEntry::getRegistryRoot()->setProperty("WEXE6RoundingObserved",rounding,sizeof(rounding));
+            }
+            uint32_t record[]={1,ddi,pipe,mode[12],pipeMisc,uint32_t(match)};
+            IORegistryEntry::getRegistryRoot()->setProperty("WEXE6Display13Observed",record,sizeof(record));
         }
-        uint32_t record[]={1,ddi,pipe,mode[12],pipeMisc,uint32_t(match)};
-        IORegistryEntry::getRegistryRoot()->setProperty("WEXE6Display13Observed",record,sizeof(record));
         // Never write the live pipe for E6. A differing field must be
         // applied through the native full mode path, or stay unverified.
         if (!match) return false;
@@ -18931,8 +18942,9 @@ void XE::resetPanelDepth() {
 }
 // E6 opt-in: only the already-qualified internal donor mode paths.
 // A valid EDID transport limit is not evidence of the panel's physical FRC.
-bool XE::e6SpatialDither(void *port,unsigned ddi,unsigned streamCode,uint32_t &planned,bool display13,bool *truncation) {
+bool XE::e6SpatialDither(void *port,unsigned ddi,unsigned streamCode,uint32_t &planned,bool display13,bool *truncation,unsigned *experiment) {
     if(truncation)*truncation=false;
+    if(experiment)*experiment=0;
     if (tglDeviceId!=0x46A3 || adlsDisplaySelected || display13FramebufferRequested!=display13 ||
         !checkKernelArgument("-wex-e6-spatial") || ddi>1 ||
         tglPanelDepthPort(port)!=ddi) return false;
@@ -18950,6 +18962,15 @@ bool XE::e6SpatialDither(void *port,unsigned ddi,unsigned streamCode,uint32_t &p
         *truncation=true;
         uint32_t rounding[]={1,ddi,record[5],planned};
         IORegistryEntry::getRegistryRoot()->setProperty("WEXE6RoundingPlan",rounding,sizeof(rounding));
+    }
+    if(display13 && experiment && truncation) {
+        const auto baseline=planned;
+        *experiment=E6DisplayQuality::experimentPlan(checkKernelArgument("-wex-e6-st1"),
+            checkKernelArgument("-wex-e6-round"),cache.reference,display13,*truncation,planned);
+        if(*experiment) {
+            uint32_t trial[]={1,ddi,*experiment,baseline,planned};
+            IORegistryEntry::getRegistryRoot()->setProperty("WEXE6ExperimentPlan",trial,sizeof(trial));
+        }
     }
     return true;
 }

@@ -11,7 +11,8 @@ import zlib
 
 MAX_INPUT = 16 * 1024 * 1024
 PROPERTIES = ("TGLPanelDepthLast", "TGLRetainedDepthLast", "WEXE6SpatialPlan",
-              "WEXE6Display13Observed", "WEXE6RoundingPlan", "WEXE6RoundingObserved")
+              "WEXE6Display13Observed", "WEXE6RoundingPlan", "WEXE6RoundingObserved",
+              "WEXE6ExperimentPlan", "WEXE6ExperimentObserved")
 MASK = 0xfc
 SPATIAL6 = 0x50
 
@@ -53,7 +54,8 @@ def dither(value):
 def decode(key, data):
     widths = {"TGLPanelDepthLast": (5, "Q"), "TGLRetainedDepthLast": (7, "I"),
               "WEXE6SpatialPlan": (6, "I"), "WEXE6Display13Observed": (6, "I"),
-              "WEXE6RoundingPlan": (4, "I"), "WEXE6RoundingObserved": (6, "I")}
+              "WEXE6RoundingPlan": (4, "I"), "WEXE6RoundingObserved": (6, "I"),
+              "WEXE6ExperimentPlan": (5, "I"), "WEXE6ExperimentObserved": (7, "I")}
     count, fmt = widths[key]
     if not isinstance(data, bytes) or len(data) != struct.calcsize("<" + fmt * count):
         return {"status": "unsupported-layout"}
@@ -77,6 +79,26 @@ def decode(key, data):
                 before & MASK != SPATIAL6 or after != before | 0x100):
             return {"status": "unsupported-layout"}
         return {"status": "plan-only", "ddi": ddi, "before": dither(before), "after": dither(after)}
+    if key == "WEXE6ExperimentPlan":
+        schema, ddi, trial, before, after = words
+        valid = before != 0xffffffff and not before & 0x08000800 and before & MASK == SPATIAL6
+        expected = (before | 4) if trial == 1 and before & 0x100 else (
+            before & ~0x100 if trial == 2 else None)
+        if schema != 1 or ddi > 1 or not valid or after != expected:
+            return {"status": "unsupported-layout"}
+        return {"status": "plan-only", "ddi": ddi, "experiment": trial,
+                "before": dither(before), "after": dither(after)}
+    if key == "WEXE6ExperimentObserved":
+        schema, ddi, pipe, trial, plan, live, match = words
+        expected = {1: 0x154, 2: 0x50}.get(trial)
+        def valid(word):
+            return word != 0xffffffff and not word & 0x08000800 and word & 0x1fc == expected
+        if (schema != 1 or ddi > 1 or pipe >= 3 or expected is None or
+                not valid(plan) or match not in (0, 1) or bool(match) != valid(live)):
+            return {"status": "unsupported-layout"}
+        return {"status": "conditional-readback", "ddi": ddi, "pipe": pipe,
+                "experiment": trial, "plan": dither(plan), "live": dither(live),
+                "reported_match": bool(match)}
     if key in ("WEXE6Display13Observed", "WEXE6RoundingObserved"):
         schema, ddi, pipe, plan, live, match = words
         if schema != 1 or ddi > 1 or pipe >= 3 or match not in (0, 1):

@@ -46,6 +46,22 @@ inline bool spatialPlan(bool enabled,bool internal,unsigned advertisedBpc,
     plan=(plan&~mask)|(Spatial6&mask);
     return true;
 }
+// Explicit experimental alternatives on the already qualified 6-bpc path.
+// ST1 retains the known truncation baseline; round-up is a separate arm.
+// No unsupported ST2/TEMP, live writes, link/format changes or auto-enable.
+constexpr uint32_t ST1=0x54U;
+inline unsigned experimentPlan(bool st1,bool round,bool reference,bool display13,bool truncation,uint32_t &plan) {
+    if(!reference || !display13 || st1==round || plan==UINT32_MAX || (plan&0x08000800U) || (plan&DitherMask)!=Spatial6)return 0;
+    if(st1 && truncation && (plan&PixelTruncate)) {plan=(plan&~DitherMask)|ST1;return 1;}
+    if(round && !truncation) {plan&=~PixelTruncate;return 2;}
+    return 0;
+}
+inline bool experimentMatches(unsigned experiment,uint32_t live,uint32_t plan) {
+    if(experiment!=1 && experiment!=2)return false;
+    const auto expected=experiment==1 ? ST1|PixelTruncate : Spatial6;
+    const auto mask=DitherMask|PixelTruncate;
+    return live!=UINT32_MAX && plan!=UINT32_MAX && !((live|plan)&0x08000800U) && (plan&mask)==expected && (live&mask)==expected;
+}
 // Validate both sides of the retained native mode contract. Invalid plans
 // must not authorize retaining a mode even when live spatial bits match.
 inline bool validSpatialRGB(uint32_t value) {

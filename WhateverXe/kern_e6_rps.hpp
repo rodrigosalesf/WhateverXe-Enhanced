@@ -3,7 +3,7 @@
 #include <stdint.h>
 namespace E6RPS {
 constexpr uint32_t RecommendationRegister=0x145EF0;
-template<class Read> inline uint32_t encodeWithRecommendation(uint32_t requested,uint32_t boost,uint32_t caps,bool enabled,Read read) {
+template<class Read> inline uint32_t encodeWithRecommendation(uint32_t requested,uint32_t boost,uint32_t caps,bool enabled,Read read,bool v3=false) {
     const uint32_t lo=(caps>>16)&255U,hi=caps&255U;
     if(!lo || lo>hi || hi>85U)return 0;
     uint32_t f=requested>boost ? requested:boost;
@@ -15,7 +15,9 @@ template<class Read> inline uint32_t encodeWithRecommendation(uint32_t requested
         // Gen10+ i915 derives RP1/RPe from GEN10_FREQ_INFO_REC, not CAP[15:8].
         // Read only when a second step could be eligible. Failed/malformed
         // recommendation retains V1, not the unrelated CAP middle byte.
-        if(boost>requested && f+1U<hi) {
+        // Separate opt-in V3 extends the same bounded second step to
+        // ordinary valid active demand, with the same RPe and RP0 guard.
+        if((boost>requested || v3) && f+1U<hi) {
             const uint32_t raw=read();
             const uint32_t rpe=(raw>>8)&255U;
             if(raw!=UINT32_MAX && rpe>f && rpe<hi)++f;

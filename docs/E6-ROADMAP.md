@@ -54,3 +54,6 @@ All E6.1–E6.10.8 are one coordinated batch, not separate releases. CI241 is th
 
 ## One integrated visual and performance follow-up
 Maintainer direction: the eight workstreams (temporal/hybrid dithering, color precision, gradients, gamma/color management, texture cache, buffer reuse, frame pacing, RPS V3) are one batch inside E6, not eight releases. See [research and decisions](E6-VISUAL-PERFORMANCE.md). CI243 is source baseline, CI241 physical reference, CI239 rollback. No new physical stress until CSB12 semantic failure resolved.
+
+## Integrated experimental candidate after CI254
+Maintainer requested a single experimental batch. Three isolated opt-in active policies added on the existing reference hardware gate: ST1 with the existing spatial+truncation baseline, explicit round-up with spatial (no truncation), bounded RPS V3 with existing response flag. Retained mode must match the exact selected trial before success; no direct live register write. See [experimental test guide](E6-EXPERIMENTAL-TEST.md). These are candidates, not completed physical quality or stability gates. CSB12 remains a blocker for sustained load; do not admit an unknown event or guess allocator ownership. E6 remains open; no release/merge.

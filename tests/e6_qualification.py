@@ -50,6 +50,27 @@ class Qualification(unittest.TestCase):
         self.assertEqual(q.policy_status(display, "e6-trunc"), "missing")
         self.assertEqual(q.policy_status(display, "e6-spatial"), "conditional-match")
 
+    def test_experimental_arms(self):
+        import struct
+        for arm, trial, word, flags in (
+                ("e6-st1", 1, 0x154, [q.FLAGS[i] for i in (0, 1, 4)]),
+                ("e6-round", 2, 0x50, [q.FLAGS[i] for i in (0, 5)])):
+            self.assertTrue(q.flags_match(arm, flags))
+            self.assertFalse(q.flags_match(arm, flags + [q.FLAGS[6]]))
+            self.assertTrue(q.flags_match(arm, flags + [q.FLAGS[3], q.FLAGS[6]]))
+            other = q.FLAGS[5] if trial == 1 else q.FLAGS[4]
+            self.assertFalse(q.flags_match(arm, flags + [other]))
+            row = q.probe.decode("WEXE6ExperimentObserved", struct.pack("<7I", 1, 0, 0, trial, word, word, 1))
+            report = {"observations": {"WEXE6ExperimentObserved": [row]}}
+            self.assertEqual(q.policy_status(report, arm), "conditional-match")
+            self.assertEqual(q.policy_status(report, "e6-round" if trial == 1 else "e6-st1"), "unconfirmed")
+            row["live"]["type_code"] = 3
+            self.assertEqual(q.policy_status(report, arm), "unconfirmed")
+        a, b = fixture(), fixture()
+        a["flags"] = [q.FLAGS[3]]
+        b["flags"] = [q.FLAGS[3], q.FLAGS[6]]
+        self.assertEqual(q.compare(a, b)["status"], "incomparable")
+
     def test_merge_receipts(self):
         base = {"panels": [], "gamma_receipts": [], "scanout_receipts": [],
                 "observations": {key: [] for key in q.probe.PROPERTIES}}

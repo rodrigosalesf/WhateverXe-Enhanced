@@ -133,5 +133,41 @@ int main() {
     assert(E6RPS::encodeWithRecommendation(3,4,acerCaps,false,[&]{++reads;return 0x600U;})==units(4));
     assert(E6RPS::encodeWithRecommendation(3,4,UINT32_MAX,true,[&]{++reads;return 0x600U;})==0);
     assert(!reads);
-    std::puts("PASS E6 spatial RGB, truncation and bounded host RPS response");
+    // Exhaustive low-word and flag comparison against an independent oracle.
+    for(unsigned flags=0;flags<32;++flags)for(unsigned bits=0;bits<512;++bits) {
+        const bool st1=flags&1,round=flags&2,reference=flags&4,d13=flags&8,trunc=flags&16;
+        const uint32_t orig=0x01800000U|bits;
+        uint32_t plan=orig,after=orig;unsigned expected=0;
+        if(reference && d13 && st1!=round && (orig&0xfc)==0x50) {
+            if(st1 && trunc && (orig&0x100)) {expected=1;after=orig|4;}
+            else if(round && !trunc) {expected=2;after=orig&~0x100U;}
+        }
+        assert(experimentPlan(st1,round,reference,d13,trunc,plan)==expected && plan==after);
+        for(unsigned live=0;live<512;++live)
+            assert(experimentMatches(expected,0x01800000U|live,plan)==
+                   bool(expected && (live&0x1fc)==(after&0x1fc)));
+    }
+    for(auto invalid:{UINT32_MAX,0x08000150U,0x950U}) {
+        auto plan=invalid;
+        assert(!experimentPlan(true,false,true,true,true,plan) && plan==invalid);
+        assert(!experimentMatches(1,invalid,0x154));
+    }
+    for(unsigned rec=0;rec<256;++rec)for(unsigned req=0;req<=25;++req)
+    for(unsigned boost=0;boost<=25;++boost) {
+        auto run=[&](bool enabled,bool v3) {
+            unsigned calls=0;
+            const auto result=E6RPS::encodeWithRecommendation(req,boost,acerCaps,enabled,[&]{++calls;return rec<<8;},v3);
+            unsigned f=req>boost?req:boost;
+            if(f<2)f=2;
+            if(f>24)f=24;
+            const bool eligible=enabled && req>2 && req<=24 && (!boost || (boost>=2 && boost<=24)) && f+1<24;
+            if(eligible)++f;
+            const bool read=eligible && (boost>req || v3) && f+1<24;
+            if(read && rec>f && rec<24)++f;
+            assert(calls==unsigned(read) && result==units(f));return result;
+        };
+        const auto base=run(false,false),v2=run(true,false),v3=run(true,true);
+        assert(run(false,true)==base && v3>=v2 && v3-v2<=units(1));
+    }
+    std::puts("PASS E6 spatial RGB, truncation, isolated visual trials and bounded RPS V3");
 }

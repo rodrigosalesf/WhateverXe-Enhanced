@@ -66,6 +66,21 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(probe.decode("WEXE6RoundingPlan",
                                       struct.pack("<4I", 1, 0, 0x50, 0x150))["status"], "plan-only")
 
+    def test_experimental_receipts(self):
+        for trial, before, after in ((1, 0x150, 0x154), (2, 0x150, 0x50)):
+            self.assertEqual(probe.decode("WEXE6ExperimentPlan",
+                                          struct.pack("<5I", 1, 0, trial, before, after))["status"], "plan-only")
+            for live in (0x50, 0x54, 0x150, 0x154, 0xffffffff):
+                match = int(live == after)
+                words = (1, 0, 0, trial, after, live, match)
+                self.assertEqual(probe.decode("WEXE6ExperimentObserved",
+                                              struct.pack("<7I", *words))["reported_match"], bool(match))
+                self.assertEqual(probe.decode("WEXE6ExperimentObserved",
+                                              struct.pack("<7I", *words[:-1], 1-match))["status"],
+                                 "unsupported-layout")
+        self.assertEqual(probe.decode("WEXE6ExperimentPlan",
+                                      struct.pack("<5I", 1, 0, 1, 0x50, 0x54))["status"], "unsupported-layout")
+
     def test_reference_panel_exact_descriptor(self):
         raw = bytearray(edid(1))
         raw[8:12] = bytes.fromhex("0daef515")
