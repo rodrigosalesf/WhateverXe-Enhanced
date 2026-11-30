@@ -22,7 +22,7 @@ def trace(gaps, n=60, d=1, source="synthetic", start=0):
 class FramePacingTests(unittest.TestCase):
     def test_statistics_and_long_gaps(self):
         r = probe.analyze(trace([10_000_000, 20_000_000, 30_000_000, 40_000_000]))
-        self.assertEqual(r["interval_ms"], {"min": 10, "median": 25, "p95": 40, "max": 40})
+        self.assertEqual(r["interval_ms"], {"min": 10, "median": 25, "p95": 40, "p99": 40, "max": 40})
         self.assertEqual(r["samples"], 5)
         self.assertEqual(r["intervals"], 4)
         self.assertEqual(r["duration_ns"], 100_000_000)
@@ -41,8 +41,9 @@ class FramePacingTests(unittest.TestCase):
         r = probe.analyze(trace([i * 1_000_000 for i in range(1, 101)]))
         self.assertEqual(r["interval_ms"]["median"], 50.5)
         self.assertEqual(r["interval_ms"]["p95"], 95)
+        self.assertEqual(r["interval_ms"]["p99"], 99)
         self.assertEqual(probe.analyze(trace([7_000_000]))["interval_ms"],
-                         {"min": 7, "median": 7, "p95": 7, "max": 7})
+                         {"min": 7, "median": 7, "p95": 7, "p99": 7, "max": 7})
 
     def test_large_timestamp_origin_and_no_raw_export(self):
         a = probe.analyze(trace([16_000_000, 17_000_000]))

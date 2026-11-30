@@ -63,6 +63,19 @@ class ProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe.analyze(data)
 
+    def test_matched_pair_and_mode_rejection(self):
+        data = sample()
+        data.update(attempts=90, submitted=90, max_in_flight=0, peak_in_flight=2,
+                    pending_commands=0, admission_skips=0, registry_id="123",
+                    vendor=123, product=456, width=1920, height=1080)
+        data["rows"] = [{"index": i, "presented_s": 100.1 + i * 1001 / 60000}
+                        for i in range(90)]
+        old = probe.analyze(data)
+        new = probe.analyze({**data, "max_in_flight": 2})
+        self.assertEqual(probe.compare(old, new)["first_present_delta_ms"], 0)
+        with self.assertRaises(ValueError):
+            probe.compare(old, probe.analyze({**data, "width": 1280}))
+
     def test_compare_rejects_incomplete(self):
         result = probe.analyze(sample())
         with self.assertRaises(ValueError):

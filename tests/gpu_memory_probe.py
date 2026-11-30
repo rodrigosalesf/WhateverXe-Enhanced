@@ -272,6 +272,26 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(r["clients"], [])
         self.assertEqual(r["allocations"]["observed"], 0)
 
+    def test_real_gart_relation_and_ambiguity(self):
+        samples = [(290161664, 7226031104, 1291395072, 18446744072708318208),
+                   (440275968, 7075916800, 1286832128, 18446744072862995456),
+                   (373265408, 7142927360, 1291108352, 18446744072791708672),
+                   (334947328, 7181245440, 1223651328, 18446744072820847616),
+                   (274306048, 7241886720, 1286098944, 18446744072697758720),
+                   (215667712, 7300525056, 1291108352, 18446744072634110976)]
+        for used, free, orphan, raw in samples:
+            row = ('"PerformanceStatistics" = {"gartUsedBytes"=' + str(used)
+                   + ',"gartFreeBytes"=' + str(free)
+                   + ',"orphanedReusableSysMemoryBytes"=' + str(orphan)
+                   + ',"inUseSysMemoryBytes"=' + str(raw) + '}')
+            result = probe.gart_relation(row)
+            self.assertTrue(result["modular_match"])
+            self.assertTrue(result["negative_difference"])
+            self.assertEqual(result["gart_capacity_bytes"], 7 * 1024**3)
+            self.assertEqual(probe.gart_relation(row + "\n" + row)["status"],
+                             "missing-or-ambiguous-statistics")
+            self.assertFalse(probe.gart_relation(row.replace(str(raw), "0"))["modular_match"])
+
     def test_registry_text_high_bit_and_duplicates(self):
         raw = "18446744073622759680"
         text = ('"inUseSysMemoryBytes"=' + raw + '\n') * 2

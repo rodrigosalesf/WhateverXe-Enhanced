@@ -128,6 +128,35 @@ COUNTER_PATTERN = re.compile(
 )
 
 
+def gart_relation(snapshot):
+    """Check exact modular identity only within one PerformanceStatistics row."""
+    rows = [line for line in snapshot.splitlines()
+            if re.search(r'"PerformanceStatistics"\s*=\s*\{', line)]
+    if len(rows) != 1:
+        return {"status": "missing-or-ambiguous-statistics"}
+    values = {}
+    for key in ("gartUsedBytes", "gartFreeBytes", "orphanedReusableSysMemoryBytes",
+                "inUseSysMemoryBytes"):
+        tokens = re.findall(r'"' + key + r'"\s*=\s*([^\s,}]+)', rows[0])
+        if len(tokens) != 1 or not re.fullmatch(r"[0-9]{1,20}", tokens[0]):
+            return {"status": "missing-or-ambiguous-counter"}
+        value = int(tokens[0])
+        if value >= U64_MAX:
+            return {"status": "invalid-or-sentinel-counter"}
+        values[key] = value
+    used, free, orphan, reported = values.values()
+    if any(v >= 1 << 63 for v in (used, free, orphan)) or used + free > U64_MAX:
+        return {"status": "invalid-accounting-operands"}
+    difference = used - orphan
+    return {"status": "conditional-counter-observation",
+            "modular_match": reported == difference % (1 << 64),
+            "negative_difference": difference < 0,
+            "gart_capacity_bytes": used + free,
+            "difference_bytes": str(difference),
+            "reported_raw": str(reported),
+            "limitation": "Same text row is not atomic or proof of allocation ownership, underflow cause, or leak."}
+
+
 def analyze_registry_text(snapshot):
     if not isinstance(snapshot, str) or len(snapshot) > MAX_INPUT:
         raise ValueError("invalid registry text")
@@ -160,6 +189,7 @@ def analyze_registry_text(snapshot):
             samples.append(record)
         counters[key] = {"distinct_values": samples, "invalid_tokens": invalid[key]}
     return {"schema": "wex-memory-registry-text-v1", "counters": counters,
+            "gart_relation": gart_relation(snapshot),
             "limitations": [
                 "Text matches do not establish accelerator identity or coherent capture.",
                 "Repeated values are occurrences, not separate allocations; never sum them.",
@@ -195,10 +225,12 @@ def analyze_registry_series(samples):
             raise ValueError("invalid registry timestamp") from exc
         if parsed_timestamp.tzinfo is None or parsed_timestamp.utcoffset() != timedelta(0):
             raise ValueError("registry timestamp must be UTC")
-        counters = analyze_registry_text(text)["counters"] if text is not None else None
+        observation = analyze_registry_text(text) if text is not None else None
+        counters = observation["counters"] if observation is not None else None
         item = {"elapsed_ns": elapsed, "captured_at_utc": timestamp,
                 "capture_status": "ok" if counters is not None else "capture-failed",
-                "counters": counters}
+                "counters": counters,
+                "gart_relation": observation["gart_relation"] if observation is not None else None}
         for key in COUNTER_KEYS:
             if counters is None:
                 continue
