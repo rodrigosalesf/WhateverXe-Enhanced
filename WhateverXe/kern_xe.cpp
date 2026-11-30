@@ -635,9 +635,14 @@ uint64_t tglHostRPSCalls {}, tglHostRPSAnswered {};
 uint32_t tglHostRPSLast {}, tglHostRPSCap {};
 // Set only at the existing exact-donor install gate; read atomically in callback.
 bool tglE6RPSResponse {};
-static uint32_t tglHostRPSEncode(uint32_t requested,uint32_t boost,uint32_t caps) {
- return E6RPS::encode(requested,boost,caps,
-  __atomic_load_n(&tglE6RPSResponse,__ATOMIC_ACQUIRE));
+static uint32_t tglHostRPSEncode(uint32_t requested,uint32_t boost,uint32_t caps,volatile uint8_t *base) {
+ // Existing exact-donor opt-in gate is physical 46A3 Tahoe only.
+ // The caller validates the mapping through 0x146000; the read-only MCHBAR
+ // mirror 0x145EF0 is within it. No read when disabled or ineligible.
+ return E6RPS::encodeWithRecommendation(requested,boost,caps,
+  __atomic_load_n(&tglE6RPSResponse,__ATOMIC_ACQUIRE),[base] {
+   return *reinterpret_cast<volatile uint32_t *>(base+E6RPS::RecommendationRegister);
+  });
 }
 uint32_t tglHostPMNotify(void *controller,uint32_t priority,uint32_t event,uint64_t *usage,uint32_t *frequency) {
  __atomic_fetch_add(&tglHostRPSCalls,1ULL,__ATOMIC_RELAXED);
@@ -649,7 +654,7 @@ uint32_t tglHostPMNotify(void *controller,uint32_t priority,uint32_t event,uint6
    if(base) {
     const uint32_t caps=*reinterpret_cast<volatile uint32_t *>(base+0x145998);
     const uint32_t encoded=tglHostRPSEncode(*reinterpret_cast<uint32_t *>(c+0xec8),
-      *reinterpret_cast<uint32_t *>(c+0xecc),caps);
+      *reinterpret_cast<uint32_t *>(c+0xecc),caps,base);
     if(encoded) {
      *frequency=encoded;
      __atomic_store_n(&tglHostRPSCap,caps,__ATOMIC_RELAXED);
