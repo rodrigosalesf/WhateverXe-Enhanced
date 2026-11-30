@@ -8340,14 +8340,14 @@ void XE::wrapAlderLakeNPreGamma(void *path,void *transaction,uint32_t control) {
     // One synchronous native upload per pipe; four slots cover all three donor
     // pipes. Nested/overflow records are failures, never evidence of success.
     bool nested=false;
-    for(auto &o:adlnPreGammaUploads)if(__sync_fetch_and_add(&o.thread,0)==thread) {++o.failure;nested=true;break;}
+    for(auto &o:adlnPreGammaUploads)if(Display13Color::ownsUpload(o.thread,thread)) {++o.failure;nested=true;break;}
     auto p=static_cast<uint8_t *>(path);auto fb=p ? *reinterpret_cast<uint8_t **>(p+0x32B0) : nullptr;
     const auto pipe=p ? *reinterpret_cast<uint32_t *>(p+0x3640) : 3;
     const bool associated=p && fb && display13FBPower.access && *reinterpret_cast<void **>(fb+0x4A40)==display13FBPower.access &&
         Display13Color::registerPair(pipe,*reinterpret_cast<uint32_t *>(p+0xC),*reinterpret_cast<uint32_t *>(p+0x10),true);
     if(associated && !nested)for(auto &o:adlnPreGammaUploads)if(__sync_bool_compare_and_swap(&o.thread,0,thread)) {
         slot=&o;o.access=*reinterpret_cast<void **>(fb+0x4A40);o.dataReg=*reinterpret_cast<uint32_t *>(p+0x10);
-        o.stream={};o.failure=o.indexWrites=0;memset(o.source,0,sizeof(o.source));memset(o.indexValues,0,sizeof(o.indexValues));break;
+        o.stream={};o.failure=o.indexWrites=0;memset(o.indexValues,0,sizeof(o.indexValues));break;
     }
     static uint32_t calls {};const auto call=__sync_add_and_fetch(&calls,1);
     uint64_t r[64] {2,call,control,associated,slot!=nullptr};r[17]=pipe;
@@ -8360,7 +8360,7 @@ void XE::wrapAlderLakeNPreGamma(void *path,void *transaction,uint32_t control) {
         r[8]=slot->stream.inputs;r[9]=slot->stream.outputs;r[10]=slot->failure;
         r[11]=slot->stream.complete();r[12]=slot->indexWrites;
         for(unsigned i=0;i<4;++i)r[13+i]=slot->indexValues[i];
-        for(unsigned i=0;i<35;++i)r[20+i]=slot->source[i];
+        for(unsigned i=0;i<35;++i)r[20+i]=Display13Color::receiptWord(slot->source,slot->stream.inputs,i);
     }
     // Configuration-only calls must not evict another pipe's actual upload.
     // These counters bound publication separately for each hardware pipe.
@@ -8388,7 +8388,7 @@ void XE::wrapAlderLakeNPreGamma(void *path,void *transaction,uint32_t control) {
 void XE::wrapAlderLakeNGammaTable(void *path,uint16_t *table) {
     reinterpret_cast<void (*)(void *,uint16_t *)>(callbackXE->adlnGammaTableUpdate)(path,table);
     const auto thread=reinterpret_cast<uintptr_t>(current_thread());
-    for(auto &slot:adlnGammaObservations)if(__sync_fetch_and_add(&slot.thread,0)==thread && slot.path==path) {
+    for(auto &slot:adlnGammaObservations)if(Display13Color::ownsUpload(slot.thread,thread) && slot.path==path) {
         ++slot.tableCalls;
         if(table && !slot.nested) {memcpy(slot.table,table,sizeof(slot.table));slot.tableReady=true;}
         break;
@@ -8396,7 +8396,7 @@ void XE::wrapAlderLakeNGammaTable(void *path,uint16_t *table) {
 }
 void XE::wrapAlderLakeNGamma10(void *path,void *transaction,uint32_t control) {
     const auto thread=reinterpret_cast<uintptr_t>(current_thread());
-    for(auto &slot:adlnGammaObservations)if(__sync_fetch_and_add(&slot.thread,0)==thread) {
+    for(auto &slot:adlnGammaObservations)if(Display13Color::ownsUpload(slot.thread,thread)) {
         ++slot.nested;FunctionCast(wrapAlderLakeNGamma10,callbackXE->orgAlderLakeNGamma10)(path,transaction,control);return;
     }
     static uint32_t calls {};const auto call=__sync_add_and_fetch(&calls,1);
@@ -8404,11 +8404,14 @@ void XE::wrapAlderLakeNGamma10(void *path,void *transaction,uint32_t control) {
     // Keep initialization and later ColorSync updates bounded, publish outside
     // the native upload's MMIO lock. No setProperty for each palette write.
     for(auto &o:adlnGammaObservations)if(__sync_bool_compare_and_swap(&o.thread,0,thread)) {
-        slot=&o;o.path=path;o.access=nullptr;o.indexWrites=o.dataWrites=o.tableCalls=o.nested=o.mismatches=o.overflow=0;
+        slot=&o;o.path=path;o.access=nullptr;o.indexReg=o.dataReg=0;
+        o.indexWrites=o.dataWrites=o.tableCalls=o.nested=o.mismatches=o.overflow=0;
         o.tableReady=o.userGamma=false;o.maxWrites=o.maxFailure=0;
         memset(o.maxOriginal,0,sizeof(o.maxOriginal));memset(o.maxActual,0,sizeof(o.maxActual));
         memset(o.indexValues,0,sizeof(o.indexValues));
-        memset(o.table,0,sizeof(o.table));memset(o.writes,0,sizeof(o.writes));break;
+        // tableReady gates every table read until the full copy; dataWrites
+        // gates every exported receipt word. Avoid clearing 10 KiB per claim.
+        break;
     }
     uint64_t r[128] {2,call,control};
     auto p=static_cast<uint8_t *>(path);auto fb=p ? *reinterpret_cast<uint8_t **>(p+0x32B0) : nullptr;
@@ -8438,7 +8441,8 @@ void XE::wrapAlderLakeNGamma10(void *path,void *transaction,uint32_t control) {
             }
             r[80+ch*3]=max;r[81+ch*3]=zeros;r[82+ch*3]=descents;
         }
-        for(unsigned i=0;i<arrsize(indices);++i)r[89+i]=slot->writes[indices[i]];
+        for(unsigned i=0;i<arrsize(indices);++i)
+            r[89+i]=Display13Color::receiptWord(slot->writes,slot->dataWrites,indices[i]);
         r[105]=slot->maxWrites;r[106]=slot->maxFailure;
         for(unsigned i=0;i<6;++i) {r[107+i]=slot->maxOriginal[i];r[113+i]=slot->maxActual[i];}
     }
@@ -8488,7 +8492,7 @@ void XE::wrapDisplay13GMBusWrite(void *access,uint64_t reg,uint32_t value) {
     adlnObserveGMBus(true,reg,value,caller,callbackXE->adlnGMBusFunction);
     if(Display13Color::preGammaRegister(reg)) {
         const auto thread=reinterpret_cast<uintptr_t>(current_thread());
-        for(auto &slot:adlnPreGammaUploads)if(__sync_fetch_and_add(&slot.thread,0)==thread && access==slot.access) {
+        for(auto &slot:adlnPreGammaUploads)if(Display13Color::ownsUpload(slot.thread,thread) && access==slot.access) {
             if(reg==slot.dataReg && !slot.failure) {
                 if(slot.stream.inputs<35)slot.source[slot.stream.inputs]=value;
                 auto emit=[access,&slot](uint32_t v) {FunctionCast(wrapDisplay13GMBusWrite,callbackXE->orgDisplay13GMBusWrite)(access,slot.dataReg,v);};
@@ -8506,7 +8510,7 @@ void XE::wrapDisplay13GMBusWrite(void *access,uint64_t reg,uint32_t value) {
     // untouched and qualify the actual endpoint against this upload's table.
     if(Display13Color::gammaEndpointRegister(reg)) {
         const auto thread=reinterpret_cast<uintptr_t>(current_thread());
-        for(auto &slot:adlnGammaObservations)if(__sync_fetch_and_add(&slot.thread,0)==thread && access==slot.access) {
+        for(auto &slot:adlnGammaObservations)if(Display13Color::ownsUpload(slot.thread,thread) && access==slot.access) {
             const auto j=slot.indexReg ? Display13Color::maxChannel(slot.indexReg,reg) : 6;
             if(j<6 && slot.userGamma && slot.tableReady && slot.dataWrites==1024 && !slot.nested) {
                 slot.maxOriginal[j]=value;++slot.maxWrites;
@@ -8570,7 +8574,7 @@ void XE::wrapDisplay13GMBusWrite(void *access,uint64_t reg,uint32_t value) {
     }
     if(!Display13Color::postGammaRegister(reg))return;
     const auto thread=reinterpret_cast<uintptr_t>(current_thread());
-    for(auto &slot:adlnGammaObservations)if(__sync_fetch_and_add(&slot.thread,0)==thread && access==slot.access) {
+    for(auto &slot:adlnGammaObservations)if(Display13Color::ownsUpload(slot.thread,thread) && access==slot.access) {
         if(slot.indexReg && reg==slot.indexReg) {
             if(slot.indexWrites<4)slot.indexValues[slot.indexWrites]=value;
             ++slot.indexWrites;

@@ -2,7 +2,34 @@
 #include <assert.h>
 #include <stdio.h>
 #include <vector>
+#include <cstring>
+#include <random>
 int main() {
+ // Same owner claim/retirement primitives as the synchronous wrapper.
+ uintptr_t owner=0;
+ assert(!Display13Color::ownsUpload(owner,0));
+ assert(!Display13Color::ownsUpload(owner,1));
+ assert(__sync_bool_compare_and_swap(&owner,0,1));
+ assert(Display13Color::ownsUpload(owner,1));
+ assert(!Display13Color::ownsUpload(owner,2));
+ __sync_lock_test_and_set(&owner,0);
+ assert(!Display13Color::ownsUpload(owner,1));
+ // Reuse dirty CPU receipt storage; compare against clear-on-claim for
+ // every possible partial/full upload length and the first overflow.
+ std::mt19937 rng(0x46a3);
+ uint32_t previous[1024],baseline[1024];
+ for(unsigned i=0;i<1024;++i)previous[i]=rng();
+ const unsigned indices[]{0,1,63,64,127,128,254,255,256,257,511,512,767,768,1022,1023,1024,UINT32_MAX};
+ for(unsigned count=0;count<=1025;++count) {
+  memset(baseline,0,sizeof(baseline));
+  for(unsigned i=0;i<count && i<1024;++i)baseline[i]=previous[i]=rng();
+  for(auto i:indices)
+   assert(Display13Color::receiptWord(previous,count,i)==(i<1024?baseline[i]:0));
+ }
+ uint32_t preWords[35];for(auto &v:preWords)v=0xdeadbeef;
+ for(unsigned count=0;count<=35;++count)
+  for(unsigned index=0;index<36;++index)
+   assert(Display13Color::receiptWord(preWords,count,index)==(index<count?0xdeadbeefU:0U));
  assert(Display13Color::observationRegister(1,0x49010)==0x49110);
  assert(Display13Color::observationRegister(1,0x4A480)==0x4AC80);
  assert(Display13Color::observationRegister(1,0x70180)==0x71180);

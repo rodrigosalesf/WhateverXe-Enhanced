@@ -23,6 +23,17 @@ constexpr bool gammaEndpointRegister(uint64_t reg) {
     const auto off=(reg-postIndex(0))&0x7ff;
     return !(off&3) && ((off>=0x20 && off<=0x28) || (off>=0x30 && off<=0x38));
 }
+// The synchronous upload owner is claimed by CAS and retired by the
+// existing native wrapper. A read-only identity check need not dirty the
+// shared cache line with a locked add-zero. Retain seq_cst ordering.
+inline bool ownsUpload(const uintptr_t &owner,uintptr_t thread) {
+    return thread && __atomic_load_n(&owner,__ATOMIC_SEQ_CST)==thread;
+}
+// Only expose words initialized by this upload; an incomplete upload
+// must not publish residue from an earlier use of the same CPU slot.
+template<unsigned N> inline uint32_t receiptWord(const uint32_t (&words)[N],uint32_t count,unsigned index) {
+    return index<N && index<count ? words[index] : 0;
+}
 inline unsigned maxChannel(uint32_t index,uint64_t reg) {
     // EXT and EXT2 each have three aligned channel endpoints. Do not admit
     // gaps or another pipe's palette/endpoint registers.
