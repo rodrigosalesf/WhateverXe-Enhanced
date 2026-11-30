@@ -80,5 +80,5 @@ with tempfile.TemporaryDirectory(prefix='small-gt-urb-') as tmp:
  p=Path(tmp);(p/'test.cpp').write_text(code)
  compiler=shutil.which('clang++')
  if compiler is None: raise RuntimeError('clang++ not found')
- subprocess.run([str(Path(compiler).resolve(strict=True)),*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),'-I'+str(r/'tests'),str(p/'test.cpp'),'-o',str(p/'test')],check=True,shell=False)
+ subprocess.run([str(Path(compiler).absolute()),*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),'-I'+str(r/'tests'),str(p/'test.cpp'),'-o',str(p/'test')],check=True,shell=False)
  subprocess.run([str(p/'test')],check=True,shell=False)
