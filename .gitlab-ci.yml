@@ -1,0 +1,47 @@
+# Independent Linux host validation. GitHub remains the source of truth.
+# No deployment, secrets, macOS compilation, or automatic push to upstream.
+workflow:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "gitlab/independent-validation" && ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api")'
+    - when: never
+
+stages: [validate]
+variables:
+  WEX_SOURCE_SHA: "28000bc43e8deac26030b5643f301a08f7e1a9bf"
+
+host-validation:
+  stage: validate
+  image: debian:bookworm-slim
+  timeout: 20m
+  before_script:
+    - apt-get update -qq
+    - apt-get install -y --no-install-recommends ca-certificates git clang g++ python3
+  script:
+    - |
+      set -eu
+      mkdir audit
+      printf '%s\n' "$WEX_SOURCE_SHA" | grep -Eq '^[0-9a-f]{40}$'
+      git clone --no-checkout --single-branch --branch e6/advanced-display-quality https://github.com/rodrigosalesf/WhateverXe-Enhanced.git source
+      git -C source merge-base --is-ancestor "$WEX_SOURCE_SHA" origin/e6/advanced-display-quality
+      git -C source checkout --detach "$WEX_SOURCE_SHA"
+      test "$(git -C source rev-parse HEAD)" = "$WEX_SOURCE_SHA"
+      git -C source rev-parse HEAD > audit/source-commit.txt
+      clang++ --version > audit/clang-version.txt
+      g++ --version > audit/gcc-version.txt
+      python3 --version > audit/python-version.txt
+      cd source
+      python3 tools/test.py --jobs 2 --output ../audit/clang-tests --only tgl_csb \
+        --require tgl_csb --require tgl_csb_integration --require e6_display_quality \
+        --require e6_display_probe --require e6_qualification --require e6_visual_model \
+        --require gpu_memory_probe --require gpu_frequency_probe --require frame_pacing_probe \
+        --require e6_ui_probe
+      for name in tgl_csb e6_display_quality; do
+        g++ -std=c++17 -O2 -g -fsanitize=undefined -fno-sanitize-recover=all -IWhateverXe "tests/$name.cpp" -o "../audit/$name-gcc" > "../audit/$name-gcc.log" 2>&1 || { cat "../audit/$name-gcc.log"; exit 1; }
+        "../audit/$name-gcc" >> "../audit/$name-gcc.log" 2>&1 || { cat "../audit/$name-gcc.log"; exit 1; }
+        rm "../audit/$name-gcc"
+      done
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - audit/
