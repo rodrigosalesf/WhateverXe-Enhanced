@@ -2,7 +2,7 @@
 // devices and optional panel facts (eDP timings, power, backlight).
 #include "kern_vbt.hpp"
 #include <benchmark/benchmark.h>
-#include <cstring>
+#include <algorithm>
 #include <vector>
 
 using namespace XELP;
@@ -32,8 +32,9 @@ std::vector<uint8_t> laptopVBT() {
 		{0x0040, 0x60D6, 13, 0, 0x60, 0, 1},
 	};
 	std::vector<uint8_t> b(48 + 22);
-	memcpy(b.data(), "$VBT", 4);
-	memcpy(b.data() + 48, "BIOS_DATA_BLOCK ", 16);
+	const char signature[] = "$VBT", bdbSignature[] = "BIOS_DATA_BLOCK ";
+	std::copy_n(signature, 4, b.begin());
+	std::copy_n(bdbSignature, 16, b.begin() + 48);
 	w16(b, 64, 250);
 	w16(b, 66, 22);
 	block(b, 1, std::vector<uint8_t>(64, 0x11));

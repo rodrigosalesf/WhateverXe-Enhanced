@@ -29,7 +29,7 @@ jobs:
       - name: Build benchmarks
         run: python3 tools/bench.py --mode simulation
       - name: Run benchmarks
-        uses: CodSpeedHQ/action@v5
+        uses: CodSpeedHQ/action@b1f28b5eccf7cb5bfe6a2a89cb3053eb67f1150c # v5.8.0
         with:
           mode: simulation
           run: build/bench/wex_bench
