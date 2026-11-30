@@ -56,6 +56,17 @@ int main(int argc,char **argv) {
         rows[1]={Base+uint64_t(n-1)*4096,1};
         verify(Base,n,2,read);
     }
+    // Interior overlap: both outer pages unresolved, so the trimmed interval
+    // cannot hide the large middle. Exercise one-page/half-open boundaries.
+    for(auto &row:rows)row={Base+4096,62*4096};
+    verify(Base,64,1024,read);
+    for(uint64_t offset: {0ULL,1ULL,4095ULL,4096ULL,4097ULL}) {
+        for(uint64_t length: {0ULL,1ULL,4095ULL,4096ULL,4097ULL,8192ULL,static_cast<unsigned long long>(UINT64_MAX)}) {
+            rows[0]={Base+offset,length};
+            rows[1]={Base+2*4096,1};
+            verify(Base,8,2,read);
+        }
+    }
     rows[0]={0xfffff000,UINT64_MAX};
     verify(0xfffff000,1,1,read);
     verify(0,64,0,read);

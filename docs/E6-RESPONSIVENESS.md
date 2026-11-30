@@ -60,3 +60,5 @@ Research: Scite XeroZerox (https://doi.org/10.1109/ACCESS.2024.3406893) and Bate
 
 ## Visual/performance follow-up — 30 Nov 2026
 Innolux N156HGA-EA3 rev C1 Acer specification p5 explicitly lists PSR, MBO, G-Sync and NVSR unsupported; no enabling those modes for this reference. The earlier Linux i915 summary records 152840 kHz, 2250x1132, about 60.008 Hz; original raw report not recovered in this session. Windows owner-reported 59.94 and XRandR 59.96 are separate observations; use measured native timing. See E6-VISUAL-PERFORMANCE.md. P99 interval delta and complete-receipt-only GPU/prepare/present/completion latency deltas added to bounded UI probe. No global desktop FPS or native timing policy claim.
+
+CI246 follow-up: exact gamma register dispatch and bounded startup GGTT range computation reduce unnecessary CPU work while retaining every existing native write/ownership check and selected record. See E6-VISUAL-PERFORMANCE.md for local test/benchmark scope. No physical claim, no sustained qualification, no new release.

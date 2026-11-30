@@ -20,11 +20,21 @@ template<class Read> bool select(uint64_t gpu,unsigned pages,unsigned count,Read
             if(delta>uint64_t(upper-1)*4096)continue;
             first=static_cast<unsigned>((delta+4095)/4096);
         }
+        // Compute the covered half-open interval once. Subtract from the
+        // length rather than adding start+length (which may overflow).
+        const uint64_t g=gpu+uint64_t(first)*4096;
+        if(g<m[0] || g-m[0]>=m[1])continue;
         unsigned j=first;
-        for(;j<upper;++j) {
-            const uint64_t g=gpu+uint64_t(j)*4096;
-            if(g<m[0] || g-m[0]>=m[1])break;
+        const uint64_t available=m[1]-(g-m[0]);
+        if(available<=4096) {
             if(!selected[j]) {selected[j]=static_cast<uint16_t>(i);--remaining;}
+            ++j;
+        } else {
+            const uint64_t span=(available-1)/4096;
+            const unsigned end=span>=upper-first-1 ? upper : first+1+static_cast<unsigned>(span);
+            for(;j<end;++j) {
+                if(!selected[j]) {selected[j]=static_cast<uint16_t>(i);--remaining;}
+            }
         }
         // Older records cannot replace a resolved prefix or suffix.
         // A nonzero remaining count guarantees both scans stop in bounds.

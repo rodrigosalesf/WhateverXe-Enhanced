@@ -10,6 +10,19 @@ inline bool registerPair(unsigned pipe,uint32_t index,uint32_t data,bool pre) {
     const auto expected=pre ? preIndex(pipe) : postIndex(pipe);
     return expected && index==expected && data==expected+4;
 }
+// Only qualified register pairs can have an upload slot. Reject gaps before
+// any thread lookup or locked slot-owner read. The caller still checks the
+// actual slot, thread, access object and endpoint exactly as before.
+constexpr bool indexDataRegister(uint64_t reg,uint32_t base) {
+    return reg>=base && reg<=uint64_t(base)+0x1004 && ((reg-base)&0x7fb)==0;
+}
+constexpr bool preGammaRegister(uint64_t reg) {return indexDataRegister(reg,preIndex(0));}
+constexpr bool postGammaRegister(uint64_t reg) {return indexDataRegister(reg,postIndex(0));}
+constexpr bool gammaEndpointRegister(uint64_t reg) {
+    if(reg<postIndex(0)+0x20 || reg>postIndex(2)+0x38)return false;
+    const auto off=(reg-postIndex(0))&0x7ff;
+    return !(off&3) && ((off>=0x20 && off<=0x28) || (off>=0x30 && off<=0x38));
+}
 inline unsigned maxChannel(uint32_t index,uint64_t reg) {
     // EXT and EXT2 each have three aligned channel endpoints. Do not admit
     // gaps or another pipe's palette/endpoint registers.

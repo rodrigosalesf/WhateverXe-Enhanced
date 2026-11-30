@@ -21,6 +21,26 @@ int main() {
   assert(Display13Color::maxChannel(post,post+0x2C)==6 && Display13Color::maxChannel(post,post+0x21)==6);
   assert(!Display13Color::registerPair(pipe,pre,pre+8,true));
  }
+ // Exhaustive low MMIO address domain against independent per-pipe oracle.
+ unsigned preCount=0,postCount=0,endpointCount=0;
+ for(uint64_t reg=0;reg<0x200000;++reg) {
+  bool pre=false,post=false,endpoint=false;
+  for(unsigned p=0;p<3;++p) {
+   pre|=reg==Display13Color::preIndex(p) || reg==Display13Color::preIndex(p)+4;
+   post|=reg==Display13Color::postIndex(p) || reg==Display13Color::postIndex(p)+4;
+   for(unsigned i=0;i<6;++i)
+    endpoint|=reg==Display13Color::postIndex(p)+(i<3?0x20:0x30)+4*(i%3);
+  }
+  assert(Display13Color::preGammaRegister(reg)==pre);
+  assert(Display13Color::postGammaRegister(reg)==post);
+  assert(Display13Color::gammaEndpointRegister(reg)==endpoint);
+  preCount+=pre;postCount+=post;endpointCount+=endpoint;
+ }
+ assert(preCount==6 && postCount==6 && endpointCount==18);
+ const uint64_t invalidRegisters[]={UINT64_MAX,0x10004A484ULL,0x10004A400ULL,0x10004A420ULL};
+ for(auto reg:invalidRegisters)
+  assert(!Display13Color::preGammaRegister(reg) && !Display13Color::postGammaRegister(reg) &&
+         !Display13Color::gammaEndpointRegister(reg));
  assert(!Display13Color::registerPair(3,0,4,true) && !Display13Color::postIndex(3));
  assert(Display13Color::gamma10MaxToU16(0)==0 && Display13Color::gamma10MaxToU16(1023)==65536);
  assert(Display13Color::gamma10MaxToU16(512)==32800 && Display13Color::gamma10MaxToU16(1024)==UINT32_MAX);

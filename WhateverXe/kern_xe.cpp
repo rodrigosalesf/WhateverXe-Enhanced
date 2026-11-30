@@ -8486,7 +8486,7 @@ void XE::wrapDisplay13GMBusWrite(void *access,uint64_t reg,uint32_t value) {
     }
     const auto caller=reinterpret_cast<uintptr_t>(__builtin_return_address(0));
     adlnObserveGMBus(true,reg,value,caller,callbackXE->adlnGMBusFunction);
-    if(reg>=0x4A484 && reg<=0x4B488) {
+    if(Display13Color::preGammaRegister(reg)) {
         const auto thread=reinterpret_cast<uintptr_t>(current_thread());
         for(auto &slot:adlnPreGammaUploads)if(__sync_fetch_and_add(&slot.thread,0)==thread && access==slot.access) {
             if(reg==slot.dataReg && !slot.failure) {
@@ -8504,7 +8504,7 @@ void XE::wrapDisplay13GMBusWrite(void *access,uint64_t reg,uint32_t value) {
     // Native FB6's 10-bit endpoint is stored in table units (0..1023),
     // while EXT/EXT2_GC_MAX consume u3.16. Keep HDR/native preset constants
     // untouched and qualify the actual endpoint against this upload's table.
-    if(reg>=0x4A420 && reg<=0x4B438) {
+    if(Display13Color::gammaEndpointRegister(reg)) {
         const auto thread=reinterpret_cast<uintptr_t>(current_thread());
         for(auto &slot:adlnGammaObservations)if(__sync_fetch_and_add(&slot.thread,0)==thread && access==slot.access) {
             const auto j=slot.indexReg ? Display13Color::maxChannel(slot.indexReg,reg) : 6;
@@ -8568,7 +8568,7 @@ void XE::wrapDisplay13GMBusWrite(void *access,uint64_t reg,uint32_t value) {
             __atomic_store_n(&r.ready,1,__ATOMIC_RELEASE);
         }
     }
-    if(reg<0x4A400 || reg>=0x4B500)return;
+    if(!Display13Color::postGammaRegister(reg))return;
     const auto thread=reinterpret_cast<uintptr_t>(current_thread());
     for(auto &slot:adlnGammaObservations)if(__sync_fetch_and_add(&slot.thread,0)==thread && access==slot.access) {
         if(slot.indexReg && reg==slot.indexReg) {
