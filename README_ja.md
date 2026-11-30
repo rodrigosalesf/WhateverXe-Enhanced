@@ -2,6 +2,8 @@
 
 [English](README.md)
 
+[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/rodrigosalesf/WhateverXe-Enhanced?utm_source=badge)
+
 WhateverXeは、WhateverGreenを基に開発した、一部のIntel Xe-LP内蔵GPU向けにAppleのグラフィックスドライバーを適応させるLiluプラグインです。
 [WhateverXe](https://github.com/b00t0x/WhateverXe/releases)と[WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases)は両方とも最新版を使用してください。変更点は[CHANGELOG](CHANGELOG.md)を参照してください。
 
@@ -170,6 +172,13 @@ python3 tools/test.py
 ```
 
 出力先は`build/`です。AppleIntelTGLCompatもここでビルドし、Graphicsで配布します。任意の実ドライバー再生試験には`--donor`・`--accelerator`で対応する原本を指定します。
+
+`benches/`のCPUベンチマークは、CSB処理、ディスプレイ割り込み収集、ウォーターマーク計算、VBT解析、送信履歴などのドライバーロジックを[CodSpeed](https://codspeed.io)で計測します。LinuxまたはmacOSでCMakeとC++17コンパイラーを使ってビルドします。
+
+```sh
+python3 tools/bench.py
+codspeed run -m simulation -- build/bench/wex_bench
+```
 
 ## ライセンスとクレジット
 

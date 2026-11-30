@@ -4,6 +4,7 @@
 [![Metal workloads](https://img.shields.io/badge/Metal-40%2C000%20verified%20operations-brightgreen)](#real-hardware-validation)
 [![Tested OS](https://img.shields.io/badge/Tested%20OS-Sequoia%2015.8.3-lightgrey)](#real-hardware-validation)
 [![Status](https://img.shields.io/badge/status-experimental-orange)](#known-limits-and-next-steps)
+[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/rodrigosalesf/WhateverXe-Enhanced?utm_source=badge)
 
 An experimental extension of [b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe), a Lilu plugin derived from WhateverGreen for selected Intel Xe-LP integrated GPUs. Enhanced focuses on defensive kernel code, framebuffer reliability, hardware diagnostics and reproducible graphics validation while retaining upstream architecture and credits.
 
@@ -359,6 +360,13 @@ python3 tools/test.py
 ```
 
 Output is under `build/`. AppleIntelTGLCompat is built here and distributed through Graphics. Optional exact-donor tests accept `--donor` and `--accelerator` paths.
+
+CPU benchmarks in `benches/` measure selected driver logic (CSB intake, display interrupt collection, watermark planning, VBT parsing, submission history) with [CodSpeed](https://codspeed.io). They build on Linux or macOS with CMake and a C++17 compiler:
+
+```sh
+python3 tools/bench.py
+codspeed run -m simulation -- build/bench/wex_bench
+```
 
 ## License and credits
 
