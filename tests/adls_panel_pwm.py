@@ -169,5 +169,5 @@ with tempfile.TemporaryDirectory(prefix='adls-panel-pwm-') as d:
   (p/'fault.cpp').write_text(code.replace(before,'port+0x550)!=1'))
   subprocess.run(['clang++','-arch','x86_64','-std=c++17','-O1','-I'+str(r/'WhateverXe'),str(p/'fault.cpp'),'-o',str(p/'fault')],check=True)
   result=subprocess.run([str(p/'fault')],capture_output=True,text=True)
-  assert result.returncode!=0 and 'Assertion failed:' in result.stderr
+  assert result.returncode == -6 and 'assertion' in result.stderr.lower() and 'failed' in result.stderr.lower()
   print('PASS rejected semantic fault: initial panel mode requires later native publication')

@@ -86,5 +86,5 @@ with tempfile.TemporaryDirectory(prefix='display13-training-front-') as d:
   p=Path(d);(p/'fault.cpp').write_text(prefix+code.replace(before,'!deferred.pending')+extra)
   subprocess.run(['clang++','-std=c++17','-O1','-I'+str(r/'WhateverXe'),str(p/'fault.cpp'),'-o',str(p/'fault')],check=True)
   result=subprocess.run([str(p/'fault')],capture_output=True,text=True)
-  assert result.returncode!=0 and 'Assertion failed:' in result.stderr
+  assert result.returncode == -6 and 'assertion' in result.stderr.lower() and 'failed' in result.stderr.lower()
   print('PASS rejected semantic fault: repeated deferred stop faults')

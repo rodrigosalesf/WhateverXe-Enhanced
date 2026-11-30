@@ -42,6 +42,17 @@ class RunnerContract(unittest.TestCase):
         cpp = [j for j in jobs if j.steps[0][0] == 'compile']
         self.assertEqual(len(cpp),sum(not p.stem.endswith('_fixture') for p in (ROOT/'tests').glob('*.cpp')))
 
+    def test_macos_host_requirements_are_explicit(self):
+        from unittest.mock import patch
+        jobs = {j.name: j for j in runner.make_jobs(self.args(), ROOT, Path('unused'))}
+        self.assertEqual({n for n,j in jobs.items() if 'macos' in j.requires},
+                         set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter'.split()))
+        with patch.object(runner.sys, 'platform', 'linux'):
+            self.assertEqual(runner.missing_inputs(jobs['tgl_ccs'], self.args()), ['macos'])
+            self.assertEqual(runner.missing_inputs(jobs['tgl_csb'], self.args()), [])
+        with patch.object(runner.sys, 'platform', 'darwin'):
+            self.assertEqual(runner.missing_inputs(jobs['tgl_ccs'], self.args()), [])
+
     def test_missing_required_replay_is_failure_not_success(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
             output = Path(tmp)/'run'
