@@ -95,6 +95,7 @@ void endTGLBootMode(void *path) {
 #include "kern_tgl_combo_signal.hpp"
 #include "kern_tgl_panel_depth.hpp"
 #include "kern_e6_display_quality.hpp"
+#include "kern_e6_rps.hpp"
 #include "kern_xelp_panel_power.hpp"
 #include "kern_display13_panel.hpp"
 #include "kern_tgl_pcode_gate.hpp"
@@ -626,12 +627,11 @@ bool tglEarlyReadSerialize(void *,void *,OSSerialize *serializer) {
 uintptr_t tglOriginalPMNotify {};
 uint64_t tglHostRPSCalls {}, tglHostRPSAnswered {};
 uint32_t tglHostRPSLast {}, tglHostRPSCap {};
+// Set only at the existing exact-donor install gate; read atomically in callback.
+bool tglE6RPSResponse {};
 static uint32_t tglHostRPSEncode(uint32_t requested,uint32_t boost,uint32_t caps) {
- const uint32_t lo=(caps>>16)&255,hi=caps&255;
- if(!lo || lo>hi || hi>85)return 0;
- uint32_t f=requested>boost ? requested:boost;
- if(f<lo)f=lo;if(f>hi)f=hi;
- return (f*3)<<23; // 50 MHz policy units -> 16.67 MHz hardware units
+ return E6RPS::encode(requested,boost,caps,
+  __atomic_load_n(&tglE6RPSResponse,__ATOMIC_ACQUIRE));
 }
 uint32_t tglHostPMNotify(void *controller,uint32_t priority,uint32_t event,uint64_t *usage,uint32_t *frequency) {
  __atomic_fetch_add(&tglHostRPSCalls,1ULL,__ATOMIC_RELAXED);
@@ -4453,6 +4453,15 @@ bool XE::xelpInstallHostRPS(KernelPatcher &patcher,size_t index,mach_vm_address_
         KernelPatcher::RouteRequest route(symbol,tglHostPMNotify,tglOriginalPMNotify);
         ready=patcher.routeMultiple(index,&route,1,address,size);patcher.clearError();
     }
+    // Physical PCI identity, exact donor and host-managed path only. The
+    // experimental flag is independent of the existing color policy.
+    const bool response=ready && xeProfile.identity==0x46A38086U &&
+        XELP::kernelOS(version)==XELP::OS::Tahoe &&
+        checkKernelArgument("-disablegfxfirmware") &&
+        checkKernelArgument("-wex-e6-rps-response");
+    if(response)__atomic_store_n(&tglE6RPSResponse,true,__ATOMIC_RELEASE);
+    IORegistryEntry::getRegistryRoot()->setProperty("WEXE6RPSResponseEnabled",
+        __atomic_load_n(&tglE6RPSResponse,__ATOMIC_ACQUIRE));
     return ready;
 }
 

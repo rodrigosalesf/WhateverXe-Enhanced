@@ -1,4 +1,5 @@
 #include "kern_e6_display_quality.hpp"
+#include "kern_e6_rps.hpp"
 #include <cassert>
 #include <cstdio>
 #include <initializer_list>
@@ -65,5 +66,29 @@ int main() {
         assert(display13Matches(0x01800050,plan,true)==false);
         assert(display13Matches(0x01800150,plan,true)==expected);
     }
-    std::puts("PASS E6 spatial RGB, model allowlist and truncation A/B policy");
+    // Exhaustively compare legacy encode and bounded experimental response
+    // across representative cap ranges, idle, native boost, and invalid inputs.
+    for (uint32_t lo=1;lo<=85;++lo)
+    for (uint32_t hi=lo;hi<=85;++hi)
+    for (uint32_t request=0;request<=86;++request)
+    for (uint32_t boost : {0U,lo,hi,86U}) {
+        const uint32_t caps=(lo<<16)|hi;
+        uint32_t f=request>boost?request:boost;
+        if(f<lo)f=lo;
+        if(f>hi)f=hi;
+        const uint32_t legacy=(f*3U)<<23;
+        assert(E6RPS::encode(request,boost,caps,false)==legacy);
+        const uint32_t experimental=E6RPS::encode(request,boost,caps,true);
+        const bool eligible=request>lo && request<=hi &&
+            (!boost || (boost>=lo && boost<=hi)) && f+1U<hi;
+        assert(experimental==(eligible?((f+1U)*3U)<<23:legacy));
+        assert(experimental>=legacy && experimental<=((hi*3U)<<23));
+    }
+    for (uint32_t caps : {0U,UINT32_MAX,0x000A0009U,0x00010056U}) {
+        assert(E6RPS::encode(10,0,caps,false)==0);
+        assert(E6RPS::encode(10,0,caps,true)==0);
+    }
+    assert(E6RPS::encode(UINT32_MAX,0,0x00060018U,true)==
+           E6RPS::encode(UINT32_MAX,0,0x00060018U,false));
+    std::puts("PASS E6 spatial RGB, truncation and bounded host RPS response");
 }
