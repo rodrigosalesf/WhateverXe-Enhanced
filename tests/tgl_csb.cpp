@@ -5,6 +5,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <vector>
 
 using namespace TGLCSB;
@@ -18,9 +19,10 @@ struct IO {
 	bool fenced {}, advanceClock {true}, publishOnMMIO {};
 	std::vector<unsigned> resetOrder;
 	unsigned failPointerAt {}, pointerCalls {};
-	bool resetPointers(uint32_t n) { assert(n == 11); resetOrder.push_back(1); return ++pointerCalls != failPointerAt; }
-	void writeTail(uint32_t n) { tail = n; resetOrder.push_back(2); }
-	void flushEntriesAndTail() { resetOrder.push_back(3); }
+	std::function<void()> resetHook;
+	bool resetPointers(uint32_t n) { assert(n == 11); resetOrder.push_back(1); ++pointerCalls; if(resetHook)resetHook(); return pointerCalls != failPointerAt; }
+	void writeTail(uint32_t n) { tail = n; resetOrder.push_back(2); if(resetHook)resetHook(); }
+	void flushEntriesAndTail() { resetOrder.push_back(3); if(resetHook)resetHook(); }
 	uint32_t readTail() { ++tailReads; fenced = false; return tail; }
 	void readFence() { fenced = true; }
 	uint64_t nowNs() { return clock; }
@@ -30,7 +32,7 @@ struct IO {
 		if (clock >= publishAt) slots[publishIndex] = publishValue;
 	}
 	uint64_t readEntry(uint32_t i) { assert(fenced); ++entryReads; return slots.at(i); }
-	void writeEntry(uint32_t i, uint64_t n) { slots.at(i) = n; ++writes; }
+	void writeEntry(uint32_t i, uint64_t n) { slots.at(i) = n; ++writes; if(resetHook)resetHook(); }
 	uint64_t readMMIO64(uint32_t offset) {
 		assert(fenced && offset % 8 == 0); ++mmioReads;
 		if (publishOnMMIO) slots.at(publishIndex) = publishValue;
@@ -72,6 +74,32 @@ static void resetFailureTests() {
         Consumer consumer{io};
         assert(drain(state,io,consumer)==Error::Unavailable && io.tailReads==0);
         io.failPointerAt=0;io.resetOrder.clear();fresh(state,io);
+    }
+}
+
+static void nestedInitializationTests() {
+    // Two pointer writes, tail, twelve entries and flush. A nested reset
+    // must never proceed and the outer call must stop at the injected phase.
+    for(unsigned phase=1;phase<=16;++phase) {
+        State state;IO io;state.head=5;state.error=Error::Rejected;
+        unsigned calls=0;
+        io.resetHook=[&] {
+            if(++calls!=phase)return;
+            // Disable callback recursion so the old implementation fails
+            // the assertion rather than exhausting the stack.
+            const auto before=io.writes;
+            const auto order=io.resetOrder.size();
+            const auto pointerCalls=io.pointerCalls;
+            assert(!initialize(state,io));
+            assert(io.writes==before && io.resetOrder.size()==order &&
+                   io.pointerCalls==pointerCalls);
+        };
+        assert(!initialize(state,io));
+        assert(calls==phase && state.head==5 && state.error==Error::Unavailable &&
+               !state.draining && !state.initializing);
+        Consumer consumer{io};
+        assert(drain(state,io,consumer)==Error::Unavailable && io.tailReads==0);
+        io.resetHook=nullptr;io.resetOrder.clear();fresh(state,io);
     }
 }
 
@@ -144,6 +172,7 @@ int main(int argc, char **argv) {
 		return 0;
 	}
 	resetFailureTests();
+	nestedInitializationTests();
 	eventTests();
 	// Recent history wraps, preserves exact admission decisions, separates
 	// engine instances and retains generation (no reset-epoch inference).

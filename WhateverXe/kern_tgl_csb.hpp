@@ -163,6 +163,7 @@ struct State {
 	Error error {Error::NotInitialized};
 	// Under the existing native serialization only; not a cross-CPU lock.
 	bool draining {};
+	bool initializing {}; // same native serialization, never a cross-CPU lock
 };
 
 // Opt-in RCS posting-read experiment inspired by i915 TGL promotion
@@ -203,19 +204,33 @@ bool initialize(State &state, IO &io) {
 		if (state.error == Error::None) state.error = Error::ResetDuringDrain;
 		return false;
 	}
+	// Forcewake/MMIO and CPU callbacks must not recursively initialize
+	// the same ring. Latch failure without altering the native head.
+	if (state.initializing) {
+		state.error = Error::Unavailable;
+		return false;
+	}
+	struct InitScope {
+		bool &active;
+		explicit InitScope(bool &flag) : active(flag) { active=true; }
+		~InitScope() { active=false; }
+	} scope(state.initializing);
 	state.error = Error::NotInitialized;
-	if (!io.resetPointers(ResetIndex)) {
-		state.error = Error::Unavailable;
-		return false;
-	}
+	auto reset = [&] {
+		const bool ok=io.resetPointers(ResetIndex);
+		if(!ok && state.error==Error::NotInitialized)
+			state.error=Error::Unavailable;
+		return ok && state.error==Error::NotInitialized;
+	};
+	if(!reset())return false;
 	io.writeTail(ResetIndex);
-	for (uint32_t i = 0; i < Capacity; ++i)
+	if(state.error!=Error::NotInitialized)return false;
+	for (uint32_t i = 0; i < Capacity; ++i) {
 		io.writeEntry(i, Sentinel);
-	io.flushEntriesAndTail();
-	if (!io.resetPointers(ResetIndex)) {
-		state.error = Error::Unavailable;
-		return false;
+		if(state.error!=Error::NotInitialized)return false;
 	}
+	io.flushEntriesAndTail();
+	if(state.error!=Error::NotInitialized || !reset())return false;
 	state.head = ResetIndex;
 	state.error = Error::None;
 	return true;

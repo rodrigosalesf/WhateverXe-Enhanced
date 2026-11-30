@@ -22,23 +22,26 @@ struct Bridge{bool begun=true;struct{bool suspended=false;}state;unsigned ddi[7]
 struct {Lock*lock;void*controller;IOWorkLoop*workLoop;bool tcSupported=true;Bridge bridge;Port*tcObject[4]{};unsigned tcBusy[4]{};bool tcSignalReady[4]{};}display13FBPower;
 namespace Display13FBMemory{template<class T>T field(void*p,unsigned off){T v;memcpy(&v,(char*)p+off,sizeof(v));return v;}}
 uint32_t published[8]{};struct IORegistryEntry{static IORegistryEntry*getRegistryRoot(){static IORegistryEntry r;return &r;}void setProperty(const char*,const void*p,size_t n){assert(n==sizeof(published));memcpy(published,p,n);}};
-std::vector<unsigned> events;unsigned modeCalls=0,nativeCalls=0;uint32_t nativeResult=0,modeResult=0;bool shutdownSuspends=false;
+std::vector<unsigned> events;unsigned modeCalls=0,nativeCalls=0;uint32_t nativeResult=0,modeResult=0;bool shutdownSuspends=false,changeNativeGate=false;
 #define FunctionCast(fn,p) reinterpret_cast<decltype(&fn)>(p)
 struct XE{bool display13FBTCHooksReady=true;uintptr_t orgDisplay13Shutdown;
  uintptr_t adlnWorkLoopInGate=(uintptr_t)inGate,adlnWorkLoopTryClose=(uintptr_t)tryGate,adlnWorkLoopOpen=(uintptr_t)openGate;
  static void finishDisplay13TCShutdown(void*);static uint32_t wrapDisplay13Shutdown(void*,void*);
- static uint32_t wrapDisplay13TCMode(Port*p,uint32_t mode){auto &c=display13FBPower;assert(!c.lock->held && c.workLoop->held && mode==0 && p->refs==2 && !c.bridge.state.suspended);++modeCalls;events.push_back(3);if(!modeResult)c.tcObject[p->id]=nullptr;return modeResult;}
+ static uint32_t wrapDisplay13TCMode(Port*p,uint32_t mode){auto &c=display13FBPower;assert(!c.lock->held && c.workLoop->held && mode==0 && p->refs==2 && !c.bridge.state.suspended);++modeCalls;events.push_back(3);if(!modeResult)c.tcObject[p->id]=nullptr;if(changeNativeGate){IOWorkLoop *none=nullptr;memcpy((char*)c.controller+0xe00,&none,sizeof(none));}return modeResult;}
 };XE*callbackXE;
 FUNCTIONS
 uint32_t nativeShutdown(void*c,void*){++nativeCalls;events.push_back(2);
  if(shutdownSuspends){XE::finishDisplay13TCShutdown(c);display13FBPower.bridge.state.suspended=true;}
  return nativeResult;}
 int main(){
- for(unsigned test=0;test<12;++test){Lock lock;IOWorkLoop gate;char controller[0xe10]{};auto ptr=&gate;memcpy(controller+0xe00,&ptr,sizeof(ptr));
+ for(unsigned test=0;test<14;++test){Lock lock;IOWorkLoop gate;char controller[0xe10]{};auto ptr=&gate;memcpy(controller+0xe00,&ptr,sizeof(ptr));
   display13FBPower={};auto &c=display13FBPower;c.lock=&lock;c.controller=controller;c.workLoop=&gate;c.tcSupported=true;c.bridge.begun=true;
   Port idle{1},active{0};c.tcObject[0]=&active;c.tcObject[1]=&idle;c.tcSignalReady[0]=true;c.bridge.ddi[3]=1;
   XE x;callbackXE=&x;x.orgDisplay13Shutdown=(uintptr_t)nativeShutdown;
-  modeCalls=nativeCalls=0;modeResult=nativeResult=0;events.clear();shutdownSuspends=false;
+  modeCalls=nativeCalls=0;modeResult=nativeResult=0;events.clear();shutdownSuspends=false;changeNativeGate=false;
+  Port next{2};
+  if(test==12){c.tcObject[2]=&next;changeNativeGate=true;}
+  if(test==13)c.controller=nullptr;
   if(test==1)gate.available=false;
   if(test==2)c.bridge.state.suspended=true;
   if(test==3)c.tcBusy[1]=1;
@@ -49,11 +52,12 @@ int main(){
   if(test==8)modeResult=0x4567;
   if(test==9)gate.held=true;
   if(test==10)shutdownSuspends=true;
-  assert(XE::wrapDisplay13Shutdown(test==11?nullptr:controller,nullptr)==nativeResult);
+  assert(XE::wrapDisplay13Shutdown(test==11||test==13?nullptr:controller,nullptr)==nativeResult);
   assert(nativeCalls==1 && events.front()==2 && events.size()==1+modeCalls);
-  const bool attempted=test==0||test==8||test==9||test==10;
+  const bool attempted=test==0||test==8||test==9||test==10||test==12;
   assert(modeCalls==unsigned(attempted));assert(!lock.held && gate.held==(test==9));assert(idle.refs==1&&active.refs==1);
   assert(c.tcObject[0]==&active && c.bridge.ddi[3]==1);
+  if(test==12)assert(c.tcObject[2]==&next && next.refs==1);
   assert((c.tcObject[1]==nullptr)==(attempted&&test!=8));
   if(test==0){XE::wrapDisplay13Shutdown(controller,nullptr);assert(modeCalls==1);c.tcSignalReady[0]=false;c.bridge.ddi[3]=0;XE::wrapDisplay13Shutdown(controller,nullptr);assert(modeCalls==2&&!c.tcObject[0]);}
  }

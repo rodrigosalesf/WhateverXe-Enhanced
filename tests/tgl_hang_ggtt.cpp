@@ -47,5 +47,12 @@ int main() {
  page(c,1,0,cpu,gpu,pa,true,changedCPU,pte);assert(c.rows[8][7]==2);
  auto missing=[](uint64_t,uint64_t &){return false;};
  page(c,1,0,cpu,gpu,pa,true,missing,pte);assert(c.rows[9][7]==1);
+ // All ones can satisfy the valid bit and max physical page mask.
+ {Capture inaccessible{};
+  auto maxPhysical=[](uint64_t,uint64_t &v){v=0x7ffffff000ULL;return true;};
+  auto allOnes=[](uint64_t){return UINT64_MAX;};
+  page(inaccessible,0,0,cpu,gpu,0x7ffffff000ULL,true,maxPhysical,allOnes);
+  assert(inaccessible.q[6]==1 && inaccessible.q[5]==1 && inaccessible.rows[0][7]==5);
+ }
  c.q[4]=29;const auto end=reads;page(c,1,0,cpu,gpu,pa,true,physical,pte);assert(reads==end);
 }

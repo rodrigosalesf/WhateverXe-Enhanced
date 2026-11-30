@@ -13159,7 +13159,7 @@ void XE::finishDisplay13TCShutdown(void *controller) {
  auto self=callbackXE;auto &c=display13FBPower;
  if(!c.lock || !self->display13FBTCHooksReady)return;
  IOLockLock(c.lock);
- if(controller!=c.controller || !c.tcSupported || !c.bridge.begun || c.bridge.state.suspended) {IOLockUnlock(c.lock);return;}
+ if(!controller || controller!=c.controller || !c.tcSupported || !c.bridge.begun || c.bridge.state.suspended) {IOLockUnlock(c.lock);return;}
  // Native mode0 resets the port outside the owner lock. Serialize against
  // hotplug on the same workloop, using the existing nonblocking gate API.
  auto gate=c.workLoop;bool acquired=false;
@@ -13172,7 +13172,8 @@ void XE::finishDisplay13TCShutdown(void *controller) {
   // Native mode0 drops the owner lock. Requalify the same lifecycle
   // and workloop after every return before acting on another port.
   if(controller!=c.controller || c.workLoop!=gate || !c.tcSupported ||
-     !c.bridge.begun || c.bridge.state.suspended)break;
+     !c.bridge.begun || c.bridge.state.suspended ||
+     Display13FBMemory::field<IOWorkLoop *>(controller,0xE00)!=gate)break;
   auto port=c.tcObject[tc];
   // Other framebuffers may not have shut down yet. Their live references
   // remain intact; a later hwShutdown handles them after link/PLL stop.
