@@ -37,8 +37,11 @@ template<unsigned N> inline uint32_t receiptWord(const uint32_t (&words)[N],uint
 inline unsigned maxChannel(uint32_t index,uint64_t reg) {
     // EXT and EXT2 each have three aligned channel endpoints. Do not admit
     // gaps or another pipe's palette/endpoint registers.
-    for(unsigned group=0;group<2;++group)for(unsigned ch=0;ch<3;++ch)
-        if(reg==uint64_t(index)+(group ? 0x30 : 0x20)+4*ch)return group*3+ch;
+    if(reg<index)return 6;
+    const auto offset=reg-index;
+    if(offset&3)return 6;
+    if(offset>=0x20 && offset<=0x28)return static_cast<unsigned>((offset-0x20)/4);
+    if(offset>=0x30 && offset<=0x38)return 3+static_cast<unsigned>((offset-0x30)/4);
     return 6;
 }
 // Read-only observation banks, independently derived in native Path::init:

@@ -41,6 +41,7 @@ assert tuple(word.strip() for word in enum[1].split(",")) == expected
 assert len(CSB_ERRORS) == len(expected)
 submit_start = source.index("void XE::wrapTGLHostSubmit(")
 submit = source[submit_start:source.index("\n}", submit_start)]
+assert submit.index("TGLCSB::submissionAllowed(e.state)") < submit.index("if (!e.hardwareReady) tglCSBInitialize")
 assert submit.index("TGLCSB::postingReadEligible(") < submit.index("tglCSBForceWake[0](renderWakeOwner,true,1)")
 post = submit.index("TGLCSB::postingRead(qualified,")
 assert submit.index("tglCSBForceWake[0](renderWakeOwner,true,1)") < post

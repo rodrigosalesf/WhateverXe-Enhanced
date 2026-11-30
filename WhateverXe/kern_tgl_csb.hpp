@@ -166,6 +166,13 @@ struct State {
 	bool initializing {}; // same native serialization, never a cross-CPU lock
 };
 
+// A native submit may occur inside a healthy drain callback. Never
+// submit through a failed or half-initialized CSB, and never implicitly
+// clear a sticky error by retrying initialization on that path.
+inline bool submissionAllowed(const State &state) {
+    return !state.initializing && state.error==Error::None && state.head<Capacity;
+}
+
 // Opt-in RCS posting-read experiment inspired by i915 TGL promotion
 // workaround. Only the already validated descriptor register, existing
 // counted render wake scope and nonfailed initialized scheduler qualify.
@@ -173,7 +180,7 @@ struct State {
 inline bool postingReadEligible(bool enabled,bool owner,unsigned engine,uint32_t reg,
                                const State &state,bool hardwareReady) {
     return enabled && owner && engine==0 && reg==0x23a0U &&
-        hardwareReady && state.error==Error::None && state.head<Capacity;
+        hardwareReady && submissionAllowed(state);
 }
 // Recheck admission at the last possible point, under the same native
 // serialization and counted render wake. An inaccessible ACK or missing

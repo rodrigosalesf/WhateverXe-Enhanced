@@ -614,6 +614,18 @@ int main(int argc, char **argv) {
 		State state; IO io; Consumer accept {io};
 		assert(drain(state, io, accept) == Error::NotInitialized && io.tailReads == 0);
 	}
+    // Native construction has Error::None, hardwareReady=false. The
+    // first submit may initialize it; a failed/initializing ring may not
+    // submit or silently reset. Healthy native callbacks can submit while draining.
+    for(unsigned error=0;error<=unsigned(Error::ResetDuringDrain);++error)
+    for(unsigned head=0;head<=Capacity;++head)
+    for(bool initializing:{false,true})for(bool draining:{false,true}) {
+        State state;state.head=head;state.error=static_cast<Error>(error);
+        state.initializing=initializing;state.draining=draining;
+        assert(submissionAllowed(state)==(!error && head<Capacity && !initializing));
+        assert(postingReadEligible(true,true,0,0x23a0U,state,true)==
+               (!error && head<Capacity && !initializing));
+    }
     // Posting read never admits a rejected event or changes the state.
     for(unsigned flags=0;flags<8;++flags)for(unsigned engine=0;engine<6;++engine)
     for(unsigned error=0;error<=unsigned(Error::ResetDuringDrain);++error)

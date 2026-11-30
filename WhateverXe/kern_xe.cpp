@@ -13159,7 +13159,8 @@ void XE::finishDisplay13TCShutdown(void *controller) {
  auto self=callbackXE;auto &c=display13FBPower;
  if(!c.lock || !self->display13FBTCHooksReady)return;
  IOLockLock(c.lock);
- if(!controller || controller!=c.controller || !c.tcSupported || !c.bridge.begun || c.bridge.state.suspended) {IOLockUnlock(c.lock);return;}
+ if(!controller || controller!=c.controller || !c.tcSupported || !c.bridge.begun ||
+    c.bridge.state.suspended || c.bridge.state.faulted) {IOLockUnlock(c.lock);return;}
  // Native mode0 resets the port outside the owner lock. Serialize against
  // hotplug on the same workloop, using the existing nonblocking gate API.
  auto gate=c.workLoop;bool acquired=false;
@@ -13172,7 +13173,7 @@ void XE::finishDisplay13TCShutdown(void *controller) {
   // Native mode0 drops the owner lock. Requalify the same lifecycle
   // and workloop after every return before acting on another port.
   if(controller!=c.controller || c.workLoop!=gate || !c.tcSupported ||
-     !c.bridge.begun || c.bridge.state.suspended ||
+     !c.bridge.begun || c.bridge.state.suspended || c.bridge.state.faulted ||
      Display13FBMemory::field<IOWorkLoop *>(controller,0xE00)!=gate)break;
   auto port=c.tcObject[tc];
   // Other framebuffers may not have shut down yet. Their live references
@@ -17184,6 +17185,8 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
  if (tglCSB12Enabled) {
   TGLCSBIO io(streamer,flags);auto &e=tglCSBEngines[io.engine];
   if (e.streamer!=streamer) PANIC("igfx","CSB12 submission before native init");
+  if (!TGLCSB::submissionAllowed(e.state))
+   PANIC("igfx","CSB12 submission with invalid state e=%u error=%u",io.engine,static_cast<unsigned>(e.state.error));
   if (!e.hardwareReady) tglCSBInitialize(streamer,flags);
   uint64_t nativeFlags;memcpy(&nativeFlags,io.owner+0x1190,sizeof(nativeFlags));
   // Gen12 RCS SQ/LOAD require render forcewake. Use the same refcounted API

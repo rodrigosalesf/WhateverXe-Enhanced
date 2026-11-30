@@ -48,6 +48,19 @@ int main() {
   assert(Display13Color::maxChannel(post,post+0x2C)==6 && Display13Color::maxChannel(post,post+0x21)==6);
   assert(!Display13Color::registerPair(pipe,pre,pre+8,true));
  }
+ // Compare arithmetic endpoint dispatch with the original six comparisons,
+ // including noncanonical index values and 64-bit register boundary cases.
+ for(uint32_t index:{0U,0x4a400U,0x4ac00U,0x4b400U,UINT32_MAX}) {
+  for(unsigned offset=0;offset<128;++offset) {
+   const uint64_t reg=uint64_t(index)+offset;
+   unsigned expected=6;
+   for(unsigned group=0;group<2;++group)for(unsigned ch=0;ch<3;++ch)
+    if(reg==uint64_t(index)+(group?0x30:0x20)+4*ch)expected=group*3+ch;
+   assert(Display13Color::maxChannel(index,reg)==expected);
+  }
+  assert(Display13Color::maxChannel(index,UINT64_MAX)==6);
+  if(index)assert(Display13Color::maxChannel(index,index-1)==6);
+ }
  // Exhaustive low MMIO address domain against independent per-pipe oracle.
  unsigned preCount=0,postCount=0,endpointCount=0;
  for(uint64_t reg=0;reg<0x200000;++reg) {
