@@ -154,5 +154,8 @@
   "-wex-csbflight": [],
   "-wex-e6-spatial": [],
   "-wex-e6-trunc": [],
-  "-wex-e6-rps-response": []
+  "-wex-e6-rps-response": [],
+  "-wex-e6-st1": [],
+  "-wex-e6-round": [],
+  "-wex-e6-rps-v3": []
 }
