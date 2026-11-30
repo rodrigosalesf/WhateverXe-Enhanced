@@ -1,6 +1,6 @@
 #include "kern_tgl_host_map.hpp"
 #include <array>
-#include <cassert>
+#include "test_check.hpp"
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -15,8 +15,8 @@ template<class Read>
 void verify(uint64_t gpu,unsigned pages,unsigned count,Read read) {
     uint16_t selected[64];
     unsigned visits=0;
-    assert(TGLHostMap::select(gpu,pages,count,[&](unsigned i){++visits;return read(i);},selected));
-    assert(visits<=count);
+    TEST_REQUIRE(TGLHostMap::select(gpu,pages,count,[&](unsigned i){++visits;return read(i);},selected));
+    TEST_REQUIRE(visits<=count);
     for(unsigned j=0;j<64;++j) {
         unsigned expected=0;
         if(j<pages) {
@@ -26,10 +26,16 @@ void verify(uint64_t gpu,unsigned pages,unsigned count,Read read) {
                 if(m && g>=m[0] && g-m[0]<m[1]) {expected=i;break;}
             }
         }
-        assert(selected[j]==expected);
+        TEST_REQUIRE(selected[j]==expected);
     }
 }
 int main(int argc,char **argv) {
+    // Invalid bounds must be rejected before the record callback runs.
+    uint16_t invalid[64]{};
+    auto noRead=[](unsigned)->const uint64_t * {TEST_REQUIRE(false);return nullptr;};
+    TEST_REQUIRE(!TGLHostMap::select(Base,65,1,noRead,invalid));
+    TEST_REQUIRE(!TGLHostMap::select(Base,1,1025,noRead,invalid));
+    TEST_REQUIRE(!TGLHostMap::select(Base+1,1,1,noRead,invalid));
     Rows rows{};
     for(auto &row:rows)row={Base+4096,63*4096};
     auto read=[&](unsigned i){return rows[i].data();};

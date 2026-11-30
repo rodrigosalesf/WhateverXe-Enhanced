@@ -79,6 +79,13 @@ def make_jobs(args, root, output):
             ('compile', ['clang++','-std=c++17','-O1','-g','-fsanitize=address,undefined',
                          '-fno-omit-frame-pointer','-I'+str(root/'WhateverXe'),str(source),'-o',str(exe)]),
             ('execute', [str(exe)])]))
+        if source.stem in {"tgl_csb", "tgl_host_map_overlap", "xelp_queue_memory", "xelp_queue_trace"}:
+            release_exe = output/(name+"_ndebug")/"test"
+            jobs.append(Job(name+"_ndebug", 'cpu', [
+                ('compile', ['clang++','-std=c++17','-O1','-g','-DNDEBUG',
+                             '-fsanitize=address,undefined','-fno-omit-frame-pointer',
+                             '-I'+str(root/'WhateverXe'),str(source),'-o',str(release_exe)]),
+                ('execute', [str(release_exe)])]))
     for name in PYTHON_TESTS:
         kind = 'source-lint' if name == 'xelp_forcewake_irq' else 'cpu'
         jobs.append(Job(name, kind, [('script', [sys.executable,str(root/'tests'/(name+'.py'))])],

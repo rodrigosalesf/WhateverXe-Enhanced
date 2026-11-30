@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as d:
     path = Path(d)
     cpp = path/'fixture.cpp'
     cpp.write_text(fixture.replace('// PRODUCTION_STATE',state).replace('// PRODUCTION_DECISION',decision))
-    subprocess.run(['clang++','-arch','x86_64','-std=c++17','-I'+str(root/'WhateverXe'),str(cpp),'-o',str(path/'fixture')],check=True)
+    subprocess.run(['clang++','-arch','x86_64','-std=c++17','-I'+str(root/'WhateverXe'),'-I'+str(root/'tests'),str(cpp),'-o',str(path/'fixture')],check=True)
     args = sys.argv[1:]
     if args:
         assert hashlib.sha256(Path(args[0]).read_bytes()).hexdigest() in {
