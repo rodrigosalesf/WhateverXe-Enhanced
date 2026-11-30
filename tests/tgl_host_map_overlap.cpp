@@ -1,0 +1,86 @@
+#include "kern_tgl_host_map.hpp"
+#include <array>
+#include <cassert>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <random>
+
+using Row=std::array<uint64_t,2>;
+using Rows=std::array<Row,TGLHostMap::MaxRecords>;
+constexpr uint64_t Base=0x40200000;
+// Independent page-first oracle: preserve newest published record, even when
+// unaligned/short. Attribute validation belongs to the caller, not selection.
+template<class Read>
+void verify(uint64_t gpu,unsigned pages,unsigned count,Read read) {
+    uint16_t selected[64];
+    unsigned visits=0;
+    assert(TGLHostMap::select(gpu,pages,count,[&](unsigned i){++visits;return read(i);},selected));
+    assert(visits<=count);
+    for(unsigned j=0;j<64;++j) {
+        unsigned expected=0;
+        if(j<pages) {
+            const uint64_t g=gpu+uint64_t(j)*4096;
+            for(unsigned i=count;i;--i) {
+                const auto m=read(i-1);
+                if(m && g>=m[0] && g-m[0]<m[1]) {expected=i;break;}
+            }
+        }
+        assert(selected[j]==expected);
+    }
+}
+int main(int argc,char **argv) {
+    Rows rows{};
+    for(auto &row:rows)row={Base+4096,63*4096};
+    auto read=[&](unsigned i){return rows[i].data();};
+    // An unresolved first page with a fully covered suffix must still find
+    // its oldest matching record; no fallback from the newer suffix.
+    verify(Base,64,1024,read);
+    rows[0]={Base,64*4096};
+    verify(Base,64,1024,read);
+    rows[0]={Base,1};
+    verify(Base,64,1024,read);
+    for(unsigned n=1;n<=64;++n) {
+        rows[0]={Base,64*4096};
+        rows[1]={Base+uint64_t(n-1)*4096,1};
+        verify(Base,n,2,read);
+    }
+    rows[0]={0xfffff000,UINT64_MAX};
+    verify(0xfffff000,1,1,read);
+    verify(0,64,0,read);
+    std::mt19937_64 rng(0x46a3);
+    for(unsigned n=0;n<4000;++n) {
+        const unsigned pages=1+rng()%64,count=rng()%1025;
+        for(unsigned i=0;i<count;++i) {
+            uint64_t start=Base-8192+rng()%(70*4096),len=rng()%(70*4096);
+            if(rng()%4==0)start&=~4095ULL;
+            if(rng()%13==0)len=UINT64_MAX;
+            if(rng()%17==0)len=0;
+            if(rng()%41==0)start=UINT64_MAX;
+            rows[i]={start,len};
+        }
+        verify(Base,pages,count,[&](unsigned i)->const uint64_t* {return i%7?rows[i].data():nullptr;});
+    }
+    // Optional wall-clock microbenchmark. No flaky timing threshold in CI;
+    // CPU-only and synthetic, not Metal/GPU latency or a CodSpeed report.
+    if(argc==2 && std::strcmp(argv[1],"--benchmark")==0) {
+        volatile unsigned sink=0;
+        for(unsigned pattern=0;pattern<4;++pattern) {
+            for(unsigned i=0;i<1024;++i) {
+                if(pattern==0)rows[i]={Base,64*4096};
+                if(pattern==1)rows[i]={Base+4096,63*4096};
+                if(pattern==2)rows[i]={Base+uint64_t(i%64)*4096,4096};
+                if(pattern==3)rows[i]={Base+64*4096,4096};
+            }
+            const auto start=std::chrono::steady_clock::now();
+            for(unsigned i=0;i<10000;++i) {
+                uint16_t selected[64];
+                if(!TGLHostMap::select(Base,64,1024,read,selected))return 1;
+                sink+=selected[i%64];
+            }
+            const auto elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+            std::printf("pattern=%u iterations=10000 elapsed_ms=%.3f\n",pattern,elapsed);
+        }
+        std::printf("checksum=%u\n",static_cast<unsigned>(sink));
+    }
+}
