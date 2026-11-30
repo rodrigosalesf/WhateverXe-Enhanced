@@ -21,3 +21,6 @@ New opt-in ST2: add -wex-e6-st2 to the complete Group 1 flags (spatial/trunc/ST1
 
 ## Posting read admission refinement
 The experimental posting read now rechecks the exact owner, streamer, reset generation, BAR pointer and scheduler state just before native submission. Inside existing counted render forcewake, read the previously qualified RCS ACK at 0xd84; skip the pointer read if inaccessible or render ACK bit 1 is clear. No new writes or forcewake acquisitions, unchanged native submit. This strengthens experimental access safety and does not fix the unknown CSB event or establish execution/benefit from the configuration property. ST1 and V3 are untouched.
+
+## After CI273 — retained precision qualification
+The native retained path now rejects a mismatch between planned and live pipe precision bit23; the ordinary spatial path also requires exact rounding bit8 agreement even without an explicit truncation flag. Existing full native modeset is the fallback. No new register write or change to the CI258 reference policy. After full green CI, repeat Group1 unchanged first; if short ordinary use is stable, compare ST2 as above. Test color transitions, near-black, gradients, transparency, text and native resolution at the same ICC/brightness; no sustained or synthetic GPU load while CSB12 remains unresolved. No new boot argument for this correction.

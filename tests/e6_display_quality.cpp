@@ -43,6 +43,24 @@ int main() {
     }
     assert(display13Matches(0x01800150U,0x01800150U,true));
     assert(!display13Matches(0x01800050U,0x01800150U,true));
+    // Native retained mode must preserve precision and rounding even when
+    // the user did not request a new rounding policy. No mode change if
+    // exact native values already match; unrelated fields stay untouched.
+    for (uint32_t plan : {0x01000050U,0x01000150U,0x01800050U,0x01800150U}) {
+        assert(display13Matches(plan,plan));
+        assert(display13Matches(plan^0x10000U,plan));
+        assert(!display13Matches(plan^0x800000U,plan));
+        assert(!display13Matches(plan^0x100U,plan));
+        assert(!display13Matches(plan^0x800100U,plan));
+    }
+    for (unsigned experiment=1;experiment<=3;++experiment) {
+        const uint32_t arm=experiment==1?0x154U:experiment==2?0x50U:0x158U;
+        const uint32_t plan=0x01800000U|arm;
+        assert(experimentMatches(experiment,plan,plan));
+        assert(!experimentMatches(experiment,plan^0x800000U,plan));
+        assert(!experimentMatches(experiment,plan,plan^0x800000U));
+        assert(experimentMatches(experiment,plan^0x10000U,plan));
+    }
     // Owner's actual EDID, no serial. Model and checksum must both match.
     uint8_t edid[128]={0x00,0xff,0xff,0xff,0xff,0xff,0xff,0x00,0x0d,0xae,0xf5,0x15};
     edid[18]=1;edid[19]=4;edid[20]=0x95;edid[75]=0xfe;

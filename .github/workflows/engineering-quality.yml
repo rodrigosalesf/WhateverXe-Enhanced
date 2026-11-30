@@ -147,7 +147,7 @@ jobs:
           if-no-files-found: error
 
   thread-sanitizer:
-    name: ThreadSanitizer (serialized recorder and independent classifiers)
+    name: ThreadSanitizer (concurrent CSB history and serialized recorder)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

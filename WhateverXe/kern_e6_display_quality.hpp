@@ -9,6 +9,10 @@ constexpr uint32_t DitherMask=0xfcU; // depth [7:5], enable [4], type [3:2]
 constexpr uint32_t Spatial6=0x50U;  // 6 bpc, enabled, spatial
 constexpr uint32_t Display13DitherMask=0x1cU; // separate output BPC [7:5]
 constexpr uint32_t PixelTruncate=0x100U; // TGL+ PIPE_MISC bit 8, i915
+constexpr uint32_t PipePrecision=0x00800000U; // ICL+ PIPE_MISC bit 23, i915
+// Retention must not silently preserve a different native precision or
+// rounding policy. These fields are compared, never newly programmed.
+constexpr uint32_t RetainedColorMask=PixelTruncate|PipePrecision;
 // CMN15F5, confirmed by Innolux Acer datasheet and the actual EDID.
 // Unknown, damaged, replaced or different-depth panels get native policy.
 inline bool referencePanel(const uint8_t *edid,size_t length) {
@@ -61,7 +65,8 @@ inline bool experimentMatches(unsigned experiment,uint32_t live,uint32_t plan) {
     if(experiment!=1 && experiment!=2 && experiment!=3)return false;
     const auto expected=experiment==3 ? ST2|PixelTruncate : (experiment==1 ? ST1|PixelTruncate : Spatial6);
     const auto mask=DitherMask|PixelTruncate;
-    return live!=UINT32_MAX && plan!=UINT32_MAX && !((live|plan)&0x08000800U) && (plan&mask)==expected && (live&mask)==expected;
+    return live!=UINT32_MAX && plan!=UINT32_MAX && !((live|plan)&0x08000800U) &&
+        !((live^plan)&PipePrecision) && (plan&mask)==expected && (live&mask)==expected;
 }
 // Validate both sides of the retained native mode contract. Invalid plans
 // must not authorize retaining a mode even when live spatial bits match.
@@ -71,6 +76,7 @@ inline bool validSpatialRGB(uint32_t value) {
 }
 inline bool display13Matches(uint32_t live,uint32_t plan,bool truncation=false) {
     return validSpatialRGB(live) && validSpatialRGB(plan) &&
+        !((live^plan)&RetainedColorMask) &&
         (!truncation || ((live&plan&PixelTruncate)!=0));
 }
 }
