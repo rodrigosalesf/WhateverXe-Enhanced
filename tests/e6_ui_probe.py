@@ -73,6 +73,18 @@ class ProbeTests(unittest.TestCase):
         old = probe.analyze(data)
         new = probe.analyze({**data, "max_in_flight": 2})
         self.assertEqual(probe.compare(old, new)["first_present_delta_ms"], 0)
+        self.assertIsNone(probe.compare(old, new)["timing_delta_ms"]["gpu_ms"])
+        self.assertEqual(probe.compare(old, new)["frame_pacing"]["candidate_minus_reference"]["p99_interval_ms"], 0)
+        for row in data["rows"]:
+            row["gpu_ms"] = 1.0
+        complete_old = probe.analyze(data)
+        for row in data["rows"]:
+            row["gpu_ms"] = 0.75
+        complete_new = probe.analyze(data)
+        self.assertEqual(probe.compare(complete_old, complete_new)["timing_delta_ms"]["gpu_ms"],
+                         {"median": -0.25, "p95": -0.25, "p99": -0.25})
+        del data["rows"][0]["gpu_ms"]
+        self.assertIsNone(probe.compare(complete_old, probe.analyze(data))["timing_delta_ms"]["gpu_ms"])
         with self.assertRaises(ValueError):
             probe.compare(old, probe.analyze({**data, "width": 1280}))
 

@@ -75,6 +75,7 @@ def compare(reference, candidate):
         "candidate_minus_reference": {
             "median_interval_ms": round(candidate["interval_ms"]["median"] - reference["interval_ms"]["median"], 6),
             "p95_interval_ms": round(candidate["interval_ms"]["p95"] - reference["interval_ms"]["p95"], 6),
+            "p99_interval_ms": round(candidate["interval_ms"]["p99"] - reference["interval_ms"]["p99"], 6),
             "long_gap_fraction": round(candidate["long_gap_fraction"] - reference["long_gap_fraction"], 6),
         },
         "limitations": "Equivalent workload, capture conditions, duration and device are not established by this tool; no performance improvement is inferred.",

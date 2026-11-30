@@ -117,7 +117,18 @@ def compare(reference, candidate):
     if (reference["identity"] != candidate["identity"] or reference["refresh"] != candidate["refresh"]
             or reference["mode_refresh_hz"] != candidate["mode_refresh_hz"]):
         raise ValueError("incompatible GPU/display/mode/workload")
+    # Only compare a timing distribution when every submitted command has a
+    # receipt in both arms. Partial timing is not a zero or an improvement.
+    timing = {}
+    for key in ("gpu_ms", "prepare_ms", "commit_to_present_ms", "commit_to_completion_callback_ms"):
+        a, b = reference.get(key), candidate.get(key)
+        if (a is not None and b is not None and
+                a["samples"] == reference["submitted"] and b["samples"] == candidate["submitted"]):
+            timing[key] = {p: round(b[p] - a[p], 3) for p in ("median", "p95", "p99")}
+        else:
+            timing[key] = None
     return {"status": "paired-observation-not-qualification",
+            "timing_delta_ms": timing,
             "frame_pacing": pacing.compare(reference, candidate),
             "first_present_delta_ms": round(candidate["first_present_ms"] - reference["first_present_ms"], 3),
             "submitted_delta": candidate["submitted"] - reference["submitted"],

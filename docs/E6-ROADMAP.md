@@ -51,3 +51,6 @@ EFI and audio frozen; HDMI audio/sleep/external-recovery work is removed from th
 
 ## Integrated E6 batch (30 Nov 2026)
 All E6.1–E6.10.8 are one coordinated batch, not separate releases. CI241 is the matched short physical reference; CI239 is rollback. See [integrated review](E6-INTEGRATED-REVIEW.md) for research, changes and outstanding exit gates. Prioritize scheduler safety before sustained GPU qualification. No merge or tag before the physical gate.
+
+## One integrated visual and performance follow-up
+Maintainer direction: the eight workstreams (temporal/hybrid dithering, color precision, gradients, gamma/color management, texture cache, buffer reuse, frame pacing, RPS V3) are one batch inside E6, not eight releases. See [research and decisions](E6-VISUAL-PERFORMANCE.md). CI243 is source baseline, CI241 physical reference, CI239 rollback. No new physical stress until CSB12 semantic failure resolved.
