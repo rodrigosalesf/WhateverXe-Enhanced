@@ -248,31 +248,40 @@ bool initialize(State &state, IO &io) {
 // limit bound retry; this is at most ten 1us delays, not a wall-clock guarantee.
 // IO readMMIO64 uses the indexed register pair, NEVER the FIFO/pop register.
 template<class IO>
-Sample read(uint32_t index, IO &io) {
+Sample read(uint32_t index, IO &io, const State *state = nullptr) {
+	// Stop subsequent IO after a nested reset/drain latches failure.
+	// The outer serialized drain owns the sticky error and admission.
+	const auto failed = [&] { return state && state->error != Error::None; };
 	Sample sample;
 	sample.index = index;
-	if (index >= Capacity)
+	if (index >= Capacity || failed())
 		return sample;
 	sample.raw = io.readEntry(index);
-	if (sample.raw != Sentinel)
+	if (sample.raw != Sentinel || failed())
 		return sample;
 	const uint64_t start = io.nowNs();
+	if (failed()) return sample;
 	while (sample.raw == Sentinel && sample.retries < 10) {
 		const uint64_t elapsed = io.nowNs() - start;
+		if (failed()) return sample;
 		if (elapsed >= 10000)
 			break;
 		io.delayUs(1);
+		if (failed()) return sample;
 		++sample.retries;
 		sample.raw = io.readEntry(index);
+		if (failed()) return sample;
 	}
 	sample.source = Source::RetriedHWSP;
 	if (sample.raw == Sentinel) {
 		sample.source = Source::MMIO;
 		sample.raw = io.readMMIO64(mmioOffset(index));
+		if (failed()) return sample;
 		// A late HWSP publication can become visible during the indexed
 		// MMIO read. If both paths now present different non-sentinel
 		// values, neither is qualified for dispatch. Do not overwrite it.
 		io.readFence();
+		if (failed()) return sample;
 		const auto late = io.readEntry(index);
 		if (late != Sentinel) {
 			if (sample.raw == Sentinel) {
@@ -327,7 +336,7 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 		return state.error;
 	while (state.head != tail) {
 		const uint32_t next = state.head + 1 == Capacity ? 0 : state.head + 1;
-		const auto sample = read(next, io);
+		const auto sample = read(next, io, &state);
 		// A nested reset/drain during an IO operation latches the first
 		// failure. Never let admission or a later read error overwrite it.
 		if (state.error != Error::None)

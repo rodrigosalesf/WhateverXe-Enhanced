@@ -479,6 +479,40 @@ int main(int argc, char **argv) {
 		assert(io.writes == 0 && admitted == 0 && accepted == 0);
 		assert(io.slots[0] == 0x03FF800000008001ULL);
 	}
+	// Stop at every sample IO boundary after a nested reset latches failure.
+	for (unsigned phase = 1; phase <= 35; ++phase) {
+		struct FailedReadIO : IO {
+			State *state {};
+			unsigned phase {}, calls {};
+			bool sampleStarted {};
+			void step() {
+				if (++calls == phase) assert(!initialize(*state, *this));
+			}
+			uint64_t readEntry(uint32_t i) {
+				sampleStarted = true; step(); return IO::readEntry(i);
+			}
+			uint64_t nowNs() { step(); return IO::nowNs(); }
+			void delayUs(unsigned n) { step(); IO::delayUs(n); }
+			uint64_t readMMIO64(uint32_t offset) {
+				step(); return IO::readMMIO64(offset);
+			}
+			void readFence() {
+				if (sampleStarted) step();
+				IO::readFence();
+			}
+		} io;
+		State state; fresh(state, io); io.state = &state; io.phase = phase;
+		io.tail = 0; io.advanceClock = false; io.mmio.fill(42);
+		unsigned admissions = 0, dispatches = 0;
+		auto admit = [&](const Sample &) { ++admissions; return true; };
+		auto consume = [&](const Sample &) { ++dispatches; return true; };
+		assert(drain(state, io, admit, consume) == Error::ResetDuringDrain);
+		assert(io.calls == phase && state.head == ResetIndex && !state.draining);
+		assert(io.writes == 0 && admissions == 0 && dispatches == 0);
+		assert(io.slots[0] == Sentinel);
+		assert(drain(state, io, admit, consume) == Error::ResetDuringDrain);
+		assert(io.calls == phase);
+	}
 	// Unavailable data is terminal until reset; no handler or repeated dispatch.
 	{
 		State state; IO io; fresh(state, io); Consumer accept {io};
