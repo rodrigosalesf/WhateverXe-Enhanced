@@ -7,15 +7,18 @@ struct Target { uint64_t pid {}, queue {}, context {}, id {}, descriptor {}, tas
 template <typename Read>
 bool identify(uint64_t queue,uint64_t owner,Target &t,Read read) {
  uint64_t pid=0,ctx=0,back=0,id=0,desc=0,task=0;
- if(!queue || !read(queue+0x578,pid) || !(uint32_t)pid ||
-    !read(queue+0x6A8,ctx) || !ctx || !read(ctx+0x50,back) || back!=owner ||
+ // The nofault reader validates the resulting address, not unsigned
+ // addition. Reject wrapped field addresses before asking it to read.
+ if(!owner || !queue || queue>UINT64_MAX-0x6AF || !read(queue+0x578,pid) || !(uint32_t)pid ||
+    !read(queue+0x6A8,ctx) || !ctx || ctx>UINT64_MAX-0x90 || !read(ctx+0x50,back) || back!=owner ||
     !read(ctx+0x7C,id) || !read(ctx+0x89,desc) || !(desc&1) || !read(ctx+0x58,task) || !task)return false;
  t={uint32_t(pid),queue,ctx,uint32_t(id),desc,task};return true;
 }
 template <typename Read>
 bool matches(const Target &t,uint64_t context,uint64_t owner,Read read) {
  uint64_t back=0,id=0,desc=0,task=0;
- return t.context==context && read(context+0x50,back) && back==owner &&
+ return owner && context && context<=UINT64_MAX-0x90 && t.pid && t.queue &&
+  t.task && (t.descriptor&1) && t.context==context && read(context+0x50,back) && back==owner &&
   read(context+0x7C,id) && uint32_t(id)==t.id &&
   read(context+0x89,desc) && (desc&~4ULL)==(t.descriptor&~4ULL) &&
   read(context+0x58,task) && task==t.task;

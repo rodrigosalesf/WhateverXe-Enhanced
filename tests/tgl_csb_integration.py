@@ -18,6 +18,10 @@ wrapper = source[start:end]
 admit_start = wrapper.index(" auto admit=")
 consume_start = wrapper.index(" auto consume=")
 admission = wrapper[admit_start:consume_start]
+readiness = admission[admission.index("  bool admitted="):admission.index("  // The existing donor two-item")]
+assert "engine.hardwareReady && handler<4" in readiness
+construct = source[source.index("bool XE::wrapTGLCSBInit("):source.index("void XE::wrapTGLCSBWake(")]
+assert "e.previousAcceptedRaw=TGLCSB::Sentinel;e.modeAtInit=UINT32_MAX;" in construct
 guard_start = admission.index("  if (admitted && handler==2)")
 guard_end = admission.index("  tglCSBRecordAdmission(", guard_start)
 guard = admission[guard_start:guard_end]
@@ -66,11 +70,26 @@ struct IO {
  uint64_t readMMIO64(uint32_t){return Sentinel;}
  void writeEntry(uint32_t i,uint64_t v){slots[i]=v;++writes;}
 };
+bool hardwareAdmit(bool initialized,unsigned handler,const Event &event,uint32_t ownerFlags) {
+ struct {bool hardwareReady;} engine{initialized};
+ alignas(8) uint8_t owner[0x1194]{};
+ *reinterpret_cast<uint32_t *>(owner+0x1190)=ownerFlags;
+ struct {uint8_t *owner;} io{owner};
+// NATIVE_READINESS
+ return admitted;
+}
 bool ready(IO &io,bool admitted,unsigned handler) {
 // NATIVE_GUARD
  return admitted;
 }
 int main(){
+ for(bool initialized:{false,true})for(unsigned handler=0;handler<=4;++handler)
+ for(uint32_t flags:{0U,0x8000U,0x10000U,0x18000U}) {
+  const auto ordinary=classify(0x03FF800000008001ULL);
+  const auto wait=classify(0x0003000403FF8004ULL);
+  assert(hardwareAdmit(initialized,handler,ordinary,flags)==(initialized && handler<4));
+  assert(hardwareAdmit(initialized,handler,wait,flags)==(initialized && handler<4 && !flags));
+ }
  for(unsigned bank: {0U,1U,2U,UINT32_MAX}) {
   for(bool valid: {false,true}) {
    IO io;State state;state.error=Error::None;
@@ -94,7 +113,7 @@ int main(){
   }
  }
 }
-'''.replace("#include <cstring>", "#include <cstring>\n#include <initializer_list>").replace("// NATIVE_GUARD", guard)
+'''.replace("#include <cstring>", "#include <cstring>\n#include <initializer_list>").replace("// NATIVE_GUARD", guard).replace("// NATIVE_READINESS", readiness)
 with tempfile.TemporaryDirectory(prefix="wex-csb-integrated-") as directory:
     out = Path(directory)
     cpp, exe = out / "test.cpp", out / "test"

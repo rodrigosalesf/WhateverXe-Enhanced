@@ -19,4 +19,16 @@ int main() {
  mem[queue+0x578]=0;assert(!identify(queue,owner,t,read));mem[queue+0x578]=0x1234;
  mem[ctx+0x89]&=~1ULL;assert(!identify(queue,owner,t,read));mem[ctx+0x89]|=1;
  mem.erase(ctx+0x58);assert(!identify(queue,owner,t,read));assert(!matches(t,ctx,owner,read));
+ unsigned reads=0;
+ auto counted=[&](uint64_t, uint64_t &v){++reads;v=1;return true;};
+ assert(!identify(UINT64_MAX-0x577,owner,t,counted) && reads==0);
+ assert(!identify(queue,0,t,counted) && reads==0);
+ Target invalid{};invalid.context=UINT64_MAX-0x4f;
+ assert(!matches(invalid,invalid.context,owner,counted) && reads==0);
+ assert(!matches(t,ctx,0,counted) && reads==0);
+ mem[ctx+0x58]=task;
+ mem[queue+0x6A8]=UINT64_MAX-0x4f;
+ const auto saved=t;
+ assert(!identify(queue,owner,t,read));
+ assert(t.queue==saved.queue && t.context==saved.context && t.task==saved.task);
 }

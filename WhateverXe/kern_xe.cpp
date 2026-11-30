@@ -16393,6 +16393,7 @@ bool XE::wrapTGLCSBInit(void *streamer,void *owner,void *loop,void *scheduler,un
   TGLCSBIO io(streamer,0);auto &e=tglCSBEngines[io.engine];
   if (e.state.draining) PANIC("igfx","CSB12 construction overlaps active drain e=%u",io.engine);
   e.streamer=streamer;e.hardwareReady=false;
+  e.previousAcceptedRaw=TGLCSB::Sentinel;e.modeAtInit=UINT32_MAX;
   io.writeTail(TGLCSB::ResetIndex);
   for (unsigned i=0;i<TGLCSB::Capacity;++i) io.writeEntry(i,TGLCSB::Sentinel);
   io.flushEntriesAndTail();e.state.head=TGLCSB::ResetIndex;e.state.error=TGLCSB::Error::None;
@@ -16427,7 +16428,9 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
   }
   // Record both decisions before acknowledging a slot. Unknown events
   // remain rejected; recording is never an authorization to consume.
-  bool admitted=handler<4 && (!TGLCSB::nativeSemaphoreWait(event) ||
+  // Construction initializes CPU storage only. Nonempty events cannot
+  // authorize a native handler until the actual hardware reset completes.
+  bool admitted=engine.hardwareReady && handler<4 && (!TGLCSB::nativeSemaphoreWait(event) ||
    !(*reinterpret_cast<uint32_t *>(io.owner+0x1190)&0x18000));
   // The existing donor two-item precondition must hold before the slot
   // is acknowledged. Keep the later check as defense in depth.

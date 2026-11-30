@@ -94,6 +94,27 @@ int main(int argc,char **argv) {
         plan[1]=boot.firmware.func;plan[12]=0x01000050;plan[3]=1;
         memcpy(plan+4,boot.firmware.timings,24);plan[10]=boot.firmware.source;
         memcpy(path+0x128,plan,sizeof(plan));
+        if(fault==0) {
+            auto rgbTiming=timing;rgbTiming.bitsPerColorComponent=1;
+            const Display13Handoff::Receiver sink{540000,4,true,false};
+            auto stream=boot.firmware;
+            uint32_t candidate[60];memcpy(candidate,plan,sizeof(candidate));
+            assert(Display13Handoff::normalize(stream,sink,&rgbTiming,candidate));
+            for(unsigned corrupt=0;corrupt<6;++corrupt) {
+                stream=boot.firmware;memcpy(candidate,plan,sizeof(candidate));
+                if(corrupt==0)stream.linkM|=0x01000000U;
+                if(corrupt==1)stream.linkN|=0x01000000U;
+                if(corrupt==2)stream.dataM|=0x80000000U;
+                if(corrupt==3)stream.dataN|=0x01000000U;
+                if(corrupt==4)stream.pipeMisc|=0x800U;
+                if(corrupt==5)candidate[12]|=0x08000000U;
+                uint32_t before[60];memcpy(before,candidate,sizeof(before));
+                assert(!Display13Handoff::normalize(stream,sink,&rgbTiming,candidate));
+                assert(!memcmp(before,candidate,sizeof(before)));
+            }
+            Display13Handoff::RGBStreamDepth depth{};
+            assert(!Display13Handoff::RGBStreamDepth::requested(nullptr,0,depth));
+        }
         plan[1]=0x8a030006;plan[12]=0x01800010;plan[3]=0x21;
         if(fault==5)plan[4]++;
         if(fault==6)registers[0x60040]++;
