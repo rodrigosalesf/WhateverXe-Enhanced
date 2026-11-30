@@ -299,7 +299,7 @@ int main(int argc, char **argv) {
 	// Tail visible before the entry; bounded HWSP retry recovers the later write.
 	for (unsigned delay = 1; delay <= 10; ++delay) {
 		State state; IO io; fresh(state, io); Consumer accept {io};
-		io.tail = 0; io.publishAt = delay * 1000;
+		io.tail = 0; io.publishAt = uint64_t{delay} * 1000;
 		assert(drain(state, io, accept) == Error::None);
 		assert(accept.samples[0].raw == io.publishValue);
 		assert(accept.samples[0].source == Source::RetriedHWSP);
@@ -559,7 +559,8 @@ int main(int argc, char **argv) {
     for(bool qualified:{false,true})for(uint32_t ack:{0U,1U,2U,3U,UINT32_MAX}) {
         unsigned ackReads=0,posts=0;
         const bool expected=qualified && ack!=UINT32_MAX && (ack&2U);
-        assert(postingRead(qualified,[&]{++ackReads;return ack;},[&]{++posts;})==expected);
+        const bool posted=postingRead(qualified,[&]{++ackReads;return ack;},[&]{++posts;});
+        assert(posted==expected);
         assert(ackReads==unsigned(qualified) && posts==unsigned(expected));
     }
     assert(handlerFor(classify(0x0004000000040000ULL))==Handler::Invalid);

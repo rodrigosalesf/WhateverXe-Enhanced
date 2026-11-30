@@ -20,7 +20,7 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Audit pinned Sequoia framebuffer and available host AppleHDA binaries
@@ -69,7 +69,7 @@ jobs:
           print(path.read_text())
           PY
       - name: Upload ABI reference results (JSON only)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: HDMI-reference-ABI
           path: build/hdmi-reference-abi/reference.json
@@ -80,19 +80,19 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: acidanthera/MacKernelSDK
           ref: 05094e5e88cec7caedbfb35e8449ed0db94bf95b
           path: MacKernelSDK
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: acidanthera/Lilu
-          ref: 1.7.2
+          ref: e4748cc081bf060302c7d3c44a643ce1d11b7e1d # 1.7.2
           path: build/dependencies/Lilu
           persist-credentials: false
       - name: Prepare Lilu development files
@@ -209,7 +209,7 @@ jobs:
         run: python3 tools/build.py --analyze-only --output build/clang-analysis
       - name: Upload Clang analyzer baseline
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Clang-analysis
           path: |
@@ -226,14 +226,14 @@ jobs:
           cd build/dist
           shasum -a 256 *.zip > SHA256SUMS
       - name: Upload packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Artifacts
           path: build/dist/*
           if-no-files-found: error
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Test-results
           path: |
@@ -251,10 +251,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: Artifacts
           path: dist

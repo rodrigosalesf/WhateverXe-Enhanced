@@ -32,4 +32,15 @@ int main() {
  copy=s;uint32_t different=bases[2]+0x1000;memcpy(copy.data()+2*64+32,&different,4);
  assert(!surfaces(copy.data(),copy.size(),gpu) && !memcmp(gpu,expectedGpu,sizeof(gpu)));
  mutate(0x554,0); // late invalid bindless address; keep prior complete result.
+ // Exercise high address words on each independently validated base. The
+ // rejected candidate must not publish any partial state to the caller.
+ for(unsigned offset : {0x540U,0x528U,0x530U,0x558U})
+  mutate(offset,0x8000U);
+ // Check the 47-bit aperture guard with a matching upload/readback alias.
+ copy=s;
+ const uint32_t high=0x8000U;
+ memcpy(copy.data()+64+36,&high,4);
+ memcpy(copy.data()+128+36,&high,4);
+ const bool outside=surfaces(copy.data(),copy.size(),gpu);
+ assert(!outside && !memcmp(gpu,expectedGpu,sizeof(gpu)));
 }
