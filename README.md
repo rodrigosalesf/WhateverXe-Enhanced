@@ -2,7 +2,7 @@
 
 [日本語](README_ja.md)
 
-**Enhanced fork:** see [current Enhanced status](STATUS.md) for release, CI and configuration-specific physical evidence. The compatibility tables below describe upstream coverage, not independent Enhanced qualification. E5.1 is a scheduler-stability release candidate; HDMI audio/wake are E7. Keep `-wex-noccs` off for baseline; `-wex-csbflight` is opt-in diagnostics, not a recovery fix. [Final qualification](docs/E5.1-FINALIZATION.md) · [E6 graphics roadmap](docs/E6-ROADMAP.md).
+**Enhanced fork:** see [current Enhanced status](STATUS.md) for release, CI and configuration-specific physical evidence. The compatibility tables below describe upstream coverage, not independent Enhanced qualification. E5.1 is a scheduler-stability release candidate; HDMI audio/sleep/wake are outside the active roadmap; E7 is Metal 3/media research. Keep `-wex-noccs` off for baseline; `-wex-csbflight` is opt-in diagnostics, not a recovery fix. [Final qualification](docs/E5.1-FINALIZATION.md) · [E6 graphics roadmap](docs/E6-ROADMAP.md) · [E7 Metal 3/media roadmap](docs/E7-ROADMAP.md).
 
 **E6 development status:** opt-in spatial/truncation policy and 30-bit framebuffer/Metal 2 verified initially on reference Acer; prolonged scheduler qualification failed on CI #211. CI #213 host checks passed, not a stable release. See [E6 evidence](docs/E6-DEVELOPMENT.md) and draft PR #32. Do not treat development builds as qualified for prolonged use.
 

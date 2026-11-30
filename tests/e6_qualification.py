@@ -106,6 +106,8 @@ class Qualification(unittest.TestCase):
         b = copy.deepcopy(a)
         b["flags"] = ["-wex-display13-trace"]
         self.assertEqual(q.compare(a,b)["status"], "incomparable")
+        b["flags"] = ["-wex-e6-rps-response"]
+        self.assertEqual(q.compare(a,b)["status"], "incomparable")
 
 
 if __name__ == "__main__":

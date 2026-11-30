@@ -1,5 +1,5 @@
 # E6 — Advanced Display Quality (planned)
-Maintainer direction, 29 Nov 2026: prioritize perceived image quality, especially 6-bpc eDP panels with visible banding in gradients, shadows and macOS transparency. E5.1 remains frozen for qualification. E7 retains HDMI audio, external-display recovery and suspend/resume; previous Metal 3/media objectives are preserved in [E8 roadmap](E8-ROADMAP.md) (provisional E8 numbering).
+Maintainer direction, 29 Nov 2026: prioritize perceived image quality, especially 6-bpc eDP panels with visible banding in gradients, shadows and macOS transparency. E5.1 remains frozen for qualification. Maintainer direction, 30 Nov 2026: remove the former E7 HDMI audio/suspend/resume/external-recovery roadmap from active scope; Metal 3/media is now [E7](E7-ROADMAP.md). Preserve existing HDMI picture and historical evidence; no audio development in this project.
 
 ## Target and principles
 Initial reference: Acer Aspire A515-57, Alder Lake-H 8086:46a3, owner-reported 6-bpc panel; actual panel model, EDID/DPCD, stream depth, FRC support, selected pipe and live dither state must be established. Compare Sequoia and Tahoe independently, with pinned Graphics/Lilu payload and known-good EFI. Preserve actual Metal 2, brightness, mode setting, boot and video functionality. No fabricated EDID, forced unsupported link depth, speculative MMIO, broad hooks or unconditional gamma changes.
@@ -47,4 +47,7 @@ The consolidated qualification implementation and full module-by-module evidence
 | E6.10.7 Stability | Gate 3/15/30/60 min, video, everyday use, no panic/reset and rollback; previous CI211 failed at cycle5. |
 | E6.10.8 Release | Draft PR32; no merge, tag or stable publication until physical acceptance. |
 
-EFI and audio frozen; E7 HDMI audio/wake and E8 Metal3 separate. This table is a single plan, not completion certification.
+EFI and audio frozen; HDMI audio/sleep/external-recovery work is removed from the active roadmap; E7 Metal 3/media follows E6. This table is a single plan, not completion certification.
+
+## Integrated E6 batch (30 Nov 2026)
+All E6.1–E6.10.8 are one coordinated batch, not separate releases. CI241 is the matched short physical reference; CI239 is rollback. See [integrated review](E6-INTEGRATED-REVIEW.md) for research, changes and outstanding exit gates. Prioritize scheduler safety before sustained GPU qualification. No merge or tag before the physical gate.

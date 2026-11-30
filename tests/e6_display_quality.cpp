@@ -56,6 +56,13 @@ int main() {
     edid[77]='X';checksum();assert(!referencePanel(edid,128));edid[77]='N';
     edid[20]=0xa5;checksum();assert(!referencePanel(edid,128));edid[20]=0x95;
     checksum();edid[127]^=1;assert(!referencePanel(edid,128));
+    // Exact model identity: all 65,536 two-byte terminators, valid checksum.
+    for(unsigned a=0;a<256;++a)for(unsigned b=0;b<256;++b) {
+        edid[88]=static_cast<uint8_t>(a);edid[89]=static_cast<uint8_t>(b);
+        checksum();assert(referencePanel(edid,128)==(a==10 && b==32));
+    }
+    edid[88]=10;edid[89]=32;checksum();
+    assert(referencePanel(edid,128) && !referencePanel(edid,129));
     for(unsigned enabled=0;enabled<2;++enabled)
     for(unsigned reference=0;reference<2;++reference)
     for(unsigned d13=0;d13<2;++d13) {

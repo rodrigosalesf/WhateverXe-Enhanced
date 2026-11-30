@@ -66,6 +66,20 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(probe.decode("WEXE6RoundingPlan",
                                       struct.pack("<4I", 1, 0, 0x50, 0x150))["status"], "plan-only")
 
+    def test_reference_panel_exact_descriptor(self):
+        raw = bytearray(edid(1))
+        raw[8:12] = bytes.fromhex("0daef515")
+        raw[54:72] = b"\x00\x00\x00\xfe\x00N156HGA-EA3\x0a\x20"
+        for tail in (b"\x0a\x20", b" X", b"\x0aX", b"  ", b"\x00\x00"):
+            raw[70:72] = tail
+            raw[127] = (-sum(raw[:127])) % 256
+            self.assertEqual(probe.panel(bytes(raw))["reference_panel"],
+                             tail == b"\x0a\x20")
+        raw[70:72] = b"\x0a\x20"
+        raw[127] = (-sum(raw[:127])) % 256
+        self.assertTrue(probe.panel(bytes(raw))["reference_panel"])
+        self.assertFalse(probe.panel(bytes(raw) + bytes(128))["reference_panel"])
+
     def test_gamma_receipt(self):
         r = [0]*64
         r[0], r[8], r[9], r[11] = 2, 35, 131, 1

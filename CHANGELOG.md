@@ -6,7 +6,7 @@
 - CSB intake late-DMA fallback, sticky-error boundary checks, null streamer admission, bounded panic formatting and real incident regression fixtures.
 - Improved IORegistry collector and bounded 3–60 minute workload harness with periodic scheduler evidence and baseline rejection.
 - CI #213 passed host tests/build/analyzer; physical CI #211 failed prolonged scheduler test. Same-identity rejection, recovery ABI and red shutdown logo remain unresolved. No final release, merge or claim of sustained stability.
-- EFI/audio frozen; E7 audio/wake and E8 Metal 3 deferred.
+- EFI/audio frozen; former E7 audio/wake roadmap retired on 30 Nov 2026; Metal 3/media renumbered E7.
 
 ## 0.8.6-enhanced-e5.1
 

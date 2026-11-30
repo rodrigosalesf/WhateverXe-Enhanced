@@ -20,10 +20,10 @@ Acer Aspire A515-57, Core i5-12450H, physical PCI 8086:46a3 (48 EU Alder Lake-H)
 | RC7–RC9 grouped reset/admission guards and telemetry | Code and regression tests | #179 passed | Short stress transcript: 873,614 cumulative CSB events, zero active-engine errors and no new resets/recovery/fallback observed |
 | Deferred recovery and native cross-CPU ownership | Not qualified or enabled | Host checks cannot prove ownership | Pending |
 | Same-identity CSB recovery | No verified solution | Regression rejects unexplained events | Failed; root cause unknown |
-| HDMI audio and sleep/wake | E7 deferred | Offline preparation only | Not qualified; HDMI picture does not imply audio/wake |
-| Metal 3 | E6 research | Not enabled | Not proven |
+| HDMI audio and sleep/wake | Removed from active scope | Historical offline preparation only | Not qualified; HDMI picture does not imply audio/wake |
+| Metal 3 | E7 research | Not enabled | Not proven |
 
-NoCCS (-wex-noccs) was an opt-in experiment; property readback succeeded, prolonged workload still panicked. Leave off for baseline. E5.1 now denotes scheduler stability; older E5.1–E5.3 HDMI labels are historical, active audio/recovery work is parked in E7 PR #27. E6 starts only after the current stability gate is met. No stable release or universal compatibility claim.
+NoCCS (-wex-noccs) was an opt-in experiment; property readback succeeded, prolonged workload still panicked. Leave off for baseline. E5.1 now denotes scheduler stability; older E5.1–E5.3 HDMI labels are historical, former audio/recovery work in PR #27 is historical and outside the active roadmap. E6 starts only after the current stability gate is met. No stable release or universal compatibility claim.
 
 ## Final consolidation
 See [E5.1 finalization](docs/E5.1-FINALIZATION.md) and [E6 roadmap](docs/E6-ROADMAP.md). The final candidate is not yet qualified; retain draft PR and approved RC9 as rollback reference. No claim of long-duration stability, resolved prior panics, or safe asynchronous recovery.
@@ -37,4 +37,7 @@ E6 consolidated follow-up: offscreen gradient and alpha benchmark, scanout decod
 
 
 ## E6 physical gate — blocked
-CI #211 matched UUID B2733B05-C6C7-3BEB-923C-31ED370660A4 and retained 30-bit framebuffer, Metal 2 and spatial/truncation policy. Physical stress failed during cycle 5 with RCS CSB12 Rejected (raw 0x0004000000040000). CI #213 (1de53a5) passed 247 executed host tests, builds and zero analyzer findings; donor-dependent cases skipped, 338 warnings in kern_xe compilation. Latest integration addresses distinct intake/reentry and test-evidence defects, not the reproduced semantic failure. [Draft PR #32](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/32) must remain unmerged. Do not use CI artifacts as a stable release or repeat long stress until actual incident addressed. See [E6.10 roadmap](docs/E6-ROADMAP.md) and [evidence](docs/E6-DEVELOPMENT.md). E8 now holds Metal3 research, E7 audio/wake; EFI/audio frozen.
+CI #211 matched UUID B2733B05-C6C7-3BEB-923C-31ED370660A4 and retained 30-bit framebuffer, Metal 2 and spatial/truncation policy. Physical stress failed during cycle 5 with RCS CSB12 Rejected (raw 0x0004000000040000). CI #213 (1de53a5) passed 247 executed host tests, builds and zero analyzer findings; donor-dependent cases skipped, 338 warnings in kern_xe compilation. Latest integration addresses distinct intake/reentry and test-evidence defects, not the reproduced semantic failure. [Draft PR #32](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/32) must remain unmerged. Do not use CI artifacts as a stable release or repeat long stress until actual incident addressed. See [E6.10 roadmap](docs/E6-ROADMAP.md) and [evidence](docs/E6-DEVELOPMENT.md). E7 now holds Metal 3/media research; former audio/wake roadmap retired; EFI/audio frozen.
+
+## CI241 physical reference — 30 Nov 2026
+CI241 cf3b0d4 RELEASE DAE3D296-6ED5-316A-BF26-241E71CA517C, Tahoe 25G342, Acer 46A3: 10/10 subjective categories improved versus CI239; 59 s capture interval, Metal 2, 30-bit framebuffer, 81,192 -> 92,375 consumed CSB entries, zero active errors/retries/fallback, unchanged reset counts, zero recovery. Native memory counters anomalous; no sustained stability claim. Keep CI239 rollback, PR32 draft. See [integrated review](docs/E6-INTEGRATED-REVIEW.md).

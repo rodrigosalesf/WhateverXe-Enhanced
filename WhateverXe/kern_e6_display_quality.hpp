@@ -21,7 +21,9 @@ inline bool referencePanel(const uint8_t *edid,size_t length) {
         bool match=true;
         for(unsigned i=0;i<sizeof(model)-1;++i)
             if(edid[offset+5+i]!=static_cast<uint8_t>(model[i])) match=false;
-        if(match && (edid[offset+16]==0x0a || edid[offset+16]==0x20)) return true;
+        // The 11-character model must terminate with LF and one padding space.
+        // A matching prefix of a different or malformed descriptor is not identity.
+        if(match && edid[offset+16]==0x0a && edid[offset+17]==0x20) return true;
     }
     return false;
 }

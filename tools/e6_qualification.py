@@ -15,7 +15,7 @@ import e6_display_probe as probe
 
 ROOT = Path(__file__).resolve().parents[1]
 UUID = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
-FLAGS = ("-wex-e6-spatial", "-wex-e6-trunc", "-wex-display13-trace")
+FLAGS = ("-wex-e6-spatial", "-wex-e6-trunc", "-wex-display13-trace", "-wex-e6-rps-response")
 
 
 def loaded_uuid(text):
@@ -188,6 +188,8 @@ def compare(before, after):
         return {"status": "incomparable", "reason": "missing evidence or OS/profile/mode mismatch"}
     if (FLAGS[2] in before.get("flags", [])) != (FLAGS[2] in after.get("flags", [])):
         return {"status": "incomparable", "reason": "trace configuration mismatch"}
+    if (FLAGS[3] in before.get("flags", [])) != (FLAGS[3] in after.get("flags", [])):
+        return {"status": "incomparable", "reason": "RPS response configuration mismatch"}
     expected = {(f, p) for f in ("rgba8Unorm", "rgb10a2Unorm", "rgba16Float")
                 for p in ("gray", "dark-gray", "mixed-rgb", "alpha-blend")}
 

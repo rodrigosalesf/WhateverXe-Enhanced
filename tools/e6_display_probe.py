@@ -28,11 +28,11 @@ def panel(edid):
     name = "".join(chr(64 + x) for x in letters) if all(1 <= x <= 26 for x in letters) else None
     product = int.from_bytes(edid[10:12], "little")
     model = any(edid[i:i+5] in (b"\x00\x00\x00\xfe\x00", b"\x00\x00\x00\xfc\x00") and
-                edid[i+5:i+16] == b"N156HGA-EA3" and edid[i+16] in (10, 32)
+                edid[i+5:i+18] == b"N156HGA-EA3\x0a\x20"
                 for i in range(54, 109, 18))
     low = (edid[25] << 8) | edid[26]
     xy = [(edid[27+i]*4 + ((low >> (14-2*i)) & 3))/1024 for i in range(8)]
-    reference = name == "CMN" and product == 0x15f5 and model and edid[20] == 0x95
+    reference = len(edid) == 128 and name == "CMN" and product == 0x15f5 and model and edid[20] == 0x95
     return {"status": "advertised", "manufacturer": name,
             "product_code": product, "reference_panel": reference,
             "edid_gamma": None if edid[23] == 255 else (edid[23]+100)/100,

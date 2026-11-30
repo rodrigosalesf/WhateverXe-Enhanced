@@ -314,6 +314,20 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(agp["status"], "high-bit-set")
         self.assertEqual(agp["signed_int64_candidate"], "-2096111616")
 
+    def test_ci241_memory_accounting(self):
+        values = [(316144640, 7200048128, 1567412224, 18446744072458284032),
+                  (333347840, 7182844928, 1571504128, 18446744072471395328)]
+        for used, free, orphan, raw in values:
+            row = ('"PerformanceStatistics" = {"gartUsedBytes"=' + str(used)
+                   + ',"gartFreeBytes"=' + str(free)
+                   + ',"orphanedReusableSysMemoryBytes"=' + str(orphan)
+                   + ',"inUseSysMemoryBytes"=' + str(raw) + '}')
+            report = probe.gart_relation(row)
+            self.assertTrue(report["modular_match"])
+            self.assertTrue(report["negative_difference"])
+            self.assertEqual(report["difference_bytes"], str(used-orphan))
+            self.assertEqual(report["gart_capacity_bytes"], 7*1024**3)
+
     def test_registry_text_high_bit_and_duplicates(self):
         raw = "18446744073622759680"
         text = ('"inUseSysMemoryBytes"=' + raw + '\n') * 2
