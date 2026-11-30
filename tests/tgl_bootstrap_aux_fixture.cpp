@@ -1,4 +1,5 @@
 #include <cassert>
+#include <initializer_list>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>

@@ -20317,7 +20317,9 @@ bool XE::adlsClockTarget(void *controller,void *port,void *otherPort) {
 bool XE::comboClockTarget(void *controller,void *port,void *otherPort) {
     auto s=callbackXE;
     if(s->adlsDisplaySelected)return adlsClockTarget(controller,port,otherPort);
-    if(!controller || !port || (otherPort && otherPort!=port && !comboClockTarget(controller,otherPort,nullptr)))return false;
+    // Establish native controller identity before touching opaque object fields.
+    if(!controller || !port || controller!=(s->display13FramebufferRequested ? s->adlnTopologyController : s->tglObservationController))return false;
+    if(otherPort && otherPort!=port && !comboClockTarget(controller,otherPort,nullptr))return false;
     auto p=static_cast<uint8_t *>(port),c=static_cast<uint8_t *>(controller);
     auto config=*reinterpret_cast<uint32_t **>(p+0x548);
     auto access=*reinterpret_cast<uint8_t **>(c+0xC40);
