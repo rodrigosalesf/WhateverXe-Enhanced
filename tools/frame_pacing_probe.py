@@ -52,6 +52,7 @@ def analyze(trace):
             "min": round(sorted_gaps[0] / 10**6, 6),
             "median": round(median / 10**6, 6),
             "p95": round(p95 / 10**6, 6),
+            "p99": round(sorted_gaps[(99 * count + 99) // 100 - 1] / 10**6, 6),
             "max": round(sorted_gaps[-1] / 10**6, 6),
         },
         "long_gaps": long_gaps, "long_gap_fraction": round(long_gaps / count, 6),

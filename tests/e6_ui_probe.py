@@ -49,6 +49,25 @@ class ProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe.analyze(bad)
 
+    def test_queue_and_clock_contract(self):
+        data = sample()
+        data.update(max_in_flight=1, peak_in_flight=1, pending_commands=0, admission_skips=0)
+        for row in data["rows"]:
+            row.update(commit_s=row["presented_s"] - 0.01, prepare_ms=0.2,
+                       completed_s=row["presented_s"] - 0.005)
+        report = probe.analyze(data)
+        self.assertEqual(report["commit_to_present_ms"]["median"], 10)
+        self.assertEqual(report["commit_to_completion_callback_ms"]["median"], 5)
+        self.assertEqual(report["interval_ms"]["p99"], 16.683334)
+        data["peak_in_flight"] = 2
+        with self.assertRaises(ValueError):
+            probe.analyze(data)
+
+    def test_compare_rejects_incomplete(self):
+        result = probe.analyze(sample())
+        with self.assertRaises(ValueError):
+            probe.compare(result, result)
+
     def test_unknown_refresh_is_not_60(self):
         data = sample()
         data["refresh"] = {"numerator": 0, "denominator": 0}
