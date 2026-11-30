@@ -10318,7 +10318,7 @@ void XE::wrapDisplay13WMArmUpdate(IOService *fb) {
 }
 
 void XE::display13WMArmUpdate(IOService *fb) {
-	auto &c=display13FBPower;bool owner=false;
+	auto &c=display13FBPower;bool owner=false,recordDirectCursor=false;
 	const auto pipe=Display13FBMemory::boundPipe(c.pipe,fb);
 	Display13WM::TriggerSurfaces intent;OSObject *path=nullptr;uint32_t packetCount=0;
 	uint64_t trigger[12] {1};
@@ -10334,6 +10334,7 @@ void XE::display13WMArmUpdate(IOService *fb) {
 			c.pipe[pipe].wmPending && !c.pipe[pipe].wmCommitting && !c.watermarkFaulted && !c.bridge.state.faulted &&
 			!c.memoryFaulted && !c.clockFaulted && c.engineEnabled && c.map && c.access && !c.dbuf.updating && !c.dbuf.faulted;
 		if(owner)c.pipe[pipe].wmCommitting=true;
+        recordDirectCursor=Display13WM::directCursorReceipt(owner,display13TraceEnabled);
 		// Track ordinary flips even without a pending WM transaction. A later
 		// cursor-only commit must still verify the latest native primary intent.
 		if(mutex && c.engineEnabled && c.map && c.access && !c.memoryFaulted && !c.clockFaulted &&
@@ -10358,16 +10359,18 @@ void XE::display13WMArmUpdate(IOService *fb) {
 				const auto observed=Display13FBIRQ::powered(wells,pipe) ? readout.read(0x70084+0x1000*pipe) : UINT32_MAX;
 				const auto native=Display13WM::directCursorSurface(base,pipe,index,first,second,observed);
 				const auto cursorBaseline=native.valid && native.applied ? native.surface : c.pipe[pipe].wmSurface[1];
-				directCursor[1]=pipe;directCursor[2]=base;directCursor[3]=index;directCursor[4]=first;directCursor[5]=second;
-				directCursor[6]=observed;directCursor[7]=c.pipe[pipe].wmSurface[1];directCursor[8]=native.valid;directCursor[9]=native.applied;
-				// Capture visibility before the flush to diagnose BASE/SURFLIVE
-				// disagreement. This receipt changes no latch proof.
-				if(Display13FBIRQ::powered(wells,pipe)) {
-					directCursor[10]=readout.read(0x70080+0x1000*pipe);
-					directCursor[11]=readout.read(0x70088+0x1000*pipe);
-				}
-				directCursor[12]=Display13FBMemory::field<uint8_t>(fb,0x4270);
-				directCursor[13]=Display13FBMemory::field<uint32_t>(path,0x170);
+                // Ordinary flips keep the same CPU intent and native trigger,
+                // but do not read diagnostic-only registers or publish OSData.
+                if(recordDirectCursor) {
+                    directCursor[1]=pipe;directCursor[2]=base;directCursor[3]=index;directCursor[4]=first;directCursor[5]=second;
+                    directCursor[6]=observed;directCursor[7]=c.pipe[pipe].wmSurface[1];directCursor[8]=native.valid;directCursor[9]=native.applied;
+                    if(Display13FBIRQ::powered(wells,pipe)) {
+                        directCursor[10]=readout.read(0x70080+0x1000*pipe);
+                        directCursor[11]=readout.read(0x70088+0x1000*pipe);
+                    }
+                    directCursor[12]=Display13FBMemory::field<uint8_t>(fb,0x4270);
+                    directCursor[13]=Display13FBMemory::field<uint32_t>(path,0x170);
+                }
 				intent=Display13WM::triggerSurfaces(reinterpret_cast<const Display13WM::TriggerPacket *>(
 					reinterpret_cast<uint8_t *>(path)+0x32F0),packetCount,c.pipe[pipe].wmSurface[0],cursorBaseline,pipe);
 			}
@@ -10378,7 +10381,7 @@ void XE::display13WMArmUpdate(IOService *fb) {
 		}
 		IOLockUnlock(c.lock);
 	}
-    if(mutex && pipe<3 && owner) {
+    if(mutex && pipe<3 && recordDirectCursor) {
         adlnPublishMemory("N97FBDirectCursorIntent",pipe,directCursor,sizeof(directCursor));
     }
 	// This entry's 14-byte donor prologue contains no RIP-relative operand.

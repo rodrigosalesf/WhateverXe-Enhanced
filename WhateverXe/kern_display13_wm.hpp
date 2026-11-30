@@ -265,6 +265,8 @@ inline DirectCursorSurface directCursorSurface(uint32_t base,unsigned pipe,unsig
     return r;
 }
 struct TriggerPacket { uint32_t reg,value,dirty; };
+// Keep full receipts for memory ownership transitions or explicit tracing.
+constexpr bool directCursorReceipt(bool wmOwner,bool trace) {return wmOwner || trace;}
 struct TriggerSurfaces {
     bool valid {};
     uint32_t primary {},cursor {},changed {};

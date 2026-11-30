@@ -90,6 +90,8 @@ struct LatchIO : DisplayIO {
     }
 };
 int main() {
+    for(unsigned bits=0;bits<4;++bits)
+        assert(directCursorReceipt(bits&1,bits&2)==(bits!=0));
     assert(arbitrationControl(0x84001000)==0x94001000);
     assert(arbitrationControl(0x82001000)==0x92001000);
     assert(arbitrationControl(0x94001000)==0x94001000);

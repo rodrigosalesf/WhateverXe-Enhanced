@@ -557,14 +557,19 @@ template<class IO> Status vblank(IO &io,State &s,unsigned pipe,bool enabled) {
 template<class IO> Events collect(IO &io,State &s) {
     Events e;
     if(!s.begun || !s.enabled || s.faulted)return e;
-    const auto master=io.read(Master),wells=io.read(Driver);s.lastMaster=master;
+    const auto master=io.read(Master);s.lastMaster=master;
     if(master==UINT32_MAX) {e.status=fail(io,s,Status::Readback);return e;}
+    // The power-well read is only used to qualify pipe-bank accesses.
+    // GT-only/shared or HPD interrupts need no pipe power transaction.
+    const uint32_t wells=(master&(7U<<16)) ? io.read(Driver) : 0;
     io.write(Master,0);++s.interrupts;
     for(unsigned p=0;p<3;++p)if(master&(1U<<(16+p))) {
         if(!powered(wells,p)) {e.status=fail(io,s,Status::Power);return e;}
         if(!(s.active&(1U<<p))) {e.status=fail(io,s,Status::Topology);return e;}
         const auto status=io.read(PipeIIR(p));s.raw[p]=status;
-        const auto pending=status&io.read(PipeIIR(p)+4)&~io.read(PipeIIR(p)-4);
+        // An empty IIR snapshot has no pending bits for either mask.
+        // Preserve all live mask/foreign-source checks for nonzero IIR.
+        const auto pending=status ? status&io.read(PipeIIR(p)+4)&~io.read(PipeIIR(p)-4) : 0U;
         if(status==UINT32_MAX || (pending&~PipeOwned)) {s.foreign|=pending;e.status=fail(io,s,Status::ForeignIRQ);return e;}
         const auto raw=pending&PipeOwned,owned=status&PipeOwned;
         if(owned)io.write(PipeIIR(p),owned);
