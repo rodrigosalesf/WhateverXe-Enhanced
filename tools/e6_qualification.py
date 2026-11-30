@@ -39,7 +39,11 @@ def loaded_uuid(text):
 
 
 def cmd(args, timeout=30):
-    return subprocess.run(args, capture_output=True, timeout=timeout, check=False)
+    if not isinstance(args, (list, tuple)) or not args or not isinstance(args[0], str) or not Path(args[0]).is_absolute():
+        raise ValueError("executable must be an absolute path")
+    # All call sites are fixed system paths or binaries built in a private
+    # temporary directory; never interpret arguments through a shell.
+    return subprocess.run(args, capture_output=True, timeout=timeout, check=False, shell=False)
 
 
 def successful(args, timeout=30):
@@ -141,7 +145,9 @@ def policy_status(display, arm):
 
 
 def swift(name, directory):
-    target = str(Path(directory)/name)
+    if name not in ("e6_color_profile", "e6_color_benchmark"):
+        raise ValueError("unknown Swift probe")
+    target = str(Path(directory).resolve()/name)
     successful(["/usr/bin/xcrun", "swiftc", "-swift-version", "5",
                 str(ROOT/"tools"/(name+".swift")), "-o", target], timeout=120)
     run = cmd([target], timeout=90)

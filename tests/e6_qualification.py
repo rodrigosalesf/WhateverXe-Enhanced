@@ -24,6 +24,22 @@ def fixture():
 
 
 class Qualification(unittest.TestCase):
+    def test_command_rejects_relative_executable(self):
+        with patch.object(q.subprocess, "run") as run:
+            for args in ([], ["swiftc"], ["./probe"], "swiftc", [None]):
+                with self.assertRaises(ValueError):
+                    q.cmd(args)
+            run.assert_not_called()
+            q.cmd(["/usr/bin/kmutil", "showloaded"], timeout=5)
+            run.assert_called_once_with(["/usr/bin/kmutil", "showloaded"],
+                                        capture_output=True, timeout=5, check=False, shell=False)
+
+    def test_unknown_swift_probe_rejected_before_execution(self):
+        with patch.object(q, "successful") as run:
+            with self.assertRaises(ValueError):
+                q.swift("../other", "/tmp")
+            run.assert_not_called()
+
     def test_uuid(self):
         u = "C80E8A00-8DA0-3A61-AB8E-B42897E4D96D"
         line = f"60 org.b00t0x.WhateverXe (0.8.6) {u}"

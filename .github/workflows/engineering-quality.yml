@@ -160,6 +160,8 @@ jobs:
           mkdir -p quality-results
           g++ -std=c++17 -O1 -g -fsanitize=thread -fno-omit-frame-pointer -IWhateverXe tools/ci/host_concurrency.cpp -pthread -o /tmp/wex-host-tsan
           TSAN_OPTIONS=halt_on_error=1 /tmp/wex-host-tsan 2>&1 | tee quality-results/tsan.txt
+          g++ -std=c++17 -O1 -g -DNDEBUG -fsanitize=thread -fno-omit-frame-pointer -IWhateverXe tools/ci/host_concurrency.cpp -pthread -o /tmp/wex-host-tsan-ndebug
+          TSAN_OPTIONS=halt_on_error=1 /tmp/wex-host-tsan-ndebug 2>&1 | tee quality-results/tsan-ndebug.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

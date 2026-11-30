@@ -24,6 +24,15 @@ def edid(code):
 
 
 class DisplayTests(unittest.TestCase):
+    def test_xml_entities_rejected(self):
+        for entity in ('SYSTEM "file:///not-a-registry-file"', '"expanded"'):
+            raw = ('<?xml version="1.0"?><!DOCTYPE plist [<!ENTITY item ' + entity +
+                   '>]><plist version="1.0"><array><dict><key>item</key>'
+                   '<string>&item;</string></dict></array></plist>').encode()
+            with self.assertRaises(plistlib.InvalidFileException):
+                probe.analyze(raw)
+        self.assertEqual(probe.analyze(plistlib.dumps([]))["panels"], [])
+
     def test_depth_and_unknown_frc(self):
         for code, bpc in [(0, None), (1, 6), (2, 8), (3, 10), (7, None)]:
             result = probe.panel(edid(code))

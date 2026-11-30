@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Replay physical TGL GT2 admission and fuse-derived production URB stores."""
-import hashlib,re,subprocess,sys,tempfile
+import hashlib,re,shutil,subprocess,sys,tempfile
 from pathlib import Path
 r=Path(__file__).resolve().parents[1]
 s=(r/'WhateverXe/kern_xe.cpp').read_text()
@@ -78,5 +78,7 @@ int main() {
 }'''.replace('BODY',body).replace('QUALIFICATION',qualification)
 with tempfile.TemporaryDirectory(prefix='small-gt-urb-') as tmp:
  p=Path(tmp);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++',*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),'-I'+str(r/'tests'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True)
+ compiler=shutil.which('clang++')
+ if compiler is None: raise RuntimeError('clang++ not found')
+ subprocess.run([str(Path(compiler).resolve(strict=True)),*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),'-I'+str(r/'tests'),str(p/'test.cpp'),'-o',str(p/'test')],check=True,shell=False)
+ subprocess.run([str(p/'test')],check=True,shell=False)

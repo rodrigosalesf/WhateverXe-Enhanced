@@ -91,10 +91,10 @@ def decode(key, data):
     if key == "WEXE6ExperimentObserved":
         schema, ddi, pipe, trial, plan, live, match = words
         expected = {1: 0x154, 2: 0x50, 3: 0x158}.get(trial)
-        def valid(word):
+        def valid_word(word):
             return word != 0xffffffff and not word & 0x08000800 and word & 0x1fc == expected
         if (schema != 1 or ddi > 1 or pipe >= 3 or expected is None or
-                not valid(plan) or match not in (0, 1) or bool(match) != valid(live)):
+                not valid_word(plan) or match not in (0, 1) or bool(match) != valid_word(live)):
             return {"status": "unsupported-layout"}
         return {"status": "conditional-readback", "ddi": ddi, "pipe": pipe,
                 "experiment": trial, "plan": dither(plan), "live": dither(live),
