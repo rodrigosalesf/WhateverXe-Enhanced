@@ -59,7 +59,7 @@ class FramePacingTests(unittest.TestCase):
         self.assertEqual(r["status"], "conditional-comparison")
         self.assertEqual(r["candidate_minus_reference"],
                          {"median_interval_ms": -10, "p95_interval_ms": -20,
-                          "long_gap_fraction": -0.5})
+                          "p99_interval_ms": -20, "long_gap_fraction": -0.5})
         for t in (trace([20_000_000], 60, 1, "vblank"), trace([20_000_000], 120, 1, "presentation")):
             with self.assertRaises(ValueError):
                 probe.compare(a, probe.analyze(t))
