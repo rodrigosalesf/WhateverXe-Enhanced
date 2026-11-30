@@ -108,6 +108,7 @@ void endTGLBootMode(void *path) {
 #include "kern_tgl_load_observation.hpp"
 #include "kern_tgl_csb_recent.hpp"
 #include "kern_tgl_context_cache.hpp"
+#include "kern_tgl_host_map.hpp"
 #include "kern_tgl_gsync.hpp"
 #include "kern_tgl_rpcs.hpp"
 #include "kern_tgl_vm.hpp"
@@ -568,7 +569,9 @@ static bool tglCPSRestorePointer(void *context,uintptr_t caller) {
  __atomic_fetch_add(&tglCPSCounts[12],1,__ATOMIC_RELAXED);
  if(!value)__atomic_fetch_add(&tglCPSCounts[13],1,__ATOMIC_RELAXED);
  else if(value!=expected)__atomic_fetch_add(&tglCPSCounts[14],1,__ATOMIC_RELAXED);
- value=expected;
+ // The native clone may already contain the correct pointer. Avoid a
+ // redundant CPU store, but always publish the native image's cacheline.
+ if(value!=expected)value=expected;
  asm volatile("clflush (%0)"::"r"(cpu+0x104C):"memory");
  asm volatile("mfence":::"memory");
  __atomic_fetch_add(&tglCPSCounts[15],1,__ATOMIC_RELAXED);
@@ -2630,15 +2633,17 @@ static bool tglExecutionSerialize(void *,void *,OSSerialize *serializer) {
 void tglHostPTEs(uint64_t gpu, uint32_t pages, uint64_t *q) {
  q[0]=gpu; q[1]=pages;
  // Recorded map requests cannot describe later unmap/reuse: no false match.
- if (tglHost.startupDone) return;
- auto b=tglHostBase(); if (!b || (gpu&4095) || !pages || pages>64 ||
-  gpu>0x100000000ULL-pages*4096ULL || tglHost.maps>arrsize(tglHost.map)) return;
+ if (__atomic_load_n(&tglHost.startupDone,__ATOMIC_ACQUIRE)) return;
+ auto b=tglHostBase();if(!b)return;
+ const auto count=__atomic_load_n(&tglHost.maps,__ATOMIC_ACQUIRE);
+ uint16_t selected[TGLHostMap::MaxPages];
+ if(!TGLHostMap::select(gpu,pages,count,[](unsigned i)->const uint64_t * {
+     const auto &r=tglHost.map[i];
+     return __atomic_load_n(&r.ready,__ATOMIC_ACQUIRE) ? r.q : nullptr;
+ },selected))return;
  for (uint32_t p=0;p<pages;++p) {
-  const auto g=gpu+p*4096; const uint64_t *m=nullptr;
-  for (uint32_t i=tglHost.maps;i;--i) {
-   const auto &r=tglHost.map[i-1]; if (!__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)) continue;
-   if (g>=r.q[0] && g-r.q[0]<r.q[1]) {m=r.q;break;}
-  }
+  const auto g=gpu+p*4096;
+  const uint64_t *m=selected[p] ? tglHost.map[selected[p]-1].q : nullptr;
   if (!m || (m[0]&4095) || (m[1]&4095) || (m[2]&4095) || m[1]-(g-m[0])<4096 ||
    m[2]>0x7FFFFFF000ULL || g-m[0]>0x7FFFFFF000ULL-m[2]) continue;
   ++q[2]; const auto expected=(m[2]+g-m[0])|(m[3]&0xFFFFFF8000000FFEULL)|1;

@@ -1,8 +1,34 @@
 #include "kern_tgl_hang_ggtt.hpp"
+#include "kern_tgl_host_map.hpp"
 #include <cassert>
 #include <initializer_list>
 using namespace TGLHangGGTT;
 int main() {
+ // Compare bounded newest-first lookup against original per-page search,
+ // including overlaps, unaligned/short newer records, unpublished entries
+ // and lengths near UINT64_MAX. Invalid newest records must shadow older.
+ {
+  constexpr uint64_t base=0x40200000;
+  const uint64_t rows[][2]={{base,64*4096},{base+4096,8192},{base+4097,4096},
+      {base+32*4096,UINT64_MAX},{base+63*4096,1},{UINT64_MAX,UINT64_MAX},
+      {base,64*4096}};
+  for(unsigned mask=0;mask<128;++mask)for(unsigned n=1;n<=64;++n) {
+   uint16_t selected[64];unsigned visits=0;
+   auto read=[&](unsigned i)->const uint64_t* {++visits;return mask&(1U<<i)?rows[i]:nullptr;};
+   assert(TGLHostMap::select(base,n,7,read,selected) && visits<=7);
+   for(unsigned j=0;j<n;++j) {
+    unsigned want=0;const uint64_t g=base+j*4096;
+    for(unsigned i=7;i;--i)if((mask&(1U<<(i-1))) && g>=rows[i-1][0] &&
+         g-rows[i-1][0]<rows[i-1][1]) {want=i;break;}
+    assert(selected[j]==want);
+   }
+  }
+  uint16_t selected[64];auto none=[](unsigned)->const uint64_t* {assert(false);return nullptr;};
+  assert(!TGLHostMap::select(base,65,0,none,selected));
+  assert(!TGLHostMap::select(base,1,1025,none,selected));
+  assert(!TGLHostMap::select(0xfffff000,2,0,none,selected));
+  assert(TGLHostMap::select(0xfffff000,1,0,none,selected) && !selected[0]);
+ }
  constexpr uint64_t cpu=0xffff800000001000ULL,gpu=0x40200000,pa=0x212345000;
  unsigned reads=0,walks=0;uint64_t value=pa|1;
  auto physical=[&](uint64_t p,uint64_t &v){++walks;assert(p==cpu);v=pa;return true;};
