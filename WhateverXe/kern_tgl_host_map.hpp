@@ -6,13 +6,13 @@ constexpr unsigned MaxPages=64,MaxRecords=1024;
 // Lookup within one published history prefix. Newest matching record wins
 // even if its attributes later fail validation; never fall back to stale data.
 // Read returns nullptr for an unpublished slot; records remain immutable.
-template<class Read> bool select(uint64_t gpu,unsigned pages,unsigned count,Read read,uint16_t (&selected)[MaxPages]) {
+template<class Read> bool select(uint64_t gpu,unsigned pages,unsigned count,Read loadRecord,uint16_t (&selected)[MaxPages]) {
     for(auto &index:selected)index=0;
     if(!pages || pages>MaxPages || (gpu&4095) || gpu>0x100000000ULL-uint64_t(pages)*4096 || count>MaxRecords)return false;
     unsigned remaining=pages;
     unsigned lower=0,upper=pages;
     for(unsigned i=count;i && remaining;--i) {
-        const auto m=read(i-1);if(!m || !m[1])continue;
+        const auto m=loadRecord(i-1);if(!m || !m[1])continue;
         unsigned first=lower;
         const uint64_t lowAddress=gpu+uint64_t(lower)*4096;
         if(m[0]>lowAddress) {

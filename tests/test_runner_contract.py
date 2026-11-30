@@ -40,7 +40,24 @@ class RunnerContract(unittest.TestCase):
             self.assertIn(name,{j.name for j in jobs})
             self.assertIn(name+'_cpp',{j.name for j in jobs})
         cpp = [j for j in jobs if j.steps[0][0] == 'compile']
-        self.assertEqual(len(cpp),sum(not p.stem.endswith('_fixture') for p in (ROOT/'tests').glob('*.cpp')))
+        # Four targeted units also run with assertions disabled. Verify the
+        # complete baseline inventory and the exact additional jobs separately.
+        normal = [j for j in cpp if '-DNDEBUG' not in j.steps[0][1]]
+        release = [j for j in cpp if '-DNDEBUG' in j.steps[0][1]]
+        expected_sources = {str(p) for p in (ROOT/'tests').glob('*.cpp')
+                            if not p.stem.endswith('_fixture')}
+        self.assertEqual(len(normal), len(expected_sources))
+        self.assertEqual({j.steps[0][1][-3] for j in normal}, expected_sources)
+        variants = {'tgl_csb', 'tgl_host_map_overlap', 'xelp_queue_memory', 'xelp_queue_trace'}
+        self.assertEqual(len(release), len(variants))
+        for job in release:
+            source = Path(job.steps[0][1][-3])
+            self.assertIn(source.stem, variants)
+            base = next(j for j in normal if j.steps[0][1][-3] == str(source))
+            self.assertEqual(job.name, base.name + '_ndebug')
+            self.assertIn('-fsanitize=address,undefined', job.steps[0][1])
+            self.assertEqual(job.steps[0][1][-1], job.steps[1][1][0])
+            self.assertNotEqual(job.steps[0][1][-1], base.steps[0][1][-1])
 
     def test_macos_host_requirements_are_explicit(self):
         from unittest.mock import patch
