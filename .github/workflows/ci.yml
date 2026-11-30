@@ -115,6 +115,8 @@ jobs:
           build/quality-venv/bin/ruff check tools/q6_checkpoint.py tools/e51_qualification.py tests/e51_qualification.py
           build/quality-venv/bin/ruff check tools/e6_display_probe.py tests/e6_display_probe.py
           build/quality-venv/bin/ruff check tools/e6_qualification.py tests/e6_qualification.py
+          build/quality-venv/bin/ruff check tools/e6_ui_probe.py tests/e6_ui_probe.py
+          python3 tests/e6_ui_probe.py
           python3 tools/q6_checkpoint.py self-test
           mkdir -p build/quality-bin
           # Use the exact upstream Intel macOS release instead of assuming Go is installed.
@@ -175,6 +177,7 @@ jobs:
           build/diagnostics/e6_color_profile --self-test
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_color_benchmark.swift -o build/diagnostics/e6_color_benchmark
           build/diagnostics/e6_color_benchmark --self-test
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_ui_probe.swift -o build/diagnostics/e6_ui_probe
       - name: Verify Metal diagnostic host-only logic
         shell: bash
         run: |

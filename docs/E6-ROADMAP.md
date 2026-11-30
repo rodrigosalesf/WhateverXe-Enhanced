@@ -40,7 +40,7 @@ The consolidated qualification implementation and full module-by-module evidence
 |---|---|
 | E6.10.1 Scheduler | Exact same-identity rejection replay; late publication and sticky errors hardened. Actual rejection unresolved; prove native ownership and fix before physical stress. |
 | E6.10.2 Recovery | Existing bounded domain poll and reset hook; native quiescence/replay ownership not proven for rejected events. Never issue speculative reset from CSB interrupt. |
-| E6.10.3 Power/memory | Audit existing ForceWake, RC6/RPS, GGTT/PPGTT; no new policy until qualified. No leak or efficiency certification. |
+| E6.10.3 Graphics Responsiveness & Fluidity | Single integrated 59.94 Hz frame pacing, UI rendering latency and qualification package; [research and gates](E6-RESPONSIVENESS.md). Audit relevant power/memory bottlenecks only; no speculative policy. |
 | E6.10.4 Safety | CI213 analyzer zero; 338 warnings, 170 direct sites classified; fix scoped warnings, review remainder and new CI. |
 | E6.10.5 Shutdown | Red logo persists; cause and safe reverse handoff unproven. |
 | E6.10.6 Graphics | Preserve CI211 matched receipts and offscreen benchmarks; rerun exact candidate and manual optical/ICC/mode checks. |
