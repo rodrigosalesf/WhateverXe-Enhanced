@@ -15,3 +15,7 @@ Engineering run 46482586868 confirmed Zizmor and Actionlint pass after pinning, 
 
 ### Ubuntu 24.04 / Clang 18 qualification
 GitLab 3134312664: 13/15 jobs passed, mandatory host tests 11/11; full host 222 passed, 17 failed. Fourteen scripts used Darwin -arch x86_64; select -m64 on Linux, preserve Darwin flags. Explicit initializer_list include for bootstrap AUX. Native patch fixtures leave readable prefix bytes for UBSan indirect-call checks, preserve patch bytes and assertions, use RW then RX in GT URB fixtures. Existing ASan failure in xelp_combo_clock_guard exposes opaque controller read before identity validation; move the already-required controller identity check before recursion and field reads, add invalid-pointer cases. No new admitted controller or hardware claim. CI pending. Linux header CVEs are a separate infrastructure blocker, not waived.
+
+
+### Packaged artifact audit
+CI280/281 and engineering quality 13/14 passed on e7dbe3a. New independent read-only Linux audit downloads the exact macOS DEBUG/RELEASE archive artifact after successful build, verifies SHA256SUMS and bounded safe ZIP extraction, and retains Trivy findings, CycloneDX SBOM and package inventory. No artifacts are executed. Trivy recognizes supported dependency/configuration formats, not all Mach-O/kernel code or donor blobs; an empty report is not a general product security guarantee. Existing macOS build and release conditions remain unchanged; the E6 draft PR remains open. GitLab runner VEX reconciliation is separate from this product scan.
