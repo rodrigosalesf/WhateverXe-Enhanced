@@ -90,5 +90,27 @@ int main() {
     }
     assert(E6RPS::encode(UINT32_MAX,0,0x00060018U,true)==
            E6RPS::encode(UINT32_MAX,0,0x00060018U,false));
+    // Physical Acer caps: RPN=2, RP1=6, RP0=24 (50 MHz units).
+    constexpr uint32_t acerCaps=0x020618;
+    auto units=[](uint32_t f){return (f*3U)<<23;};
+    assert(E6RPS::encode(3,4,acerCaps,true)==units(6));
+    assert(E6RPS::encode(3,4,acerCaps,false)==units(4));
+    assert(E6RPS::encode(3,0,acerCaps,true)==units(4));
+    assert(E6RPS::encode(2,4,acerCaps,true)==units(4));
+    assert(E6RPS::encode(24,24,acerCaps,true)==units(24));
+    // Exhaustive native demand/boost/RP1 combinations on the reference caps:
+    // V2 never lowers V1, differs by at most 50 MHz, and never raises to RP0.
+    for(uint32_t rp1=0;rp1<=255;++rp1)
+    for(uint32_t req=0;req<=25;++req)
+    for(uint32_t boost=0;boost<=25;++boost) {
+        const uint32_t caps=(2U<<16)|(rp1<<8)|24U;
+        const uint32_t v1=E6RPS::encode(req,boost,0x020018,true);
+        const uint32_t v2=E6RPS::encode(req,boost,caps,true);
+        assert(v2>=v1 && v2-v1<=units(1) && v2<=units(24));
+        if(v2!=v1) {
+            assert(req>2 && boost>req && rp1<24 && v2<=units(rp1) && v2<units(24));
+        }
+        assert(E6RPS::encode(req,boost,caps,false)==E6RPS::encode(req,boost,0x020018,false));
+    }
     std::puts("PASS E6 spatial RGB, truncation and bounded host RPS response");
 }

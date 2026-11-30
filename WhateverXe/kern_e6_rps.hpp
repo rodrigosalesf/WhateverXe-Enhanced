@@ -14,7 +14,15 @@ inline uint32_t encode(uint32_t requested,uint32_t boost,uint32_t caps,bool enab
     // Do not boost idle, malformed native inputs, or reach RP0 ourselves.
     // Existing native demand/boost may still legitimately request RP0.
     if(enabled && requested>lo && requested<=hi &&
-       (!boost || (boost>=lo && boost<=hi)) && f+1U<hi)++f;
+       (!boost || (boost>=lo && boost<=hi)) && f+1U<hi) {
+        ++f;
+        // RP1 is the fused sustained state, not a thermal permission or
+        // an independently inferred waiter. Only use an explicit native
+        // boost above request; retain V1 for ordinary demand and bad RP1.
+        const uint32_t rp1=(caps>>8)&255U;
+        // At most one additional unit beyond V1; never reach RP0 ourselves.
+        if(boost>requested && rp1>f && rp1<hi && f+1U<hi)++f;
+    }
     return (f*3U)<<23;
 }
 }
