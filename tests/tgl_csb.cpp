@@ -103,6 +103,37 @@ static void nestedInitializationTests() {
     }
 }
 
+static void drainDuringInitializationTests() {
+    // Each of the sixteen native reset/CPU publication boundaries.
+    for (unsigned phase=1; phase<=16; ++phase) {
+        State state; IO io; state.head=5;
+        unsigned calls=0, admissions=0, dispatches=0;
+        auto admit=[&](const Sample &) { ++admissions; return true; };
+        auto consume=[&](const Sample &) { ++dispatches; return true; };
+        io.resetHook=[&] {
+            if (++calls!=phase) return;
+            assert(drain(state,io,admit,consume)==Error::Unavailable);
+            assert(!initialize(state,io));
+        };
+        assert(!initialize(state,io));
+        assert(calls==phase && state.head==5 && !state.initializing);
+        assert(state.error==Error::Unavailable && !state.draining);
+        assert(!io.tailReads && !io.entryReads && !io.mmioReads);
+        assert(!admissions && !dispatches);
+        assert(drain(state,io,admit,consume)==Error::Unavailable);
+        io.resetHook=nullptr;io.resetOrder.clear();fresh(state,io);
+    }
+    // An overlapping call must not replace a previously latched failure.
+    for (auto error : {Error::Rejected,Error::ConflictingSample,Error::ResetDuringDrain}) {
+        State state;IO io;state.initializing=true;state.error=error;
+        Consumer consume{io};
+        assert(!initialize(state,io) && state.error==error);
+        assert(drain(state,io,consume)==error);
+        assert(!io.tailReads && !io.pointerCalls && !io.writes);
+        assert(consume.samples.empty());
+    }
+}
+
 static void eventTests() {
 	const unsigned idle = 0x7FF;
 	auto check = [](unsigned away, unsigned to, bool newQueue, unsigned detail,
@@ -173,6 +204,7 @@ int main(int argc, char **argv) {
 	}
 	resetFailureTests();
 	nestedInitializationTests();
+	drainDuringInitializationTests();
 	eventTests();
 	// Recent history wraps, preserves exact admission decisions, separates
 	// engine instances and retains generation (no reset-epoch inference).

@@ -214,7 +214,8 @@ bool initialize(State &state, IO &io) {
 	// Forcewake/MMIO and CPU callbacks must not recursively initialize
 	// the same ring. Latch failure without altering the native head.
 	if (state.initializing) {
-		state.error = Error::Unavailable;
+		if (state.error == Error::NotInitialized || state.error == Error::None)
+			state.error = Error::Unavailable;
 		return false;
 	}
 	struct InitScope {
@@ -308,6 +309,14 @@ Sample read(uint32_t index, IO &io, const State *state = nullptr) {
 // an event or dispatch later work before a qualified reset.
 template<class IO, class Admission, class Consumer>
 Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
+	// A same-ring drain during initialization must invalidate the outer
+	// transaction, not merely return its transient NotInitialized status.
+	// Keep any earlier terminal error and do not read or acknowledge IO.
+	if (state.initializing) {
+		if (state.error == Error::NotInitialized || state.error == Error::None)
+			state.error = Error::Unavailable;
+		return state.error;
+	}
 	if (state.error != Error::None)
 		return state.error;
 	// A native callback must not recursively drain the same engine. Do not
