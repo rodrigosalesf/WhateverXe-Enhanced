@@ -19025,7 +19025,7 @@ bool XE::e6SpatialDither(void *port,unsigned ddi,unsigned streamCode,uint32_t &p
         const auto baseline=planned;
         *experiment=E6DisplayQuality::experimentPlan(checkKernelArgument("-wex-e6-st1"),
             checkKernelArgument("-wex-e6-round"),cache.reference,display13,*truncation,planned,
-            checkKernelArgument("-wex-e6-st2"));
+            checkKernelArgument("-wex-e6-st2"),checkKernelArgument("-wex-e6-st2-round"));
         if(*experiment) {
             uint32_t trial[]={1,ddi,*experiment,baseline,planned};
             IORegistryEntry::getRegistryRoot()->setProperty("WEXE6ExperimentPlan",trial,sizeof(trial));

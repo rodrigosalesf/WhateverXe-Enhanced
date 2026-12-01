@@ -89,14 +89,14 @@ def decode(key, data):
         schema, ddi, trial, before, after = words
         valid = before != 0xffffffff and not before & 0x08000800 and before & MASK == SPATIAL6
         expected = (before | (4 if trial == 1 else 8)) if trial in (1, 3) and before & 0x100 else (
-            before & ~0x100 if trial == 2 else None)
+            before & ~0x100 if trial == 2 else ((before & ~0x1fc) | 0x58) if trial == 4 else None)
         if schema != 1 or ddi > 1 or not valid or after != expected:
             return {"status": "unsupported-layout"}
         return {"status": "plan-only", "ddi": ddi, "experiment": trial,
                 "before": dither(before), "after": dither(after)}
     if key == "WEXE6ExperimentObserved":
         schema, ddi, pipe, trial, plan, live, match = words
-        expected = {1: 0x154, 2: 0x50, 3: 0x158}.get(trial)
+        expected = {1: 0x154, 2: 0x50, 3: 0x158, 4: 0x58}.get(trial)
         def valid_word(word):
             return word != 0xffffffff and not word & 0x08000800 and word & 0x1fc == expected
         if (schema != 1 or ddi > 1 or pipe >= 3 or expected is None or

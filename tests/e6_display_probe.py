@@ -90,6 +90,21 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(probe.decode("WEXE6ExperimentPlan",
                                       struct.pack("<5I", 1, 0, 1, 0x50, 0x54))["status"], "unsupported-layout")
 
+    def test_st2_round_receipt(self):
+        for before in (0x01800050, 0x01800150):
+            after = 0x01800058
+            self.assertEqual(probe.decode("WEXE6ExperimentPlan",
+                struct.pack("<5I", 1, 0, 4, before, after))["experiment"], 4)
+            self.assertEqual(probe.decode("WEXE6ExperimentPlan",
+                struct.pack("<5I", 1, 0, 4, before, after|0x100))["status"], "unsupported-layout")
+        for live in (after, after|0x100, after^0x800000, 0xffffffff):
+            match = int(live == after)
+            row = probe.decode("WEXE6ExperimentObserved",
+                struct.pack("<7I", 1, 0, 0, 4, after, live, match))
+            self.assertEqual(row["reported_match"], bool(match))
+            self.assertEqual(probe.decode("WEXE6ExperimentObserved",
+                struct.pack("<7I", 1, 0, 0, 4, after, live, 1-match))["status"], "unsupported-layout")
+
     def test_retained_precision_and_rounding_agree_with_kernel(self):
         for trial, word in ((1, 0x154), (2, 0x50), (3, 0x158)):
             plan = word | 0x800000

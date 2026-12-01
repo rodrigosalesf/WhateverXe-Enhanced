@@ -95,6 +95,20 @@ class Qualification(unittest.TestCase):
         b["flags"] = [q.FLAGS[3], q.FLAGS[6]]
         self.assertEqual(q.compare(a, b)["status"], "incomparable")
 
+    def test_st2_round_arm(self):
+        import struct
+        flags = ["-wex-e6-spatial", "-wex-e6-st2-round"]
+        self.assertTrue(q.flags_match("e6-st2-round", flags))
+        for conflict in ("-wex-e6-trunc", "-wex-e6-st1", "-wex-e6-st2", "-wex-e6-round"):
+            self.assertFalse(q.flags_match("e6-st2-round", flags+[conflict]))
+        self.assertFalse(q.flags_match("e6-spatial", flags))
+        row = q.probe.decode("WEXE6ExperimentObserved", struct.pack("<7I", 1, 0, 0, 4, 0x58, 0x58, 1))
+        report = {"observations": {"WEXE6ExperimentObserved": [row]}}
+        self.assertEqual(q.policy_status(report, "e6-st2-round"), "conditional-match")
+        self.assertEqual(q.policy_status(report, "e6-st2"), "unconfirmed")
+        row["live"]["pixel_truncation_bit"] = True
+        self.assertEqual(q.policy_status(report, "e6-st2-round"), "unconfirmed")
+
     def test_rpe_flags_are_not_silently_omitted(self):
         flags = ["-wex-e6-spatial", "-wex-e6-trunc", "-wex-e6-st1", "-wex-e6-st2"]
         rpe = "-wex-e6-rps-rpe"

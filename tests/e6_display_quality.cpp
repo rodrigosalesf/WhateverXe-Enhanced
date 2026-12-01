@@ -222,5 +222,28 @@ int main() {
             assert(!experimentMatches(3,UINT32_MAX,trial));
         }
     }
+    // New explicit ST2+rounding arm: preserve existing experiments on
+    // conflicting flags, and change only dither type and rounding bit.
+    for(unsigned flags=0;flags<64;++flags)for(unsigned bits=0;bits<512;++bits) {
+        const bool st1=flags&1,round=flags&2,reference=flags&4,d13=flags&8,trunc=flags&16,st2=flags&32;
+        const auto orig=0x01800000U|bits;
+        auto base=orig,trial=orig;
+        const auto previous=experimentPlan(st1,round,reference,d13,trunc,base,st2);
+        const auto selected=experimentPlan(st1,round,reference,d13,trunc,trial,st2,true);
+        const bool eligible=reference && d13 && !st1 && !round && !trunc && !st2 && (orig&0xfc)==0x50;
+        assert(selected==(eligible?4:previous));
+        assert(trial==(eligible?((orig&~0x1fcU)|0x58U):base));
+        if(eligible) {
+            assert(experimentMatches(4,trial,trial));
+            assert(!experimentMatches(4,trial|0x100U,trial));
+            assert(!experimentMatches(4,trial^0x800000U,trial));
+            assert(!experimentMatches(4,trial,trial|0x100U));
+            assert(!experimentMatches(4,UINT32_MAX,trial));
+        }
+    }
+    for(auto invalid:{UINT32_MAX,0x08000150U,0x950U}) {
+        auto plan=invalid;
+        assert(!experimentPlan(false,false,true,true,false,plan,false,true) && plan==invalid);
+    }
     std::puts("PASS E6 spatial RGB, truncation, isolated visual trials and bounded RPS V3");
 }
