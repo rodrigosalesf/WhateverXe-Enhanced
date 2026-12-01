@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from e7_reference_audit import FILES, PIN, git_blob, receipt
+from e7_reference_audit import FILES, PIN, git_blob, receipt, summarize
 
 
 class ReferenceTests(unittest.TestCase):
@@ -32,11 +32,25 @@ class ReferenceTests(unittest.TestCase):
 
     def test_unique_complete_pins(self):
         self.assertRegex(PIN, r'^[0-9a-f]{40}$')
-        self.assertEqual(len(FILES), 7)
-        self.assertEqual(len({v[0] for v in FILES.values()}), 7)
+        self.assertEqual(len(FILES), 11)
+        self.assertEqual(len({v[0] for v in FILES.values()}), 11)
         for path, identity in FILES.values():
             self.assertTrue(path.startswith('payloads/'))
             self.assertRegex(identity, r'^[0-9a-f]{40}$')
+ 
+    def test_backend_pin_identity(self):
+        self.assertEqual(FILES['sequoia-igc'][1], FILES['tahoe-igc'][1])
+        self.assertNotEqual(FILES['sequoia-igdmd'][1], FILES['tahoe-igdmd'][1])
+
+    def test_console_summary_preserves_full_evidence(self):
+        symbols = [str(i) for i in range(50)]
+        full = {'external_defined': symbols, 'external_undefined': [],
+                'targeted_external_defined': symbols, 'targeted_external_undefined': []}
+        compact = summarize(full)
+        self.assertEqual(compact['targeted_external_defined_count'], 50)
+        self.assertEqual(len(compact['targeted_external_defined']), 32)
+        self.assertEqual(len(full['targeted_external_defined']), 50)
+        self.assertNotIn('external_defined', compact)
 
 
 if __name__ == '__main__':

@@ -19,6 +19,10 @@ FILES = {
     'sequoia-descriptor': (f'payloads/Sequoia/{BUNDLE}/descriptor.dylib', '45bec47aba424711f8fd504a3785cae031f12c7a'),
     'tahoe-descriptor': (f'payloads/Tahoe/{BUNDLE}/descriptor.dylib', '84701ae21a5a713c5b43c35f49f02e706d811eed'),
     'compiler-adapter': ('payloads/Common/Library/GPUBundles/XeCompilerAdapter.bundle/Contents/MacOS/adapter.dylib', '265c577f3665871ae5c5793e865a5aa96561b9ef'),
+    'sequoia-igdmd': (f'payloads/Sequoia/{BUNDLE}/libigdmd.dylib', '0e4a96ec094d4025880f1978b632d438f1c0cdc8'),
+    'tahoe-igdmd': (f'payloads/Tahoe/{BUNDLE}/libigdmd.dylib', 'f85ec0aaf7776567f560bd138a23998d2e4d9bb3'),
+    'sequoia-igc': ('payloads/Sequoia/Library/GPUBundles/XeCompilerAdapter.bundle/Contents/MacOS/libigc-tgl.dylib', '94e1807b05f592990f2ef93fa32f6d7c738ccbd8'),
+    'tahoe-igc': ('payloads/Tahoe/Library/GPUBundles/XeCompilerAdapter.bundle/Contents/MacOS/libigc-tgl.dylib', '94e1807b05f592990f2ef93fa32f6d7c738ccbd8'),
 }
 TOKENS = (
     'newBinaryArchiveWithDescriptor:error:', 'supportsBinaryArchives',
@@ -29,6 +33,9 @@ TOKENS = (
     'MTLIGAccelDevice', 'MTLRenderPipelineDescriptorPrivate',
     'MTLComputePipelineDescriptorPrivate', 'descriptor.dylib', 'libigdmd.dylib',
     'libigc-tgl.dylib', 'WriteBitcodeToFile', 'parseIRFile',
+    'LLVMContextCreate', 'LLVMParseBitcodeInContext2', 'LLVMWriteBitcodeToMemoryBuffer',
+    'LLVMDisposeMemoryBuffer', 'LLVMGetBufferStart', 'LLVMGetBufferSize',
+    'AIRCompiler', 'GPUCompiler', 'MTLCompilerBuildRequest',
 )
 PATTERN = re.compile(r'archive|dynamic.?librar|compilerbuildrequest|bitcode|llvm|descriptor|indirectcommand|meshshader', re.I)
 
@@ -62,7 +69,12 @@ def bounded_read(path):
 
 
 def summarize(result):
-    return {k: v for k, v in result.items() if k not in ('external_defined', 'external_undefined')}
+    compact = {k: v for k, v in result.items() if k not in ('external_defined', 'external_undefined')}
+    # Keep the complete evidence in JSON; bound the console for the large IGC library.
+    for key in ('targeted_external_defined', 'targeted_external_undefined'):
+        compact[key + '_count'] = len(compact[key])
+        compact[key] = compact[key][:32]
+    return compact
 
 
 def main():
@@ -76,7 +88,7 @@ def main():
         images[name] = receipt(data, expected)
         images[name]['upstream_path'] = path
     comparisons = {}
-    for kind in ('metal', 'impostor', 'descriptor'):
+    for kind in ('metal', 'impostor', 'descriptor', 'igdmd', 'igc'):
         comparisons[kind] = compare(images['sequoia-'+kind], images['tahoe-'+kind])
         comparisons[kind]['section_bytes_equal'] = compare_sections(
             images['sequoia-'+kind]['section_fingerprints'], images['tahoe-'+kind]['section_fingerprints'])
@@ -89,7 +101,8 @@ def main():
     # Preserve full symbol lists only in report, keep logs focused on relevant evidence.
     print(json.dumps({**{k:v for k,v in report.items() if k not in ('images','comparisons')},
                       'images': {k:summarize(v) for k,v in images.items()},
-                      'section_comparisons': {k:v['section_bytes_equal'] for k,v in comparisons.items()}}, indent=2, sort_keys=True))
+                      'section_comparisons': {k:v['section_bytes_equal'] for k,v in comparisons.items()},
+                      'whole_file_equal': {k:v['same_sha256'] for k,v in comparisons.items()}}, indent=2, sort_keys=True))
 
 
 if __name__ == '__main__':

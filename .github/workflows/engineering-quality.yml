@@ -131,12 +131,27 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Install and compile
+      # v1.8.3, same upstream version as Ubuntu Noble's package; no apt mirror dependency.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: google/benchmark
+          ref: 344117638c8ff7e239044fd0fa7085839fc03021 # v1.8.3
+          path: build/dependencies/google-benchmark
+          persist-credentials: false
+      - name: Build pinned Google Benchmark and host harness
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends g++ libbenchmark-dev
+          set -euo pipefail
+          source=build/dependencies/google-benchmark
+          test "$(git -C "$source" rev-parse HEAD)" = 344117638c8ff7e239044fd0fa7085839fc03021
+          cmake -S "$source" -B build/google-benchmark -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF -DBENCHMARK_ENABLE_TESTING=OFF \
+            -DBENCHMARK_ENABLE_GTEST_TESTS=OFF -DBENCHMARK_ENABLE_INSTALL=OFF \
+            -DBENCHMARK_DOWNLOAD_DEPENDENCIES=OFF -DBENCHMARK_ENABLE_WERROR=OFF \
+            -DBENCHMARK_ENABLE_LIBPFM=OFF
+          cmake --build build/google-benchmark --target benchmark --parallel 2
           mkdir -p quality-results
-          g++ -O2 -std=c++17 -IWhateverXe tools/ci/host_benchmark.cpp -lbenchmark -pthread -o /tmp/wex-host-benchmark
+          g++ -O2 -std=c++17 -IWhateverXe -I"$source/include" tools/ci/host_benchmark.cpp \
+            build/google-benchmark/src/libbenchmark.a -pthread -lrt -o /tmp/wex-host-benchmark
       - name: Collect repeated measurements
         run: |
           /tmp/wex-host-benchmark --benchmark_repetitions=5 --benchmark_out=quality-results/benchmark.json --benchmark_out_format=json
