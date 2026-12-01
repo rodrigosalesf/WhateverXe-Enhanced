@@ -26,14 +26,14 @@ def fixture():
 
 class Qualification(unittest.TestCase):
     def test_command_rejects_relative_executable(self):
-        with patch.object(q.checked_exec.subprocess, "run") as run:
+        with patch.object(q.checked_exec, "_run") as run:
             for args in ([], ["swiftc"], ["./probe"], "swiftc", [None], ["/bin/sh"], ["/usr/bin/xcrun", "clang"], ["/usr/sbin/sysctl", "-w", "kern.bootargs=x"]):
                 with self.assertRaises(ValueError):
                     q.cmd(args)
             run.assert_not_called()
             q.cmd(["/usr/bin/kmutil", "showloaded"], timeout=5)
             run.assert_called_once_with(["/usr/bin/kmutil", "showloaded"],
-                                        capture_output=True, timeout=5, check=False, shell=False)
+                                        capture_output=True, timeout=5, check=False)
 
     def test_unknown_swift_probe_rejected_before_execution(self):
         with tempfile.TemporaryDirectory() as directory:

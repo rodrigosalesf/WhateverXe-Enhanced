@@ -1,18 +1,34 @@
-"""Narrow launch policy for E6 qualification and two host URB replays.
+"""Narrow launch policy for E6 qualification and host replay tests.
 
 The checkout, OS toolchain and inherited CI environment remain trusted inputs.
 This is not a sandbox against code running as the same user.
 """
+import hashlib
 import math
 import os
+import selectors
 import shutil
+import signal
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SubprocessError = subprocess.SubprocessError
+MAX_OUTPUT = 20 * 1024 * 1024
+DONOR_LIMIT = 0x400000
+DONOR_MINIMUM = 0x4f045
+DONOR_HASHES = frozenset((
+    'c004fc1ac9ee4157e2e12736f40fa6639bde025a279326beeb9dd48c9b445731',
+    '115a4616e862228a8c82df6e52ba41ac02b9750f116352ff3575aadcc950888e'))
+
+
+class OutputLimitError(SubprocessError):
+    """The combined stdout/stderr budget was exceeded."""
+
+
 PROBES = frozenset(("e6_color_profile", "e6_color_benchmark"))
 IOREG_KEYS = frozenset(("TGLPanelDepthLast", "TGLRetainedDepthLast",
                        "WEXE6SpatialPlan", "WEXE6Display13Observed", "WEXE6RoundingPlan",
@@ -32,6 +48,69 @@ def _timeout(value):
     return value
 
 
+def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT):
+    """Internal POSIX launch primitive; callers construct qualified argv.
+
+    Bound both pipes together, including when the caller wants console output.
+    A separate session lets failure cleanup reach descendants in that group;
+    this does not contain processes that intentionally create new sessions.
+    """
+    deadline = time.monotonic() + _timeout(timeout)
+    if type(limit) is not int or not 0 < limit <= MAX_OUTPUT:
+        raise ValueError("invalid output limit")
+    buffers = [bytearray(), bytearray()]
+    remaining = limit
+    proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, shell=False, start_new_session=True)
+    try:
+        with selectors.DefaultSelector() as selector:
+            for index, pipe in enumerate((proc.stdout, proc.stderr)):
+                os.set_blocking(pipe.fileno(), False)
+                selector.register(pipe, selectors.EVENT_READ, index)
+            while selector.get_map():
+                seconds = deadline - time.monotonic()
+                if seconds <= 0:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                for key, _ in selector.select(seconds):
+                    try:
+                        data = os.read(key.fd, min(65536, remaining + 1))
+                    except BlockingIOError:
+                        continue
+                    if not data:
+                        selector.unregister(key.fileobj)
+                        continue
+                    if len(data) > remaining:
+                        raise OutputLimitError("combined process output exceeds budget")
+                    buffers[key.data].extend(data)
+                    remaining -= len(data)
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise subprocess.TimeoutExpired(command, timeout)
+        code = proc.wait(timeout=seconds)
+    except BaseException:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        finally:
+            proc.wait(timeout=5)
+        raise
+    finally:
+        proc.stdout.close()
+        proc.stderr.close()
+    stdout, stderr = map(bytes, buffers)
+    if not capture_output:
+        sys.stdout.buffer.write(stdout)
+        sys.stdout.buffer.flush()
+        sys.stderr.buffer.write(stderr)
+        sys.stderr.buffer.flush()
+        stdout = stderr = None
+    result = subprocess.CompletedProcess(command, code, stdout, stderr)
+    if check:
+        result.check_returncode()
+    return result
+
+
 def system(args, timeout=30):
     if not isinstance(args, (list, tuple)) or not args or not all(isinstance(a, str) for a in args):
         raise ValueError("expected command argument list")
@@ -40,7 +119,7 @@ def system(args, timeout=30):
             len(cmd) == 7 and cmd[:-1] == ('/usr/sbin/ioreg', '-a', '-r', '-d', '1', '-k')
             and cmd[-1] in IOREG_KEYS):
         raise ValueError("unqualified system operation")
-    return subprocess.run(list(cmd), capture_output=True, timeout=_timeout(timeout), check=False, shell=False)
+    return _run(list(cmd), capture_output=True, timeout=_timeout(timeout), check=False)
 
 
 def _private(directory):
@@ -84,37 +163,72 @@ def find_compiler():
     return str(path)
 
 
-def _build_and_run(command, output, *, timeout, capture_output, check):
-    # Each operation owns a fresh private output. Never execute a stale or
-    # partially produced binary even if compilation fails after creating it.
+def _stage_donor(path, donor):
+    # Open once, without following final symlinks or blocking on a FIFO.
+    # Authenticate exactly the bytes that will be replayed, not a pathname.
+    fd = os.open(donor, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or not DONOR_MINIMUM <= info.st_size < DONOR_LIMIT:
+            raise ValueError("donor must be a regular file within replay bounds")
+        payload = stream.read(DONOR_LIMIT)
+    if len(payload) != info.st_size or hashlib.sha256(payload).hexdigest() not in DONOR_HASHES:
+        raise ValueError("unqualified framebuffer donor")
+    verified = path/'verified-donor'
+    with verified.open('xb') as stream:
+        stream.write(payload)
+        os.fchmod(stream.fileno(), 0o400)
+    return verified
+
+
+def _build_and_run(kind, directory, donor=None):
+    # Construct all compiler and execution arguments here. No generic argv
+    # passthrough, even for the internal build helper.
+    if kind not in PROBES | {'urb-gt1', 'urb-gt2', 'boot-depth'}:
+        raise ValueError("unknown build operation")
+    if donor is not None and kind != 'boot-depth':
+        raise ValueError("unexpected replay donor")
+    path = _private(directory)
+    run_args = []
+    capture_output = kind in PROBES
+    if capture_output:
+        output = path/kind
+        command = ['/usr/bin/xcrun', 'swiftc', '-swift-version', '5',
+                   str(ROOT/'tools'/(kind+'.swift')), '-o', str(output)]
+        timeout = 90
+    else:
+        boot = kind == 'boot-depth'
+        source = _regular(path/('fixture.cpp' if boot else 'test.cpp'))
+        output = path/('fixture' if boot else 'test')
+        if donor is not None:
+            run_args.append(str(_stage_donor(path, donor)))
+        includes = [ROOT/'WhateverXe'] + ([ROOT/'tests'] if kind != 'urb-gt1' else [])
+        flags = [] if boot else ['-O1', '-fsanitize=address,undefined']
+        command = [find_compiler(), *(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),
+                   '-std=c++17', *flags, *[f'-I{item}' for item in includes],
+                   str(source), '-o', str(output)]
+        timeout = 120
     if output.exists() or output.is_symlink():
         raise ValueError("build output already exists")
     try:
-        subprocess.run(command, check=True, timeout=120, shell=False, capture_output=capture_output)
+        _run(command, check=True, timeout=120, capture_output=capture_output)
         _regular(output, executable=True)
     except BaseException:
         output.unlink(missing_ok=True)
         raise
-    return subprocess.run([str(output)], check=check, timeout=_timeout(timeout),
-                          shell=False, capture_output=capture_output)
+    return _run([str(output), *run_args], check=not capture_output, timeout=timeout,
+                capture_output=capture_output)
 
 
 def urb_replay(directory, *, gt2=False):
-    path = _private(directory)
-    source = _regular(path/'test.cpp')
-    output = path/'test'
-    includes = [ROOT/'WhateverXe'] + ([ROOT/'tests'] if gt2 else [])
-    args = [find_compiler(), *(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),
-            '-std=c++17', '-O1', '-fsanitize=address,undefined',
-            *[f'-I{item}' for item in includes], str(source), '-o', str(output)]
-    return _build_and_run(args, output, timeout=120, capture_output=False, check=True)
+    return _build_and_run('urb-gt2' if gt2 else 'urb-gt1', directory)
+
+
+def boot_depth_replay(directory, donor=None):
+    return _build_and_run('boot-depth', directory, donor)
 
 
 def swift_probe(name, directory):
     if name not in PROBES:
         raise ValueError("unknown Swift probe")
-    path = _private(directory)
-    target = path/name
-    args = ['/usr/bin/xcrun', 'swiftc', '-swift-version', '5',
-            str(ROOT/'tools'/(name+'.swift')), '-o', str(target)]
-    return _build_and_run(args, target, timeout=90, capture_output=True, check=False)
+    return _build_and_run(name, directory)

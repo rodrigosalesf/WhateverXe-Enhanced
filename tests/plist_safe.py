@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Registry parsing regression tests for XML and binary documents."""
 import plistlib
+import struct
 from pathlib import Path
 import sys
 import unittest
@@ -31,6 +32,15 @@ class PlistSafe(unittest.TestCase):
                     b' '* (plist_safe.MAX_BYTES+1)):
             with self.assertRaises(ValueError):
                 plist_safe.loads(raw)
+
+    def test_binary_offsets_must_point_inside_object_region(self):
+        raw = bytearray(plistlib.dumps(["value"], fmt=plistlib.FMT_BINARY))
+        offsets, _, _, _, table = struct.unpack('>6xBBQQQ', raw[-32:])
+        for bad_offset in (0, table):
+            malformed = raw[:]
+            malformed[table:table+offsets] = bad_offset.to_bytes(offsets, 'big')
+            with self.assertRaises(ValueError):
+                plist_safe._binary_preflight(bytes(malformed))
 
     def test_binary_cycle(self):
         cyclic = []

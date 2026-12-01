@@ -56,6 +56,12 @@ def _binary_preflight(raw):
             not 8 <= table <= len(raw)-32 or
             count*offsets > len(raw)-32-table):
         _invalid()
+    # Every declared object must start within the object region, not the
+    # header, offset table, or trailer. This is not full reference validation.
+    for position in range(table, table + count*offsets, offsets):
+        offset = int.from_bytes(raw[position:position+offsets], 'big')
+        if not 8 <= offset < table:
+            _invalid()
 
 
 def _bounded_graph(root):
