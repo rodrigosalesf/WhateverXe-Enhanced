@@ -13,6 +13,46 @@ func boundedHeapSize(_ size: Int, _ alignment: Int, _ count: Int) -> Int? {
     return aligned * count
 }
 
+func matchedICBPipelines<T>(_ build: (Bool) throws -> T, controlPassed: () -> Void) rethrows -> T {
+    _ = try build(false)
+    controlPassed()
+    return try build(true)
+}
+
+enum ICBTestError: Error { case rejected }
+func icbControlSelfTest() -> Bool {
+    var calls: [Bool] = []
+    var control = false
+    do {
+        let result = try matchedICBPipelines({ enabled -> Int in
+            calls.append(enabled)
+            return enabled ? 2 : 1
+        }, controlPassed: { control = true })
+        guard result == 2, calls == [false, true], control else { return false }
+        calls = []; control = false
+        do {
+            _ = try matchedICBPipelines({ enabled -> Int in
+                calls.append(enabled)
+                throw ICBTestError.rejected
+            }, controlPassed: { control = true })
+            return false
+        } catch ICBTestError.rejected {
+            guard calls == [false], !control else { return false }
+        }
+        calls = []; control = false
+        do {
+            _ = try matchedICBPipelines({ enabled -> Int in
+                calls.append(enabled)
+                if enabled { throw ICBTestError.rejected }
+                return 1
+            }, controlPassed: { control = true })
+            return false
+        } catch ICBTestError.rejected {
+            return calls == [false, true] && control
+        }
+    } catch { return false }
+}
+
 func selfTest() -> Bool {
     let tests: [(Int,Int,Int,Int?)] = [(256,256,2,512),(257,256,2,1024),(1,1,1,1),(0,256,2,nil),(256,0,2,nil),(256,3,2,nil),(256,256,0,nil),(256,256,3,nil),(Int.max,256,2,nil),(1048576,256,2,nil),(524288,256,2,1048576)]
     return tests.allSatisfy { boundedHeapSize($0.0,$0.1,$0.2) == $0.3 }
@@ -20,8 +60,8 @@ func selfTest() -> Bool {
 
 let args = Array(CommandLine.arguments.dropFirst())
 if args == ["--self-test"] {
-    guard selfTest() else { exit(1) }
-    print("PASS E7.1 heap budget (11 host-only cases)")
+    guard selfTest(), icbControlSelfTest() else { exit(1) }
+    print("PASS E7.1 heap budget and ICB matched controls (14 host-only cases)")
     exit(0)
 }
 
@@ -204,6 +244,46 @@ func inspect(_ device: MTLDevice, mode: String, offlinePath: String?) -> Never {
             withExtendedLifetime((heap,first,second,command)) {}
             emit(row,0)
         }
+
+        if mode == "render-icb" {
+            let opts = MTLCompileOptions()
+            opts.languageVersion = .version2_1
+            row["stage"] = "render-icb-library"
+            let source = """
+            #include <metal_stdlib>
+            using namespace metal;
+            struct VOut { float4 position [[position]]; };
+            vertex VOut e7_icb_vertex(uint i [[vertex_id]]) {
+                VOut v;
+                v.position = float4(float(i & 1u), float((i >> 1u) & 1u), 0.0f, 1.0f);
+                return v;
+            }
+            fragment float4 e7_icb_fragment() { return float4(0.25f, 0.5f, 0.75f, 1.0f); }
+            """
+            let library = try device.makeLibrary(source:source,options:opts)
+            row["library_compiled"] = true
+            row["stage"] = "render-icb-function"
+            guard let vertex = library.makeFunction(name:"e7_icb_vertex"),
+                  let fragment = library.makeFunction(name:"e7_icb_fragment") else {
+                throw NSError(domain:"E7RenderICB",code:1)
+            }
+            let descriptor = MTLRenderPipelineDescriptor()
+            descriptor.vertexFunction = vertex
+            descriptor.fragmentFunction = fragment
+            descriptor.colorAttachments[0].pixelFormat = .rgba8Unorm
+            let pipeline = try matchedICBPipelines({ enabled in
+                row["stage"] = enabled ? "render-icb-pipeline" : "render-icb-control-pipeline"
+                descriptor.supportIndirectCommandBuffers = enabled
+                return try device.makeRenderPipelineState(descriptor:descriptor)
+            }, controlPassed: { row["control_pipeline_created"] = true })
+            row["pipeline_created"] = true
+            row["icb_pipeline_support"] = pipeline.supportIndirectCommandBuffers
+            guard pipeline.supportIndirectCommandBuffers else {
+                row["evidence"] = "render-icb-state-not-confirmed"; emit(row,3)
+            }
+            row["evidence"] = "render-icb-pipeline-only"
+            emit(row,0)
+        }
         guard mode == "icb" else { exit(2) }
         let opts = MTLCompileOptions()
         opts.languageVersion = .version2_1
@@ -216,11 +296,17 @@ func inspect(_ device: MTLDevice, mode: String, offlinePath: String?) -> Never {
         }
         let p = MTLComputePipelineDescriptor()
         p.computeFunction = fn
-        p.supportIndirectCommandBuffers = true
-        row["stage"] = "icb-pipeline"
-        let pipeline = try device.makeComputePipelineState(descriptor:p,options:[],reflection:nil)
+        let pipeline = try matchedICBPipelines({ enabled in
+            row["stage"] = enabled ? "icb-pipeline" : "icb-control-pipeline"
+            p.supportIndirectCommandBuffers = enabled
+            return try device.makeComputePipelineState(descriptor:p,options:[],reflection:nil)
+        }, controlPassed: { row["control_pipeline_created"] = true })
         row["icb_pipeline_created"] = true
         row["pipeline_created"] = true
+        row["icb_pipeline_support"] = pipeline.supportIndirectCommandBuffers
+        guard pipeline.supportIndirectCommandBuffers else {
+            row["evidence"] = "compute-icb-state-not-confirmed"; emit(row,3)
+        }
         row["stage"] = "icb-encoding"
         guard pipeline.maxTotalThreadsPerThreadgroup >= 16,
               device.maxThreadsPerThreadgroup.width >= 16 else {
@@ -247,8 +333,8 @@ func inspect(_ device: MTLDevice, mode: String, offlinePath: String?) -> Never {
     } catch {
         let stage = row["stage"] as? String ?? "resource-api"
         row["stage"] = stage
-        if ["control-library","dynamic-source-library","dynamic-consumer-compile","icb-library"].contains(stage) { row["library_compiled"] = false }
-        if ["control-pipeline","dynamic-consumer-pipeline","icb-pipeline"].contains(stage) { row["pipeline_created"] = false }
+        if ["control-library","dynamic-source-library","dynamic-consumer-compile","icb-library","render-icb-library"].contains(stage) { row["library_compiled"] = false }
+        if ["control-pipeline","dynamic-consumer-pipeline","icb-control-pipeline","icb-pipeline","render-icb-control-pipeline","render-icb-pipeline"].contains(stage) { row["pipeline_created"] = false }
         row["evidence"] = "driver-or-compiler-rejected"
         row["error"] = String(describing:error); emit(row,1)
     }
@@ -257,7 +343,7 @@ func inspect(_ device: MTLDevice, mode: String, offlinePath: String?) -> Never {
 if (args.count == 3 || args.count == 4), args[0] == "--registry-id",
    let id = UInt64(args[1]) {
     let mode = args[2]
-    if (args.count == 3 && ["heap","icb","archive","dynamic-library"].contains(mode)) ||
+    if (args.count == 3 && ["heap","icb","render-icb","archive","dynamic-library"].contains(mode)) ||
        (args.count == 4 && mode == "offline-library") {
         let devices = MTLCopyAllDevices().filter { $0.registryID == id }
         guard devices.count == 1 else { exit(3) }
@@ -265,5 +351,5 @@ if (args.count == 3 || args.count == 4), args[0] == "--registry-id",
     }
 }
 #endif
-fputs("Usage: e7_resource_probe --self-test | --registry-id DECIMAL heap|icb|archive|dynamic-library | --registry-id DECIMAL offline-library PATH\n",stderr)
+fputs("Usage: e7_resource_probe --self-test | --registry-id DECIMAL heap|icb|render-icb|archive|dynamic-library | --registry-id DECIMAL offline-library PATH\n",stderr)
 exit(2)
