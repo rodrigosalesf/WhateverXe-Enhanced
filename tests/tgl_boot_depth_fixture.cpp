@@ -59,10 +59,20 @@ void redirect(uint8_t *p,uintptr_t dest) {
 int main(int argc,char **argv) {
     uint8_t *donor=nullptr;
     if(argc==2) {
-        std::ifstream f(argv[1],std::ios::binary);
-        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)),{});
-        donor=static_cast<uint8_t*>(mmap(nullptr,0x400000,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_ANON|MAP_PRIVATE,-1,0));
-        TEST_REQUIRE(donor!=MAP_FAILED && bytes.size()<0x400000);memcpy(donor,bytes.data(),bytes.size());
+        constexpr std::size_t capacity=0x400000;
+        // Highest explicit donor data store ends at 0x138d78. The launcher
+        // separately authenticates the complete original binary layout.
+        constexpr std::streamoff minimum=0x138d78;
+        std::ifstream f(argv[1],std::ios::binary|std::ios::ate);
+        TEST_REQUIRE(f.is_open());
+        const std::streamoff length=f.tellg();
+        TEST_REQUIRE(length>=minimum && length<static_cast<std::streamoff>(capacity));
+        TEST_REQUIRE(bool(f.seekg(0)));
+        donor=static_cast<uint8_t*>(mmap(nullptr,capacity,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_ANON|MAP_PRIVATE,-1,0));
+        TEST_REQUIRE(donor!=MAP_FAILED);
+        // This host-only fixture deliberately retains writable donor data.
+        TEST_REQUIRE(bool(f.read(reinterpret_cast<char*>(donor),length)));
+        TEST_REQUIRE(f.peek()==std::char_traits<char>::eof() && !f.bad());
         redirect(donor+0x30de2,reinterpret_cast<uintptr_t>(noMode));
         redirect(donor+0x4eefc,reinterpret_cast<uintptr_t>(noSDP));
     }

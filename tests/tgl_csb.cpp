@@ -195,6 +195,26 @@ static void eventTests() {
 }
 
 int main(int argc, char **argv) {
+    // Direct helper contract: invalid indices never touch the backend.
+    for (uint32_t bad : {Capacity, 15U, UINT32_MAX}) {
+        IO io;
+        const auto sample = readSample(bad, io);
+        TEST_REQUIRE(sample.index == bad && sample.raw == Sentinel);
+        TEST_REQUIRE(io.entryReads == 0 && io.mmioReads == 0 && io.delays == 0);
+    }
+    for (uint32_t index = 0; index < Capacity; ++index) {
+        IO io;
+        io.slots[index] = uint64_t{index} + 1;
+        io.readFence();
+        const auto sample = readSample(index, io);
+        TEST_REQUIRE(sample.index == index && sample.raw == uint64_t{index} + 1);
+        TEST_REQUIRE(sample.source == Source::HWSP && sample.retries == 0);
+        TEST_REQUIRE(io.entryReads == 1 && io.mmioReads == 0 && io.delays == 0);
+        State failed;
+        failed.error = Error::Rejected;
+        const auto blocked = readSample(index, io, &failed);
+        TEST_REQUIRE(blocked.raw == Sentinel && io.entryReads == 1);
+    }
 	// The external exact-donor audit uses this to compare ABI translation.
 	if (argc == 2) {
 		const auto event = classify(strtoull(argv[1], nullptr, 16));

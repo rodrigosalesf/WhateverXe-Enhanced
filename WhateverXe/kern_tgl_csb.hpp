@@ -249,7 +249,7 @@ bool initialize(State &state, IO &io) {
 // limit bound retry; this is at most ten 1us delays, not a wall-clock guarantee.
 // IO readMMIO64 uses the indexed register pair, NEVER the FIFO/pop register.
 template<class IO>
-Sample read(uint32_t index, IO &io, const State *state = nullptr) {
+Sample readSample(uint32_t index, IO &io, const State *state = nullptr) {
 	// Stop subsequent IO after a nested reset/drain latches failure.
 	// The outer serialized drain owns the sticky error and admission.
 	const auto failed = [&] { return state && state->error != Error::None; };
@@ -345,7 +345,7 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 		return state.error;
 	while (state.head != tail) {
 		const uint32_t next = state.head + 1 == Capacity ? 0 : state.head + 1;
-		const auto sample = read(next, io, &state);
+		const auto sample = readSample(next, io, &state);
 		// A nested reset/drain during an IO operation latches the first
 		// failure. Never let admission or a later read error overwrite it.
 		if (state.error != Error::None)
