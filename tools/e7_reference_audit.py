@@ -6,6 +6,7 @@ import re
 import sys
 from pathlib import Path
 from e7_abi_audit import MAX_SIZE, inspect_macho, compare
+from e7_macho_sections import section_fingerprints, compare_sections
 
 # All identities independently retrieved from the same upstream commit.
 PIN = 'a558c561e06b2f78d675d16dd8f4303bf1c33fad'
@@ -41,6 +42,7 @@ def receipt(data, expected):
     if len(data) > MAX_SIZE or git_blob(data) != expected:
         raise ValueError('pinned binary mismatch or oversized input')
     result = inspect_macho(data)
+    result['section_fingerprints'] = section_fingerprints(data)
     # Literal observations, not an assertion that a selector is implemented.
     result['literal_tokens_present'] = [token for token in TOKENS if token.encode() + b'\0' in data]
     result['targeted_external_defined'] = [s for s in result['external_defined'] if PATTERN.search(s)]
@@ -76,6 +78,8 @@ def main():
     comparisons = {}
     for kind in ('metal', 'impostor', 'descriptor'):
         comparisons[kind] = compare(images['sequoia-'+kind], images['tahoe-'+kind])
+        comparisons[kind]['section_bytes_equal'] = compare_sections(
+            images['sequoia-'+kind]['section_fingerprints'], images['tahoe-'+kind]['section_fingerprints'])
     report = {'schema': 1, 'upstream_commit': PIN, 'images': images,
               'comparisons': comparisons, 'runtime_executed': False,
               'supported_intel_reference_verified': False,
@@ -84,7 +88,8 @@ def main():
     output.write_text(json.dumps(report, indent=2, sort_keys=True)+'\n', encoding='utf-8')
     # Preserve full symbol lists only in report, keep logs focused on relevant evidence.
     print(json.dumps({**{k:v for k,v in report.items() if k not in ('images','comparisons')},
-                      'images': {k:summarize(v) for k,v in images.items()}}, indent=2, sort_keys=True))
+                      'images': {k:summarize(v) for k,v in images.items()},
+                      'section_comparisons': {k:v['section_bytes_equal'] for k,v in comparisons.items()}}, indent=2, sort_keys=True))
 
 
 if __name__ == '__main__':
