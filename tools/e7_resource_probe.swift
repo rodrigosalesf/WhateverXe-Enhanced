@@ -58,10 +58,31 @@ func selfTest() -> Bool {
     return tests.allSatisfy { boundedHeapSize($0.0,$0.1,$0.2) == $0.3 }
 }
 
+// Explicitly separate the source path from the precompiled URL path.
+// This contract does not grant admission to GPU execution.
+func dynamicInputMode(_ mode: String, path: String?) -> Bool? {
+    switch (mode, path) {
+    case ("dynamic-library", nil), ("dynamic-library-msl3", nil): return false
+    case ("offline-dynamic-library", .some(let value)):
+        return value.isEmpty ? nil : true
+    default: return nil
+    }
+}
+
+func dynamicInputSelfTest() -> Bool {
+    return dynamicInputMode("dynamic-library", path:nil) == false
+        && dynamicInputMode("dynamic-library-msl3", path:nil) == false
+        && dynamicInputMode("offline-dynamic-library", path:"control.metallib") == true
+        && dynamicInputMode("offline-dynamic-library", path:nil) == nil
+        && dynamicInputMode("offline-dynamic-library", path:"") == nil
+        && dynamicInputMode("dynamic-library", path:"control.metallib") == nil
+        && dynamicInputMode("icb", path:nil) == nil
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
 if args == ["--self-test"] {
-    guard selfTest(), icbControlSelfTest() else { exit(1) }
-    print("PASS E7.1 heap budget and ICB matched controls (14 host-only cases)")
+    guard selfTest(), icbControlSelfTest(), dynamicInputSelfTest() else { exit(1) }
+    print("PASS E7.1 heap budget, ICB matched controls and dynamic mode admission (21 host-only cases)")
     exit(0)
 }
 
@@ -128,28 +149,77 @@ func archiveProbe(_ device: MTLDevice, row: inout [String:Any]) throws {
     row["evidence"] = "archive-api-and-strict-pipeline-only"
 }
 
-func dynamicProbe(_ device: MTLDevice, row: inout [String:Any]) throws {
+func boundedLibraryURL(_ path: String) throws -> URL {
+    let url = URL(fileURLWithPath:path)
+    let values = try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+    guard values.isRegularFile == true, values.isSymbolicLink != true,
+          let size = values.fileSize, size > 0, size <= 1048576,
+          url.pathExtension == "metallib" else {
+        throw NSError(domain:"E7LibraryInput",code:1)
+    }
+    return url
+}
+
+func dynamicProbe(_ device: MTLDevice, mode: String, offlinePath: String?, row: inout [String:Any]) throws {
     row["supports_dynamic_libraries"] = device.supportsDynamicLibraries
     guard device.supportsDynamicLibraries else {
         row["evidence"] = "not-advertised-no-dynamic-call"
         return
     }
-    let opts = MTLCompileOptions()
-    opts.languageVersion = .version2_3
-    opts.libraryType = .dynamic
-    opts.installName = "@rpath/e7_control.metallib"
-    row["stage"] = "dynamic-source-library"
-    let source = """
-    #include <metal_stdlib>
-    using namespace metal;
-    __attribute__((visibility("default"))) uint e7_external(uint x) { return x*19u+7u; }
-    """
-    let lib = try device.makeLibrary(source:source,options:opts)
-    row["stage"] = "dynamic-create"
-    let dynamic = try device.makeDynamicLibrary(library:lib)
+    guard let fromURL = dynamicInputMode(mode,path:offlinePath) else {
+        throw NSError(domain:"E7LibraryInput",code:2)
+    }
+    let modern = mode != "dynamic-library"
+    if modern {
+        guard #available(macOS 13.0, *) else {
+            row["evidence"] = "msl3-runtime-unavailable"
+            return
+        }
+    }
+    let options = MTLCompileOptions()
+    if #available(macOS 13.0, *), modern { options.languageVersion = .version3_0 }
+    else { options.languageVersion = .version2_3 }
+    row["requested_msl"] = modern ? "3.0" : "2.3"
+    row["dynamic_input"] = fromURL ? "offline-url" : "runtime-source"
+
+    // Same arithmetic, argument and thread index as the linked consumer.
+    // A failed control blocks the dynamic call, never counts as a link failure.
+    row["stage"] = "dynamic-control-library"
+    let control = try device.makeLibrary(source:shader,options:options)
+    row["stage"] = "dynamic-control-function"
+    guard let controlFunction = control.makeFunction(name:"e7_resource") else {
+        throw NSError(domain:"E7Dynamic",code:1)
+    }
+    row["stage"] = "dynamic-control-pipeline"
+    _ = try device.makeComputePipelineState(function:controlFunction)
+    row["control_pipeline_created"] = true
+
+    let dynamic: MTLDynamicLibrary
+    if fromURL, let path = offlinePath {
+        row["stage"] = "dynamic-url-input"
+        let url = try boundedLibraryURL(path)
+        row["stage"] = "dynamic-url-create"
+        dynamic = try device.makeDynamicLibrary(url:url)
+    } else {
+        let opts = MTLCompileOptions()
+        opts.languageVersion = options.languageVersion
+        opts.libraryType = .dynamic
+        // Legacy probe retains its original install name. The MSL3 source
+        // and precompiled controls use the same install name.
+        opts.installName = modern ? "libE7Utility.metallib" : "@rpath/e7_control.metallib"
+        row["stage"] = "dynamic-source-library"
+        let source = """
+        #include <metal_stdlib>
+        using namespace metal;
+        __attribute__((visibility("default"))) uint e7_external(uint x) { return x*19u+7u; }
+        """
+        let lib = try device.makeLibrary(source:source,options:opts)
+        row["stage"] = "dynamic-create"
+        dynamic = try device.makeDynamicLibrary(library:lib)
+    }
     row["dynamic_library_created"] = true
     let consumerOptions = MTLCompileOptions()
-    consumerOptions.languageVersion = .version2_3
+    consumerOptions.languageVersion = options.languageVersion
     consumerOptions.libraries = [dynamic]
     let consumer = """
     #include <metal_stdlib>
@@ -186,25 +256,35 @@ func inspect(_ device: MTLDevice, mode: String, offlinePath: String?) -> Never {
         row["evidence"] = "blocked-by-mac2-policy"; emit(row,3)
     }
     do {
-        if mode == "archive" || mode == "dynamic-library" {
+        if mode == "archive" || dynamicInputMode(mode,path:offlinePath) != nil {
             if mode == "archive" { try archiveProbe(device,row:&row) }
-            else { try dynamicProbe(device,row:&row) }
-            let code: Int32 = (row["evidence"] as? String) == "not-advertised-no-dynamic-call" ? 3 : 0
+            else { try dynamicProbe(device,mode:mode,offlinePath:offlinePath,row:&row) }
+            let code: Int32 = ["not-advertised-no-dynamic-call","msl3-runtime-unavailable"].contains(row["evidence"] as? String ?? "") ? 3 : 0
             emit(row,code)
+        }
+        if mode == "architecture" {
+            row["stage"] = "public-architecture-query"
+            if #available(macOS 14.0, *) {
+                row["architecture_name"] = device.architecture.name
+                row["evidence"] = "public-name-only-not-archive-target-proof"
+                emit(row,0)
+            }
+            row["evidence"] = "architecture-api-unavailable"
+            emit(row,3)
         }
         if mode == "offline-library" {
             guard let path = offlinePath else { exit(2) }
-            let url = URL(fileURLWithPath:path)
-            let values = try url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey])
-            guard values.isRegularFile == true, let size = values.fileSize,
-                  size > 0, size <= 1048576, url.pathExtension == "metallib" else {
-                row["evidence"] = "invalid-library"; emit(row,3)
-            }
+            row["stage"] = "offline-input"
+            let url = try boundedLibraryURL(path)
+            row["stage"] = "offline-load"
             let library = try device.makeLibrary(URL:url)
             row["library_loaded"] = true
+            row["library_compiled"] = true
+            row["stage"] = "offline-function"
             guard let fn = library.makeFunction(name:"e7_resource") else {
                 row["evidence"] = "function-unavailable"; emit(row,1)
             }
+            row["stage"] = "offline-pipeline"
             _ = try device.makeComputePipelineState(function:fn)
             row["pipeline_created"] = true
             row["evidence"] = "offline-library-pipeline-only"; emit(row,0)
@@ -333,8 +413,8 @@ func inspect(_ device: MTLDevice, mode: String, offlinePath: String?) -> Never {
     } catch {
         let stage = row["stage"] as? String ?? "resource-api"
         row["stage"] = stage
-        if ["control-library","dynamic-source-library","dynamic-consumer-compile","icb-library","render-icb-library"].contains(stage) { row["library_compiled"] = false }
-        if ["control-pipeline","dynamic-consumer-pipeline","icb-control-pipeline","icb-pipeline","render-icb-control-pipeline","render-icb-pipeline"].contains(stage) { row["pipeline_created"] = false }
+        if ["control-library","dynamic-control-library","dynamic-source-library","dynamic-consumer-compile","icb-library","render-icb-library","offline-load"].contains(stage) { row["library_compiled"] = false }
+        if ["control-pipeline","dynamic-control-pipeline","dynamic-consumer-pipeline","icb-control-pipeline","icb-pipeline","render-icb-control-pipeline","render-icb-pipeline","offline-pipeline"].contains(stage) { row["pipeline_created"] = false }
         row["evidence"] = "driver-or-compiler-rejected"
         row["error"] = String(describing:error); emit(row,1)
     }
@@ -343,13 +423,13 @@ func inspect(_ device: MTLDevice, mode: String, offlinePath: String?) -> Never {
 if (args.count == 3 || args.count == 4), args[0] == "--registry-id",
    let id = UInt64(args[1]) {
     let mode = args[2]
-    if (args.count == 3 && ["heap","icb","render-icb","archive","dynamic-library"].contains(mode)) ||
-       (args.count == 4 && mode == "offline-library") {
+    if (args.count == 3 && ["heap","icb","render-icb","archive","dynamic-library","dynamic-library-msl3","architecture"].contains(mode)) ||
+       (args.count == 4 && ["offline-library","offline-dynamic-library"].contains(mode)) {
         let devices = MTLCopyAllDevices().filter { $0.registryID == id }
         guard devices.count == 1 else { exit(3) }
         inspect(devices[0],mode:mode,offlinePath:args.count == 4 ? args[3] : nil)
     }
 }
 #endif
-fputs("Usage: e7_resource_probe --self-test | --registry-id DECIMAL heap|icb|render-icb|archive|dynamic-library | --registry-id DECIMAL offline-library PATH\n",stderr)
+fputs("Usage: e7_resource_probe --self-test | --registry-id DECIMAL heap|icb|render-icb|archive|dynamic-library|dynamic-library-msl3|architecture | --registry-id DECIMAL offline-library|offline-dynamic-library PATH\n",stderr)
 exit(2)

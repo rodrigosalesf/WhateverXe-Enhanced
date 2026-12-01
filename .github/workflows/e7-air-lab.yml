@@ -6,6 +6,7 @@ on:
       - 'tools/e7_resource.metal'
       - 'tools/e7_link_*.metal'
       - 'tools/e7_link_probe.rs'
+      - 'tools/e7_resource_probe.swift'
       - 'docs/E7.1-ALTERNATIVE-BACKEND.md'
   workflow_dispatch:
 
@@ -208,11 +209,14 @@ jobs:
           out="$PWD/build/e7-air-lab"
           target="$PWD/build/e7-offline-controls"
           mkdir -p "$target"
-          xcrun --sdk macosx metallib "$out/msl2.air" -o "$target/msl2.metallib"
-          xcrun --sdk macosx metallib "$out/msl3.air" -o "$target/msl3.metallib"
+          # Store compiler stderr and stdout even on failure; never substitute an empty library.
+          xcrun --sdk macosx metallib "$out/msl2.air" -o "$target/msl2.metallib" > "$out/offline-msl2.log" 2>&1
+          xcrun --sdk macosx metallib "$out/msl3.air" -o "$target/msl3.metallib" > "$out/offline-msl3.log" 2>&1
+          xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -dynamiclib tools/e7_link_utility.metal -o "$target/libE7Utility.metallib" -install_name libE7Utility.metallib > "$out/offline-dynamic.log" 2>&1
           test -s "$target/msl2.metallib"
           test -s "$target/msl3.metallib"
-          (cd "$target" && shasum -a 256 msl2.metallib msl3.metallib > SHA256SUMS)
+          test -s "$target/libE7Utility.metallib"
+          (cd "$target" && shasum -a 256 msl2.metallib msl3.metallib libE7Utility.metallib > SHA256SUMS)
           cp "$out/apple-compiler.txt" "$target/"
           git rev-parse HEAD > "$target/source-commit.txt"
       - name: Upload authored shader controls only
