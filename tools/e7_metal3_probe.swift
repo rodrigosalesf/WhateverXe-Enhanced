@@ -24,6 +24,59 @@ func directAdmission(_ tier2: Bool?, _ runtime: Bool, _ family: Bool) -> String 
     return "compile-only"
 }
 
+
+func matrixInputs() -> ([UInt32], [UInt32]) {
+    ((0..<64).map { UInt32($0 % 11 + 1) }, (0..<64).map { UInt32(($0 * 3) % 13 + 1) })
+}
+func matrixProduct(_ a: [UInt32], _ b: [UInt32], side: Int) -> [UInt32]? {
+    guard (1...8).contains(side), a.count == side * side, b.count == a.count else { return nil }
+    var result = [UInt32](repeating: 0, count: a.count)
+    for r in 0..<side {
+        for c in 0..<side {
+            var sum: UInt32 = 0
+            for k in 0..<side {
+                let (product, overflow) = a[r * side + k].multipliedReportingOverflow(by: b[k * side + c])
+                let (next, sumOverflow) = sum.addingReportingOverflow(product)
+                guard !overflow, !sumOverflow else { return nil }
+                sum = next
+            }
+            result[r * side + c] = sum
+        }
+    }
+    return result
+}
+func reductionWidth(_ mode: String, _ width: Int, _ maximum: Int) -> Int? {
+    switch mode {
+    case "threadgroup": return maximum >= 64 ? 64 : nil
+    case "simd": return [8,16,32,64].contains(width) && maximum >= width ? width : nil
+    default: return nil
+    }
+}
+func computeSelfTest() -> Bool {
+    let a: [UInt32] = [1,2,3,4]
+    let b: [UInt32] = [5,6,7,8]
+    guard matrixProduct(a,b,side:2) == [19,22,43,50],
+          matrixProduct([1], [2], side:2) == nil,
+          matrixProduct([], [], side:0) == nil,
+          matrixProduct([], [], side:Int.max) == nil,
+          matrixProduct([UInt32.max], [2], side:1) == nil else { return false }
+    let inputs = (0..<64).map { UInt32($0 + 1) }
+    let (x,y) = matrixInputs()
+    guard let expected = matrixProduct(x,y,side:8), expected.count == 64,
+          expected[0] == 259, expected[63] == 316 else { return false }
+    return reductionWidth("threadgroup", 32, 64) == 64 &&
+        reductionWidth("threadgroup", 32, 63) == nil &&
+        reductionWidth("simd", 8, 64) == 8 &&
+        reductionWidth("simd", 16, 64) == 16 &&
+        reductionWidth("simd", 32, 64) == 32 &&
+        reductionWidth("simd", 64, 64) == 64 &&
+        reductionWidth("simd", 0, 64) == nil &&
+        reductionWidth("simd", 128, 128) == nil &&
+        reductionWidth("simd", 32, 16) == nil &&
+        reductionWidth("unknown", 32, 64) == nil &&
+        inputs.reduce(0,+) == 2080
+}
+
 func selfTest() -> Bool {
     let cases: [(Bool?, Bool?, Bool?, String)] = [
         (nil,nil,nil,"unknown"), (false,nil,nil,"not-advertised"),
@@ -54,8 +107,8 @@ func emit(_ row: [String: Any]) {
 
 let args = Array(CommandLine.arguments.dropFirst())
 if args == ["--self-test"] {
-    guard selfTest() else { exit(1) }
-    print("PASS E7.1 evidence classification (host-only)")
+    guard selfTest(), computeSelfTest() else { exit(1) }
+    print("PASS E7.1 evidence classification and compute reference (host-only)")
     exit(0)
 }
 
@@ -217,6 +270,144 @@ func bindingProbe(_ device: MTLDevice, direct: Bool) -> Int32 {
     }
 }
 
+
+// Independent small workloads, not benchmarks or Metal 3 certification.
+// Each invocation creates one pipeline and at most one command buffer.
+func computeProbe(_ device: MTLDevice, mode: String, execute: Bool) -> Int32 {
+    var row = inventory(device)
+    row["probe"] = mode
+    row["gpu_submission"] = false
+    row["evidence"] = "not-tested"
+    guard ["matrix", "threadgroup", "simd"].contains(mode) else { return 2 }
+    if execute && (!device.supportsFamily(.mac2) || (mode == "simd" && metal3(device) != true)) {
+        row["evidence"] = "execution-blocked-by-family-policy"; emit(row); return 3
+    }
+    let header = "#include <metal_stdlib>\nusing namespace metal;\n"
+    let source: String
+    switch mode {
+    case "matrix":
+        source = """
+        kernel void work(device const uint *a [[buffer(0)]],
+                         device const uint *b [[buffer(1)]],
+                         device uint *out [[buffer(2)]],
+                         uint i [[thread_position_in_grid]]) {
+            if (i >= 64u) return;
+            uint r = i / 8u, c = i % 8u, sum = 0u;
+            for (uint k = 0u; k < 8u; ++k) sum += a[r*8u+k]*b[k*8u+c];
+            out[i] = sum;
+        }
+        """
+    case "threadgroup":
+        source = """
+        kernel void work(device const uint *a [[buffer(0)]],
+                         device const uint *b [[buffer(1)]],
+                         device uint *out [[buffer(2)]],
+                         uint i [[thread_index_in_threadgroup]]) {
+            threadgroup uint partial[64];
+            partial[i] = a[i]*b[i];
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            for (uint stride = 32u; stride > 0u; stride >>= 1u) {
+                if (i < stride) partial[i] += partial[i+stride];
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+            }
+            if (i == 0u) out[0] = partial[0];
+        }
+        """
+    default:
+        source = """
+        kernel void work(device const uint *a [[buffer(0)]],
+                         device const uint *b [[buffer(1)]],
+                         device uint *out [[buffer(2)]],
+                         uint lane [[thread_index_in_simdgroup]],
+                         uint i [[thread_index_in_threadgroup]]) {
+            uint value = simd_sum(a[i]*b[i]);
+            if (lane == 0u) out[0] = value;
+        }
+        """
+    }
+    let opts = MTLCompileOptions()
+    opts.languageVersion = mode == "simd" ? .version2_1 : .version2_0
+    row["requested_msl"] = mode == "simd" ? "2.1" : "2.0"
+    let pipeline: MTLComputePipelineState
+    do {
+        let library = try device.makeLibrary(source: header + source, options: opts)
+        row["library_compiled"] = true
+        guard let fn = library.makeFunction(name: "work") else {
+            row["evidence"] = "function-unavailable"; emit(row); return 1
+        }
+        pipeline = try device.makeComputePipelineState(function: fn)
+    } catch {
+        row["evidence"] = "compiler-or-pipeline-rejected"
+        row["error"] = String(describing: error); emit(row); return 1
+    }
+    row["pipeline_created"] = true
+    row["thread_execution_width"] = pipeline.threadExecutionWidth
+    row["max_threads_per_threadgroup"] = pipeline.maxTotalThreadsPerThreadgroup
+    row["static_threadgroup_memory"] = pipeline.staticThreadgroupMemoryLength
+    let maximum = min(pipeline.maxTotalThreadsPerThreadgroup, device.maxThreadsPerThreadgroup.width)
+    guard let width = reductionWidth(mode == "matrix" ? "threadgroup" : mode,
+                                     pipeline.threadExecutionWidth, maximum),
+          pipeline.staticThreadgroupMemoryLength <= device.maxThreadgroupMemoryLength else {
+        row["evidence"] = "dispatch-shape-unavailable"; emit(row); return 3
+    }
+    row["planned_threads"] = width
+    row["evidence"] = "compute-compile-only"
+    if !execute { emit(row); return 0 }
+    let (a,b) = matrixInputs()
+    let expected: [UInt32]
+    if mode == "matrix" {
+        guard let reference = matrixProduct(a,b,side:8) else { return 1 }
+        expected = reference
+    } else {
+        expected = [(0..<width).reduce(UInt32(0)) { $0 + a[$1]*b[$1] }]
+    }
+    let bytes = 64 * MemoryLayout<UInt32>.stride
+    guard let left = device.makeBuffer(length: bytes, options: .storageModeShared),
+          let right = device.makeBuffer(length: bytes, options: .storageModeShared),
+          let out = device.makeBuffer(length: bytes, options: .storageModeShared),
+          let queue = device.makeCommandQueue(), let command = queue.makeCommandBuffer(),
+          let encoder = command.makeComputeCommandEncoder() else {
+        row["evidence"] = "allocation-or-encoder-unavailable"; emit(row); return 1
+    }
+    let l = left.contents().bindMemory(to: UInt32.self, capacity:64)
+    let r = right.contents().bindMemory(to: UInt32.self, capacity:64)
+    let o = out.contents().bindMemory(to: UInt32.self, capacity:64)
+    for i in 0..<64 { l[i] = a[i]; r[i] = b[i]; o[i] = UInt32.max }
+    encoder.setComputePipelineState(pipeline)
+    encoder.setBuffer(left, offset:0, index:0)
+    encoder.setBuffer(right, offset:0, index:1)
+    encoder.setBuffer(out, offset:0, index:2)
+    encoder.dispatchThreadgroups(MTLSize(width:1,height:1,depth:1),
+                                 threadsPerThreadgroup:MTLSize(width:width,height:1,depth:1))
+    encoder.endEncoding()
+    let done = DispatchSemaphore(value:0)
+    command.addCompletedHandler { _ in done.signal() }
+    row["gpu_submission"] = true
+    command.commit()
+    guard done.wait(timeout:.now()+5) == .success else {
+        row["evidence"] = "compute-timeout-not-cancelled"; emit(row); return 1
+    }
+    let match = command.status == .completed &&
+        expected.indices.allSatisfy { o[$0] == expected[$0] } &&
+        (expected.count..<64).allSatisfy { o[$0] == UInt32.max }
+    row["expected_words"] = expected.count
+    row["workload_verified"] = match
+    row["evidence"] = match ? "compute-output-verified" : "compute-output-failed"
+    withExtendedLifetime((left,right,out)) {}
+    emit(row); return match ? 0 : 1
+}
+
+if (args.count == 4 || args.count == 5), args[0] == "--registry-id",
+   let id = UInt64(args[1]), ["matrix","threadgroup","simd"].contains(args[3]) {
+    let execute = args[2] == "--execute-compute" && args.count == 5 &&
+                  args[4] == "--scheduler-qualified"
+    if execute || (args[2] == "--compile-compute" && args.count == 4) {
+        let matches = MTLCopyAllDevices().filter { $0.registryID == id }
+        guard matches.count == 1 else { fputs("Device not uniquely identified\n",stderr); exit(3) }
+        exit(computeProbe(matches[0], mode:args[3], execute:execute))
+    }
+}
+
 if args == ["--inventory"] {
     let devices = MTLCopyAllDevices()
     if devices.isEmpty { emit(["schema": 1, "evidence": "no-device"]); exit(3) }
@@ -233,5 +424,5 @@ if args.count == 3, args[0] == "--registry-id", let id = UInt64(args[1]),
     exit(probe(matches[0], execute: args[2] == "--execute-msl3"))
 }
 #endif
-fputs("Usage: e7_metal3_probe --inventory | --registry-id DECIMAL --compile-msl3 | --registry-id DECIMAL --execute-msl3 | --registry-id DECIMAL --compile-argument-msl2 | --registry-id DECIMAL --compile-binding-msl3 | --self-test\n",stderr)
+fputs("Usage: e7_metal3_probe --inventory | --registry-id DECIMAL --compile-msl3 | --registry-id DECIMAL --execute-msl3 | --registry-id DECIMAL --compile-argument-msl2 | --registry-id DECIMAL --compile-binding-msl3 | --registry-id DECIMAL --compile-compute matrix|threadgroup|simd | --registry-id DECIMAL --execute-compute matrix|threadgroup|simd --scheduler-qualified | --self-test\n",stderr)
 exit(2)
