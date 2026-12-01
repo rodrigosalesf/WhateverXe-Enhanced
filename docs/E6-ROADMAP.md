@@ -136,3 +136,6 @@ Baseline 6a93e27: 11 findings (5 critical, 4 medium, 2 minor), CI310/311 and eng
 
 ### Residual seven-finding and CI211 audit
 See [individual adjudication and paired incident replay](E6-CODACY-CSB-AUDIT.md). Two constructor command-injection findings are technically false positives; other findings have contextual justification or further review, not disabled. Harden final launch argv boundary, add reduced paired-event CPU regression. No native admission or recovery change. CI211 immediate rejection mechanism is established, underlying native ownership/root cause remains open. Remote qualification pending; no merge/release.
+
+## Integrated experimental candidate (2026-12-01)
+See [E6 integrated candidate](E6-INTEGRATED-CANDIDATE.md). Correct retained precision/rounding and RPe evidence, requalify submit ownership, use private environment fixtures and default collection to metadata only. All existing E6 gates retained. Original CSB root cause, recovery, optical qualification and red shutdown logo remain unresolved.

@@ -173,6 +173,15 @@ inline bool submissionAllowed(const State &state) {
     return !state.initializing && state.error==Error::None && state.head<Capacity;
 }
 
+// Requalify the same initialized generation after submit preparation.
+// This uses existing native serialization; it is not a cross-CPU lock.
+inline bool submissionStillOwned(bool sameStreamer,bool hardwareReady,
+                                 uint64_t generation,uint64_t currentGeneration,
+                                 const State &state) {
+    return sameStreamer && hardwareReady && generation==currentGeneration &&
+        submissionAllowed(state);
+}
+
 // Opt-in RCS posting-read experiment inspired by i915 TGL promotion
 // workaround. Only the already validated descriptor register, existing
 // counted render wake scope and nonfailed initialized scheduler qualify.

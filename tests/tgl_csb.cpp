@@ -743,6 +743,15 @@ int main(int argc, char **argv) {
         TEST_REQUIRE(postingReadEligible(true,true,0,0x23a0U,state,true)==
                (!error && head<Capacity && !initializing));
     }
+    // A healthy initial permission does not survive reset/rebind or failure.
+    for(bool same:{false,true})for(bool ready:{false,true})
+    for(bool generation:{false,true})for(bool failed:{false,true}) {
+        State state; state.error=failed?Error::Rejected:Error::None;
+        state.draining=true;
+        TEST_REQUIRE(submissionStillOwned(same,ready,7,generation?7:8,state)==
+                     (same && ready && generation && !failed));
+        TEST_REQUIRE(state.draining && state.head==ResetIndex);
+    }
     // Posting read never admits a rejected event or changes the state.
     for(unsigned flags=0;flags<8;++flags)for(unsigned engine=0;engine<6;++engine)
     for(unsigned error=0;error<=unsigned(Error::ResetDuringDrain);++error)

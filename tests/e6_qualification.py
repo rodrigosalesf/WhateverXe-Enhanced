@@ -95,6 +95,28 @@ class Qualification(unittest.TestCase):
         b["flags"] = [q.FLAGS[3], q.FLAGS[6]]
         self.assertEqual(q.compare(a, b)["status"], "incomparable")
 
+    def test_rpe_flags_are_not_silently_omitted(self):
+        flags = ["-wex-e6-spatial", "-wex-e6-trunc", "-wex-e6-st1", "-wex-e6-st2"]
+        rpe = "-wex-e6-rps-rpe"
+        self.assertIn(rpe, q.FLAGS)
+        self.assertFalse(q.flags_match("e6-st2", flags + [rpe]))
+        self.assertTrue(q.flags_match("e6-st2", flags + [rpe, "-wex-e6-rps-response"]))
+        a, b = fixture(), fixture()
+        a["flags"] = ["-wex-e6-rps-response"]
+        b["flags"] = a["flags"] + [rpe]
+        self.assertEqual(q.compare(a, b)["status"], "incomparable")
+
+    def test_metadata_collection_does_not_run_gpu_benchmark(self):
+        u = "C80E8A00-8DA0-3A61-AB8E-B42897E4D96D"
+        answers = [f"60 org.b00t0x.WhateverXe (0.8.6) {u}".encode(), b"", b"25G342"]
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)/"receipt"
+            with patch.object(q, "successful", side_effect=answers), patch.object(q, "snapshot", return_value={}), patch.object(q, "swift", return_value={"exit_code": 0, "report": {}}) as swift, patch.object(q.probe, "pattern", return_value=b"fixture"):
+                report = q.collect(u, "e6-off", out)
+            self.assertEqual([call.args[0] for call in swift.call_args_list], ["e6_color_profile"])
+            self.assertEqual(report["benchmark_status"], "not-run")
+            self.assertTrue((out/"report.json").is_file())
+
     def test_merge_receipts(self):
         base = {"panels": [], "gamma_receipts": [], "scanout_receipts": [],
                 "observations": {key: [] for key in q.probe.PROPERTIES}}

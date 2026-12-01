@@ -90,6 +90,26 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(probe.decode("WEXE6ExperimentPlan",
                                       struct.pack("<5I", 1, 0, 1, 0x50, 0x54))["status"], "unsupported-layout")
 
+    def test_retained_precision_and_rounding_agree_with_kernel(self):
+        for trial, word in ((1, 0x154), (2, 0x50), (3, 0x158)):
+            plan = word | 0x800000
+            for live in (plan, word):
+                match = int(live == plan)
+                args = (1, 0, 0, trial, plan, live, match)
+                self.assertEqual(probe.decode("WEXE6ExperimentObserved",
+                                              struct.pack("<7I", *args))["reported_match"], bool(match))
+                self.assertEqual(probe.decode("WEXE6ExperimentObserved",
+                                              struct.pack("<7I", *args[:-1], 1-match))["status"],
+                                 "unsupported-layout")
+        for key, plan in (("WEXE6Display13Observed", 0x800050),
+                          ("WEXE6RoundingObserved", 0x800150)):
+            for live in (plan, plan ^ 0x800000, plan ^ 0x100):
+                match = int(live == plan)
+                self.assertEqual(probe.decode(key, struct.pack("<6I", 1, 0, 0, plan, live, match))["reported_match"],
+                                 bool(match))
+                self.assertEqual(probe.decode(key, struct.pack("<6I", 1, 0, 0, plan, live, 1-match))["status"],
+                                 "unsupported-layout")
+
     def test_reference_panel_exact_descriptor(self):
         raw = bytearray(edid(1))
         raw[8:12] = bytes.fromhex("0daef515")

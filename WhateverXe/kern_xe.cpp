@@ -17182,12 +17182,15 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
  uint8_t *renderWakeOwner=nullptr;
  volatile uint32_t *csbPostingRegister=nullptr;
  uint64_t csbPostingGeneration=0;
+ TGLCSBEngine *submitEngine=nullptr;
+ uint64_t submitGeneration=0;
  if (tglCSB12Enabled) {
   TGLCSBIO io(streamer,flags);auto &e=tglCSBEngines[io.engine];
   if (e.streamer!=streamer) PANIC("igfx","CSB12 submission before native init");
   if (!TGLCSB::submissionAllowed(e.state))
    PANIC("igfx","CSB12 submission with invalid state e=%u error=%u",io.engine,static_cast<unsigned>(e.state.error));
   if (!e.hardwareReady) tglCSBInitialize(streamer,flags);
+  submitEngine=&e;submitGeneration=e.resets;
   uint64_t nativeFlags;memcpy(&nativeFlags,io.owner+0x1190,sizeof(nativeFlags));
   // Gen12 RCS SQ/LOAD require render forcewake. Use the same refcounted API
   // as native submitExecList (3A878/3AA50), independently of flags40. The
@@ -17200,6 +17203,13 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
    csbPostingGeneration=e.resets;
   }
  }
+ // A reset or sticky failure during preparation invalidates permission.
+ auto requireSubmitOwnership=[&] {
+  if(submitEngine && !TGLCSB::submissionStillOwned(submitEngine->streamer==streamer,
+     submitEngine->hardwareReady,submitGeneration,submitEngine->resets,submitEngine->state))
+   PANIC("igfx","CSB12 submission ownership changed during preparation");
+ };
+ requireSubmitOwnership();
  auto x=static_cast<uint8_t *>(streamer); uint32_t n=arrsize(tglHost.submit);
  if (tglHost.owner && *reinterpret_cast<void **>(x+0x10)==tglHost.owner)
   n=__sync_fetch_and_add(&tglHost.submits,1);
@@ -17318,6 +17328,7 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
   if(executionSlot!=UINT32_MAX)tglExecutionSample(executionSlot,renderWakeOwner,1,1,
    reinterpret_cast<uintptr_t>(streamer),n,q[5]?q[5]:q[6]);
  }
+ requireSubmitOwnership();
  if(tglSameTailRestoreEnabled && tglCSB12Enabled && tglVM.nofault && renderWakeOwner &&
     streamer==tglCSBEngines[0].streamer && renderWakeOwner==tglHost.owner) {
   auto read=[](uint64_t p,void *out,unsigned n)->uint64_t {
@@ -17342,6 +17353,7 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
     [&]{(void)*csbPostingRegister;});
   }
  }
+ requireSubmitOwnership();
  FunctionCast(wrapTGLHostSubmit,callbackXE->orgTGLHostSubmit)(streamer,flags);
  if(renderWakeOwner)tglSubmitHistoryRecord(renderWakeOwner,streamer,n,1);
  adlnQueueTraceSubmitFinish(queueTraceMask,renderWakeOwner);

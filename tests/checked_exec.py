@@ -159,13 +159,19 @@ class CheckedExec(unittest.TestCase):
                     x._run(command, timeout=5, capture_output=True, check=True)
 
     def test_launch_uses_clean_environment(self):
-        with patch.dict(os.environ, {"WEX_UNTRUSTED_ENV": "marker", "PATH": "/tmp/untrusted",
-                                     "DYLD_INSERT_LIBRARIES": "/tmp/untrusted.dylib",
-                                     "SDKROOT": "/tmp/untrusted-sdk"}):
-            result = x._run([sys.executable, '-c',
-                             'import os; print(os.environ.get("WEX_UNTRUSTED_ENV")); '
-                             'print(os.environ.get("PATH")); print(os.environ.get("SDKROOT"))'],
-                            timeout=5, capture_output=True, check=True)
+        with tempfile.TemporaryDirectory() as directory:
+            # Use a private fixture directory, never a shared predictable path.
+            path = Path(directory).resolve()
+            sdk = path/"untrusted-sdk"
+            sdk.mkdir()
+            fake = path/"untrusted.dylib"
+            fake.write_bytes(b"not a loadable library")
+            with patch.dict(os.environ, {"WEX_UNTRUSTED_ENV": "marker", "PATH": str(path),
+                                         "DYLD_INSERT_LIBRARIES": str(fake), "SDKROOT": str(sdk)}):
+                result = x._run([sys.executable, '-c',
+                                 'import os; print(os.environ.get("WEX_UNTRUSTED_ENV")); '
+                                 'print(os.environ.get("PATH")); print(os.environ.get("SDKROOT"))'],
+                                timeout=5, capture_output=True, check=True)
         self.assertEqual(result.stdout.splitlines(), [b'None', b'/usr/bin:/bin:/usr/sbin:/sbin', b'None'])
 
     def test_bad_timeout(self):

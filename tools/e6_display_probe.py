@@ -47,7 +47,8 @@ def dither(value):
     return {"status": "observed-word", "enabled": bool(value & 16),
             "target_code": (value >> 5) & 7, "type_code": (value >> 2) & 3,
             "spatial6_bits": value & MASK == SPATIAL6,
-            "pixel_truncation_bit": bool(value & 0x100)}
+            "pixel_truncation_bit": bool(value & 0x100),
+            "pipe_precision_bit": bool(value & 0x800000)}
 
 
 def decode(key, data):
@@ -93,7 +94,8 @@ def decode(key, data):
         def valid_word(word):
             return word != 0xffffffff and not word & 0x08000800 and word & 0x1fc == expected
         if (schema != 1 or ddi > 1 or pipe >= 3 or expected is None or
-                not valid_word(plan) or match not in (0, 1) or bool(match) != valid_word(live)):
+                not valid_word(plan) or match not in (0, 1) or
+                bool(match) != (valid_word(live) and not ((live ^ plan) & 0x800000))):
             return {"status": "unsupported-layout"}
         return {"status": "conditional-readback", "ddi": ddi, "pipe": pipe,
                 "experiment": trial, "plan": dither(plan), "live": dither(live),
@@ -105,9 +107,10 @@ def decode(key, data):
         # A spatial record may also include the separately requested rounding check.
         spatial = live != 0xffffffff and not live & 0x08000800 and live & MASK == SPATIAL6
         rounded = bool(live & plan & 0x100)
+        retained_match = spatial and not ((live ^ plan) & 0x800100)
         if (plan & MASK != SPATIAL6 or plan & 0x08000800 or
-                (match and not spatial) or
-                (key == "WEXE6RoundingObserved" and (not plan & 0x100 or bool(match) != (spatial and rounded)))):
+                bool(match) != retained_match or
+                (key == "WEXE6RoundingObserved" and (not plan & 0x100 or (match and not rounded)))):
             return {"status": "unsupported-layout"}
         return {"status": "conditional-readback", "ddi": ddi, "pipe": pipe,
                 "plan": dither(plan), "live": dither(live), "reported_match": bool(match)}

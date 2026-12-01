@@ -41,3 +41,6 @@ CI #211 matched UUID B2733B05-C6C7-3BEB-923C-31ED370660A4 and retained 30-bit fr
 
 ## CI241 physical reference — 30 Nov 2026
 CI241 cf3b0d4 RELEASE DAE3D296-6ED5-316A-BF26-241E71CA517C, Tahoe 25G342, Acer 46A3: 10/10 subjective categories improved versus CI239; 59 s capture interval, Metal 2, 30-bit framebuffer, 81,192 -> 92,375 consumed CSB entries, zero active errors/retries/fallback, unchanged reset counts, zero recovery. Native memory counters anomalous; no sustained stability claim. Keep CI239 rollback, PR32 draft. See [integrated review](docs/E6-INTEGRATED-REVIEW.md).
+
+## E6 integrated candidate (2026-12-01)
+Prior CI317/318 and engineering51/52 passed; GitLab32 15/15 on 3f7b5b5. [Integrated experimental candidate](docs/E6-INTEGRATED-CANDIDATE.md) has new changes and pending CI; no stable release.

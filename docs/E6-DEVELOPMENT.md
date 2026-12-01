@@ -136,3 +136,6 @@ Functional safety: preserve sticky reentry/reset error across tail, fence, read 
 
 ### E6.10 qualification evidence hardening
 Reject fatal sticky errors on inactive engine records at preflight (only None and NotInitialized are acceptable there). Persist a cycle-start marker before each bounded Metal probe and check scheduler progress/errors after every verified cycle, not only every 60 seconds. Preserve the last completed scheduler receipt separately if a subsequent cycle freezes. These read-only checks may add sampling overhead and are not continuous GPU timing measurements. Host regression covers first-cycle failure and all four requested duration values. No scheduler semantics, recovery ABI, graphics registers or physical acceptance changed. The CI #211 same-submission rejection remains unresolved; do not begin sustained qualification until the actual incident has a justified fix.
+
+## Integrated collection update
+The collection command now defaults to metadata-only. Explicit `--run-offscreen` is reserved for scheduler-qualified operation. RPe is captured and mismatched RPS arms rejected. See [integrated candidate](E6-INTEGRATED-CANDIDATE.md).

@@ -2,6 +2,8 @@
 
 ## Enhanced E6 — unreleased
 
+- Integrated candidate: retained precision/rounding receipt parity, RPe capture, metadata-only default, revalidate CSB submit generation/sticky state, private adversarial test fixtures. Original CSB root cause and red shutdown logo remain unresolved. See docs/E6-INTEGRATED-CANDIDATE.md.
+
 - Model-scoped optional spatial dithering and truncation, matched conditional register evidence on reference Acer, Metal offscreen RGB8/RGB10A2/FP16 tests; not physical panel precision certification.
 - CSB intake late-DMA fallback, sticky-error boundary checks, null streamer admission, bounded panic formatting and real incident regression fixtures.
 - Improved IORegistry collector and bounded 3–60 minute workload harness with periodic scheduler evidence and baseline rejection.

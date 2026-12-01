@@ -51,6 +51,13 @@ assert "csbPostingRegister==reinterpret_cast<volatile uint32_t *>(base+0x23a0)" 
 assert "base+0xd84" in submit[post:]
 assert "TGLCSB::postingReadEligible(tglE6CSBPostingTrial,true,0,0x23a0,e.state,e.hardwareReady)" in submit
 assert "io.owner==tglHost.owner,io.engine,io.pointerReg,e.state,e.hardwareReady" in submit
+capture = submit.index("submitGeneration=e.resets;")
+guard = submit.index("auto requireSubmitOwnership=")
+native = submit.index("FunctionCast(wrapTGLHostSubmit,callbackXE->orgTGLHostSubmit)")
+assert capture < guard < submit.index("tglCSBForceWake[0](renderWakeOwner,true,1)")
+assert submit.index("requireSubmitOwnership();", guard) < submit.index("if(tglSameTailRestoreEnabled")
+assert post < submit.rindex("requireSubmitOwnership();") < native
+assert "TGLCSB::submissionStillOwned(" in submit
 
 fixture = r'''
 #include "kern_tgl_csb.hpp"

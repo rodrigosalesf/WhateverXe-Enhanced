@@ -13,7 +13,8 @@ import e6_display_probe as probe
 
 UUID = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
 FLAGS = ("-wex-e6-spatial", "-wex-e6-trunc", "-wex-display13-trace", "-wex-e6-rps-response",
-         "-wex-e6-st1", "-wex-e6-round", "-wex-e6-rps-v3", "-wex-e6-st2", "-wex-e6-csb-post")
+         "-wex-e6-st1", "-wex-e6-round", "-wex-e6-rps-v3", "-wex-e6-st2", "-wex-e6-csb-post",
+         "-wex-e6-rps-rpe")
 ARMS = ("upstream", "e51", "e6-off", "e6-spatial", "e6-trunc", "e6-st1", "e6-round", "e6-st2")
 
 
@@ -22,7 +23,8 @@ def flags_match(arm, flags):
               arm in ("e6-trunc", "e6-st1", "e6-st2"), arm in ("e6-st1", "e6-st2"),
               arm == "e6-round", arm == "e6-st2")
     actual = tuple(FLAGS[i] in flags for i in (0, 1, 4, 5, 7))
-    return arm in ARMS and actual == wanted and (FLAGS[6] not in flags or FLAGS[3] in flags)
+    return (arm in ARMS and actual == wanted and
+            (not any(FLAGS[i] in flags for i in (6, 9)) or FLAGS[3] in flags))
 
 
 def loaded_uuid(text):
@@ -146,7 +148,7 @@ def swift(name, directory):
     return {"exit_code": run.returncode, "report": data}
 
 
-def collect(expected, arm, output):
+def collect(expected, arm, output, *, run_offscreen=False):
     expected = expected.upper()
     if UUID.fullmatch(expected) is None:
         raise ValueError("invalid expected UUID")
@@ -172,8 +174,14 @@ def collect(expected, arm, output):
     if report["hardware_policy_status"] not in ("not-requested", "conditional-match"):
         report["errors"].append({"stage": "hardware-policy",
                                  "kind": report["hardware_policy_status"]})
+    # Metadata collection must not silently launch a GPU workload.
+    stages = [("profile", "e6_color_profile")]
+    report["benchmark_status"] = "not-run"
+    if run_offscreen:
+        stages.append(("benchmark", "e6_color_benchmark"))
+        report["benchmark_status"] = "requested"
     with tempfile.TemporaryDirectory() as temp:
-        for key, name in (("profile", "e6_color_profile"), ("benchmark", "e6_color_benchmark")):
+        for key, name in stages:
             try:
                 report[key] = swift(name, temp)
                 if report[key]["exit_code"]:
@@ -209,7 +217,7 @@ def compare(before, after):
     if (FLAGS[2] in before.get("flags", [])) != (FLAGS[2] in after.get("flags", [])):
         return {"status": "incomparable", "reason": "trace configuration mismatch"}
     if any((FLAGS[i] in before.get("flags", [])) != (FLAGS[i] in after.get("flags", []))
-           for i in (3, 6)):
+           for i in (3, 6, 9)):
         return {"status": "incomparable", "reason": "RPS response configuration mismatch"}
     if (FLAGS[8] in before.get("flags", [])) != (FLAGS[8] in after.get("flags", [])):
         return {"status": "incomparable", "reason": "CSB posting-read configuration mismatch"}
@@ -256,13 +264,15 @@ def main():
     run.add_argument("--expected-uuid", required=True)
     run.add_argument("--arm", required=True, choices=ARMS)
     run.add_argument("--out", type=Path, required=True)
+    run.add_argument("--run-offscreen", action="store_true",
+                     help="explicit GPU workload; only after scheduler safety qualification")
     diff = sub.add_parser("compare")
     diff.add_argument("before", type=Path)
     diff.add_argument("after", type=Path)
     args = parser.parse_args()
     try:
         if args.action == "collect":
-            report = collect(args.expected_uuid, args.arm, args.out)
+            report = collect(args.expected_uuid, args.arm, args.out, run_offscreen=args.run_offscreen)
             print(f"Report: {args.out/'report.json'}")
             return 1 if report["errors"] else 0
         report = compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()))
