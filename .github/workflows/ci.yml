@@ -90,7 +90,8 @@ jobs:
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           mkdir -p build/metal-reference-abi
-          python3 -m unittest discover -s tests -p e7_reference_audit.py
+          # Run as a script, matching tools/test.py; discovery shadows the tools module.
+          python3 tests/e7_reference_audit.py
           PYTHONPATH=tools python3 - <<'PY' > "$tmp/manifest.tsv"
           from e7_reference_audit import FILES, PIN
           for name, (path, blob) in FILES.items():
