@@ -9,8 +9,10 @@ import sys
 import zlib
 
 MAX_INPUT = 16 * 1024 * 1024
+# Named IORegistry schema property; this is not an authentication key.
+ROUNDING_OBSERVED = "WEXE6RoundingObserved"
 PROPERTIES = ("TGLPanelDepthLast", "TGLRetainedDepthLast", "WEXE6SpatialPlan",
-              "WEXE6Display13Observed", "WEXE6RoundingPlan", "WEXE6RoundingObserved",
+              "WEXE6Display13Observed", "WEXE6RoundingPlan", ROUNDING_OBSERVED,
               "WEXE6ExperimentPlan", "WEXE6ExperimentObserved")
 MASK = 0xfc
 SPATIAL6 = 0x50
@@ -54,7 +56,7 @@ def dither(value):
 def decode(key, data):
     widths = {"TGLPanelDepthLast": (5, "Q"), "TGLRetainedDepthLast": (7, "I"),
               "WEXE6SpatialPlan": (6, "I"), "WEXE6Display13Observed": (6, "I"),
-              "WEXE6RoundingPlan": (4, "I"), "WEXE6RoundingObserved": (6, "I"),
+              "WEXE6RoundingPlan": (4, "I"), ROUNDING_OBSERVED: (6, "I"),
               "WEXE6ExperimentPlan": (5, "I"), "WEXE6ExperimentObserved": (7, "I")}
     count, fmt = widths[key]
     if not isinstance(data, bytes) or len(data) != struct.calcsize("<" + fmt * count):
@@ -100,7 +102,7 @@ def decode(key, data):
         return {"status": "conditional-readback", "ddi": ddi, "pipe": pipe,
                 "experiment": trial, "plan": dither(plan), "live": dither(live),
                 "reported_match": bool(match)}
-    if key in ("WEXE6Display13Observed", "WEXE6RoundingObserved"):
+    if key in ("WEXE6Display13Observed", ROUNDING_OBSERVED):
         schema, ddi, pipe, plan, live, match = words
         if schema != 1 or ddi > 1 or pipe >= 3 or match not in (0, 1):
             return {"status": "unsupported-layout"}
@@ -110,7 +112,7 @@ def decode(key, data):
         retained_match = spatial and not ((live ^ plan) & 0x800100)
         if (plan & MASK != SPATIAL6 or plan & 0x08000800 or
                 bool(match) != retained_match or
-                (key == "WEXE6RoundingObserved" and (not plan & 0x100 or (match and not rounded)))):
+                (key == ROUNDING_OBSERVED and (not plan & 0x100 or (match and not rounded)))):
             return {"status": "unsupported-layout"}
         return {"status": "conditional-readback", "ddi": ddi, "pipe": pipe,
                 "plan": dither(plan), "live": dither(live), "reported_match": bool(match)}

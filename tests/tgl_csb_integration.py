@@ -52,13 +52,16 @@ assert "base+0xd84" in submit[post:]
 assert "TGLCSB::postingReadEligible(tglE6CSBPostingTrial,true,0,0x23a0,e.state,e.hardwareReady)" in submit
 assert "io.owner==tglHost.owner,io.engine,io.pointerReg,e.state,e.hardwareReady" in submit
 capture = submit.index("submitGeneration=e.resets;")
-guard = submit.index("auto requireSubmitOwnership=")
+ownership_guard_offset = submit.index("auto requireSubmitOwnership=")
 native = submit.index("FunctionCast(wrapTGLHostSubmit,callbackXE->orgTGLHostSubmit)")
-assert capture < guard < submit.index("tglCSBForceWake[0](renderWakeOwner,true,1)")
-assert submit.index("requireSubmitOwnership();", guard) < submit.index("if(tglSameTailRestoreEnabled")
+assert capture < ownership_guard_offset < submit.index("tglCSBForceWake[0](renderWakeOwner,true,1)")
+assert submit.index("requireSubmitOwnership();", ownership_guard_offset) < submit.index("if(tglSameTailRestoreEnabled")
 assert post < submit.rindex("requireSubmitOwnership();") < native
 assert "TGLCSB::submissionStillOwned(" in submit
 
+# The admission C++ fragment and ownership check offset are distinct.
+# Do not pass a source offset to the C++ fixture substitution.
+assert isinstance(guard, str) and guard.strip().startswith("if (admitted && handler==2)")
 fixture = r'''
 #include "kern_tgl_csb.hpp"
 #include <cassert>
