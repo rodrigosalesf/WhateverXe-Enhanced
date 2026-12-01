@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Replay production URB patch selection and its native store on CPU, no GPU."""
-import hashlib,re,shutil,subprocess,sys,tempfile
+import hashlib,re,sys,tempfile
 from pathlib import Path
 r=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(r/'tools'))
+import checked_exec
 s=(r/'WhateverXe/kern_xe.cpp').read_text()
 a=s.index('static const uint8_t urbFind[]');b=s.index('auto gpuInfo=',a)
 body=s[a:b]
 if len(sys.argv)>1:
     donor=Path(sys.argv[1]).read_bytes()
-    assert hashlib.sha256(donor).hexdigest()=='bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0'
+    if hashlib.sha256(donor).hexdigest()!='bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0':
+        raise ValueError('unqualified framebuffer donor')
     old=bytes(int(x,0) for x in re.search(r'urbFind\[\] \{([^}]+)',body)[1].split(','))
-    assert donor[0x28781:0x28781+len(old)]==old
+    if donor[0x28781:0x28781+len(old)]!=old:
+        raise ValueError('unexpected donor content')
 code=r'''#include "kern_xelp_platform.hpp"
 #include "kern_xelp_gt_resources.hpp"
 #include <cassert>
@@ -64,7 +68,4 @@ int main() {
 }'''.replace('BODY',body)
 with tempfile.TemporaryDirectory(prefix='small-gt-urb-') as tmp:
  p=Path(tmp);(p/'test.cpp').write_text(code)
- compiler=shutil.which('clang++')
- if compiler is None: raise RuntimeError('clang++ not found')
- subprocess.run([str(Path(compiler).absolute()),*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True,shell=False)
- subprocess.run([str(p/'test')],check=True,shell=False)
+ checked_exec.urb_replay(p)

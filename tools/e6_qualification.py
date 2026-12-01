@@ -5,13 +5,12 @@ import json
 import math
 from pathlib import Path
 import re
-import subprocess
+import checked_exec
 import sys
 import tempfile
 
 import e6_display_probe as probe
 
-ROOT = Path(__file__).resolve().parents[1]
 UUID = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
 FLAGS = ("-wex-e6-spatial", "-wex-e6-trunc", "-wex-display13-trace", "-wex-e6-rps-response",
          "-wex-e6-st1", "-wex-e6-round", "-wex-e6-rps-v3", "-wex-e6-st2", "-wex-e6-csb-post")
@@ -37,11 +36,7 @@ def loaded_uuid(text):
 
 
 def cmd(args, timeout=30):
-    if not isinstance(args, (list, tuple)) or not args or not isinstance(args[0], str) or not Path(args[0]).is_absolute():
-        raise ValueError("executable must be an absolute path")
-    # All call sites are fixed system paths or binaries built in a private
-    # temporary directory; never interpret arguments through a shell.
-    return subprocess.run(args, capture_output=True, timeout=timeout, check=False, shell=False)
+    return checked_exec.system(args, timeout)
 
 
 def successful(args, timeout=30):
@@ -86,7 +81,7 @@ def snapshot_keys(keys):
                 missing.append(key)
                 continue
             pieces.append(probe.analyze(raw))
-        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        except (ValueError, OSError, checked_exec.SubprocessError) as exc:
             errors.append({"key": key, "kind": type(exc).__name__})
     # Preserve usable evidence, but never treat a malformed response as a
     # valid empty registry. Required policy receipts are still mandatory.
@@ -144,10 +139,7 @@ def policy_status(display, arm):
 def swift(name, directory):
     if name not in ("e6_color_profile", "e6_color_benchmark"):
         raise ValueError("unknown Swift probe")
-    target = str(Path(directory).resolve()/name)
-    successful(["/usr/bin/xcrun", "swiftc", "-swift-version", "5",
-                str(ROOT/"tools"/(name+".swift")), "-o", target], timeout=120)
-    run = cmd([target], timeout=90)
+    run = checked_exec.swift_probe(name, directory)
     data = json.loads(run.stdout)
     if not isinstance(data, dict):
         raise ValueError("invalid Swift report")
@@ -172,7 +164,7 @@ def collect(expected, arm, output):
                         ("os_build", lambda: successful(["/usr/bin/sw_vers", "-buildVersion"]).decode().strip())):
         try:
             report[key] = action()
-        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        except (ValueError, OSError, checked_exec.SubprocessError) as exc:
             report["errors"].append({"stage": key, "kind": type(exc).__name__})
     for error in report.get("display", {}).get("query_errors", []):
         report["errors"].append({"stage": "display-query", **error})
@@ -186,7 +178,7 @@ def collect(expected, arm, output):
                 report[key] = swift(name, temp)
                 if report[key]["exit_code"]:
                     report["errors"].append({"stage": key, "kind": "nonzero-exit"})
-            except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            except (ValueError, OSError, checked_exec.SubprocessError) as exc:
                 report["errors"].append({"stage": key, "kind": type(exc).__name__})
     (output/"ramp.png").write_bytes(probe.pattern(1920, 1080))
     (output/"report.json").write_text(json.dumps(report, indent=2, allow_nan=False)+"\n")
@@ -276,7 +268,7 @@ def main():
         report = compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()))
         print(json.dumps(report, indent=2, allow_nan=False))
         return 0 if report["status"] == "matched-offscreen-comparison" else 1
-    except (ValueError, OSError, subprocess.SubprocessError, KeyError, TypeError) as exc:
+    except (ValueError, OSError, checked_exec.SubprocessError, KeyError, TypeError) as exc:
         print(f"E6 qualification stopped: {type(exc).__name__}", file=sys.stderr)
         return 2
 
