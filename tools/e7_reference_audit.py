@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from e7_abi_audit import MAX_SIZE, inspect_macho, compare
 from e7_macho_sections import section_fingerprints, compare_sections
+from e7_adapter_inventory import inventory, compare_inventory
 
 # All identities independently retrieved from the same upstream commit.
 PIN = 'a558c561e06b2f78d675d16dd8f4303bf1c33fad'
@@ -87,11 +88,15 @@ def main():
         data = bounded_read(root / name)
         images[name] = receipt(data, expected)
         images[name]['upstream_path'] = path
+        if name in ('sequoia-impostor', 'tahoe-impostor', 'compiler-adapter'):
+            images[name]['adapter_literals'] = inventory(data)
     comparisons = {}
     for kind in ('metal', 'impostor', 'descriptor', 'igdmd', 'igc'):
         comparisons[kind] = compare(images['sequoia-'+kind], images['tahoe-'+kind])
         comparisons[kind]['section_bytes_equal'] = compare_sections(
             images['sequoia-'+kind]['section_fingerprints'], images['tahoe-'+kind]['section_fingerprints'])
+    comparisons['impostor']['adapter_literal_differences'] = compare_inventory(
+        images['sequoia-impostor']['adapter_literals'], images['tahoe-impostor']['adapter_literals'])
     report = {'schema': 1, 'upstream_commit': PIN, 'images': images,
               'comparisons': comparisons, 'runtime_executed': False,
               'supported_intel_reference_verified': False,
@@ -102,7 +107,8 @@ def main():
     print(json.dumps({**{k:v for k,v in report.items() if k not in ('images','comparisons')},
                       'images': {k:summarize(v) for k,v in images.items()},
                       'section_comparisons': {k:v['section_bytes_equal'] for k,v in comparisons.items()},
-                      'whole_file_equal': {k:v['same_sha256'] for k,v in comparisons.items()}}, indent=2, sort_keys=True))
+                      'whole_file_equal': {k:v['same_sha256'] for k,v in comparisons.items()},
+                      'impostor_literal_differences': comparisons['impostor']['adapter_literal_differences']}, indent=2, sort_keys=True))
 
 
 if __name__ == '__main__':

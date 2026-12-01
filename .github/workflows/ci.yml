@@ -92,6 +92,7 @@ jobs:
           mkdir -p build/metal-reference-abi
           # Run as a script, matching tools/test.py; discovery shadows the tools module.
           python3 tests/e7_macho_sections.py
+          python3 tests/e7_adapter_inventory.py
           python3 tests/e7_reference_audit.py
           PYTHONPATH=tools python3 - <<'PY' > "$tmp/manifest.tsv"
           from e7_reference_audit import FILES, PIN
