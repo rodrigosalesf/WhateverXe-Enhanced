@@ -18,6 +18,17 @@ class PlistSafe(unittest.TestCase):
         self.assertEqual(plist_safe.loads('<?xml version="1.0" encoding="UTF-16"?><plist><array/></plist>'.encode('utf-16')), [])
         self.assertEqual(plist_safe.loads(b'<?xml version="1.0"?><plist><!-- <!ENTITY x> --><array/></plist>'), [])
 
+    def test_dtd_policy_and_defused_reader(self):
+        # Preserve all earlier accepted declaration forms, including HTTPS and no DTD.
+        for decl in (b'<!DOCTYPE plist>',
+                     b'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">'):
+            self.assertEqual(plist_safe.loads(b'<?xml version="1.0"?>' + decl + b'<plist><array/></plist>'), [])
+        for decl in (b'<!DOCTYPE plist []>', b'<!DOCTYPE plist PUBLIC "other" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'):
+            with self.assertRaises(ValueError):
+                plist_safe.loads(b'<?xml version="1.0"?>' + decl + b'<plist><array/></plist>')
+        from defusedxml.expatreader import DefusedExpatParser
+        self.assertTrue(issubclass(plist_safe._PlistReader, DefusedExpatParser))
+
     def test_dtd_rejection(self):
         for raw in (b'<!DOCTYPE plist [<!ENTITY a "x">]><plist><array/></plist>',
                     b'<?xml version="1.0"?>' + b' '*600 + b'<!DOCTYPE plist [<!ENTITY a SYSTEM "file:///nonexistent">]><plist><array/></plist>',

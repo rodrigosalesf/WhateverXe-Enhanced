@@ -158,6 +158,16 @@ class CheckedExec(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     x._run(command, timeout=5, capture_output=True, check=True)
 
+    def test_launch_uses_clean_environment(self):
+        with patch.dict(os.environ, {"WEX_UNTRUSTED_ENV": "marker", "PATH": "/tmp/untrusted",
+                                     "DYLD_INSERT_LIBRARIES": "/tmp/untrusted.dylib",
+                                     "SDKROOT": "/tmp/untrusted-sdk"}):
+            result = x._run([sys.executable, '-c',
+                             'import os; print(os.environ.get("WEX_UNTRUSTED_ENV")); '
+                             'print(os.environ.get("PATH")); print(os.environ.get("SDKROOT"))'],
+                            timeout=5, capture_output=True, check=True)
+        self.assertEqual(result.stdout.splitlines(), [b'None', b'/usr/bin:/bin:/usr/sbin:/sbin', b'None'])
+
     def test_bad_timeout(self):
         with patch.object(x, '_run') as run:
             for timeout in (0, 601, float('nan'), True):

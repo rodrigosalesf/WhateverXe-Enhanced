@@ -61,14 +61,16 @@ def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT):
             any(type(arg) is not str or '\x00' in arg for arg in command) or
             not os.path.isabs(command[0])):
         raise ValueError("expected absolute executable and literal string argv")
-    command = list(command)
+    command = tuple(command)
     deadline = time.monotonic() + _timeout(timeout)
     if type(limit) is not int or not 0 < limit <= MAX_OUTPUT:
         raise ValueError("invalid output limit")
     buffers = [bytearray(), bytearray()]
     remaining = limit
+    # Do not inherit PATH, dynamic-loader, compiler/SDK, or Python injection variables.
+    safe_env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"}
     proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, shell=False, start_new_session=True)
+                            stderr=subprocess.PIPE, env=safe_env, shell=False, start_new_session=True)
     try:
         with selectors.DefaultSelector() as selector:
             for index, pipe in enumerate((proc.stdout, proc.stderr)):

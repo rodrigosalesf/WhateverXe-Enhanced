@@ -1,7 +1,10 @@
 """Bounded registry plist parsing; no entity resolution or format-blind scans."""
 import plistlib
 import struct
-from xml.parsers import expat
+from xml.sax import SAXParseException
+
+from defusedxml.common import DefusedXmlException
+from defusedxml.expatreader import DefusedExpatParser
 
 MAX_BYTES = 16 * 1024 * 1024
 MAX_DEPTH = 128
@@ -12,39 +15,47 @@ def _invalid(*_args):
     raise plistlib.InvalidFileException("unsupported plist declaration or structure")
 
 
+class _PlistReader(DefusedExpatParser):
+    # defusedxml 0.7.1 installs its security handlers in reset(), not __init__.
+    # The SAX lexical DTD callback omits has_internal_subset. Retain the
+    # underlying four-argument callback at this version-pinned boundary.
+    def reset(self):
+        super().reset()
+        parser = self._parser
+        depth = nodes = 0
+
+        def begin(_name, _attrs):
+            nonlocal depth, nodes
+            depth += 1
+            nodes += 1
+            if depth > MAX_DEPTH or nodes > MAX_NODES:
+                _invalid()
+
+        def end(_name):
+            nonlocal depth
+            depth -= 1
+
+        def doctype(name, system, public, internal):
+            apple = ("http://www.apple.com/DTDs/PropertyList-1.0.dtd",
+                     "https://www.apple.com/DTDs/PropertyList-1.0.dtd")
+            if (name != "plist" or internal or
+                    (system is not None and (system not in apple or
+                     public != "-//Apple//DTD PLIST 1.0//EN")) or
+                    (system is None and public is not None)):
+                _invalid()
+
+        parser.StartElementHandler = begin
+        parser.EndElementHandler = end
+        parser.StartDoctypeDeclHandler = doctype
+        # Preserve defusedxml entity/external handlers. Expat's documented
+        # XML_PARAM_ENTITY_PARSING_NEVER value is zero: never fetch the DTD.
+        parser.SetParamEntityParsing(0)
+
+
 def _xml_preflight(raw):
-    # Use parser events, not a substring scan: comments, CDATA and binary data
-    # containing XML-looking bytes are not entity declarations.
-    parser = expat.ParserCreate()
-    depth = nodes = 0
-
-    def begin(_name, _attrs):
-        nonlocal depth, nodes
-        depth += 1
-        nodes += 1
-        if depth > MAX_DEPTH or nodes > MAX_NODES:
-            _invalid()
-
-    def end(_name):
-        nonlocal depth
-        depth -= 1
-
-    def doctype(name, system, public, internal):
-        apple = ("http://www.apple.com/DTDs/PropertyList-1.0.dtd",
-                 "https://www.apple.com/DTDs/PropertyList-1.0.dtd")
-        if (name != "plist" or internal or
-                (system is not None and (system not in apple or
-                 public != "-//Apple//DTD PLIST 1.0//EN")) or
-                (system is None and public is not None)):
-            _invalid()
-
-    parser.StartElementHandler = begin
-    parser.EndElementHandler = end
-    parser.StartDoctypeDeclHandler = doctype
-    parser.EntityDeclHandler = _invalid
-    parser.ExternalEntityRefHandler = _invalid
-    parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
-    parser.Parse(raw, True)
+    reader = _PlistReader(forbid_dtd=False, forbid_entities=True, forbid_external=True)
+    reader.feed(raw)
+    reader.close()
 
 
 def _binary_preflight(raw):
@@ -99,5 +110,5 @@ def loads(raw):
         else:
             _xml_preflight(raw)
         return _bounded_graph(plistlib.loads(raw))
-    except (expat.ExpatError, RecursionError, OverflowError, struct.error) as exc:
+    except (SAXParseException, DefusedXmlException, RecursionError, OverflowError, struct.error) as exc:
         raise plistlib.InvalidFileException("malformed or excessive plist") from exc
