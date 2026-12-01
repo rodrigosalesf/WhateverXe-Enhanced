@@ -1,11 +1,33 @@
-# WhateverXe
+# WhateverXe Enhanced
 
 [English](README.md)
 
-WhateverXeは、WhateverGreenを基に開発した、一部のIntel Xe-LP内蔵GPU向けにAppleのグラフィックスドライバーを適応させるLiluプラグインです。
-[WhateverXe](https://github.com/b00t0x/WhateverXe/releases)と[WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases)は両方とも最新版を使用してください。変更点は[CHANGELOG](CHANGELOG.md)を参照してください。
+[![Published E5](https://img.shields.io/badge/Published-E5%20%7C%200.8.6-blue)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5)
+
+WhateverXe Enhancedは[b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe)を基にした独立の試験的なフォークです。Intel Xe-LP内蔵GPUの安定性、表示品質、診断、実際のグラフィックス機能の検証を目指します。
+
+**2026年12月1日現在：** 最新公開版は[E5 0.8.6（試験版）](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5)です。[Graphics 0.4.5](https://github.com/b00t0x/WhateverXe-Graphics/releases/tag/v0.4.5)と組み合わせてください。E6は表示品質の改善を実機で観察しましたが安定性の検証は未完了です。E7.1は実質的なMetal 3対応の研究中です。0.8.7の一部修正は開発ブランチに統合され、CIを通過しましたが公開版ではありません。[全リリース](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases) · [E6 PR #32](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/32) · [E7.1 PR #35](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/35)。
+
+## 開発の歩み
+
+| 世代 | 主な成果 | 状況 |
+|---|---|---|
+| E1 | 待機時間とパネル電源の安全性 | [公開済み](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e1) |
+| E2 | MMIO、メモリー予約、GPU識別と診断 | [公開済み](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e2) |
+| E3 | DVMT、DDI、AUX、輝度診断、Metal compute検査 | [公開済み](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e3) |
+| E4 | GGTT、リセット、compute/render出力検証 | [公開済み](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4) |
+| E5 | テレメトリー、RC6、フレーム間隔、メモリー診断、flight recorder | [試験版公開済み](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5) |
+| E5.1 | CSB安全性、拒否イベント再現、NoCCS実験 | [開発記録](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/31)、独立の公開タグなし |
+| E6 | 色深度、ディザリング、階調、透明効果 | 実機で良好な観察結果、安定性検証中 |
+| E7.1 | MSL 3、ABI、AIR→SPIR-V、0.8.7の選択的統合 | 開発中、Metal 3未認定 |
+
+Acer Aspire A515-57（i5-12450H、8086:46A3）、Sequoia 15.8.3およびTahoe 26.7.3（25G342）を参照環境とします。内蔵1920×1080の6-bitパネルでE6の階調・透明効果の改善を観察しました。SequoiaでE4のcompute 20,000回、render 20,000回の出力検証に成功しました。FPS向上や光学測定を示すものではありません。E6のCSB12拒否による停止は未解決です。Metal 2は動作、MSL 3のパイプライン作成は確認済みですが、新機能の実行は未認定です。動的ライブラリー、compute ICB、binary archiveは未解決です。AIRの制御シェーダー変換は成功し、リンク済みライブラリーは拒否されました。GPU上の実行結果ではありません。VideoToolboxのH.264/HEVCデコード対応は報告され、VP9/AV1は利用不可でした。
+
+[統合CI #364](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46723813926)はホスト試験とDEBUG/RELEASEビルドに成功しました。実機の互換性を保証するものではありません。詳細は[英語版の検証結果](README.md#real-hardware-validation)を参照してください。
 
 ## 対応範囲
+
+以下のOS要件とGPUの検証範囲はE5の基となったupstreamの情報です。Enhanced独自の全構成での認定ではありません。
 
 | macOS | 必要バージョン |
 | --- | --- |
@@ -18,7 +40,7 @@ WhateverXeは、WhateverGreenを基に開発した、一部のIntel Xe-LP内蔵G
 
 SequoiaとTahoeは同じOS系列内の互換性のある更新に対応します。将来のApple側の変更によりWEXやGraphicsの更新が必要になる場合があります。
 
-### 実機で動作確認済み
+### 実機で動作確認済み（upstream）
 
 - Tiger Lake-U：48 EU・80 EU構成。
 - Alder Lake-N：16 EU・24 EU構成。
@@ -48,9 +70,11 @@ OS別の範囲と表示構成は[動作確認済みの機能と既知の問題](
 
 ## インストール
 
-1. Lilu 1.7.2以降と**RELEASE** ZIPの`WhateverXe.kext`をOpenCoreに追加し、WEXはLiluの後に設定します。[OpenCoreの設定手順](https://github.com/b00t0x/AMFIAnchor/blob/main/README.md#install-with-opencore)に従い、[AMFIAnchor](https://github.com/b00t0x/AMFIAnchor/releases/latest)と[`AMFIAnchorInjector.kext`](https://github.com/b00t0x/AMFIAnchor/tree/main/Injectors)を導入します。
+起動可能なバックアップEFIと対応するGraphicsパッケージを保存してください。[E4 0.8.5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4)は以前の試験版です。E6/E7の開発版と異なるGraphicsバージョンを混在させないでください。
+
+1. Lilu 1.7.2以降と[Enhanced E5 **RELEASE** ZIP](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5)の`WhateverXe.kext`をOpenCoreに追加し、WEXはLiluの後に設定します。[OpenCoreの設定手順](https://github.com/b00t0x/AMFIAnchor/blob/main/README.md#install-with-opencore)に従い、[AMFIAnchor](https://github.com/b00t0x/AMFIAnchor/releases/latest)と[`AMFIAnchorInjector.kext`](https://github.com/b00t0x/AMFIAnchor/tree/main/Injectors)を導入します。
 2. `csr-active-config=03080000`（`0x803`）と、[設定](#設定)を適用します。
-3. 対象macOSを起動して最新版の[WhateverXe Graphics pkg](https://github.com/b00t0x/WhateverXe-Graphics/releases)を導入し、再起動します。[pkgの導入・削除手順](https://github.com/b00t0x/WhateverXe-Graphics/blob/main/README_ja.md#インストール)。
+3. 対象macOSを起動して対応する[WhateverXe Graphics 0.4.5 pkg](https://github.com/b00t0x/WhateverXe-Graphics/releases/tag/v0.4.5)（0.4.6ではありません）を導入し、再起動します。[pkgの導入・削除手順](https://github.com/b00t0x/WhateverXe-Graphics/blob/main/README_ja.md#インストール)。
 
 AMFIPass 1.4.1 Modから移行する場合は、OpenCoreから旧Mod版の項目を削除してください。AMFIは有効にします。WhateverGreenとWhateverXeは併用できません。`amfi=0x80`と`ipc_control_port_options=0`は不要です。
 
@@ -86,7 +110,7 @@ BIOS/UEFIで設定できる場合は、**DVMT Pre-Allocatedを96MB**にします
 
 ## 動作確認済みの機能と既知の問題
 
-共通の回帰項目はMetal・OpenGL・OpenCL・H.264ハードウェアエンコード／デコード・HEVCデコードです。以下にOS別の範囲と、各構成に固有の表示機能をまとめます。
+upstreamの共通の回帰項目はMetal・OpenGL・OpenCL・H.264ハードウェアエンコード／デコード・HEVCデコードです。以下にOS別の範囲と、各構成に固有の表示機能をまとめます。
 
 | 構成 | 確認した範囲 |
 | --- | --- |
@@ -110,61 +134,25 @@ MIPI DSI対応は**試験的**で、検証したGPD MicroPC 2・CHUWI MiniBook X
 - 同時表示は最大3画面です。検証構成を超える解像度は未検証です。
 - 一部の端子配線・輝度制御方式、MST、Thunderbolt管理の出力は未対応です。
 
-### ロードマップ
+## Enhanced ロードマップ
 
-- Alder Lake-N / Twin LakeとAlder Lake-H/P/U / Raptor Lake-H/P/UでのDisplayPort・USB-C・内蔵画面対応の拡充。
-- 画面再接続の安定性改善とシステム全体のスリープ／復帰の対応範囲拡充。
+| 世代 | 対象 | 状況 |
+|---|---|---|
+| E1–E4 | 安定性、ハードウェア、表示、Metal基準 | 公開済み |
+| E5 | 安定性と診断 | 試験版公開済み |
+| E5.1 | scheduler / CSB | 試験的開発 |
+| E6 | Advanced Display Quality | 表示改善を観察、安定性検証中 |
+| E7.1 | Metal 3 / Advanced Graphics | 開発中（既存batch 10） |
+| E7.2–E7.9 | VP9、AV1、H.264/HEVCエンコード、VideoToolbox、WebGPU、4K60、省電力、統合試験 | 計画 |
 
-## Enhanced E5 開発計画（開発中）
-
-[英語版のEnhancedロードマップ](README.md#enhanced-roadmap)を参照してください。HDMI音声の認識・再生を最優先とし、既存のMetalと表示機能の回帰を防ぎます。E5.1〜E5.12の既存タスクと番号を維持し、E5の開発工程を完了してからE6を開始します。CIでの検証と実機での機能確認を区別し、未解決の機能修正や実機試験を明記します。未解決のE5機能修正を残してE6へ移行する場合は、メンテナーの明示的な承認が必要です。
-
-- E5.1〜E5.3：HDMI音声の認識、EDID/ELDとPCMストリーム、再接続・復帰。
-- E5.4〜E5.6：GPUクロック、カウンター、メモリー管理、RPS、ForceWake、RC6を低負荷の読み取り専用計測から検証。
-- E5.7：ディスプレイ電源、DC5/DC6、フレームバッファー復元。
-- E5.8：Metalのバッファー共有テクスチャ、ミップマップ、メモリー整合性、同期および画像処理のテストを拡充。
-- E5.9：フレーム間隔とVBlankの計測、CPU/GPU同期の調査。
-- E5.10：クライアント別のメモリー・キュー・コンテキストの診断。
-- E5.11：容量を制限した任意のGPUイベント履歴。割り込み中のファイルI/Oや継続的なディスク同期は行わない。
-- E5.12：導入前の読み取り専用検査、EFIバックアップ・復旧、Mach-OシンボルとOS互換性の確認。
-
-[MeowXE3](https://github.com/cuadra8998/MeowXE3/blob/main/docs/FINDINGS.md)は診断と試験手法の参考資料です。異なるXe3ドライバー構成であり、直接導入するものではありません。既存のXe-LP構成、AMFIAnchor、BSD-3-Clauseライセンスを維持し、コードの取り込み前に個別のライセンスを確認します。固定GPUクロック、Xe3ファームウェア、AMFI無効化設定は移植しません。Vulkan/Metal変換は現時点の対象外です。
-
-## Enhanced E6 — Metal 3 & Advanced Graphics（改訂計画）
-
-対応するIntel Xe-LP GPUの完全で安定したグラフィックス環境を長期目標とします。E6全体は実質的なMetal 3対応の研究に割り当て、既存のMetal 2とAppleドライバー構成を維持します。機能フラグや表示だけを偽装しません。
-
-| モジュール | 計画 |
-| --- | --- |
-| E6.1 | GPUファミリー、デバイス、OS、ドライバーと機能の基準調査 |
-| E6.2 | [AppleのMetal機能表](https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf)との比較、必須・任意・未検証機能の整理 |
-| E6.3 | Graphicsスタック、ABI、バイナリーの由来、署名と再現可能な入力の調査 |
-| E6.4 | AIR/GPUCompiler、コンパイラーアダプター、Intelバックエンドの互換性 |
-| E6.5 | Argument buffer、リソースバインディング、ヒープ、メモリー整合性と寿命 |
-| E6.6 | テクスチャ形式、圧縮、MSAA、描画パイプラインの検証 |
-| E6.7 | 間接コマンド、キュー、同期、スケジューリングと復旧 |
-| E6.8 | Metal Performance Shaders、MetalFX等の対応範囲とアプリ互換性 |
-| E6.9 | 機能別の検証スイート、出力確認、負荷試験、Metal 2回帰テスト |
-| E6.10 | 要件を確認した構成に限定した試験的有効化と復旧手段 |
-
-[Graphicsの由来と署名](https://github.com/b00t0x/WhateverXe-Graphics/blob/v0.4.5/docs/SOURCES.md)を調査します。既存のパッケージ作成工程は、事前に改変・署名されたバイナリーを使用します。Graphics Enhancedの研究では、適法な入力、個別ライセンス、再現可能なパッチと信頼チェーンを先に確認します。AMFIAnchorを維持し、MeowXE3は比較研究に限定します。必須機能を確認できない場合は既存のMetalレベルを維持します。
-
-### 今後のマイルストーン
-
-| 世代 | 主な対象 |
-| --- | --- |
-| E7 — Multimedia & Hardware Video Acceleration | Quick Sync、VideoToolbox、H.264、HEVC、VP9/AV1デコードの可能性、VA/AppleGVA、色変換、動画アプリ。Xe-LPでのAV1ハードウェアエンコードは約束しない。 |
-| E8 — Advanced macOS Graphics Integration | OpenGL/OpenCL、WindowServer、フレーム間隔、eDP/HDMI/DP/USB-C、複数画面、HiDPI、色管理、対応可能なHDR、OS別ABI。 |
-| E9 — Hardware Optimization & Reliability | GGTT/PPGTT、URB、キャッシュ、キュー、プリエンプション、RPS/RC6/ForceWake、リセット・復帰、機種別最適化。 |
-| E10 — Full Xe-LP Graphics Qualification | 構成別機能表、長時間の混合負荷、映像・音声・復帰、同条件での比較、再現可能な成果物、導入とロールバック、コミュニティ検証。 |
-
-詳細なモジュールと終了条件は[英語版ロードマップ](README.md#enhanced-roadmap)を参照してください。各PRではGitHub ActionsのCPU・回帰テストとDEBUG/RELEASEビルドを必須とし、実機検証は別に記録します。CI成功だけではMetal 3、HDMI音声、電力改善や完全な実機対応を証明できません。対応外の物理機能を約束せず、E4の復旧手段を維持します。
+[最新ロードマップ](README.md#enhanced-roadmap)。HDMI音声、外部画面復帰、スリープは未解決で現在の開発対象外です。既存のHDMI映像を回帰試験の対象とします。Metal 2を維持し、未対応の機能を偽装せず、実機の出力・安定性・復旧を確認します。FPS、電池持ち、Metal 3対応を保証しません。
 
 ## ビルドとテスト
 
 macOS、Xcode Command Line Tools、Python 3.9以上、MacKernelSDK、Lilu 1.7.2の開発用ヘッダー／ライブラリが必要です。`MacKernelSDK/`と`Lilu.kext/`をリポジトリ直下に置くか、`--sdk`・`--lilu`で指定します。
 
 ```sh
+git checkout v0.8.6-enhanced-e5
 python3 tools/build.py --release
 python3 tools/test.py
 ```
