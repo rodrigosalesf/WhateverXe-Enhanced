@@ -56,7 +56,10 @@ adls_donor adls_clock_native dp_training_interval tgl_display_retention""".split
 ACCELERATOR_TESTS = """xelp_video_irq adlp_video_route tgl_ccs tgl_completion_cache tgl_cps_color_pipe tgl_ff_dop
 tgl_ff_mode tgl_object_preemption tgl_object_selector tgl_render_flush
 dsi_backing_adapter dsi_backing_native tgl_rpcs_native small_gt_urb
-tgl_tlb_preparser tgl_semaphore_tlb tgl_iosurface_compression tgl_gt2_urb""".split()
+tgl_tlb_preparser tgl_semaphore_tlb tgl_iosurface_compression tgl_gt2_urb
+tgl_heap_depth tgl_blit_copy tgl_push_wait""".split()
+# The new upstream replays are qualified on Intel macOS with an exact donor.
+UPSTREAM_087_REPLAYS = {'tgl_heap_depth', 'tgl_blit_copy', 'tgl_push_wait'}
 
 @dataclass
 class Job:
@@ -101,7 +104,8 @@ def make_jobs(args, root, output):
         if args.accelerator:
             command.append(str(args.accelerator))
         label = name if name in {'dsi_backing_native','tgl_rpcs_native'} else name+'_native'
-        jobs.append(Job(label, 'binary-check', [('script', command)], ('accelerator',)))
+        requirements = ('accelerator', 'macos') if name in UPSTREAM_087_REPLAYS else ('accelerator',)
+        jobs.append(Job(label, 'binary-check', [('script', command)], requirements))
     # Replays with additional evidence or a distinct original input. Their
     # dependencies are visible even when these modes cannot be selected yet.
     for name, requirements, values in [

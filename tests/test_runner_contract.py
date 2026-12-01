@@ -63,12 +63,39 @@ class RunnerContract(unittest.TestCase):
         from unittest.mock import patch
         jobs = {j.name: j for j in runner.make_jobs(self.args(), ROOT, Path('unused'))}
         self.assertEqual({n for n,j in jobs.items() if 'macos' in j.requires},
-                         set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter'.split()))
+                         set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter tgl_heap_depth_native tgl_blit_copy_native tgl_push_wait_native'.split()))
         with patch.object(runner.sys, 'platform', 'linux'):
             self.assertEqual(runner.missing_inputs(jobs['tgl_ccs'], self.args()), ['macos'])
             self.assertEqual(runner.missing_inputs(jobs['tgl_csb'], self.args()), [])
         with patch.object(runner.sys, 'platform', 'darwin'):
             self.assertEqual(runner.missing_inputs(jobs['tgl_ccs'], self.args()), [])
+
+    def test_upstream_087_replays_require_exact_accelerator_and_macos(self):
+        from unittest.mock import patch
+        args = self.args()
+        names = {'tgl_heap_depth_native', 'tgl_blit_copy_native', 'tgl_push_wait_native'}
+        jobs = {j.name: j for j in runner.make_jobs(args, ROOT, Path('unused'))}
+        for name in names:
+            self.assertEqual(jobs[name].kind, 'binary-check')
+            self.assertEqual(jobs[name].requires, ('accelerator', 'macos'))
+        with patch.object(runner.sys, 'platform', 'darwin'):
+            for name in names:
+                self.assertEqual(runner.missing_inputs(jobs[name], args), ['accelerator'])
+            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+                output = Path(tmp)/'run'
+                rc = runner.main(['--only', 'tgl_heap_depth_native', '--require',
+                                  'tgl_heap_depth_native', '--output', str(output)])
+                report = json.loads((output/'results.json').read_text())
+                self.assertEqual(rc, 1)
+                self.assertEqual(report['summary']['required_skips'], ['tgl_heap_depth_native'])
+                self.assertEqual(report['jobs']['tgl_heap_depth_native']['status'], 'skipped')
+        args.accelerator = Path('/reference/AppleIntelTGLGraphics')
+        jobs = {j.name: j for j in runner.make_jobs(args, ROOT, Path('unused'))}
+        for name in names:
+            self.assertEqual(jobs[name].steps[0][1][-1], str(args.accelerator))
+        with patch.object(runner.sys, 'platform', 'linux'):
+            for name in names:
+                self.assertEqual(runner.missing_inputs(jobs[name], args), ['macos'])
 
     def test_missing_required_replay_is_failure_not_success(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
