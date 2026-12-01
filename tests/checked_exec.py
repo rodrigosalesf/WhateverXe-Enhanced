@@ -151,6 +151,13 @@ class CheckedExec(unittest.TestCase):
             (path/'fixture.cpp').write_text('int main(int argc,char**){return argc!=1;}')
             self.assertEqual(x.boot_depth_replay(path).returncode, 0)
 
+    def test_launch_requires_absolute_literal_argv(self):
+        with patch.object(x.subprocess, 'Popen', side_effect=AssertionError('unexpected launch')):
+            for command in ([], 'clang++', ['clang++'], ['/usr/bin/clang++', '\x00'],
+                            ['/usr/bin/clang++', Path('source.cpp')]):
+                with self.assertRaises(ValueError):
+                    x._run(command, timeout=5, capture_output=True, check=True)
+
     def test_bad_timeout(self):
         with patch.object(x, '_run') as run:
             for timeout in (0, 601, float('nan'), True):

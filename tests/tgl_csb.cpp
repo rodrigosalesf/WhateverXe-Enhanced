@@ -366,6 +366,37 @@ int main(int argc, char **argv) {
 			TEST_REQUIRE(drain(state, io, admit, accept) == Error::Rejected && checks == 1 && io.tailReads == 1);
 		}
 	}
+	// CI211 paired-event minimal replay. The last accepted raw is a valid
+	// new-queue lite restore, followed by the matching HWSP/MMIO rejection.
+	// This is a CPU intake contract, NOT native handler/ownership proof.
+	{
+		constexpr uint64_t prior=0x0004000500040001ULL, rejected=0x0004000000040000ULL;
+		const auto first=classify(prior), second=classify(rejected);
+		TEST_REQUIRE(first.kind==Kind::LiteRestore && handlerFor(first)==Handler::NewQueue);
+		TEST_REQUIRE(first.away==first.to && first.away.id==8 && first.away.counter==0);
+		TEST_REQUIRE(first.newQueue && first.detail==5);
+		TEST_REQUIRE(second.away==first.away && second.to==first.to);
+		TEST_REQUIRE(!second.newQueue && second.detail==0 && second.kind==Kind::Invalid);
+		State state; IO io; fresh(state,io); state.head=9; io.tail=11;
+		io.slots[10]=prior; io.slots[11]=rejected;
+		io.mmio[mmioOffset(10)/8]=prior; io.mmio[mmioOffset(11)/8]=rejected;
+		uint64_t lastAccepted=Sentinel, consumed=807886;
+		unsigned admissions=0, dispatches=0;
+		auto admit=[&](const Sample &sample) {
+			++admissions;
+			TEST_REQUIRE(sample.source==Source::HWSP && sample.retries==0);
+			return handlerFor(classify(sample.raw))!=Handler::Invalid;
+		};
+		auto accept=[&](const Sample &sample) {
+			TEST_REQUIRE(sample.raw==prior && io.slots[10]==Sentinel && state.head==10);
+			++dispatches; lastAccepted=sample.raw; ++consumed; return true;
+		};
+		TEST_REQUIRE(drain(state,io,admit,accept)==Error::Rejected);
+		TEST_REQUIRE(lastAccepted==prior && consumed==807887 && state.head==10);
+		TEST_REQUIRE(admissions==2 && dispatches==1 && io.writes==1 && io.mmioReads==0);
+		TEST_REQUIRE(io.slots[11]==rejected && !submissionAllowed(state));
+		TEST_REQUIRE(drain(state,io,admit,accept)==Error::Rejected && admissions==2 && dispatches==1);
+	}
 	// A qualified event still poisons before dispatch and advances exactly once.
 	{
 		State state; IO io; fresh(state, io); io.tail = 0;

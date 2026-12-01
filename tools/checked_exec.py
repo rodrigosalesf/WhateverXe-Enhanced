@@ -55,6 +55,13 @@ def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT):
     A separate session lets failure cleanup reach descendants in that group;
     this does not contain processes that intentionally create new sessions.
     """
+    # Reject accidental PATH lookup and non-argv launch at the final sink.
+    # This is defense in depth; the callers still own operation authorization.
+    if (type(command) not in (list, tuple) or not command or
+            any(type(arg) is not str or '\x00' in arg for arg in command) or
+            not os.path.isabs(command[0])):
+        raise ValueError("expected absolute executable and literal string argv")
+    command = list(command)
     deadline = time.monotonic() + _timeout(timeout)
     if type(limit) is not int or not 0 < limit <= MAX_OUTPUT:
         raise ValueError("invalid output limit")
