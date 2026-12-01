@@ -2,6 +2,7 @@
 // Project-owned offline experiment using metal2vulkan's public API.
 // No Vulkan device, native macOS driver, GPU dispatch or feature override.
 use std::{env, fs, path::Path};
+use metal2vulkan::cache::PipelineArtifact;
 use metal2vulkan::{
     Budget,
     device::{Device, DeviceDescription, DevicePolicy},
