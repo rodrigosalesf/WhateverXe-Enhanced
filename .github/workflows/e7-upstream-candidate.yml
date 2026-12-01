@@ -1,0 +1,161 @@
+name: E7.1 upstream 0.8.7 candidate
+on:
+  push:
+    branches: [e7/upstream-087-candidate]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    name: Selective kernel backport and regression checks
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: b00t0x/WhateverXe
+          ref: 9092eb48c4865df1136d5f472339ae5c8c735e5c
+          path: build/upstream-087
+          persist-credentials: false
+      - name: Apply only reviewed native resource and scheduler hunks
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/upstream-evidence
+          out=build/upstream-evidence
+          git rev-parse HEAD > "$out/branch-head.txt"
+          test "$(git -C build/upstream-087 rev-parse HEAD)" = 9092eb48c4865df1136d5f472339ae5c8c735e5c
+          cmp LICENSE.txt build/upstream-087/LICENSE.txt
+          # Stop on any conflicting source context. No fuzz, forced merge or file replacement.
+          git apply --recount --check research/upstream-087-selected.patch > "$out/apply-check.txt" 2>&1 || { cat "$out/apply-check.txt"; exit 1; }
+          git apply --recount research/upstream-087-selected.patch
+          for file in WhateverXe/kern_tgl_push_wait.hpp tests/tgl_heap_depth.py tests/tgl_blit_copy.py tests/tgl_push_wait.py; do
+            test ! -e "$file"
+            cp "build/upstream-087/$file" "$file"
+            git add -N "$file"
+          done
+          git diff --check
+          git diff -- WhateverXe tests > "$out/candidate.patch"
+          git diff --stat -- WhateverXe tests | tee "$out/changed-files.txt"
+      - name: Run upstream donor-qualified CPU replays
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=build/upstream-evidence
+          donor="$RUNNER_TEMP/AppleIntelTGLGraphics"
+          curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 120 --max-filesize 67108864 -o "$donor" 'https://raw.githubusercontent.com/b00t0x/WhateverXe-Graphics/85767abfcebaa200b4fee22a1a198d08c9bdb1b0/payloads/Tahoe/Library/Extensions/AppleIntelTGLGraphics.kext/Contents/MacOS/AppleIntelTGLGraphics'
+          test "$(git hash-object "$donor")" = 20c8d40e71c66a671bd274b431c6586c92464ecb
+          shasum -a 256 "$donor" > "$out/donor-sha256.txt"
+          for test in tgl_heap_depth tgl_blit_copy tgl_push_wait; do
+            python3 "tests/$test.py" "$donor" 2>&1 | tee "$out/$test.txt"
+          done
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: acidanthera/MacKernelSDK
+          ref: 05094e5e88cec7caedbfb35e8449ed0db94bf95b
+          path: MacKernelSDK
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: acidanthera/Lilu
+          ref: e4748cc081bf060302c7d3c44a643ce1d11b7e1d
+          path: build/dependencies/Lilu
+          persist-credentials: false
+      - name: Prepare dependencies and run existing regression suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p Lilu.kext/Contents/Resources
+          ln -s "$GITHUB_WORKSPACE/build/dependencies/Lilu/Lilu/Headers" Lilu.kext/Contents/Resources/Headers
+          ln -s "$GITHUB_WORKSPACE/build/dependencies/Lilu/Lilu/Library" Lilu.kext/Contents/Resources/Library
+          python3 -m venv build/upstream-test-venv
+          build/upstream-test-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps -r requirements-diagnostics.txt
+          build/upstream-test-venv/bin/python tools/test.py --require tgl_csb --require tgl_csb_integration --require e6_display_quality --require e6_qualification --require accelerator_resources --require tgl_reset_poll 2>&1 | tee build/upstream-evidence/regression.txt
+      - name: Compile candidate DEBUG and RELEASE without packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/build.py --output build/upstream-debug 2>&1 | tee build/upstream-evidence/debug.txt
+          python3 tools/build.py --release --output build/upstream-release 2>&1 | tee build/upstream-evidence/release.txt
+      - name: Upload candidate source patch and results only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Upstream-087-candidate-evidence
+          path: build/upstream-evidence/
+          if-no-files-found: warn
+  graphics:
+    name: Graphics 0.4.5 versus 0.4.6 static comparison
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Audit exact old and new Metal executables and compiler adapter
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=build/graphics-046-evidence
+          mkdir -p "$out"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          old=a558c561e06b2f78d675d16dd8f4303bf1c33fad
+          new=85767abfcebaa200b4fee22a1a198d08c9bdb1b0
+          bundle=Library/GPUBundles/AppleIntelTGLGraphicsMTLDriver.bundle/Contents/MacOS
+          adapter=payloads/Common/Library/GPUBundles/XeCompilerAdapter.bundle/Contents/MacOS/adapter.dylib
+          fetch() {
+            curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 120 --max-filesize 67108864 -o "$tmp/$1" "https://raw.githubusercontent.com/b00t0x/WhateverXe-Graphics/$2/$3"
+            test "$(git hash-object "$tmp/$1")" = "$4"
+          }
+          fetch old-adapter "$old" "$adapter" 265c577f3665871ae5c5793e865a5aa96561b9ef
+          fetch new-adapter "$new" "$adapter" 99de8efd585a0651eccf05f9afd850b4fca7d96a
+          fetch old-sequoia "$old" "payloads/Sequoia/$bundle/AppleIntelTGLGraphicsMTLDriver" 28f3d63d72b61659b2ba9f836db7feac6f8aba2f
+          fetch new-sequoia "$new" "payloads/Sequoia/$bundle/AppleIntelTGLGraphicsMTLDriver" bd41a6086016e3b4ebd46b653c790774ab014cbd
+          fetch old-tahoe "$old" "payloads/Tahoe/$bundle/AppleIntelTGLGraphicsMTLDriver" 1e5fb3b8a38dd1c32ddc1a0e4b66abaa65ff60bb
+          fetch new-tahoe "$new" "payloads/Tahoe/$bundle/AppleIntelTGLGraphicsMTLDriver" 38d489bd73d0be83919d535d083c4d993837f45d
+          fetch new-cs "$new" "payloads/Tahoe/$bundle/CS" 4c45de65235c165b2e18d15fd2139cba315001fd
+          printf '%s  %s\n' 86e952ba60f3ccabe555b6586e2445b21eaff2f76ba2a7b92054673f8cca382f "$tmp/new-adapter" | shasum -a 256 -c -
+          PYTHONPATH=tools python3 - "$tmp" "$out" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          from e7_abi_audit import inspect_macho, compare
+          from e7_macho_sections import section_fingerprints, compare_sections
+          from e7_adapter_inventory import inventory, compare_inventory
+          root, out = map(Path, sys.argv[1:])
+          result = {}
+          for kind in ("adapter", "sequoia", "tahoe"):
+              a, b = [(root / (prefix + "-" + kind)).read_bytes() for prefix in ("old", "new")]
+              result[kind] = {
+                  "old_sha256": hashlib.sha256(a).hexdigest(),
+                  "new_sha256": hashlib.sha256(b).hexdigest(),
+                  "sections_equal": compare_sections(section_fingerprints(a), section_fingerprints(b)),
+                  "abi": compare(inspect_macho(a), inspect_macho(b)),
+              }
+              if kind == "adapter":
+                  result[kind]["literal_differences"] = compare_inventory(inventory(a), inventory(b))
+          result["new_cs_sha256"] = hashlib.sha256((root / "new-cs").read_bytes()).hexdigest()
+          result["gpu_execution"] = False
+          result["metal3_qualified"] = False
+          (out / "comparison.json").write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+          for kind in ("adapter", "sequoia", "tahoe"):
+              print(kind, result[kind]["old_sha256"], result[kind]["new_sha256"], result[kind]["sections_equal"])
+          PY
+          for variant in old new; do
+            xcrun otool -tvV "$tmp/$variant-adapter" > "$tmp/$variant-disassembly.txt"
+            xcrun otool -v -s __TEXT __cstring "$tmp/$variant-adapter" > "$out/$variant-cstrings.txt"
+            status=0
+            grep -n -F -C 24 -e 'Xe compiler unsupported serialized request' -e 'Xe compiler unsupported compute state' "$tmp/$variant-disassembly.txt" > "$out/$variant-guard-context.txt" || status=$?
+            test "$status" -le 1
+            if [ "$status" -eq 1 ]; then echo 'No literal annotation; guard status unknown.' > "$out/$variant-guard-context.txt"; fi
+          done
+      - name: Upload static comparison only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Graphics-046-comparison
+          path: build/graphics-046-evidence/
+          if-no-files-found: warn
