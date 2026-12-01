@@ -42,6 +42,93 @@ func emit(_ row: [String: Any], _ code: Int32) -> Never {
     } catch { exit(1) }
 }
 
+// Public API checks are opt-in and never submit command buffers. Separate
+// control compilation, archive creation, serialization/reload and strict hit.
+func archiveProbe(_ device: MTLDevice, row: inout [String:Any]) throws {
+    row["stage"] = "control-library"
+    let opts = MTLCompileOptions()
+    opts.languageVersion = .version2_3
+    let lib = try device.makeLibrary(source:shader,options:opts)
+    guard let function = lib.makeFunction(name:"e7_resource") else {
+        throw NSError(domain:"E7Archive",code:1)
+    }
+    let pipeline = MTLComputePipelineDescriptor()
+    pipeline.computeFunction = function
+    row["stage"] = "control-pipeline"
+    _ = try device.makeComputePipelineState(descriptor:pipeline,options:[],reflection:nil)
+    row["control_pipeline_created"] = true
+    row["stage"] = "archive-create"
+    let archive = try device.makeBinaryArchive(descriptor:MTLBinaryArchiveDescriptor())
+    row["archive_created"] = true
+    row["stage"] = "archive-add"
+    try archive.addComputePipelineFunctions(descriptor:pipeline)
+    row["archive_functions_added"] = true
+    let fm = FileManager.default
+    let dir = fm.temporaryDirectory.appendingPathComponent("wex-e7-"+UUID().uuidString,isDirectory:true)
+    try fm.createDirectory(at:dir,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+    defer { try? fm.removeItem(at:dir) }
+    let url = dir.appendingPathComponent("control.metallib")
+    row["stage"] = "archive-serialize"
+    try archive.serialize(to:url)
+    let size = try url.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+    guard size > 0 && size <= 16*1024*1024 else { throw NSError(domain:"E7Archive",code:2) }
+    row["archive_serialized_bytes"] = size
+    row["stage"] = "archive-reload"
+    let reload = MTLBinaryArchiveDescriptor()
+    reload.url = url
+    let reopened = try device.makeBinaryArchive(descriptor:reload)
+    row["archive_reloaded"] = true
+    row["stage"] = "archive-required-hit"
+    pipeline.binaryArchives = [reopened]
+    _ = try device.makeComputePipelineState(descriptor:pipeline,options:[.failOnBinaryArchiveMiss],reflection:nil)
+    row["strict_archive_pipeline_created"] = true
+    row["evidence"] = "archive-api-and-strict-pipeline-only"
+}
+
+func dynamicProbe(_ device: MTLDevice, row: inout [String:Any]) throws {
+    row["supports_dynamic_libraries"] = device.supportsDynamicLibraries
+    guard device.supportsDynamicLibraries else {
+        row["evidence"] = "not-advertised-no-dynamic-call"
+        return
+    }
+    let opts = MTLCompileOptions()
+    opts.languageVersion = .version2_3
+    opts.libraryType = .dynamic
+    opts.installName = "@rpath/e7_control.metallib"
+    row["stage"] = "dynamic-source-library"
+    let source = """
+    #include <metal_stdlib>
+    using namespace metal;
+    __attribute__((visibility("default"))) uint e7_external(uint x) { return x*19u+7u; }
+    """
+    let lib = try device.makeLibrary(source:source,options:opts)
+    row["stage"] = "dynamic-create"
+    let dynamic = try device.makeDynamicLibrary(library:lib)
+    row["dynamic_library_created"] = true
+    let consumerOptions = MTLCompileOptions()
+    consumerOptions.languageVersion = .version2_3
+    consumerOptions.libraries = [dynamic]
+    let consumer = """
+    #include <metal_stdlib>
+    using namespace metal;
+    extern uint e7_external(uint x);
+    kernel void e7_consumer(device uint *out [[buffer(0)]], uint i [[thread_position_in_grid]]) {
+        if (i < 16u) out[i] = e7_external(i);
+    }
+    """
+    row["stage"] = "dynamic-consumer-compile"
+    let linked = try device.makeLibrary(source:consumer,options:consumerOptions)
+    guard let function = linked.makeFunction(name:"e7_consumer") else {
+        throw NSError(domain:"E7Dynamic",code:1)
+    }
+    row["stage"] = "dynamic-consumer-pipeline"
+    let pipeline = MTLComputePipelineDescriptor()
+    pipeline.computeFunction = function
+    _ = try device.makeComputePipelineState(descriptor:pipeline,options:[],reflection:nil)
+    row["consumer_pipeline_created"] = true
+    row["evidence"] = "dynamic-link-pipeline-only"
+}
+
 // Allocation/encoding only. No command buffer is committed in this tool.
 func inspect(_ device: MTLDevice, mode: String, offlinePath: String?) -> Never {
     var row: [String:Any] = ["schema":1,"mode":mode,"registry_id":String(device.registryID),
@@ -53,6 +140,12 @@ func inspect(_ device: MTLDevice, mode: String, offlinePath: String?) -> Never {
         row["evidence"] = "blocked-by-mac2-policy"; emit(row,3)
     }
     do {
+        if mode == "archive" || mode == "dynamic-library" {
+            if mode == "archive" { try archiveProbe(device,row:&row) }
+            else { try dynamicProbe(device,row:&row) }
+            let code: Int32 = (row["evidence"] as? String) == "not-advertised-no-dynamic-call" ? 3 : 0
+            emit(row,code)
+        }
         if mode == "offline-library" {
             guard let path = offlinePath else { exit(2) }
             let url = URL(fileURLWithPath:path)
@@ -147,7 +240,7 @@ func inspect(_ device: MTLDevice, mode: String, offlinePath: String?) -> Never {
 if (args.count == 3 || args.count == 4), args[0] == "--registry-id",
    let id = UInt64(args[1]) {
     let mode = args[2]
-    if (args.count == 3 && ["heap","icb"].contains(mode)) ||
+    if (args.count == 3 && ["heap","icb","archive","dynamic-library"].contains(mode)) ||
        (args.count == 4 && mode == "offline-library") {
         let devices = MTLCopyAllDevices().filter { $0.registryID == id }
         guard devices.count == 1 else { exit(3) }
@@ -155,5 +248,5 @@ if (args.count == 3 || args.count == 4), args[0] == "--registry-id",
     }
 }
 #endif
-fputs("Usage: e7_resource_probe --self-test | --registry-id DECIMAL heap|icb | --registry-id DECIMAL offline-library PATH\n",stderr)
+fputs("Usage: e7_resource_probe --self-test | --registry-id DECIMAL heap|icb|archive|dynamic-library | --registry-id DECIMAL offline-library PATH\n",stderr)
 exit(2)
