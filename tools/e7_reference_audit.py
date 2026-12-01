@@ -16,7 +16,7 @@ FILES = {
     'sequoia-impostor': (f'payloads/Sequoia/{BUNDLE}/impostor.dylib', '262dcbd35367658291649749fb5db51d433e08b7'),
     'tahoe-impostor': (f'payloads/Tahoe/{BUNDLE}/impostor.dylib', '15bea1f88eaa2d7360b29918d37962c337d8da78'),
     'sequoia-descriptor': (f'payloads/Sequoia/{BUNDLE}/descriptor.dylib', '45bec47aba424711f8fd504a3785cae031f12c7a'),
-    'tahoe-descriptor': (f'payloads/Tahoe/{BUNDLE}/descriptor.dylib', '84701ae21a5c713c5b43c35f49f02e706d811eed'),
+    'tahoe-descriptor': (f'payloads/Tahoe/{BUNDLE}/descriptor.dylib', '84701ae21a5a713c5b43c35f49f02e706d811eed'),
     'compiler-adapter': ('payloads/Common/Library/GPUBundles/XeCompilerAdapter.bundle/Contents/MacOS/adapter.dylib', '265c577f3665871ae5c5793e865a5aa96561b9ef'),
 }
 TOKENS = (
