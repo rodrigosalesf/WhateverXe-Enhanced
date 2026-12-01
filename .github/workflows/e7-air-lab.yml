@@ -5,6 +5,7 @@ on:
       - '.github/workflows/e7-air-lab.yml'
       - 'tools/e7_resource.metal'
       - 'tools/e7_link_*.metal'
+      - 'tools/e7_link_probe.rs'
       - 'docs/E7.1-ALTERNATIVE-BACKEND.md'
   workflow_dispatch:
 
@@ -165,6 +166,62 @@ jobs:
           done
           cat "$out/link-results.tsv"
           test "$(wc -l < "$out/link-results.tsv")" -eq 5
+      - name: Link real Apple AIR with the public translator API and check dependency cache identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$PWD/build/e7-air-lab"
+          src="$PWD/build/e7-translator-source"
+          # A different authored library with the same install name is the negative cache control.
+          xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -dynamiclib tools/e7_link_alternate.metal -o "$out/alternate.metallib" -install_name libE7Utility.metallib
+          shasum -a 256 "$out/alternate.metallib" >> "$out/linked-input-sha256.txt"
+          test ! -e "$src/crates/metal2vulkan/examples/wex_link_probe.rs"
+          cp tools/e7_link_probe.rs "$src/crates/metal2vulkan/examples/wex_link_probe.rs"
+          (cd "$src" && cargo +nightly-2026-11-03 build --offline --locked --release -p metal2vulkan --example wex_link_probe)
+          export METAL2VULKAN_SPIRV_VAL="$(command -v spirv-val)"
+          printf 'profile\tresult\n' > "$out/api-link-results.tsv"
+          failed=0
+          for profile in intel-irisxe-anv intel-irisxe-rplp-anv; do
+            rc=0
+            (ulimit -f 32768; "$src/target/release/examples/wex_link_probe" "$src/crates/metal2vulkan-validation/profiles/$profile.json" "$out/msl3.air" "$out/linked-consumer.metallib" "$out/libE7Utility.metallib" "$out/alternate.metallib" "$out/$profile-api") > "$out/$profile-api.log" 2>&1 || rc=$?
+            cat "$out/$profile-api.log"
+            if [ "$rc" -ne 0 ]; then
+              printf '%s\tapi-link-failed\n' "$profile" >> "$out/api-link-results.tsv"
+              failed=1
+              continue
+            fi
+            for variant in control linked alternate; do
+              if ! spirv-val --target-env vulkan1.2 "$out/$profile-api/$variant.spv" > "$out/$profile-api-$variant.validator.log" 2>&1; then
+                failed=1
+              fi
+              shasum -a 256 "$out/$profile-api/$variant.spv" >> "$out/api-output-sha256.txt"
+            done
+            printf '%s\tapi-link-and-cache-checked\n' "$profile" >> "$out/api-link-results.tsv"
+          done
+          cat "$out/api-link-results.tsv"
+          test "$failed" -eq 0
+      - name: Prepare authored offline Metal controls for physical compile-only test
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$PWD/build/e7-air-lab"
+          target="$PWD/build/e7-offline-controls"
+          mkdir -p "$target"
+          xcrun --sdk macosx metallib "$out/msl2.air" -o "$target/msl2.metallib"
+          xcrun --sdk macosx metallib "$out/msl3.air" -o "$target/msl3.metallib"
+          test -s "$target/msl2.metallib"
+          test -s "$target/msl3.metallib"
+          (cd "$target" && shasum -a 256 msl2.metallib msl3.metallib > SHA256SUMS)
+          cp "$out/apple-compiler.txt" "$target/"
+          git rev-parse HEAD > "$target/source-commit.txt"
+      - name: Upload authored shader controls only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: E7-Offline-Metal-Controls
+          path: build/e7-offline-controls/
+          if-no-files-found: warn
       - name: Upload laboratory receipts (no translator or driver binary)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
