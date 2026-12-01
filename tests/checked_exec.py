@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Test operation allowlists, build isolation and failure-before-execution."""
+import errno
 import hashlib
 import os
 from pathlib import Path
@@ -86,6 +87,34 @@ class CheckedExec(unittest.TestCase):
         command = [sys.executable, '-c', 'import os; os.write(1, b"x" * 8192)']
         with self.assertRaises(x.OutputLimitError):
             x._run(command, timeout=5, capture_output=True, check=True, limit=4096)
+
+    def test_group_signal_denied_preserves_output_limit(self):
+        command = [sys.executable, '-c',
+                   'import os,time; os.write(1, b"x" * 8192); time.sleep(2)']
+        children = []
+        popen = subprocess.Popen
+
+        def record(*args, **kwargs):
+            child = popen(*args, **kwargs)
+            children.append(child)
+            return child
+
+        with patch.object(x.subprocess, 'Popen', side_effect=record), patch.object(
+                x.os, 'killpg', side_effect=PermissionError(errno.EPERM, 'group signal denied')):
+            with self.assertRaises(x.OutputLimitError) as caught:
+                x._run(command, timeout=5, capture_output=True, check=True, limit=4096)
+        self.assertIsInstance(caught.exception.__cause__, PermissionError)
+        self.assertEqual(len(children), 1)
+        self.assertEqual(children[0].returncode, -x.signal.SIGKILL)
+        self.assertTrue(children[0].stdout.closed)
+        self.assertTrue(children[0].stderr.closed)
+
+    def test_group_signal_denied_preserves_timeout(self):
+        command = [sys.executable, '-c', 'import time; time.sleep(2)']
+        with patch.object(x.os, 'killpg', side_effect=PermissionError(errno.EPERM, 'group signal denied')):
+            with self.assertRaises(subprocess.TimeoutExpired) as caught:
+                x._run(command, timeout=0.1, capture_output=True, check=True)
+        self.assertIsInstance(caught.exception.__cause__, PermissionError)
 
     def test_capture_both_streams(self):
         command = [sys.executable, '-c',

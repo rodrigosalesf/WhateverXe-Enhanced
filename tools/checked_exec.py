@@ -96,13 +96,30 @@ def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT):
         if seconds <= 0:
             raise subprocess.TimeoutExpired(command, timeout)
         code = proc.wait(timeout=seconds)
-    except BaseException:
+    except BaseException as failure:
+        # A group signal may be denied, including during process exit.
+        # Preserve the primary failure and report incomplete group cleanup.
+        cleanup_error = None
         try:
             os.killpg(proc.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+        except PermissionError as error:
+            cleanup_error = error
+            try:
+                if proc.poll() is None:
+                    proc.kill()
+            except OSError as fallback_error:
+                cleanup_error = fallback_error
+        except OSError as error:
+            cleanup_error = error
         finally:
-            proc.wait(timeout=5)
+            try:
+                proc.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                cleanup_error = error
+        if cleanup_error is not None:
+            raise failure from cleanup_error
         raise
     finally:
         proc.stdout.close()
