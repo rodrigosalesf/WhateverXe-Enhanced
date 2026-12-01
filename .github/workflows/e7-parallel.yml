@@ -1,0 +1,118 @@
+name: E7.1 parallel qualification and physical test kits
+on:
+  pull_request:
+    branches: [e6/ci322-baseline]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: e7-parallel-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-probes:
+    name: "Native probe kit (Intel macOS, no GPU submission)"
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build and verify authored probe executables
+        run: |
+          set -euo pipefail
+          mkdir -p kit
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e7_metal3_probe.swift -o kit/e7_metal3_probe
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e7_resource_probe.swift -o kit/e7_resource_probe
+          kit/e7_metal3_probe --self-test
+          kit/e7_resource_probe --self-test
+          cp tools/e7_native_session.py kit/
+          python3 kit/e7_native_session.py --self-test
+      - name: Build offline controls
+        run: |
+          set -euo pipefail
+          xcrun --sdk macosx metal --version
+          xcrun --sdk macosx metal -std=macos-metal2.0 -mmacosx-version-min=11.0 -c tools/e7_resource.metal -o /tmp/e7-msl2.air
+          xcrun --sdk macosx metallib /tmp/e7-msl2.air -o kit/msl2.metallib
+          xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -c tools/e7_resource.metal -o /tmp/e7-msl3.air
+          xcrun --sdk macosx metallib /tmp/e7-msl3.air -o kit/msl3.metallib
+          xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -dynamiclib tools/e7_link_utility.metal -o kit/libE7Utility.metallib -install_name libE7Utility.metallib
+          git rev-parse HEAD > kit/SOURCE-SHA
+          (cd kit && shasum -a 256 e7_metal3_probe e7_resource_probe e7_native_session.py *.metallib SOURCE-SHA > SHA256SUMS)
+          tar -czf E7-macOS-test-kit.tar.gz -C kit .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: E7-macOS-test-kit
+          path: E7-macOS-test-kit.tar.gz
+          if-no-files-found: error
+  vulkan-reference:
+    name: "Vulkan reference (software control; physical kit)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install distro Vulkan development tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan-dev mesa-vulkan-drivers glslang-tools spirv-tools
+      - name: Build and validate distinct equivalent shaders
+        run: |
+          set -euo pipefail
+          mkdir kit
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -Wno-missing-field-initializers tools/e7_vulkan_reference.cpp -lvulkan -o kit/e7_vulkan_reference
+          for mode in baseline equivalent; do
+            glslangValidator -V --target-env vulkan1.1 -S comp tools/e7_vulkan_"$mode".comp -o kit/"$mode".spv
+            spirv-val --target-env vulkan1.1 kit/"$mode".spv
+          done
+          cp tools/e7_vulkan_reference.cpp tools/e7_vulkan_*.comp kit/
+          git rev-parse HEAD > kit/SOURCE-SHA
+          dpkg-query -W libvulkan-dev mesa-vulkan-drivers glslang-tools spirv-tools > kit/tool-versions.txt
+      - name: Execute bounded software-only control and reject physical fallback
+        run: |
+          set -euo pipefail
+          export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+          test -f "$VK_DRIVER_FILES"
+          rc=0
+          timeout 30 kit/e7_vulkan_reference --intel-46a3 kit/baseline.spv kit/equivalent.spv > kit/physical-negative.log 2>&1 || rc=$?
+          test "$rc" -eq 1
+          grep -F 'requested target absent; no fallback' kit/physical-negative.log
+          timeout 45 kit/e7_vulkan_reference --software-control kit/baseline.spv kit/equivalent.spv | tee kit/software-control.log
+          test "$(grep -c 'output=PASS' kit/software-control.log)" -eq 5
+          grep -F 'strict_hit=NOT_TESTED' kit/software-control.log
+          (cd kit && sha256sum e7_vulkan_reference *.spv *.cpp *.comp SOURCE-SHA tool-versions.txt *.log > SHA256SUMS)
+          tar -czf E7-Linux-reference-kit.tar.gz -C kit .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: E7-Linux-reference-kit
+          path: E7-Linux-reference-kit.tar.gz
+          if-no-files-found: error
+  shader-matrix:
+    name: "Offline MSL3 / ${{ matrix.variant }}"
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, equivalent, threadgroup, atomic, simd, int64]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Compile isolated feature source (not GPU execution)
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          xcrun --sdk macosx metal --version > evidence/compiler.txt 2>&1
+          xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -D"WEX_$VARIANT=1" -c tools/e7_parallel.metal -o evidence/test.air > evidence/compile.log 2>&1
+          xcrun --sdk macosx metallib evidence/test.air -o evidence/test.metallib >> evidence/compile.log 2>&1
+          test -s evidence/test.metallib
+          (cd evidence && shasum -a 256 test.air test.metallib > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: E7-MSL3-${{ matrix.variant }}
+          path: evidence/
+          if-no-files-found: error
