@@ -68,9 +68,7 @@ def snapshot():
     # Query each evidence key: the records need not share a registry node.
     keys = (*probe.PROPERTIES, "IODisplayEDID", "TGLWEGPort0DDCBase",
             "TGLWEGPort1DDCBase")
-    keys += tuple(f"N97FB{kind}Pipe{pipe}{suffix}" for pipe in range(3)
-                  for kind, suffix in (("PreGamma", "UploadLast"),
-                                       ("GammaUpload", "DataLast")))
+    keys += probe.GAMMA_KEYS
     return snapshot_keys(keys)
 
 

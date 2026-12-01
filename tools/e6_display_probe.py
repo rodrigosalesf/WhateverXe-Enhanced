@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only E6 evidence decoder and deterministic 16-bit RGB test patterns."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import plist_safe
@@ -14,6 +15,9 @@ ROUNDING_OBSERVED = "WEXE6RoundingObserved"
 PROPERTIES = ("TGLPanelDepthLast", "TGLRetainedDepthLast", "WEXE6SpatialPlan",
               "WEXE6Display13Observed", "WEXE6RoundingPlan", ROUNDING_OBSERVED,
               "WEXE6ExperimentPlan", "WEXE6ExperimentObserved")
+GAMMA_KEYS = tuple(f"N97FB{kind}Pipe{pipe}{suffix}" for pipe in range(3)
+                   for kind, suffix in (("PreGamma", "UploadFirst"), ("PreGamma", "UploadLast"),
+                                        ("GammaUpload", "DataFirst"), ("GammaUpload", "DataLast")))
 MASK = 0xfc
 SPATIAL6 = 0x50
 
@@ -125,22 +129,36 @@ def decode(key, data):
 
 
 def gamma_receipt(key, data):
+    if key not in GAMMA_KEYS:
+        return {"status": "unsupported-layout"}
     pre = key.startswith("N97FBPreGamma")
     count = 64 if pre else 128
     if not isinstance(data, bytes) or len(data) != count*8:
         return {"status": "unsupported-layout"}
     r = struct.unpack("<" + "Q"*count, data)
-    if pre:
-        if r[0] != 2 or r[17] >= 3:
-            return {"status": "unsupported-layout"}
-        return {"status": "conditional-upload-receipt", "pipe": r[17],
-                "inputs": r[8], "outputs": r[9], "failures": r[10],
-                "complete": bool(r[11]) and r[8:11] == (35, 131, 0)}
-    if r[0] != 2 or r[3] >= 3:
+    # The producer caps publication at 64 uploads per pipe. A receipt
+    # is historical, not a live LUT read or evidence of session ownership.
+    pipe = r[17] if pre else r[3]
+    if r[0] != 2 or pipe >= 3 or f"Pipe{pipe}" not in key:
         return {"status": "unsupported-layout"}
-    return {"status": "conditional-upload-receipt", "pipe": r[3],
+    ordinal = r[56] if pre else r[126]
+    ordinal = ordinal if 1 <= ordinal <= 64 else None
+    if key.endswith("First") and ordinal != 1:
+        return {"status": "unsupported-layout"}
+    if pre:
+        complete = r[11] == 1 and r[8:11] == (35, 131, 0)
+        sample = hashlib.sha256(struct.pack("<35Q", *r[20:55])).hexdigest() if complete and ordinal else None
+        return {"status": "conditional-upload-receipt", "pipe": pipe,
+                "inputs": r[8], "outputs": r[9], "failures": r[10],
+                "complete": complete, "upload_ordinal": ordinal, "sample_sha256": sample}
+    complete = r[19:21] == (1, 1) and r[22:27] == (1024, 0, 1, 0, 0)
+    # Only 16 knots/channel plus statistics are exported by the producer.
+    # Equal fingerprints do not establish equality of the full hardware LUT.
+    sample = hashlib.sha256(struct.pack("<57Q", *r[32:89])).hexdigest() if complete and ordinal else None
+    return {"status": "conditional-upload-receipt", "pipe": pipe,
+            "upload_ordinal": ordinal, "sample_sha256": sample,
             "data_writes": r[22], "nested": r[23], "table_ready": bool(r[24]),
-            "complete_table_receipt": (r[19:21] == (1, 1) and r[22:27] == (1024, 0, 1, 0, 0)),
+            "complete_table_receipt": complete,
             "mismatches": r[25], "overflow": r[26], "max_writes": r[105],
             "max_failure": r[106], "channel_maxima": list(r[80:89:3]),
             "channel_zero_counts": list(r[81:89:3]), "channel_descents": list(r[82:89:3])}
@@ -192,8 +210,7 @@ def analyze(raw):
             if any(key == f"N97FBColorScanoutPipe{p}Sample{n}" for p in range(3)
                    for n in range(1, 33)):
                 scanout.append({"property": key, **scanout_receipt(value)})
-            if any(key == f"N97FB{kind}Pipe{pipe}{suffix}" for pipe in range(3)
-                   for kind, suffix in (("PreGamma", "UploadLast"), ("GammaUpload", "DataLast"))):
+            if key in GAMMA_KEYS:
                 gamma.append({"property": key, **gamma_receipt(key, value)})
             if key == "IODisplayEDID" or key in ("TGLWEGPort0DDCBase", "TGLWEGPort1DDCBase"):
                 panels.append({"property": key, **panel(value)})

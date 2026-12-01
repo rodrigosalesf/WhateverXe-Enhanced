@@ -133,6 +133,41 @@ class DisplayTests(unittest.TestCase):
         r[10] = 1
         self.assertFalse(probe.gamma_receipt(key, struct.pack("<64Q", *r))["complete"])
 
+    def test_gamma_continuity_receipts(self):
+        pre_first = "N97FBPreGammaPipe0UploadFirst"
+        pre_last = "N97FBPreGammaPipe0UploadLast"
+        r = [0]*64
+        r[0], r[8], r[9], r[11], r[56] = 2, 35, 131, 1, 1
+        r[20:55] = list(range(35))
+        first = struct.pack("<64Q", *r)
+        r[55], r[56] = 7, 2
+        same = struct.pack("<64Q", *r)
+        r[21] += 1
+        changed = struct.pack("<64Q", *r)
+        rows = probe.analyze(plistlib.dumps([{pre_first: first, pre_last: changed}]))["gamma_receipts"]
+        by_key = {row["property"]: row for row in rows}
+        self.assertEqual(by_key[pre_first]["upload_ordinal"], 1)
+        self.assertEqual(by_key[pre_last]["upload_ordinal"], 2)
+        self.assertEqual(by_key[pre_first]["sample_sha256"],
+                         probe.gamma_receipt(pre_last, same)["sample_sha256"])
+        self.assertNotEqual(by_key[pre_first]["sample_sha256"], by_key[pre_last]["sample_sha256"])
+        r[10] = 1
+        self.assertIsNone(probe.gamma_receipt(pre_last, struct.pack("<64Q", *r))["sample_sha256"])
+        self.assertEqual(probe.gamma_receipt("N97FBPreGammaPipe1UploadLast", first)["status"],
+                         "unsupported-layout")
+        post = [0]*128
+        post[0], post[19], post[20], post[22], post[24], post[126] = 2, 1, 1, 1024, 1, 1
+        post[32:80] = list(range(48))
+        post_key = "N97FBGammaUploadPipe0DataFirst"
+        row = probe.analyze(plistlib.dumps([{post_key: struct.pack("<128Q", *post)}]))["gamma_receipts"][0]
+        self.assertEqual(row["upload_ordinal"], 1)
+        self.assertIsNotNone(row["sample_sha256"])
+        post[32] += 1
+        self.assertNotEqual(row["sample_sha256"],
+                            probe.gamma_receipt(post_key, struct.pack("<128Q", *post))["sample_sha256"])
+        post[25] = 1
+        self.assertIsNone(probe.gamma_receipt(post_key, struct.pack("<128Q", *post))["sample_sha256"])
+
     def test_scanout_receipt(self):
         # Bind the decoder layout to the production register producer.
         source = (Path(__file__).resolve().parents[1] / "WhateverXe/kern_xe.cpp").read_text()
