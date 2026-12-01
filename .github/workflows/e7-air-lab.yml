@@ -4,11 +4,13 @@ on:
     paths:
       - '.github/workflows/e7-air-lab.yml'
       - 'tools/e7_resource.metal'
+      - 'tools/e7_link_*.metal'
       - 'docs/E7.1-ALTERNATIVE-BACKEND.md'
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   translation:
@@ -46,7 +48,14 @@ jobs:
           ref: 89fb4207967f7a354d3ae96b9d5f09d3ba852ad4
           path: build/e7-translator-source
           persist-credentials: false
-      - name: Resolve and record first research lock, build pinned translator
+      - name: Recover the verified Lab 1 dependency resolution
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: E7-AIR-Lab
+          run-id: 46713947553
+          github-token: ${{ github.token }}
+          path: build/e7-first-lab
+      - name: Verify and reuse research lock, build pinned translator
         shell: bash
         working-directory: build/e7-translator-source
         run: |
@@ -54,11 +63,13 @@ jobs:
           test "$(git rev-parse HEAD)" = 89fb4207967f7a354d3ae96b9d5f09d3ba852ad4
           out=../e7-air-lab
           git rev-parse HEAD > "$out/translator-revision.txt"
-          # Upstream does not track Cargo.lock. This first resolution is experimental;
-          # capture it, then review before reuse or integration. Do not claim reproducibility.
+          # Fail closed if the original research artifact expires or differs.
+          # Its registry checksums were inspected; this is not a dependency security audit.
+          lock=../e7-first-lab/translator.Cargo.lock
+          test "$(shasum -a 256 "$lock" | cut -d ' ' -f 1)" = 772e2e16ea775fbe425bbfc0308c1fdae84bad210f132e0fd1ea1f0646252c77
           rustup toolchain install nightly-2026-11-03 --profile minimal
           rustc +nightly-2026-11-03 --version > "$out/rust-version.txt"
-          cargo +nightly-2026-11-03 generate-lockfile
+          cp "$lock" Cargo.lock
           cp Cargo.lock "$out/translator.Cargo.lock"
           cargo +nightly-2026-11-03 fetch --locked
           cargo +nightly-2026-11-03 build --offline --locked --release -p metal2vulkan --features cli --bin metal2vulkan
@@ -110,6 +121,50 @@ jobs:
           cat "$out/results.tsv"
           test "$(wc -l < "$out/results.tsv")" -eq 5
           printf '%s\n' 'Reference profiles only. No GPU execution. No Metal3 qualification. First lock resolution unreviewed.' > "$out/limits.txt"
+      - name: Offline dynamic library and matched monolithic control
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$PWD/build/e7-air-lab"
+          src="$PWD/build/e7-translator-source"
+          exe="$src/target/release/metal2vulkan"
+          export METAL2VULKAN_SPIRV_VAL="$(command -v spirv-val)"
+          export METAL2VULKAN_REPRO_DIR="$RUNNER_TEMP/e7-air-repros"
+          # The public Apple CLI contract creates an IR dynamic library and links the consumer.
+          # No runtime Metal device, archive target selection, or GPU submission.
+          xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -dynamiclib tools/e7_link_utility.metal -o "$out/libE7Utility.metallib" -install_name libE7Utility.metallib
+          xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -c tools/e7_link_consumer.metal -o "$out/linked-consumer.air"
+          xcrun --sdk macosx metal "$out/linked-consumer.air" -o "$out/linked-consumer.metallib" -lE7Utility -L "$out"
+          shasum -a 256 "$out/libE7Utility.metallib" "$out/linked-consumer.metallib" >> "$out/linked-input-sha256.txt"
+          printf 'profile\tinput\tresult\n' > "$out/link-results.tsv"
+          for profile in intel-irisxe-anv intel-irisxe-rplp-anv; do
+            file="$src/crates/metal2vulkan-validation/profiles/$profile.json"
+            for variant in monolithic linked; do
+              stem="$out/$profile-$variant"
+              input="$out/msl3.air"
+              if [ "$variant" = linked ]; then input="$out/linked-consumer.metallib"; fi
+              rc=0
+              (ulimit -f 32768; "$exe" "$input" "$stem.spv" --profile "$file" --function e7_resource --emit-meta "$stem.json") > "$stem.log" 2>&1 || rc=$?
+              if [ "$rc" -eq 2 ]; then
+                test ! -e "$stem.spv"
+                printf '%s\t%s\trefused\n' "$profile" "$variant" >> "$out/link-results.tsv"
+                continue
+              fi
+              test "$rc" -eq 0
+              test -s "$stem.spv" && test -s "$stem.json"
+              python3 -m json.tool "$stem.json" > /dev/null
+              val=0
+              spirv-val --target-env vulkan1.2 "$stem.spv" > "$stem.validator.log" 2>&1 || val=$?
+              if [ "$val" -eq 0 ]; then
+                printf '%s\t%s\ttranslated-validated-vk12\n' "$profile" "$variant" >> "$out/link-results.tsv"
+              else
+                printf '%s\t%s\ttranslated-vk12-rejected\n' "$profile" "$variant" >> "$out/link-results.tsv"
+              fi
+              shasum -a 256 "$stem.spv" "$stem.json" >> "$out/linked-output-sha256.txt"
+            done
+          done
+          cat "$out/link-results.tsv"
+          test "$(wc -l < "$out/link-results.tsv")" -eq 5
       - name: Upload laboratory receipts (no translator or driver binary)
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
