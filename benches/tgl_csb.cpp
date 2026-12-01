@@ -46,7 +46,7 @@ struct RingIO {
 	std::array<uint64_t, 16> mmio {};
 	uint32_t tail {ResetIndex};
 	uint64_t clock {};
-	void resetPointers(uint32_t) {}
+	bool resetPointers(uint32_t n) { return n == ResetIndex; }
 	void writeTail(uint32_t n) { tail = n; }
 	void flushEntriesAndTail() {}
 	uint32_t readTail() { return tail; }
@@ -92,7 +92,10 @@ static void BM_csb_drain_full_ring(benchmark::State &state) {
 	const auto events = eventStream(Capacity * 64);
 	RingIO io;
 	State csb;
-	initialize(csb, io);
+	if (!initialize(csb, io)) {
+		state.SkipWithError("CSB initialization failed");
+		return;
+	}
 	size_t cursor = 0;
 	for (auto _ : state) {
 		uint32_t index = csb.head;
