@@ -105,11 +105,38 @@ jobs:
             test "$(git hash-object "$tmp/$name")" = "$blob"
           done < "$tmp/manifest.tsv"
           python3 tools/e7_reference_audit.py "$tmp" build/metal-reference-abi/reference.json
-      - name: Upload Metal ABI evidence (JSON only)
+          # The two observed compiler errors are from the pinned public adapter.
+          # Inspect without loading or executing it. No patch offsets or payloads.
+          out=build/metal-reference-abi
+          xcrun otool -tvV "$tmp/compiler-adapter" > "$out/adapter-disassembly.txt"
+          xcrun otool -v -s __TEXT __cstring "$tmp/compiler-adapter" > "$out/adapter-cstrings.txt"
+          xcrun nm -nm "$tmp/compiler-adapter" > "$out/adapter-symbols.txt"
+          for name in tahoe-metal tahoe-impostor tahoe-descriptor; do
+            xcrun nm -nm "$tmp/$name" > "$tmp/$name.symbols"
+            status=0
+            grep -Ei 'supportsFamily|supportsFeatureSet|supports.*(archive|dynamic|indirect)|target.*arch|arch.*target|newBinaryArchive|newDynamicLibrary|indirectcommand' "$tmp/$name.symbols" > "$out/$name-capability-symbols.txt" || status=$?
+            test "$status" -le 1
+            if test "$status" -eq 1; then
+              printf '%s\n' 'No matching visible symbols; implementation unknown.' > "$out/$name-capability-symbols.txt"
+            fi
+          done
+          status=0
+          grep -n -F -C 24 -e 'Xe compiler unsupported serialized request' -e 'Xe compiler unsupported compute state' "$out/adapter-disassembly.txt" > "$out/guard-context.txt" || status=$?
+          test "$status" -le 1
+          if test "$status" -eq 1; then
+            printf '%s\n' 'No literal annotation in disassembly; correlate cstring virtual addresses with instructions manually. No guard location established.' > "$out/guard-context.txt"
+          fi
+          for file in "$out"/*.txt; do
+            test -s "$file"
+            test "$(wc -c < "$file")" -le 2097152
+          done
+      - name: Upload Metal ABI evidence (JSON and static text only)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Metal-reference-ABI
-          path: build/metal-reference-abi/reference.json
+          path: |
+            build/metal-reference-abi/reference.json
+            build/metal-reference-abi/*.txt
           if-no-files-found: error
 
   build:
