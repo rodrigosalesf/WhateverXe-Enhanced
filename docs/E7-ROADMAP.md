@@ -3,7 +3,7 @@ Renumbered from the former E8 on 30 Nov 2026 by maintainer direction. Maintainer
 
 | Module | Scope and exit evidence |
 |---|---|
-| E7.1 | Started: [initial qualification](E7.1-METAL3.md); feature/ABI research and real GPU workloads, not feature spoofing |
+| E7.1 | Started: [initial qualification](E7.1-METAL3.md); feature/ABI research and real GPU workloads, not feature spoofing; [isolated alternative backend research](E7.1-ALTERNATIVE-BACKEND.md) |
 | E7.2 | VP9 hardware decode; verify actual VideoToolbox session and decoded output |
 | E7.3 | AV1 hardware decode; same real-session validation |
 | E7.4 | H.264/HEVC hardware encode; verify actual encoder, bitstream and quality |
