@@ -20,11 +20,13 @@ harness = r"""
 #include <cstring>
 #include "kern_display13_handoff.hpp"
 #include "kern_xelp_sst_route.hpp"
+#include "kern_e6_display_quality.hpp"
 uintptr_t caller = 1;
 uint32_t regs[3];
 unsigned writes;
 bool nativeUpdate;
 unsigned currentScenario;
+bool e6Enabled;
 struct Root { void setProperty(const char *, void *, unsigned long) {} };
 struct IORegistryEntry { static Root *getRegistryRoot() {static Root root; return &root;} };
 struct XE {
@@ -42,6 +44,9 @@ struct XE {
     static bool selectTGLBootDepth(bool update,void*,void*,void*,void*,const void*,void*) {return update;}
     static bool wrapTGLRetainedMode(void*,void*,void*,void*,const void*,void*);
     static uint32_t tglPanelDepthPort(void *p) {return p && currentScenario<4 ? 1 : 9;}
+    bool e6SpatialDither(void*,unsigned ddi,unsigned code,uint32_t &plan,bool display13=false) {
+        return E6DisplayQuality::spatialPlan(e6Enabled,ddi==1 && currentScenario==0,6,code,plan,display13);
+    }
 } xe, *callbackXE = &xe;
 #define FunctionCast(f,p) (p)
 #define __builtin_return_address(n) caller
@@ -54,6 +59,7 @@ static unsigned indexOf(unsigned long reg) {
     default: __builtin_trap();
     }
 }
+extern "C" void enableE6(bool enabled) {e6Enabled=enabled;}
 extern "C" unsigned replay(bool full, uint32_t liveLink, uint32_t requestedLink, uint32_t pipe,
                            uint32_t msa, uint32_t plannedMSA, uint32_t plannedPipe,
                            unsigned scenario, uint32_t *result) {
@@ -81,7 +87,9 @@ extern "C" unsigned replay(bool full, uint32_t liveLink, uint32_t requestedLink,
     xe.orgTGLRegisterWrite=[](void*,unsigned long reg,uint32_t v){if(currentScenario!=5)regs[indexOf(reg)]=v; ++writes;};
     nativeUpdate=full; regs[0]=liveLink; regs[1]=pipe; regs[2]=msa; writes=0;
     const bool changedMode=XE::wrapTGLRetainedMode(ctrl,fb,path,params,timing,nullptr);
-    assert(changedMode==(full || scenario==5 || scenario>=9 || liveLink==UINT32_MAX || msa==UINT32_MAX || pipe==UINT32_MAX));
+    const bool e6Mismatch=e6Enabled && scenario==0 && ((requestedLink>>20)&7)==2 &&
+        liveLink==requestedLink && (pipe&0xfcU)!=0x50U;
+    assert(changedMode==(full || e6Mismatch || scenario==5 || scenario>=9 || liveLink==UINT32_MAX || msa==UINT32_MAX || pipe==UINT32_MAX));
     result[0]=regs[1]; result[1]=regs[2]; result[2]=params[3]; result[3]=params[12];
     return writes;
 }
@@ -90,10 +98,25 @@ with tempfile.TemporaryDirectory() as d:
     cpp, lib = Path(d)/"replay.cpp", Path(d)/"replay.dylib"
     cpp.write_text(harness.replace("WRAPPER", wrapper))
     subprocess.run(["clang++","-std=c++17","-I"+str(root/"WhateverXe"),"-shared","-fPIC",str(cpp),"-o",str(lib)],check=True)
-    replay = ctypes.CDLL(str(lib)).replay
+    dll = ctypes.CDLL(str(lib))
+    replay = dll.replay
+    dll.enableE6.argtypes = [ctypes.c_bool]
+    dll.enableE6.restype = None
     word = ctypes.c_uint32
     replay.argtypes = [ctypes.c_bool] + [word]*7 + [ctypes.POINTER(word)]
     replay.restype = word
+    # Opt-in modifies the native plan but never changes live dither directly.
+    dll.enableE6(True)
+    result = (word*4)()
+    six = 0x92200006
+    assert replay(False,six,six,0x01000040,1,1,0x01000040,0,result)==0
+    assert list(result)==[0x01000040,1,1,0x01000050]
+    assert replay(False,six,six,0x01000050,1,1,0x01000040,0,result)==0
+    assert list(result)==[0x01000050,1,1,0x01000050]
+    eight = 0x92000006
+    assert replay(False,eight,eight,0x01000000,0x21,0x21,0x01000000,0,result)==0
+    assert list(result)==[0x01000000,0x21,0x21,0x01000000]
+    dll.enableE6(False)
     compare = None
     if len(sys.argv) > 1:
         if platform.machine() != "x86_64":

@@ -13,6 +13,7 @@ struct RGBStreamDepth {
     uint32_t code, msa;
     uint32_t notification(uint32_t misc) const {return (misc&~0xe0U)|msa;}
     static bool requested(const uint32_t *mode,unsigned ddi,RGBStreamDepth &out) {
+        if(!mode)return false;
         const auto link=mode[1], code=(link>>20)&7;
         if (ddi>=9 || (link&0xff000000U)!=(0x82000000U|((ddi+1)<<27)) ||
             code>=4 || (mode[3]&0xc006) || (mode[12]&0x08000800U)) return false;
@@ -126,6 +127,13 @@ inline bool normalize(const Stream &s,const Receiver &sink,const void *timing,ui
     const auto depth=(s.func>>20)&7;
     if(!hz || hz>UINT32_MAX || high>UINT32_MAX || depth>3 || !s.linkN || !s.dataN ||
        (low && low>hz) || (high && high<hz) || field<uint16_t>(timing,0x90))return false;
+    // The retained RGB path must never normalize invalid 24-bit link
+    // ratios or YUV signaling into a successful RGB handoff. DATA_M also
+    // carries TU size in upper bits; preserve the existing TGL capture mask.
+    if(((s.pipeMisc|params[12])&0x08000800U) ||
+       !s.linkM || (s.linkM&0xff000000U) || (s.linkN&0xff000000U) ||
+       (s.dataM&0x81000000U) || !(s.dataM&0xffffffU) ||
+       (s.dataN&0xff000000U) || (s.dataM&0xffffffU)>s.dataN)return false;
     const unsigned bpc[]={8,10,6,12}, pipeDepth[]={0,1,2,4}, requestedDepth[]={2,4,1,8};
     const auto encoding=field<uint16_t>(timing,0x88), component=field<uint16_t>(timing,0x8a);
     if((encoding && encoding!=1) || (component && !(component&requestedDepth[depth])) ||

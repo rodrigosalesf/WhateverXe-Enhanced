@@ -39,8 +39,9 @@ display13_boot_handoff display13_clock_runtime display13_training_frontend frame
 dsi_restart dsi_panel dsi_command_adapter dsi_irq_live dsi_surface_adapter dsi_aperture_adapter
 display13_shutdown display13_wake_notifications released_physical_admission released_topology
 accelerator_resources display13_power_dispatch tgl_recovery test_runner_contract sleepable_delay
-hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe xelp_flight_recorder_mutants install_preflight tgl_csb_integration e51_qualification
+hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe xelp_flight_recorder_mutants install_preflight tgl_csb_integration e51_qualification e6_display_probe e6_qualification e6_ui_probe e6_visual_model plist_safe checked_exec
 """.split()
+MACOS_HOST_TESTS = set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter'.split())
 FAMILIES = {'BigSur':'bigsur', 'Monterey':'monterey', 'Ventura':'ventura',
             'Sonoma':'sonoma', 'Sequoia':'sequoia', 'Tahoe':'tahoe'}
 DONOR_TESTS = """dsi_aperture_adapter display13_boot_handoff tgl_aux_native tgl_boot_power tgl_disable_native display13_agdc display13_shutdown dsi_update_dispatch dsi_path_disposal
@@ -78,9 +79,17 @@ def make_jobs(args, root, output):
             ('compile', ['clang++','-std=c++17','-O1','-g','-fsanitize=address,undefined',
                          '-fno-omit-frame-pointer','-I'+str(root/'WhateverXe'),str(source),'-o',str(exe)]),
             ('execute', [str(exe)])]))
+        if source.stem in {"tgl_csb", "tgl_host_map_overlap", "xelp_queue_memory", "xelp_queue_trace"}:
+            release_exe = output/(name+"_ndebug")/"test"
+            jobs.append(Job(name+"_ndebug", 'cpu', [
+                ('compile', ['clang++','-std=c++17','-O1','-g','-DNDEBUG',
+                             '-fsanitize=address,undefined','-fno-omit-frame-pointer',
+                             '-I'+str(root/'WhateverXe'),str(source),'-o',str(release_exe)]),
+                ('execute', [str(release_exe)])]))
     for name in PYTHON_TESTS:
         kind = 'source-lint' if name == 'xelp_forcewake_irq' else 'cpu'
-        jobs.append(Job(name, kind, [('script', [sys.executable,str(root/'tests'/(name+'.py'))])]))
+        jobs.append(Job(name, kind, [('script', [sys.executable,str(root/'tests'/(name+'.py'))])],
+                        ('macos',) if name in MACOS_HOST_TESTS else ()))
     for name in DONOR_TESTS:
         command = [sys.executable,str(root/'tests'/(name+'.py'))]
         if args.donor:
@@ -132,7 +141,8 @@ def make_jobs(args, root, output):
 
 
 def missing_inputs(job, args):
-    return [key for key in job.requires if not (args.kernels.get(key) if key in FAMILIES else getattr(args,key))]
+    return [key for key in job.requires if not (sys.platform == 'darwin' if key == 'macos' else
+            args.kernels.get(key) if key in FAMILIES else getattr(args,key))]
 
 
 def run_job(job, output):

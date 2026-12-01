@@ -90,6 +90,8 @@ struct LatchIO : DisplayIO {
     }
 };
 int main() {
+    for(unsigned bits=0;bits<4;++bits)
+        assert(directCursorReceipt(bits&1,bits&2)==(bits!=0));
     assert(arbitrationControl(0x84001000)==0x94001000);
     assert(arbitrationControl(0x82001000)==0x92001000);
     assert(arbitrationControl(0x94001000)==0x94001000);
@@ -157,6 +159,28 @@ int main() {
     assert(!directCursorSurface(0x6000000,1,0,0x6000000,0x6040000,0x6000000).valid);
     assert(!directCursorSurface(0x6000000,0,2,0x6000000,0x6040000,0x6000000).valid);
     assert(!directCursorSurface(0xFFFF0000,0,0,0xFFFF0000,0,0xFFFF0000).valid);
+    // Check the ordinary fast path against the old unconditional observation.
+    // A trace or WM owner must retain the full valid/applied receipt.
+    for(unsigned pipe=0;pipe<4;++pipe)for(unsigned index=0;index<3;++index)
+        for(unsigned bad=0;bad<4;++bad) {
+            const uint32_t base=bad==3 ? 0xfffff000U : 0x6000000U;
+            const uint32_t first=(base+pipe*0x80000U)^(bad==1 ? 1U : 0U);
+            const uint32_t second=(base+pipe*0x80000U+0x40000U)^(bad==2 ? 1U : 0U);
+            const uint32_t samples[]{first,second,0,UINT32_MAX,0x6200000U};
+            for(auto baseline:samples)for(auto observed:samples)for(unsigned receipt=0;receipt<2;++receipt) {
+                const auto old=directCursorSurface(base,pipe,index,first,second,observed);
+                auto next=directCursorSurface(base,pipe,index,first,second,UINT32_MAX);
+                const bool read=directCursorNeedsRead(next,baseline,receipt);
+                if(read)next.applied=next.valid && observed==next.surface;
+                assert((old.valid && old.applied ? old.surface : baseline)==
+                       (next.valid && next.applied ? next.surface : baseline));
+                if(receipt)assert(read && next.valid==old.valid && next.applied==old.applied && next.surface==old.surface);
+                else assert(read==(next.valid && next.surface!=baseline));
+            }
+        }
+    assert(!directCursorNeedsRead(direct,0x6000000,false));
+    assert(directCursorNeedsRead(direct,0x6040000,false));
+    assert(directCursorNeedsRead(direct,0x6000000,true));
     const TriggerPacket cursorAfterDirect[] {{0x70084,0x6040000,19}};
     const auto overridden=triggerSurfaces(cursorAfterDirect,1,0x41300000,direct.surface);
     assert(overridden.valid && overridden.cursor==0x6040000 && overridden.changed==2);

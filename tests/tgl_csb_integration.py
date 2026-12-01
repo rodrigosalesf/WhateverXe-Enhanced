@@ -18,6 +18,10 @@ wrapper = source[start:end]
 admit_start = wrapper.index(" auto admit=")
 consume_start = wrapper.index(" auto consume=")
 admission = wrapper[admit_start:consume_start]
+readiness = admission[admission.index("  bool admitted="):admission.index("  // The existing donor two-item")]
+assert "engine.hardwareReady && handler<4" in readiness
+construct = source[source.index("bool XE::wrapTGLCSBInit("):source.index("void XE::wrapTGLCSBWake(")]
+assert "e.previousAcceptedRaw=TGLCSB::Sentinel;e.modeAtInit=UINT32_MAX;" in construct
 guard_start = admission.index("  if (admitted && handler==2)")
 guard_end = admission.index("  tglCSBRecordAdmission(", guard_start)
 guard = admission[guard_start:guard_end]
@@ -35,7 +39,29 @@ enum = re.search(r"enum class Error\s*:\s*uint8_t\s*\{([^}]+)\}", header)
 assert enum
 assert tuple(word.strip() for word in enum[1].split(",")) == expected
 assert len(CSB_ERRORS) == len(expected)
+submit_start = source.index("void XE::wrapTGLHostSubmit(")
+submit = source[submit_start:source.index("\n}", submit_start)]
+assert submit.index("TGLCSB::submissionAllowed(e.state)") < submit.index("if (!e.hardwareReady) tglCSBInitialize")
+assert submit.index("TGLCSB::postingReadEligible(") < submit.index("tglCSBForceWake[0](renderWakeOwner,true,1)")
+post = submit.index("TGLCSB::postingRead(qualified,")
+assert submit.index("tglCSBForceWake[0](renderWakeOwner,true,1)") < post
+assert post < submit.index("FunctionCast(wrapTGLHostSubmit,callbackXE->orgTGLHostSubmit)")
+assert "csbPostingGeneration==e.resets" in submit
+assert "csbPostingRegister==reinterpret_cast<volatile uint32_t *>(base+0x23a0)" in submit
+assert "base+0xd84" in submit[post:]
+assert "TGLCSB::postingReadEligible(tglE6CSBPostingTrial,true,0,0x23a0,e.state,e.hardwareReady)" in submit
+assert "io.owner==tglHost.owner,io.engine,io.pointerReg,e.state,e.hardwareReady" in submit
+capture = submit.index("submitGeneration=e.resets;")
+ownership_guard_offset = submit.index("auto requireSubmitOwnership=")
+native = submit.index("FunctionCast(wrapTGLHostSubmit,callbackXE->orgTGLHostSubmit)")
+assert capture < ownership_guard_offset < submit.index("tglCSBForceWake[0](renderWakeOwner,true,1)")
+assert submit.index("requireSubmitOwnership();", ownership_guard_offset) < submit.index("if(tglSameTailRestoreEnabled")
+assert post < submit.rindex("requireSubmitOwnership();") < native
+assert "TGLCSB::submissionStillOwned(" in submit
 
+# The admission C++ fragment and ownership check offset are distinct.
+# Do not pass a source offset to the C++ fixture substitution.
+assert isinstance(guard, str) and guard.strip().startswith("if (admitted && handler==2)")
 fixture = r'''
 #include "kern_tgl_csb.hpp"
 #include <cassert>
@@ -55,11 +81,26 @@ struct IO {
  uint64_t readMMIO64(uint32_t){return Sentinel;}
  void writeEntry(uint32_t i,uint64_t v){slots[i]=v;++writes;}
 };
+bool hardwareAdmit(bool initialized,unsigned handler,const Event &event,uint32_t ownerFlags) {
+ struct {bool hardwareReady;} engine{initialized};
+ alignas(8) uint8_t owner[0x1194]{};
+ *reinterpret_cast<uint32_t *>(owner+0x1190)=ownerFlags;
+ struct {uint8_t *owner;} io{owner};
+// NATIVE_READINESS
+ return admitted;
+}
 bool ready(IO &io,bool admitted,unsigned handler) {
 // NATIVE_GUARD
  return admitted;
 }
 int main(){
+ for(bool initialized:{false,true})for(unsigned handler=0;handler<=4;++handler)
+ for(uint32_t flags:{0U,0x8000U,0x10000U,0x18000U}) {
+  const auto ordinary=classify(0x03FF800000008001ULL);
+  const auto wait=classify(0x0003000403FF8004ULL);
+  assert(hardwareAdmit(initialized,handler,ordinary,flags)==(initialized && handler<4));
+  assert(hardwareAdmit(initialized,handler,wait,flags)==(initialized && handler<4 && !flags));
+ }
  for(unsigned bank: {0U,1U,2U,UINT32_MAX}) {
   for(bool valid: {false,true}) {
    IO io;State state;state.error=Error::None;
@@ -83,7 +124,7 @@ int main(){
   }
  }
 }
-'''.replace("#include <cstring>", "#include <cstring>\n#include <initializer_list>").replace("// NATIVE_GUARD", guard)
+'''.replace("#include <cstring>", "#include <cstring>\n#include <initializer_list>").replace("// NATIVE_GUARD", guard).replace("// NATIVE_READINESS", readiness)
 with tempfile.TemporaryDirectory(prefix="wex-csb-integrated-") as directory:
     out = Path(directory)
     cpp, exe = out / "test.cpp", out / "test"

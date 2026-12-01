@@ -48,6 +48,28 @@ struct IO {
     }
 };
 int main() {
+    // Empty/shared DE notification: no pipe power read, same master handshake.
+    {IO io;State state;assert(enable(io,state,0,NativeGT,1,2)==Status::Complete);
+     io.r[Master]=Enable;io.reads.clear();io.writes.clear();
+     const auto e=collect(io,state);
+     assert(e.status==Status::Complete && !e.pipe && !e.aux && !e.hotplug);
+     assert(io.reads==std::vector<uint32_t>{Master});
+     assert(io.writes==(std::vector<uint32_t>{Master,Master}));
+     // Stale pipe summary, zero IIR: avoid mask reads but do not skip power.
+     io.r[Master]=Enable|(1U<<16);io.r[PipeIIR(0)]=0;
+     io.reads.clear();io.writes.clear();
+     const auto empty=collect(io,state);
+     assert(empty.status==Status::Complete && !empty.pipe);
+     assert(io.reads==(std::vector<uint32_t>{Master,Driver,PipeIIR(0)}));
+     assert(io.writes==(std::vector<uint32_t>{Master,Master}));
+     // A real event retains the live mask reads and W1C acknowledgement.
+     assert(vblank(io,state,0,true)==Status::Complete);
+     io.r[PipeIIR(0)]=1;io.reads.clear();io.writes.clear();
+     assert(collect(io,state).pipe==1 && state.vblanks[0]==1);
+     assert(std::find(io.reads.begin(),io.reads.end(),PipeIIR(0)+4)!=io.reads.end());
+     assert(std::find(io.reads.begin(),io.reads.end(),PipeIIR(0)-4)!=io.reads.end());
+     assert(io.r[PipeIIR(0)]==0);
+    }
     // Cold wake erased both peer IRQ banks and HPD programming. Restore only
     // actually restarted pipes, while re-enabling both selected connectors.
     {IO io;State s;s.transcoders.dsi0Pipe=0;

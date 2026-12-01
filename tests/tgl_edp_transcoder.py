@@ -141,7 +141,7 @@ int main(){
 with tempfile.TemporaryDirectory(prefix="tgl-edp-transcoder-") as directory:
     directory = Path(directory)
     (directory / "test.cpp").write_text(code)
-    subprocess.run(["clang++", "-arch", "x86_64", "-std=c++17", "-O1",
+    subprocess.run(["clang++", *(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']), "-std=c++17", "-O1",
                     str(directory / "test.cpp"), "-o", str(directory / "test")], check=True)
     subprocess.run([str(directory / "test")], check=True)
 print("PASS: 20 transcoder sites and eDP clock selector; allocated pipes A-D; external ports unchanged; zero-N exit; preflight and write failures")

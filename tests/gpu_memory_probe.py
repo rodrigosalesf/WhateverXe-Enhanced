@@ -272,6 +272,62 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(r["clients"], [])
         self.assertEqual(r["allocations"]["observed"], 0)
 
+    def test_real_gart_relation_and_ambiguity(self):
+        samples = [(290161664, 7226031104, 1291395072, 18446744072708318208),
+                   (440275968, 7075916800, 1286832128, 18446744072862995456),
+                   (373265408, 7142927360, 1291108352, 18446744072791708672),
+                   (334947328, 7181245440, 1223651328, 18446744072820847616),
+                   (274306048, 7241886720, 1286098944, 18446744072697758720),
+                   (215667712, 7300525056, 1291108352, 18446744072634110976)]
+        for used, free, orphan, raw in samples:
+            row = ('"PerformanceStatistics" = {"gartUsedBytes"=' + str(used)
+                   + ',"gartFreeBytes"=' + str(free)
+                   + ',"orphanedReusableSysMemoryBytes"=' + str(orphan)
+                   + ',"inUseSysMemoryBytes"=' + str(raw) + '}')
+            result = probe.gart_relation(row)
+            self.assertTrue(result["modular_match"])
+            self.assertTrue(result["negative_difference"])
+            self.assertEqual(result["gart_capacity_bytes"], 7 * 1024**3)
+            self.assertEqual(probe.gart_relation(row + "\n" + row)["status"],
+                             "missing-or-ambiguous-statistics")
+            self.assertFalse(probe.gart_relation(row.replace(str(raw), "0"))["modular_match"])
+
+    def test_ci239_memory_accounting_transition(self):
+        # Sanitized physical captures: one row per observation, no kernel addresses.
+        values = [(404609536, 7111583232, 395759616, 8849920, 524288),
+                  (288000000, 7228192768, 390225920, 18446744073607325696,
+                   18446744071613440000)]
+        reports = []
+        for used, free, orphan, raw, agp in values:
+            row = ('"PerformanceStatistics" = {"gartUsedBytes"=' + str(used)
+                   + ',"gartFreeBytes"=' + str(free)
+                   + ',"orphanedReusableSysMemoryBytes"=' + str(orphan)
+                   + ',"inUseSysMemoryBytes"=' + str(raw)
+                   + ',"agpTextureCreationBytes"=' + str(agp) + '}')
+            reports.append(probe.analyze_registry_text(row))
+        self.assertEqual([x["gart_relation"]["difference_bytes"] for x in reports],
+                         ["8849920", "-102225920"])
+        self.assertTrue(all(x["gart_relation"]["modular_match"] for x in reports))
+        self.assertTrue(all(x["gart_relation"]["gart_capacity_bytes"] == 7 * 1024**3
+                            for x in reports))
+        agp = reports[1]["counters"]["agpTextureCreationBytes"]["distinct_values"][0]
+        self.assertEqual(agp["status"], "high-bit-set")
+        self.assertEqual(agp["signed_int64_candidate"], "-2096111616")
+
+    def test_ci241_memory_accounting(self):
+        values = [(316144640, 7200048128, 1567412224, 18446744072458284032),
+                  (333347840, 7182844928, 1571504128, 18446744072471395328)]
+        for used, free, orphan, raw in values:
+            row = ('"PerformanceStatistics" = {"gartUsedBytes"=' + str(used)
+                   + ',"gartFreeBytes"=' + str(free)
+                   + ',"orphanedReusableSysMemoryBytes"=' + str(orphan)
+                   + ',"inUseSysMemoryBytes"=' + str(raw) + '}')
+            report = probe.gart_relation(row)
+            self.assertTrue(report["modular_match"])
+            self.assertTrue(report["negative_difference"])
+            self.assertEqual(report["difference_bytes"], str(used-orphan))
+            self.assertEqual(report["gart_capacity_bytes"], 7*1024**3)
+
     def test_registry_text_high_bit_and_duplicates(self):
         raw = "18446744073622759680"
         text = ('"inUseSysMemoryBytes"=' + raw + '\n') * 2

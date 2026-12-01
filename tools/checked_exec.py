@@ -1,0 +1,244 @@
+"""Narrow launch policy for E6 qualification and host replay tests.
+
+The checkout, OS toolchain and inherited CI environment remain trusted inputs.
+This is not a sandbox against code running as the same user.
+"""
+import hashlib
+import math
+import os
+import selectors
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SubprocessError = subprocess.SubprocessError
+MAX_OUTPUT = 20 * 1024 * 1024
+DONOR_LIMIT = 0x400000
+DONOR_MINIMUM = 0x4f045
+DONOR_HASHES = frozenset((
+    'c004fc1ac9ee4157e2e12736f40fa6639bde025a279326beeb9dd48c9b445731',
+    '115a4616e862228a8c82df6e52ba41ac02b9750f116352ff3575aadcc950888e'))
+
+
+class OutputLimitError(SubprocessError):
+    """The combined stdout/stderr budget was exceeded."""
+
+
+PROBES = frozenset(("e6_color_profile", "e6_color_benchmark"))
+IOREG_KEYS = frozenset(("TGLPanelDepthLast", "TGLRetainedDepthLast",
+                       "WEXE6SpatialPlan", "WEXE6Display13Observed", "WEXE6RoundingPlan",
+                       "WEXE6RoundingObserved", "WEXE6ExperimentPlan", "WEXE6ExperimentObserved",
+                       "IODisplayEDID", "TGLWEGPort0DDCBase", "TGLWEGPort1DDCBase")) | frozenset(
+    f"N97FB{kind}Pipe{pipe}{suffix}" for pipe in range(3)
+    for kind, suffix in (("PreGamma", "UploadFirst"), ("PreGamma", "UploadLast"),
+                         ("GammaUpload", "DataFirst"), ("GammaUpload", "DataLast")))
+SYSTEM_COMMANDS = frozenset((('/usr/bin/kmutil', 'showloaded'),
+                             ('/usr/sbin/sysctl', '-n', 'kern.bootargs'),
+                             ('/usr/bin/sw_vers', '-buildVersion')))
+
+
+def _timeout(value):
+    if (type(value) not in (int, float) or not math.isfinite(value) or
+            not 0 < value <= 600):
+        raise ValueError("invalid subprocess timeout")
+    return value
+
+
+def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT):
+    """Internal POSIX launch primitive; callers construct qualified argv.
+
+    Bound both pipes together, including when the caller wants console output.
+    A separate session lets failure cleanup reach descendants in that group;
+    this does not contain processes that intentionally create new sessions.
+    """
+    # Reject accidental PATH lookup and non-argv launch at the final sink.
+    # This is defense in depth; the callers still own operation authorization.
+    if (type(command) not in (list, tuple) or not command or
+            any(type(arg) is not str or '\x00' in arg for arg in command) or
+            not os.path.isabs(command[0])):
+        raise ValueError("expected absolute executable and literal string argv")
+    command = tuple(command)
+    deadline = time.monotonic() + _timeout(timeout)
+    if type(limit) is not int or not 0 < limit <= MAX_OUTPUT:
+        raise ValueError("invalid output limit")
+    buffers = [bytearray(), bytearray()]
+    remaining = limit
+    # Do not inherit PATH, dynamic-loader, compiler/SDK, or Python injection variables.
+    safe_env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"}
+    proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, env=safe_env, shell=False, start_new_session=True)
+    try:
+        with selectors.DefaultSelector() as selector:
+            for index, pipe in enumerate((proc.stdout, proc.stderr)):
+                os.set_blocking(pipe.fileno(), False)
+                selector.register(pipe, selectors.EVENT_READ, index)
+            while selector.get_map():
+                seconds = deadline - time.monotonic()
+                if seconds <= 0:
+                    raise subprocess.TimeoutExpired(command, timeout)
+                for key, _ in selector.select(seconds):
+                    try:
+                        data = os.read(key.fd, min(65536, remaining + 1))
+                    except BlockingIOError:
+                        continue
+                    if not data:
+                        selector.unregister(key.fileobj)
+                        continue
+                    if len(data) > remaining:
+                        raise OutputLimitError("combined process output exceeds budget")
+                    buffers[key.data].extend(data)
+                    remaining -= len(data)
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise subprocess.TimeoutExpired(command, timeout)
+        code = proc.wait(timeout=seconds)
+    except BaseException:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        finally:
+            proc.wait(timeout=5)
+        raise
+    finally:
+        proc.stdout.close()
+        proc.stderr.close()
+    stdout, stderr = map(bytes, buffers)
+    if not capture_output:
+        sys.stdout.buffer.write(stdout)
+        sys.stdout.buffer.flush()
+        sys.stderr.buffer.write(stderr)
+        sys.stderr.buffer.flush()
+        stdout = stderr = None
+    result = subprocess.CompletedProcess(command, code, stdout, stderr)
+    if check:
+        result.check_returncode()
+    return result
+
+
+def system(args, timeout=30):
+    if not isinstance(args, (list, tuple)) or not args or not all(isinstance(a, str) for a in args):
+        raise ValueError("expected command argument list")
+    cmd = tuple(args)
+    if cmd not in SYSTEM_COMMANDS and not (
+            len(cmd) == 7 and cmd[:-1] == ('/usr/sbin/ioreg', '-a', '-r', '-d', '1', '-k')
+            and cmd[-1] in IOREG_KEYS):
+        raise ValueError("unqualified system operation")
+    return _run(list(cmd), capture_output=True, timeout=_timeout(timeout), check=False)
+
+
+def _private(directory):
+    path = Path(directory)
+    if path.is_symlink() or not path.is_absolute():
+        raise ValueError("expected private absolute directory")
+    path = path.resolve(strict=True)
+    info = path.stat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("directory must be owned by caller and private")
+    return path
+
+
+def _regular(path, *, executable=False):
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or
+            info.st_nlink != 1 or info.st_mode & 0o022 or
+            (executable and not info.st_mode & stat.S_IXUSR)):
+        raise ValueError("unexpected private file type, ownership or mode")
+    return path
+
+
+def find_compiler():
+    # Do not use arbitrary PATH entries. Keep argv[0] clang++ even when the
+    # qualified installation is a symlink to the versioned clang driver.
+    dirs = ('/usr/bin',) if sys.platform == 'darwin' else (
+        '/usr/bin', '/usr/local/bin', '/usr/local/swift/usr/bin')
+    found = shutil.which('clang++', path=os.pathsep.join(dirs))
+    if found is None:
+        raise RuntimeError("clang++ unavailable in qualified directories")
+    path = Path(found)
+    if path.parent not in tuple(map(Path, dirs)) or path.name != 'clang++':
+        raise ValueError("unqualified compiler path")
+    target = path.resolve(strict=True)
+    for item in (path.parent, target, *target.parents):
+        info = item.stat()
+        if info.st_uid not in (0, os.getuid()) or info.st_mode & 0o022:
+            raise ValueError("compiler installation is writable by another principal")
+    if not target.is_file() or not os.access(path, os.X_OK):
+        raise ValueError("compiler not executable")
+    return str(path)
+
+
+def _stage_donor(path, donor):
+    # Open once, without following final symlinks or blocking on a FIFO.
+    # Authenticate exactly the bytes that will be replayed, not a pathname.
+    fd = os.open(donor, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or not DONOR_MINIMUM <= info.st_size < DONOR_LIMIT:
+            raise ValueError("donor must be a regular file within replay bounds")
+        payload = stream.read(DONOR_LIMIT)
+    if len(payload) != info.st_size or hashlib.sha256(payload).hexdigest() not in DONOR_HASHES:
+        raise ValueError("unqualified framebuffer donor")
+    verified = path/'verified-donor'
+    with verified.open('xb') as stream:
+        stream.write(payload)
+        os.fchmod(stream.fileno(), 0o400)
+    return verified
+
+
+def _build_and_run(kind, directory, donor=None):
+    # Construct all compiler and execution arguments here. No generic argv
+    # passthrough, even for the internal build helper.
+    if kind not in PROBES | {'urb-gt1', 'urb-gt2', 'boot-depth'}:
+        raise ValueError("unknown build operation")
+    if donor is not None and kind != 'boot-depth':
+        raise ValueError("unexpected replay donor")
+    path = _private(directory)
+    run_args = []
+    capture_output = kind in PROBES
+    if capture_output:
+        output = path/kind
+        command = ['/usr/bin/xcrun', 'swiftc', '-swift-version', '5',
+                   str(ROOT/'tools'/(kind+'.swift')), '-o', str(output)]
+        timeout = 90
+    else:
+        boot = kind == 'boot-depth'
+        source = _regular(path/('fixture.cpp' if boot else 'test.cpp'))
+        output = path/('fixture' if boot else 'test')
+        if donor is not None:
+            run_args.append(str(_stage_donor(path, donor)))
+        includes = [ROOT/'WhateverXe'] + ([ROOT/'tests'] if kind != 'urb-gt1' else [])
+        flags = [] if boot else ['-O1', '-fsanitize=address,undefined']
+        command = [find_compiler(), *(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),
+                   '-std=c++17', *flags, *[f'-I{item}' for item in includes],
+                   str(source), '-o', str(output)]
+        timeout = 120
+    if output.exists() or output.is_symlink():
+        raise ValueError("build output already exists")
+    try:
+        _run(command, check=True, timeout=120, capture_output=capture_output)
+        _regular(output, executable=True)
+    except BaseException:
+        output.unlink(missing_ok=True)
+        raise
+    return _run([str(output), *run_args], check=not capture_output, timeout=timeout,
+                capture_output=capture_output)
+
+
+def urb_replay(directory, *, gt2=False):
+    return _build_and_run('urb-gt2' if gt2 else 'urb-gt1', directory)
+
+
+def boot_depth_replay(directory, donor=None):
+    return _build_and_run('boot-depth', directory, donor)
+
+
+def swift_probe(name, directory):
+    if name not in PROBES:
+        raise ValueError("unknown Swift probe")
+    return _build_and_run(name, directory)

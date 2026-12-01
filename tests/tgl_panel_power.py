@@ -86,7 +86,7 @@ values=re.search(r'expected\[\] \{([^}]+)\}',install).group(1)
 code=code.replace('ORIGINAL',values)
 with tempfile.TemporaryDirectory(prefix='tgl-panel-power-') as d:
     d=Path(d);(d/'test.cpp').write_text(code)
-    subprocess.run(['clang++','-arch','x86_64','-std=c++17','-O1','-g',
+    subprocess.run(['clang++',*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-g',
                     str(d/'test.cpp'),'-o',str(d/'test')],check=True)
     subprocess.run([str(d/'test')],check=True)
 print('PASS: exact guarded call-site execution; null/on/off/property failure; bad bytes/size/symbol/write rejected')

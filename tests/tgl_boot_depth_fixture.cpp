@@ -1,6 +1,8 @@
 #include <IOKit/graphics/IOGraphicsTypes.h>
 #include "kern_tgl_edp_handoff.hpp"
-#include <cassert>
+#include "test_check.hpp"
+#include <algorithm>
+#include <iterator>
 #include <fstream>
 #include <map>
 #include <vector>
@@ -42,7 +44,7 @@ unsigned XE::wrapTGLReadAUX(void*,unsigned r,void *data,unsigned len) {
         case 0x100: out[0]=20;out[1]=0x84;break;
         case 0x202: out[0]=0x77;out[1]=fault==1?0x07:0x77;out[2]=1;break;
         case 0x10a: break;
-        default: assert(false);
+        default: TEST_REQUIRE(false);
     }
     return 0;
 }
@@ -57,10 +59,21 @@ void redirect(uint8_t *p,uintptr_t dest) {
 int main(int argc,char **argv) {
     uint8_t *donor=nullptr;
     if(argc==2) {
-        std::ifstream f(argv[1],std::ios::binary);
-        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)),{});
-        donor=static_cast<uint8_t*>(mmap(nullptr,0x400000,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_ANON|MAP_PRIVATE,-1,0));
-        assert(donor!=MAP_FAILED && bytes.size()<0x400000);memcpy(donor,bytes.data(),bytes.size());
+        constexpr std::size_t capacity=0x400000;
+        // The last explicit native entry is at 0x4f044. Donor data stores
+        // may legitimately occupy the zero-filled mapped tail, not file bytes.
+        // The launcher separately authenticates the complete original layout.
+        constexpr std::streamoff minimum=0x4f045;
+        std::ifstream f(argv[1],std::ios::binary|std::ios::ate);
+        TEST_REQUIRE(f.is_open());
+        const std::streamoff length=f.tellg();
+        TEST_REQUIRE(length>=minimum && length<static_cast<std::streamoff>(capacity));
+        TEST_REQUIRE(bool(f.seekg(0)));
+        donor=static_cast<uint8_t*>(mmap(nullptr,capacity,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_ANON|MAP_PRIVATE,-1,0));
+        TEST_REQUIRE(donor!=MAP_FAILED);
+        // This host-only fixture deliberately retains writable donor data.
+        TEST_REQUIRE(bool(f.read(reinterpret_cast<char*>(donor),length)));
+        TEST_REQUIRE(f.peek()==std::char_traits<char>::eof() && !f.bad());
         redirect(donor+0x30de2,reinterpret_cast<uintptr_t>(noMode));
         redirect(donor+0x4eefc,reinterpret_cast<uintptr_t>(noSDP));
     }
@@ -78,7 +91,7 @@ int main(int argc,char **argv) {
         // Capture under the same boot policy as the framebuffer entry.
         bootArgument="-wex-tgl-edp-keep";
         captureTGLBootPanels([](auto r){return reg(nullptr,r);});
-        assert(boot.phase==Available);
+        TEST_REQUIRE(boot.phase==Available);
         uint32_t plan[60]{};
         alignas(8) uint8_t ctl[0x1000]{},fb[0x4400]{},path[0x3660]{},port[0x600]{},cfg[16]{};
         put(fb,0x1d0,ctl+0);put(ctl,0xc40,ctl+0);put(path,0x3644,2U);
@@ -94,6 +107,27 @@ int main(int argc,char **argv) {
         plan[1]=boot.firmware.func;plan[12]=0x01000050;plan[3]=1;
         memcpy(plan+4,boot.firmware.timings,24);plan[10]=boot.firmware.source;
         memcpy(path+0x128,plan,sizeof(plan));
+        if(fault==0) {
+            auto rgbTiming=timing;rgbTiming.bitsPerColorComponent=1;
+            const Display13Handoff::Receiver sink{540000,4,true,false};
+            auto stream=boot.firmware;
+            uint32_t candidate[60];std::copy(std::begin(plan),std::end(plan),std::begin(candidate));
+            TEST_REQUIRE(Display13Handoff::normalize(stream,sink,&rgbTiming,candidate));
+            for(unsigned corrupt=0;corrupt<6;++corrupt) {
+                stream=boot.firmware;std::copy(std::begin(plan),std::end(plan),std::begin(candidate));
+                if(corrupt==0)stream.linkM|=0x01000000U;
+                if(corrupt==1)stream.linkN|=0x01000000U;
+                if(corrupt==2)stream.dataM|=0x80000000U;
+                if(corrupt==3)stream.dataN|=0x01000000U;
+                if(corrupt==4)stream.pipeMisc|=0x800U;
+                if(corrupt==5)candidate[12]|=0x08000000U;
+                uint32_t before[60];std::copy(std::begin(candidate),std::end(candidate),std::begin(before));
+                TEST_REQUIRE(!Display13Handoff::normalize(stream,sink,&rgbTiming,candidate));
+                TEST_REQUIRE(!memcmp(before,candidate,sizeof(before)));
+            }
+            Display13Handoff::RGBStreamDepth depth{};
+            TEST_REQUIRE(!Display13Handoff::RGBStreamDepth::requested(nullptr,0,depth));
+        }
         plan[1]=0x8a030006;plan[12]=0x01800010;plan[3]=0x21;
         if(fault==5)plan[4]++;
         if(fault==6)registers[0x60040]++;
@@ -108,22 +142,22 @@ int main(int argc,char **argv) {
         if(fault==12)plan[3]|=0x4000;
         if(fault==13)plan[3]=1;
         uint32_t old[60];memcpy(old,plan,sizeof(plan));
-        assert(self.orgTGLRetainedMode(ctl,fb,path,plan,&timing,nullptr));
+        TEST_REQUIRE(self.orgTGLRetainedMode(ctl,fb,path,plan,&timing,nullptr));
         bool full=XE::selectTGLBootDepth(true,ctl,fb,path,plan,&timing,nullptr);
         bool eligible=fault==0 || fault==7;
-        assert(full!=eligible);
+        TEST_REQUIRE(full!=eligible);
         if(full) {
             if(fault==13)old[3]=0x21; // original 8 bpc, not the rejected 6-bpc plan
-            assert(!memcmp(old,plan,sizeof(plan)));continue;
+            TEST_REQUIRE(!memcmp(old,plan,sizeof(plan)));continue;
         }
-        assert(plan[1]==0x8a230006 && plan[12]==0x01800050 && plan[3]==1);
-        assert(plan[14]==6 && plan[15]==5 && plan[16]==27 && plan[17]==40);
+        TEST_REQUIRE(plan[1]==0x8a230006 && plan[12]==0x01800050 && plan[3]==1);
+        TEST_REQUIRE(plan[14]==6 && plan[15]==5 && plan[16]==27 && plan[17]==40);
         memcpy(plan,old,sizeof(plan));
-        assert(!XE::selectTGLBootDepth(true,ctl,fb,path,plan,&timing,nullptr));
-        assert(Display13FBMemory::field<uint64_t>(fb,0x4358)==540000000);
+        TEST_REQUIRE(!XE::selectTGLBootDepth(true,ctl,fb,path,plan,&timing,nullptr));
+        TEST_REQUIRE(Display13FBMemory::field<uint64_t>(fb,0x4358)==540000000);
         if(fault==0)invalidateTGLBootPanels();else put(fb,0x4250,1U);
         memcpy(plan,old,sizeof(plan));
-        assert(XE::selectTGLBootDepth(true,ctl,fb,path,plan,&timing,nullptr) && !memcmp(old,plan,sizeof(plan)));
+        TEST_REQUIRE(XE::selectTGLBootDepth(true,ctl,fb,path,plan,&timing,nullptr) && !memcmp(old,plan,sizeof(plan)));
     }
     if (!donor) return 0;
     fault=0;
@@ -139,7 +173,7 @@ int main(int argc,char **argv) {
     for (unsigned i=0; i<6; ++i) registers[0x60000+4*i]=raster[i];
     tglBootPanels[0]={};
     bootArgument="";
-    captureTGLBootPanels([](uint32_t)->uint32_t {assert(false && "default handoff read MMIO");return 0;});
+    captureTGLBootPanels([](uint32_t)->uint32_t {TEST_REQUIRE(false && "default handoff read MMIO");return 0;});
     IODetailedTimingInformationV2 timing{};
     timing.horizontalActive=2560; timing.horizontalBlanking=140;
     timing.horizontalSyncOffset=40; timing.horizontalSyncPulseWidth=40;
@@ -166,7 +200,7 @@ int main(int argc,char **argv) {
     for (unsigned attempt=0; attempt<2; ++attempt) {
         memcpy(returned,desired,sizeof(returned));
         bool full=self.orgTGLRetainedMode(ctl,fb,path,returned,&timing,nullptr);
-        assert(full && XE::selectTGLBootDepth(full,ctl,fb,path,returned,&timing,nullptr));
-        assert(!memcmp(returned,desired,sizeof(returned)));
+        TEST_REQUIRE(full && XE::selectTGLBootDepth(full,ctl,fb,path,returned,&timing,nullptr));
+        TEST_REQUIRE(!memcmp(returned,desired,sizeof(returned)));
     }
 }

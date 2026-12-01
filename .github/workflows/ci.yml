@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, enhanced-e5]
+    branches: [main, enhanced-e5, e6/advanced-display-quality]
     tags: ['*']
   pull_request:
   workflow_dispatch:
@@ -20,7 +20,7 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Audit pinned Sequoia framebuffer and available host AppleHDA binaries
@@ -69,7 +69,7 @@ jobs:
           print(path.read_text())
           PY
       - name: Upload ABI reference results (JSON only)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: HDMI-reference-ABI
           path: build/hdmi-reference-abi/reference.json
@@ -80,19 +80,19 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: acidanthera/MacKernelSDK
           ref: 05094e5e88cec7caedbfb35e8449ed0db94bf95b
           path: MacKernelSDK
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: acidanthera/Lilu
-          ref: 1.7.2
+          ref: e4748cc081bf060302c7d3c44a643ce1d11b7e1d # 1.7.2
           path: build/dependencies/Lilu
           persist-credentials: false
       - name: Prepare Lilu development files
@@ -113,6 +113,9 @@ jobs:
           done
           build/quality-venv/bin/ruff check tests/xelp_flight_recorder_mutants.py
           build/quality-venv/bin/ruff check tools/q6_checkpoint.py tools/e51_qualification.py tests/e51_qualification.py
+          build/quality-venv/bin/ruff check tools/e6_display_probe.py tests/e6_display_probe.py
+          build/quality-venv/bin/ruff check tools/e6_qualification.py tests/e6_qualification.py
+          build/quality-venv/bin/ruff check tools/e6_ui_probe.py tests/e6_ui_probe.py
           python3 tools/q6_checkpoint.py self-test
           mkdir -p build/quality-bin
           # Use the exact upstream Intel macOS release instead of assuming Go is installed.
@@ -132,10 +135,18 @@ jobs:
           "$tidy" tests/xelp_flight_recorder.cpp -- -std=c++17 -isysroot "$sdk"
           xcrun clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -fsyntax-only tests/xelp_flight_recorder.cpp
           "$tidy" tests/hdmi_audio_payload.cpp -- -std=c++17 -IWhateverXe -isysroot "$sdk"
+          "$tidy" tests/e6_display_quality.cpp -- -std=c++17 -IWhateverXe -isysroot "$sdk"
+          xcrun clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -IWhateverXe -fsyntax-only tests/e6_display_quality.cpp
           xcrun clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -IWhateverXe -fsyntax-only tests/hdmi_audio_payload.cpp
+      - name: Install pinned Python diagnostic dependency
+        run: >-
+          build/quality-venv/bin/python -m pip install --disable-pip-version-check
+          --only-binary=:all: --no-deps -r requirements-diagnostics.txt
       - name: CPU tests
         run: >-
-          python3 tools/test.py
+          build/quality-venv/bin/python tools/test.py
+          --require checked_exec
+          --require plist_safe
           --require hdmi_audio_probe
           --require hdmi_audio_payload
           --require hdmi_audio_abi
@@ -155,12 +166,24 @@ jobs:
           --require tgl_csb_integration
           --require tgl_load_observation
           --require e51_qualification
+          --require e6_display_quality
+          --require tgl_retained_depth
+          --require e6_display_probe
+          --require e6_qualification
+          --require e6_ui_probe
+          --require display13_boot_handoff
+          --require tgl_panel_depth_route
           --require tgl_reset_poll
           --require xelp_forcewake_irq
       - name: Compile Metal diagnostics (no GPU execution on CI)
         run: |
           mkdir -p build/diagnostics
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/metal_probe.swift -o build/diagnostics/metal_probe
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_color_profile.swift -o build/diagnostics/e6_color_profile
+          build/diagnostics/e6_color_profile --self-test
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_color_benchmark.swift -o build/diagnostics/e6_color_benchmark
+          build/diagnostics/e6_color_benchmark --self-test
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_ui_probe.swift -o build/diagnostics/e6_ui_probe
       - name: Verify Metal diagnostic host-only logic
         shell: bash
         run: |
@@ -192,7 +215,7 @@ jobs:
         run: python3 tools/build.py --analyze-only --output build/clang-analysis
       - name: Upload Clang analyzer baseline
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Clang-analysis
           path: |
@@ -209,20 +232,99 @@ jobs:
           cd build/dist
           shasum -a 256 *.zip > SHA256SUMS
       - name: Upload packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Artifacts
           path: build/dist/*
           if-no-files-found: error
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Test-results
           path: |
             build/tests/**/test.log
             build/tests/**/results.json
           if-no-files-found: ignore
+          retention-days: 14
+
+
+  artifact-security:
+    name: Packaged artifact security audit (read only)
+    needs: [build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Artifacts
+          path: dist
+      - name: Verify package checksums and safely extract
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir reports unpacked
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          import hashlib, json, re, stat, zipfile
+          dist = Path("dist")
+          expected = {}
+          for line in (dist / "SHA256SUMS").read_text().splitlines():
+              match = re.fullmatch(r"([0-9a-f]{64}) [ *]([A-Za-z0-9_.+-]+\.zip)", line)
+              if not match or match[2] in expected:
+                  raise ValueError("invalid checksum manifest")
+              expected[match[2]] = match[1]
+          archives = sorted(dist.glob("*.zip"))
+          if not archives or set(expected) != {p.name for p in archives}:
+              raise ValueError("missing or extra archive")
+          inventory = []
+          for archive in archives:
+              if archive.is_symlink() or not archive.is_file() or archive.stat().st_size > 268435456:
+                  raise ValueError("invalid archive")
+              digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+              if digest != expected[archive.name]:
+                  raise ValueError("archive checksum mismatch")
+              target = Path("unpacked") / archive.stem
+              target.mkdir()
+              with zipfile.ZipFile(archive) as z:
+                  entries = z.infolist()
+                  if len(entries) > 10000 or sum(e.file_size for e in entries) > 268435456:
+                      raise ValueError("archive exceeds audit bounds")
+                  seen = set()
+                  for entry in entries:
+                      name = PurePosixPath(entry.filename)
+                      mode = stat.S_IFMT(entry.external_attr >> 16)
+                      if name.is_absolute() or ".." in name.parts or "\\" in entry.filename or mode not in (0, stat.S_IFREG, stat.S_IFDIR):
+                          raise ValueError("unsafe archive member")
+                      if str(name) in seen:
+                          raise ValueError("duplicate archive member")
+                      seen.add(str(name))
+                  z.extractall(target)
+              inventory.append({"archive": archive.name, "sha256": digest, "members": len(entries)})
+          Path("reports/package-inventory.json").write_text(json.dumps(inventory, indent=2))
+          PY
+      - name: Scan supported dependency and configuration formats
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --max-time 120 https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz -o /tmp/trivy.tgz
+          echo 'bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  /tmp/trivy.tgz' | sha256sum -c -
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          /tmp/trivy --version > reports/version.txt
+          rc=0
+          /tmp/trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --format json -o reports/artifact-findings.json unpacked || rc=1
+          /tmp/trivy fs --format cyclonedx --output reports/artifact-sbom.json unpacked || rc=1
+          test -s reports/artifact-findings.json && test -s reports/artifact-sbom.json || rc=1
+          exit "$rc"
+      - name: Upload package security evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Artifact-security
+          path: reports/
+          if-no-files-found: error
           retention-days: 14
 
   release:
@@ -234,10 +336,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: Artifacts
           path: dist

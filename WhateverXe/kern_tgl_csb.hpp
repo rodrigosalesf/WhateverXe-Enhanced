@@ -163,15 +163,53 @@ struct State {
 	Error error {Error::NotInitialized};
 	// Under the existing native serialization only; not a cross-CPU lock.
 	bool draining {};
+	bool initializing {}; // same native serialization, never a cross-CPU lock
 };
 
+// A native submit may occur inside a healthy drain callback. Never
+// submit through a failed or half-initialized CSB, and never implicitly
+// clear a sticky error by retrying initialization on that path.
+inline bool submissionAllowed(const State &state) {
+    return !state.initializing && state.error==Error::None && state.head<Capacity;
+}
+
+// Requalify the same initialized generation after submit preparation.
+// This uses existing native serialization; it is not a cross-CPU lock.
+inline bool submissionStillOwned(bool sameStreamer,bool hardwareReady,
+                                 uint64_t generation,uint64_t currentGeneration,
+                                 const State &state) {
+    return sameStreamer && hardwareReady && generation==currentGeneration &&
+        submissionAllowed(state);
+}
+
+// Opt-in RCS posting-read experiment inspired by i915 TGL promotion
+// workaround. Only the already validated descriptor register, existing
+// counted render wake scope and nonfailed initialized scheduler qualify.
+// It never returns an event or changes any queue/head/retirement state.
+inline bool postingReadEligible(bool enabled,bool owner,unsigned engine,uint32_t reg,
+                               const State &state,bool hardwareReady) {
+    return enabled && owner && engine==0 && reg==0x23a0U &&
+        hardwareReady && submissionAllowed(state);
+}
+// Recheck admission at the last possible point, under the same native
+// serialization and counted render wake. An inaccessible ACK or missing
+// render ACK must not issue the experimental pointer read. No wake/reset.
+template<class Ack,class Post>
+inline bool postingRead(bool qualified,Ack ack,Post post) {
+    if(!qualified)return false;
+    const auto value=ack();
+    if(value==UINT32_MAX || !(value&2U))return false;
+    post();
+    return true;
+}
 // Offset relative to the first CSB MMIO bank, not the engine base.
 constexpr uint32_t mmioOffset(uint32_t index) {
 	return index < 6 ? index * 8 : 0x50 + (index - 6) * 8;
 }
 
 // Caller holds the streamer's existing serialization and has quiesced the GPU.
-// IO resetPointers must use the masked register write and a posting read; flush
+// IO resetPointers must use the masked register write and a posting read;
+// false denotes inaccessible MMIO. Flush
 // must finish CPU writes to HWSP. It must NOT reset contexts or retire work.
 // The native reset's context ownership operations still have to run separately.
 template<class IO>
@@ -182,13 +220,34 @@ bool initialize(State &state, IO &io) {
 		if (state.error == Error::None) state.error = Error::ResetDuringDrain;
 		return false;
 	}
+	// Forcewake/MMIO and CPU callbacks must not recursively initialize
+	// the same ring. Latch failure without altering the native head.
+	if (state.initializing) {
+		if (state.error == Error::NotInitialized || state.error == Error::None)
+			state.error = Error::Unavailable;
+		return false;
+	}
+	struct InitScope {
+		bool &active;
+		explicit InitScope(bool &flag) : active(flag) { active=true; }
+		~InitScope() { active=false; }
+	} scope(state.initializing);
 	state.error = Error::NotInitialized;
-	io.resetPointers(ResetIndex);
+	auto reset = [&] {
+		const bool ok=io.resetPointers(ResetIndex);
+		if(!ok && state.error==Error::NotInitialized)
+			state.error=Error::Unavailable;
+		return ok && state.error==Error::NotInitialized;
+	};
+	if(!reset())return false;
 	io.writeTail(ResetIndex);
-	for (uint32_t i = 0; i < Capacity; ++i)
+	if(state.error!=Error::NotInitialized)return false;
+	for (uint32_t i = 0; i < Capacity; ++i) {
 		io.writeEntry(i, Sentinel);
+		if(state.error!=Error::NotInitialized)return false;
+	}
 	io.flushEntriesAndTail();
-	io.resetPointers(ResetIndex);
+	if(state.error!=Error::NotInitialized || !reset())return false;
 	state.head = ResetIndex;
 	state.error = Error::None;
 	return true;
@@ -199,34 +258,51 @@ bool initialize(State &state, IO &io) {
 // limit bound retry; this is at most ten 1us delays, not a wall-clock guarantee.
 // IO readMMIO64 uses the indexed register pair, NEVER the FIFO/pop register.
 template<class IO>
-Sample read(uint32_t index, IO &io) {
+Sample readSample(uint32_t index, IO &io, const State *state = nullptr) {
+	// Stop subsequent IO after a nested reset/drain latches failure.
+	// The outer serialized drain owns the sticky error and admission.
+	const auto failed = [&] { return state && state->error != Error::None; };
 	Sample sample;
 	sample.index = index;
-	if (index >= Capacity)
+	if (index >= Capacity || failed())
 		return sample;
 	sample.raw = io.readEntry(index);
-	if (sample.raw != Sentinel)
+	if (sample.raw != Sentinel || failed())
 		return sample;
 	const uint64_t start = io.nowNs();
+	if (failed()) return sample;
 	while (sample.raw == Sentinel && sample.retries < 10) {
 		const uint64_t elapsed = io.nowNs() - start;
+		if (failed()) return sample;
 		if (elapsed >= 10000)
 			break;
 		io.delayUs(1);
+		if (failed()) return sample;
 		++sample.retries;
 		sample.raw = io.readEntry(index);
+		if (failed()) return sample;
 	}
 	sample.source = Source::RetriedHWSP;
 	if (sample.raw == Sentinel) {
 		sample.source = Source::MMIO;
 		sample.raw = io.readMMIO64(mmioOffset(index));
+		if (failed()) return sample;
 		// A late HWSP publication can become visible during the indexed
 		// MMIO read. If both paths now present different non-sentinel
 		// values, neither is qualified for dispatch. Do not overwrite it.
 		io.readFence();
+		if (failed()) return sample;
 		const auto late = io.readEntry(index);
-		if (sample.raw != Sentinel && late != Sentinel && late != sample.raw)
-			sample.source = Source::Conflicting;
+		if (late != Sentinel) {
+			if (sample.raw == Sentinel) {
+				// The indexed register was not yet available, but DMA has
+				// published a fresh slot after the sentinel poll. Prefer it.
+				sample.raw = late;
+				sample.source = Source::RetriedHWSP;
+			} else if (late != sample.raw) {
+				sample.source = Source::Conflicting;
+			}
+		}
 	}
 	return sample;
 }
@@ -242,6 +318,14 @@ Sample read(uint32_t index, IO &io) {
 // an event or dispatch later work before a qualified reset.
 template<class IO, class Admission, class Consumer>
 Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
+	// A same-ring drain during initialization must invalidate the outer
+	// transaction, not merely return its transient NotInitialized status.
+	// Keep any earlier terminal error and do not read or acknowledge IO.
+	if (state.initializing) {
+		if (state.error == Error::NotInitialized || state.error == Error::None)
+			state.error = Error::Unavailable;
+		return state.error;
+	}
 	if (state.error != Error::None)
 		return state.error;
 	// A native callback must not recursively drain the same engine. Do not
@@ -259,14 +343,22 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 	if (state.head >= Capacity)
 		return state.error = Error::InvalidPointer;
 	const uint32_t tail = io.readTail();
+	if (state.error != Error::None)
+		return state.error;
 	if (tail >= Capacity)
 		return state.error = Error::InvalidPointer;
 	if (state.head == tail)
 		return Error::None;
 	io.readFence();
+	if (state.error != Error::None)
+		return state.error;
 	while (state.head != tail) {
 		const uint32_t next = state.head + 1 == Capacity ? 0 : state.head + 1;
-		const auto sample = read(next, io);
+		const auto sample = readSample(next, io, &state);
+		// A nested reset/drain during an IO operation latches the first
+		// failure. Never let admission or a later read error overwrite it.
+		if (state.error != Error::None)
+			return state.error;
 		if (sample.source == Source::Conflicting)
 			return state.error = Error::ConflictingSample;
 		if (sample.raw == Sentinel)
@@ -276,9 +368,22 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 			return state.error;
 		if (!admitted)
 			return state.error = Error::Rejected;
+		// Admission can take time. A DMA publication after the indexed
+		// fallback's first cross-check must not be overwritten by a
+		// conflicting MMIO value. Keep the accepted HWSP fast path unchanged.
+		if (sample.source == Source::MMIO) {
+			io.readFence();
+			if (state.error != Error::None) return state.error;
+			const auto late = io.readEntry(next);
+			if (state.error != Error::None) return state.error;
+			if (late != Sentinel && late != sample.raw)
+				return state.error = Error::ConflictingSample;
+		}
 		// Poison BEFORE dispatch can submit more GPU work and cause slot reuse.
 		// The integration must preserve the submission-side write barrier.
 		io.writeEntry(next, Sentinel);
+		if (state.error != Error::None)
+			return state.error;
 		state.head = next;
 		const bool accepted = accept(sample);
 		if (state.error != Error::None)

@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Host qualification guard and matched-arm tests."""
+import copy
+import plistlib
+from unittest.mock import patch
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"tools"))
+import e6_qualification as q
+
+
+def fixture():
+    profile = dict(built_in=True, vendor=3502, product=5621, width=1920, height=1080,
+                   pixel_width=1920, pixel_height=1080, refresh_hz=60, icc_sha256="abc")
+    return {"uuid":"test", "os_build":"25G342","errors":[],
+            "profile":{"exit_code":0,"report":{"displays":[profile]}},
+            "benchmark":{"exit_code":0,"report":{"device":"Intel test","results":[
+                {"format":f,"status":"measured-offscreen","rows":[
+                    {"pattern":p,"rmse":0.01,"distinct_red":256}
+                    for p in ("gray","dark-gray","mixed-rgb","alpha-blend")]}
+                for f in ("rgba8Unorm","rgb10a2Unorm","rgba16Float")]}}}
+
+
+class Qualification(unittest.TestCase):
+    def test_command_rejects_relative_executable(self):
+        with patch.object(q.checked_exec, "_run") as run:
+            for args in ([], ["swiftc"], ["./probe"], "swiftc", [None], ["/bin/sh"], ["/usr/bin/xcrun", "clang"], ["/usr/sbin/sysctl", "-w", "kern.bootargs=x"]):
+                with self.assertRaises(ValueError):
+                    q.cmd(args)
+            run.assert_not_called()
+            q.cmd(["/usr/bin/kmutil", "showloaded"], timeout=5)
+            run.assert_called_once_with(["/usr/bin/kmutil", "showloaded"],
+                                        capture_output=True, timeout=5, check=False)
+
+    def test_unknown_swift_probe_rejected_before_execution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(q.checked_exec, "swift_probe") as run:
+                with self.assertRaises(ValueError):
+                    q.swift("../other", directory)
+                run.assert_not_called()
+
+    def test_uuid(self):
+        u = "C80E8A00-8DA0-3A61-AB8E-B42897E4D96D"
+        line = f"60 org.b00t0x.WhateverXe (0.8.6) {u}"
+        self.assertEqual(q.loaded_uuid(line), u)
+        for value in ("", line+"\n"+line, "unrelated "+u):
+            with self.assertRaises(ValueError):
+                q.loaded_uuid(value)
+
+    def test_policy_receipts(self):
+        state = {"spatial6_bits": True, "pixel_truncation_bit": True}
+        row = {"status": "conditional-readback", "reported_match": True,
+               "ddi": 0, "pipe": 0, "plan": state, "live": dict(state)}
+        observations = {"WEXE6Display13Observed": [row],
+                        "WEXE6RoundingObserved": [copy.deepcopy(row)]}
+        display = {"observations": observations}
+        self.assertEqual(q.policy_status(display, "e6-trunc"), "conditional-match")
+        self.assertEqual(q.policy_status(display, "e6-off"), "not-requested")
+        observations["WEXE6RoundingObserved"][0]["pipe"] = 1
+        self.assertEqual(q.policy_status(display, "e6-trunc"), "ambiguous")
+        observations["WEXE6RoundingObserved"][0]["pipe"] = 0
+        observations["WEXE6RoundingObserved"][0]["live"]["pixel_truncation_bit"] = False
+        self.assertEqual(q.policy_status(display, "e6-trunc"), "unconfirmed")
+        del observations["WEXE6RoundingObserved"]
+        self.assertEqual(q.policy_status(display, "e6-trunc"), "missing")
+        self.assertEqual(q.policy_status(display, "e6-spatial"), "conditional-match")
+
+    def test_experimental_arms(self):
+        import struct
+        for arm, trial, word, flags in (
+                ("e6-st1", 1, 0x154, [q.FLAGS[i] for i in (0, 1, 4)]),
+                ("e6-round", 2, 0x50, [q.FLAGS[i] for i in (0, 5)]),
+                ("e6-st2", 3, 0x158, [q.FLAGS[i] for i in (0, 1, 4, 7)])):
+            self.assertTrue(q.flags_match(arm, flags))
+            self.assertFalse(q.flags_match(arm, flags + [q.FLAGS[6]]))
+            self.assertTrue(q.flags_match(arm, flags + [q.FLAGS[3], q.FLAGS[6]]))
+            other = q.FLAGS[4] if trial == 2 else q.FLAGS[5]
+            self.assertFalse(q.flags_match(arm, flags + [other]))
+            row = q.probe.decode("WEXE6ExperimentObserved", struct.pack("<7I", 1, 0, 0, trial, word, word, 1))
+            report = {"observations": {"WEXE6ExperimentObserved": [row]}}
+            self.assertEqual(q.policy_status(report, arm), "conditional-match")
+            self.assertEqual(q.policy_status(report, "e6-round" if trial == 1 else "e6-st1"), "unconfirmed")
+            row["live"]["type_code"] = 3
+            self.assertEqual(q.policy_status(report, arm), "unconfirmed")
+        self.assertFalse(q.flags_match("e6-st1", [q.FLAGS[i] for i in (0, 1, 4, 7)]))
+        self.assertFalse(q.flags_match("e6-st2", [q.FLAGS[i] for i in (0, 1, 7)]))
+        a, b = fixture(), fixture()
+        b["flags"] = [q.FLAGS[8]]
+        self.assertEqual(q.compare(a, b)["status"], "incomparable")
+        a, b = fixture(), fixture()
+        a["flags"] = [q.FLAGS[3]]
+        b["flags"] = [q.FLAGS[3], q.FLAGS[6]]
+        self.assertEqual(q.compare(a, b)["status"], "incomparable")
+
+    def test_st2_round_arm(self):
+        import struct
+        flags = ["-wex-e6-spatial", "-wex-e6-st2-round"]
+        self.assertTrue(q.flags_match("e6-st2-round", flags))
+        for conflict in ("-wex-e6-trunc", "-wex-e6-st1", "-wex-e6-st2", "-wex-e6-round"):
+            self.assertFalse(q.flags_match("e6-st2-round", flags+[conflict]))
+        self.assertFalse(q.flags_match("e6-spatial", flags))
+        row = q.probe.decode("WEXE6ExperimentObserved", struct.pack("<7I", 1, 0, 0, 4, 0x58, 0x58, 1))
+        report = {"observations": {"WEXE6ExperimentObserved": [row]}}
+        self.assertEqual(q.policy_status(report, "e6-st2-round"), "conditional-match")
+        self.assertEqual(q.policy_status(report, "e6-st2"), "unconfirmed")
+        row["live"]["pixel_truncation_bit"] = True
+        self.assertEqual(q.policy_status(report, "e6-st2-round"), "unconfirmed")
+
+    def test_rpe_flags_are_not_silently_omitted(self):
+        flags = ["-wex-e6-spatial", "-wex-e6-trunc", "-wex-e6-st1", "-wex-e6-st2"]
+        rpe = "-wex-e6-rps-rpe"
+        self.assertIn(rpe, q.FLAGS)
+        self.assertFalse(q.flags_match("e6-st2", flags + [rpe]))
+        self.assertTrue(q.flags_match("e6-st2", flags + [rpe, "-wex-e6-rps-response"]))
+        a, b = fixture(), fixture()
+        a["flags"] = ["-wex-e6-rps-response"]
+        b["flags"] = a["flags"] + [rpe]
+        self.assertEqual(q.compare(a, b)["status"], "incomparable")
+
+    def test_metadata_collection_does_not_run_gpu_benchmark(self):
+        u = "C80E8A00-8DA0-3A61-AB8E-B42897E4D96D"
+        answers = [f"60 org.b00t0x.WhateverXe (0.8.6) {u}".encode(), b"", b"25G342"]
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)/"receipt"
+            with patch.object(q, "successful", side_effect=answers), patch.object(q, "snapshot", return_value={}), patch.object(q, "swift", return_value={"exit_code": 0, "report": {}}) as swift, patch.object(q.probe, "pattern", return_value=b"fixture"):
+                report = q.collect(u, "e6-off", out)
+            self.assertEqual([call.args[0] for call in swift.call_args_list], ["e6_color_profile"])
+            self.assertEqual(report["benchmark_status"], "not-run")
+            self.assertTrue((out/"report.json").is_file())
+
+    def test_merge_receipts(self):
+        base = {"panels": [], "gamma_receipts": [], "scanout_receipts": [],
+                "observations": {key: [] for key in q.probe.PROPERTIES}}
+        second = copy.deepcopy(base)
+        third = copy.deepcopy(base)
+        row = {"status": "conditional-readback", "ddi": 0}
+        second["observations"]["WEXE6Display13Observed"] = [row]
+        third["observations"]["WEXE6Display13Observed"] = [row]
+        third["gamma_receipts"] = [{"status": "conditional-upload-receipt"}]
+        merged = q.merge_snapshots([base, second, third])
+        self.assertEqual(merged["observations"]["WEXE6Display13Observed"], [row])
+        self.assertEqual(len(merged["gamma_receipts"]), 1)
+
+    def test_snapshot_preserves_good_queries(self):
+        raw = plistlib.dumps([{"WEXE6Display13Observed": bytes.fromhex(
+            "010000000000000000000000500180015001800101000000")}])
+        with patch.object(q, "successful", side_effect=[b"", b"not a plist", raw]):
+            display = q.snapshot_keys(["absent", "malformed", "observed"])
+        self.assertEqual(display["empty_queries"], ["absent"])
+        self.assertEqual(display["query_errors"][0]["key"], "malformed")
+        self.assertTrue(display["observations"]["WEXE6Display13Observed"])
+        self.assertEqual(q.policy_status(display, "e6-spatial"), "conditional-match")
+        self.assertEqual(q.policy_status(display, "e6-trunc"), "missing")
+
+    def test_compare(self):
+        a = fixture()
+        b = copy.deepcopy(a)
+        self.assertEqual(q.compare(a,b)["status"], "matched-offscreen-comparison")
+        b["profile"]["report"]["displays"][0]["icc_sha256"] = "different"
+        self.assertEqual(q.compare(a,b)["status"], "incomparable")
+        b = copy.deepcopy(a)
+        b["os_build"] = "other"
+        self.assertEqual(q.compare(a,b)["status"], "incomparable")
+        b = copy.deepcopy(a)
+        b["benchmark"]["report"]["results"].pop()
+        self.assertEqual(q.compare(a,b)["status"], "incomparable")
+        b = copy.deepcopy(a)
+        b["errors"] = [{"stage":"display"}]
+        self.assertEqual(q.compare(a,b)["status"], "incomparable")
+
+    def test_compare_rejects_invalid_metrics(self):
+        a = fixture()
+        for value in (float("nan"), float("inf"), -0.1, True):
+            b = copy.deepcopy(a)
+            b["benchmark"]["report"]["results"][0]["rows"][0]["rmse"] = value
+            self.assertEqual(q.compare(a,b)["status"], "incomparable")
+        b = copy.deepcopy(a)
+        b["benchmark"]["report"]["results"][0]["rows"].append(
+            copy.deepcopy(b["benchmark"]["report"]["results"][0]["rows"][0]))
+        self.assertEqual(q.compare(a,b)["status"], "incomparable")
+        b = copy.deepcopy(a)
+        b["benchmark"]["report"]["results"][0]["rows"][0]["pattern"] = "unknown"
+        self.assertEqual(q.compare(a,b)["status"], "incomparable")
+        b = copy.deepcopy(a)
+        b["flags"] = ["-wex-display13-trace"]
+        self.assertEqual(q.compare(a,b)["status"], "incomparable")
+        b["flags"] = ["-wex-e6-rps-response"]
+        self.assertEqual(q.compare(a,b)["status"], "incomparable")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2,11 +2,10 @@
 """Read-only accelerator-statistics diagnostic; no MMIO or power policy changes."""
 import argparse
 import json
-import plistlib
+import plist_safe
 import struct
 import subprocess
 import sys
-from xml.parsers.expat import ExpatError
 
 MAX_INPUT = 16 * 1024 * 1024
 U64_MAX = (1 << 64) - 1
@@ -68,7 +67,7 @@ def summarize(stats):
 def analyze(raw):
     if len(raw) > MAX_INPUT:
         raise ValueError("snapshot too large")
-    roots = plistlib.loads(raw)
+    roots = plist_safe.loads(raw)
     if not isinstance(roots, list) or any(not isinstance(root, dict) for root in roots):
         raise ValueError("unexpected registry structure")
     # ioreg -r -d 1 yields the matching root objects. Do not recursively
@@ -148,7 +147,7 @@ def decode_recovery(raw):
 def analyze_scheduler(raw):
     if len(raw) > MAX_INPUT:
         raise ValueError("snapshot too large")
-    roots = plistlib.loads(raw)
+    roots = plist_safe.loads(raw)
     if not isinstance(roots, list) or any(not isinstance(root, dict) for root in roots):
         raise ValueError("unexpected registry structure")
     # Traverse explicitly supplied snapshot; retain observations separately.
@@ -205,7 +204,7 @@ def main():
             raw = p.stdout
         report = analyze_scheduler(raw) if args.scheduler_snapshot else analyze(raw)
     except (OSError, ValueError, TypeError, OverflowError, RecursionError,
-            ExpatError, plistlib.InvalidFileException, subprocess.TimeoutExpired):
+            subprocess.TimeoutExpired):
         parser.exit(2, "Invalid or unavailable accelerator snapshot.\n")
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0

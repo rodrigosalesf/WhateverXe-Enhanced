@@ -52,6 +52,7 @@ def analyze(trace):
             "min": round(sorted_gaps[0] / 10**6, 6),
             "median": round(median / 10**6, 6),
             "p95": round(p95 / 10**6, 6),
+            "p99": round(sorted_gaps[(99 * count + 99) // 100 - 1] / 10**6, 6),
             "max": round(sorted_gaps[-1] / 10**6, 6),
         },
         "long_gaps": long_gaps, "long_gap_fraction": round(long_gaps / count, 6),
@@ -74,6 +75,7 @@ def compare(reference, candidate):
         "candidate_minus_reference": {
             "median_interval_ms": round(candidate["interval_ms"]["median"] - reference["interval_ms"]["median"], 6),
             "p95_interval_ms": round(candidate["interval_ms"]["p95"] - reference["interval_ms"]["p95"], 6),
+            "p99_interval_ms": round(candidate["interval_ms"]["p99"] - reference["interval_ms"]["p99"], 6),
             "long_gap_fraction": round(candidate["long_gap_fraction"] - reference["long_gap_fraction"], 6),
         },
         "limitations": "Equivalent workload, capture conditions, duration and device are not established by this tool; no performance improvement is inferred.",

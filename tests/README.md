@@ -1,5 +1,23 @@
 # CPU test contracts
 
+Host diagnostics and tests that import `plist_safe` require the pinned Python
+reader. From the repository root, use a virtual environment (no kernel or
+Graphics package dependency):
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install --only-binary=:all: --no-deps -r requirements-diagnostics.txt
+.venv/bin/python tools/test.py --require checked_exec --require plist_safe
+```
+
+Use the same interpreter for standalone `tools/e6_qualification.py`,
+`tools/e6_display_probe.py`, `tools/e51_qualification.py` and
+`tools/gpu_telemetry_probe.py`. A missing dependency is an error, not a silent
+fallback to an unprotected parser. The qualified executor uses a fixed system
+PATH and locale, not inherited compiler/loader environment variables. Custom
+Xcode/SDK selections require separate qualification; use the system-selected
+Xcode for the standard tests.
+
 These tests check bounded CPU behavior, dependency metadata and selected driver
 instructions. Passing them does not establish GPU execution, physical display,
 firmware behavior or arbitrary kernel scheduling.

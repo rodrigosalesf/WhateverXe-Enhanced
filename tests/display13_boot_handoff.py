@@ -28,6 +28,7 @@ struct IORegistryEntry {static IORegistryEntry*getRegistryRoot(){static IORegist
 base=r'''
 #include <cassert>
 #include "kern_display13_handoff.hpp"
+#include "kern_e6_display_quality.hpp"
 #include "kern_display13_panel.hpp"
 #include "kern_dsi_panel.hpp"
 #include "kern_dsi_restart.hpp"
@@ -59,6 +60,18 @@ base=base.replace('struct XE {','''struct XE {
  uintptr_t tglRetainedModeCaller=1,orgTGLRetainedMode=0,orgTGLRegisterRead=0,orgTGLRegisterWrite=0;
  static bool wrapTGLRetainedMode(void*,void*,void*,void*,const void*,void*);
  static bool prepareDisplay12RGBMode(void*,void*,uint32_t*,bool);
+ // This pre-E6 native producer replay models the default flag-off policy.
+ // Opt-in behavior is covered by tgl_retained_depth and e6_display_quality.
+ bool e6Enabled=false,e6Trunc=false,e6ST1=false,e6Round=false,e6ST2=false;
+ bool e6SpatialDither(void*,unsigned ddi,unsigned code,uint32_t&plan,bool display13=false,bool *truncation=nullptr,unsigned *experiment=nullptr){
+  if(truncation)*truncation=false;
+  if(experiment)*experiment=0;
+  const bool spatial=E6DisplayQuality::spatialPlan(e6Enabled,ddi==0,6,code,plan,display13);
+  if(spatial && truncation)*truncation=E6DisplayQuality::truncationPlan(e6Trunc,true,display13,plan);
+  if(spatial && display13 && truncation && experiment)
+   *experiment=E6DisplayQuality::experimentPlan(e6ST1,e6Round,true,display13,*truncation,plan,e6ST2);
+  return spatial;
+ }
  static uint32_t wrapTGLRegisterRead(void*,unsigned long);
  static void wrapTGLRegisterWrite(void*,unsigned long,uint32_t);
  static uint32_t tglPanelDepthPort(void *p){return Display13FBMemory::field<uint32_t>(p,0x120);}
@@ -378,6 +391,66 @@ void firstMode(Fixture &f,Map &m) {
     exit(0);
   }
   const auto originalLink=params[1];const auto originalPipe=m.regs[0x70030];
+  // Exercise real Display13 planning and retained decision on SDR eDP.
+  // No live dither write: mismatch must return false to the native caller.
+  if (Display13FBMemory::field<uint32_t>(f.port,0x120)==0) {
+   uint32_t test[60];memcpy(test,params,sizeof(test));
+   put(timing,0x8e,uint16_t(1));
+   state.e6Enabled=true;
+   test[1]=m.regs[0x60400]=(originalLink&~0x700000U)|0x200000U;
+   test[3]=m.regs[0x60410]=1;
+   test[12]=m.regs[0x70030]=0x01000040;
+   IOLockLock(display13FBPower.lock);
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
+   assert(test[12]==0x01000050);
+   assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   assert(m.regs[0x70030]==0x01000040);
+   m.regs[0x70030]=0x01000050;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   state.e6Trunc=true;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
+   assert(test[12]==0x01000150);
+   assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   assert(m.regs[0x70030]==0x01000050);
+   m.regs[0x70030]=0x01000150;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   // ST1: a spatial readback cannot authorize retaining a hybrid plan.
+   state.e6ST1=true;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
+   assert(test[12]==0x01000154);
+   assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   assert(m.regs[0x70030]==0x01000150);
+   m.regs[0x70030]=0x01000154;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   // ST2 is a separate hybrid encoding; no live write or ST1 retention.
+   state.e6ST2=true;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
+   assert(test[12]==0x01000158);
+   assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   assert(m.regs[0x70030]==0x01000154);
+   m.regs[0x70030]=0x01000158;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   state.e6ST2=false;
+   assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   assert(m.regs[0x70030]==0x01000158);
+   m.regs[0x70030]=0x01000154;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   // Explicit round-up is a separate experiment, not an ST1 combination.
+   state.e6ST1=false;state.e6Trunc=false;state.e6Round=true;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
+   assert(test[12]==0x01000050);
+   assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   assert(m.regs[0x70030]==0x01000154);
+   m.regs[0x70030]=0x01000050;
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
+   state.e6Round=false;
+   test[12]=0x01000040;put(timing,0x8e,uint16_t(2));
+   assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
+   assert(test[12]==0x01000040);
+   IOLockUnlock(display13FBPower.lock);
+   state.e6Enabled=false;put(timing,0x8e,uint16_t(0));
+   m.regs[0x60400]=originalLink;m.regs[0x70030]=originalPipe;
+  }
   const uint32_t pipeBPC[]={0,1,2,4}, msaBPC[]={0x20,0x40,0,0x60};
   for(unsigned depth=0;depth<4;++depth) {
    params[1]=m.regs[0x60400]=(originalLink&~0x700000U)|(depth<<20);
@@ -602,6 +675,9 @@ int main(int argc,char **argv){
   irq.provider=f.ctl;irq.loop=&loop;irq.enabled=true;put(f.ctl,0xe20,&irq);
   state.orgAlderLakeNSetupWorkLoop=reinterpret_cast<uintptr_t>(nativeSetup);
   c.pipe[0].memoryFramebuffer=reinterpret_cast<IOService*>(f.fb);
+  // A null receiver must not reach the donor or mutate the existing bridge.
+  XE::wrapAlderLakeNSetupWorkLoop(nullptr,&loop);
+  assert(!locked && !c.bridge.bootAdopted && !c.bridge.state.faulted && !c.workLoop);
   put(f.fb,0x44de,uint8_t(1));put(f.fb,0x1e7,uint8_t(1));put(f.fb,0x3fd8,0U);
   put(f.fb,0x4a00,1U);put(f.fb,0x4a08,f.path+0);
   put(f.port,0x550,mode);if(foreign)put(f.port,0x578,static_cast<void*>(f.fb));

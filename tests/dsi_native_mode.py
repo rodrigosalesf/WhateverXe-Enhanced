@@ -10,6 +10,6 @@ if len(sys.argv)>1:
     args=[str(donor)]
 with tempfile.TemporaryDirectory(prefix='dsi-mode-') as directory:
     executable=Path(directory)/'test'
-    subprocess.run(['clang++','-arch','x86_64','-std=c++17','-O1','-I'+str(root/'WhateverXe'),
+    subprocess.run(['clang++',*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-I'+str(root/'WhateverXe'),
                     str(root/'tests/dsi_native_mode_fixture.cpp'),'-o',str(executable)],check=True)
     subprocess.run([str(executable),*args],check=True)
