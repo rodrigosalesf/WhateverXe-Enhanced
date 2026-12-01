@@ -126,6 +126,72 @@ jobs:
           if test "$status" -eq 1; then
             printf '%s\n' 'No literal annotation in disassembly; correlate cstring virtual addresses with instructions manually. No guard location established.' > "$out/guard-context.txt"
           fi
+          # E7.1 architecture contract: inspect the exact published Graphics 0.4.6
+          # images, independently of the older pinned donor comparison above.
+          # No method invocation, patching, GPU work, or inferred architecture ID.
+          arch_bundle=Library/GPUBundles/AppleIntelTGLGraphicsMTLDriver.bundle/Contents/MacOS
+          arch_pattern='targetDeviceArchitecture|MTLTargetDeviceArchitecture|versionCombined|driverVersion|cpuType|subType|getMostCompatibleArchitecture|sliceIDForDevice|supportsAIRNTBinaryArchive|supportsBinaryArchives'
+          audit_arch() {
+            local label="$1" image="$2" status=0
+            local report="$out/$label-architecture.txt"
+            {
+              printf '%s\n' 'Static metadata only; a selector or symbol does not establish a concrete IMP or runtime behavior.'
+              shasum -a 256 "$image" | cut -d ' ' -f 1
+              xcrun otool -hv "$image"
+            } > "$report"
+            if xcrun otool -ov "$image" > "$tmp/$label.objc" 2> "$tmp/$label.objc.err"; then
+              printf '\n%s\n' 'Objective-C metadata neighborhoods (review method-list owner and IMP manually):' >> "$report"
+              grep -Ein -C 8 "$arch_pattern" "$tmp/$label.objc" >> "$report" || status=$?
+              test "$status" -le 1
+              if test "$status" -eq 1; then
+                printf '%s\n' 'No matching metadata text; implementation unknown.' >> "$report"
+              fi
+            else
+              printf '\n%s\n' 'otool metadata inspection failed; implementation unknown.' >> "$report"
+            fi
+            status=0
+            if xcrun nm -nm "$image" > "$tmp/$label.nm" 2> "$tmp/$label.nm.err"; then
+              printf '\n%s\n' 'Visible symbol observations:' >> "$report"
+              grep -Ei "$arch_pattern" "$tmp/$label.nm" >> "$report" || status=$?
+              test "$status" -le 1
+              if test "$status" -eq 1; then
+                printf '%s\n' 'No matching visible symbols; implementation unknown.' >> "$report"
+              fi
+            else
+              printf '\n%s\n' 'nm inspection failed; implementation unknown.' >> "$report"
+            fi
+          }
+          while read -r label leaf digest; do
+            curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 120 --max-filesize 67108864 \
+              --output "$tmp/$label" "https://raw.githubusercontent.com/b00t0x/WhateverXe-Graphics/v0.4.6/payloads/Tahoe/$arch_bundle/$leaf"
+            test "$(shasum -a 256 "$tmp/$label" | cut -d ' ' -f 1)" = "$digest"
+            audit_arch "$label" "$tmp/$label"
+          done <<'ARCH_INPUTS'
+          graphics046-metal AppleIntelTGLGraphicsMTLDriver 7ae02fe7b6df6e708db1d2670589a46ada45cac1b21c20d7750d9412d5c7a3c3
+          graphics046-impostor impostor.dylib cd415a30e111d9ad48e6dd1936d848c1e809821aa3770c93ae7c759a4454567c
+          ARCH_INPUTS
+          # Native Intel reference discovery is optional; the runner may have
+          # cache-only images and is not the same OS build as the physical Tahoe.
+          {
+            sw_vers
+            printf '%s\n' 'Runner-native candidates only; OS/ABI equivalence and GPU support not qualified.'
+          } > "$out/native-intel-architecture.txt"
+          for family in KBL ICL; do
+            leaf="AppleIntel${family}GraphicsMTLDriver"
+            found=0
+            for root in /System/Library/Extensions /System/Library/GPUBundles; do
+              image="$root/$leaf.bundle/Contents/MacOS/$leaf"
+              if test -f "$image"; then
+                audit_arch "native-$family" "$image"
+                printf '%s: standalone image inspected\n' "$family" >> "$out/native-intel-architecture.txt"
+                found=1
+                break
+              fi
+            done
+            if test "$found" -eq 0; then
+              printf '%s: standalone image unavailable; comparator unknown\n' "$family" >> "$out/native-intel-architecture.txt"
+            fi
+          done
           for file in "$out"/*.txt; do
             test -s "$file"
             test "$(wc -c < "$file")" -le 2097152
