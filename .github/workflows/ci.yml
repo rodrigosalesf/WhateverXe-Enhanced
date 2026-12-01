@@ -181,6 +181,8 @@ jobs:
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/metal_probe.swift -o build/diagnostics/metal_probe
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_color_profile.swift -o build/diagnostics/e6_color_profile
           build/diagnostics/e6_color_profile --self-test
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e7_metal3_probe.swift -o build/diagnostics/e7_metal3_probe
+          build/diagnostics/e7_metal3_probe --self-test
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_color_benchmark.swift -o build/diagnostics/e6_color_benchmark
           build/diagnostics/e6_color_benchmark --self-test
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_ui_probe.swift -o build/diagnostics/e6_ui_probe
