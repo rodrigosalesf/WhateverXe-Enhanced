@@ -1,0 +1,64 @@
+name: E7.1 targeted architecture contract lab
+on:
+  pull_request:
+    branches: [e7/metal3-initial]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime-owner:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Compile metadata-only helper and exercise synthetic controls
+        run: |
+          set -euo pipefail
+          mkdir kit
+          xcrun clang -fobjc-arc -Wall -Wextra -Werror -target x86_64-apple-macos11.0 -framework Foundation -framework Metal tools/e7_arch_owner.m -o kit/e7_arch_owner
+          kit/e7_arch_owner --self-test
+          rc=0
+          kit/e7_arch_owner --registry-id invalid || rc=$?
+          test "$rc" -eq 2
+          git rev-parse HEAD > kit/SOURCE-SHA
+          (cd kit && shasum -a 256 e7_arch_owner SOURCE-SHA > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: E7-architecture-owner
+          path: kit/
+          if-no-files-found: error
+  offline-native-slices:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [mac2, metal3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Check safe argument parser
+        run: python3 tools/e7_archive_toolchain.py --self-test
+      - name: Independently investigate Apple offline compiler targets
+        env:
+          FAMILY: ${{ matrix.family }}
+        run: |
+          set -euo pipefail
+          python3 tools/e7_archive_toolchain.py --family "$FAMILY" --out evidence
+          cat evidence/report.json
+          git rev-parse HEAD > evidence/SOURCE-SHA
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: E7-native-slices-${{ matrix.family }}
+          path: |
+            evidence/*.json
+            evidence/*.stdout
+            evidence/*.stderr
+            evidence/SOURCE-SHA
+          if-no-files-found: error
