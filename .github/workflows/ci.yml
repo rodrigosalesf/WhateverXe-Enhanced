@@ -139,7 +139,9 @@ jobs:
           xcrun clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -IWhateverXe -fsyntax-only tests/e6_display_quality.cpp
           xcrun clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -IWhateverXe -fsyntax-only tests/hdmi_audio_payload.cpp
       - name: Install pinned Python diagnostic dependency
-        run: build/quality-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps -r requirements-diagnostics.txt
+        run: >-
+          build/quality-venv/bin/python -m pip install --disable-pip-version-check
+          --only-binary=:all: --no-deps -r requirements-diagnostics.txt
       - name: CPU tests
         run: >-
           build/quality-venv/bin/python tools/test.py
