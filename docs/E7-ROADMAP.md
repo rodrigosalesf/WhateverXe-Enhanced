@@ -1,9 +1,9 @@
 # E7 — Advanced Graphics & Media Acceleration (planned)
-Renumbered from the former E8 on 30 Nov 2026 by maintainer direction. Begin after the display-quality cycle and applicable stability gates; sequencing can be revised. Preserve genuine Metal 2; never advertise unsupported feature bits or codecs. Sequoia and Tahoe are separate qualification targets.
+Renumbered from the former E8 on 30 Nov 2026 by maintainer direction. Maintainer approved isolated E7.1 research and implementation on 1 Dec 2026 before E6 closure; physical GPU execution, integration and release remain subject to applicable stability gates. Preserve genuine Metal 2; never advertise unsupported feature bits or codecs. Sequoia and Tahoe are separate qualification targets.
 
 | Module | Scope and exit evidence |
 |---|---|
-| E7.1 | Metal 3 feature/ABI research; real GPU workloads, not feature spoofing |
+| E7.1 | Started: [initial qualification](E7.1-METAL3.md); feature/ABI research and real GPU workloads, not feature spoofing |
 | E7.2 | VP9 hardware decode; verify actual VideoToolbox session and decoded output |
 | E7.3 | AV1 hardware decode; same real-session validation |
 | E7.4 | H.264/HEVC hardware encode; verify actual encoder, bitstream and quality |
@@ -13,4 +13,4 @@ Renumbered from the former E8 on 30 Nov 2026 by maintainer direction. Begin afte
 | E7.8 | Media energy efficiency; matched measurements, no inferred battery benefit |
 | E7.9 | Integrated benchmarks, regression tests, documentation and rollback |
 
-E6 now owns Advanced Display Quality; The former HDMI audio, display recovery and suspend/resume roadmap is removed from active project scope. All modules are planned, not implemented or guaranteed by physical silicon capability alone.
+E6 now owns Advanced Display Quality; The former HDMI audio, display recovery and suspend/resume roadmap is removed from active project scope. E7.1 initial diagnostic implementation is in progress; remaining modules are planned. No new GPU capability is guaranteed by physical silicon capability alone.
