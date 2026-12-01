@@ -49,6 +49,8 @@ func archiveProbe(_ device: MTLDevice, row: inout [String:Any]) throws {
     let opts = MTLCompileOptions()
     opts.languageVersion = .version2_3
     let lib = try device.makeLibrary(source:shader,options:opts)
+    row["library_compiled"] = true
+    row["stage"] = "control-function"
     guard let function = lib.makeFunction(name:"e7_resource") else {
         throw NSError(domain:"E7Archive",code:1)
     }
@@ -57,6 +59,7 @@ func archiveProbe(_ device: MTLDevice, row: inout [String:Any]) throws {
     row["stage"] = "control-pipeline"
     _ = try device.makeComputePipelineState(descriptor:pipeline,options:[],reflection:nil)
     row["control_pipeline_created"] = true
+    row["pipeline_created"] = true
     row["stage"] = "archive-create"
     let archive = try device.makeBinaryArchive(descriptor:MTLBinaryArchiveDescriptor())
     row["archive_created"] = true
@@ -118,6 +121,8 @@ func dynamicProbe(_ device: MTLDevice, row: inout [String:Any]) throws {
     """
     row["stage"] = "dynamic-consumer-compile"
     let linked = try device.makeLibrary(source:consumer,options:consumerOptions)
+    row["library_compiled"] = true
+    row["stage"] = "dynamic-consumer-function"
     guard let function = linked.makeFunction(name:"e7_consumer") else {
         throw NSError(domain:"E7Dynamic",code:1)
     }
@@ -126,6 +131,7 @@ func dynamicProbe(_ device: MTLDevice, row: inout [String:Any]) throws {
     pipeline.computeFunction = function
     _ = try device.makeComputePipelineState(descriptor:pipeline,options:[],reflection:nil)
     row["consumer_pipeline_created"] = true
+    row["pipeline_created"] = true
     row["evidence"] = "dynamic-link-pipeline-only"
 }
 
@@ -164,6 +170,7 @@ func inspect(_ device: MTLDevice, mode: String, offlinePath: String?) -> Never {
             row["evidence"] = "offline-library-pipeline-only"; emit(row,0)
         }
         if mode == "heap" {
+            row["stage"] = "heap-allocation"
             let options: MTLResourceOptions = [.storageModePrivate,.hazardTrackingModeTracked]
             let requirement = device.heapBufferSizeAndAlign(length:256,options:options)
             row["required_size"] = requirement.size
@@ -200,15 +207,21 @@ func inspect(_ device: MTLDevice, mode: String, offlinePath: String?) -> Never {
         guard mode == "icb" else { exit(2) }
         let opts = MTLCompileOptions()
         opts.languageVersion = .version2_1
+        row["stage"] = "icb-library"
         let library = try device.makeLibrary(source:shader,options:opts)
+        row["library_compiled"] = true
+        row["stage"] = "icb-function"
         guard let fn = library.makeFunction(name:"e7_resource") else {
             row["evidence"] = "function-unavailable"; emit(row,1)
         }
         let p = MTLComputePipelineDescriptor()
         p.computeFunction = fn
         p.supportIndirectCommandBuffers = true
+        row["stage"] = "icb-pipeline"
         let pipeline = try device.makeComputePipelineState(descriptor:p,options:[],reflection:nil)
         row["icb_pipeline_created"] = true
+        row["pipeline_created"] = true
+        row["stage"] = "icb-encoding"
         guard pipeline.maxTotalThreadsPerThreadgroup >= 16,
               device.maxThreadsPerThreadgroup.width >= 16 else {
             row["evidence"] = "dispatch-shape-unavailable"; emit(row,3)
@@ -232,6 +245,10 @@ func inspect(_ device: MTLDevice, mode: String, offlinePath: String?) -> Never {
         withExtendedLifetime((icb,pipeline,output)) {}
         emit(row,0)
     } catch {
+        let stage = row["stage"] as? String ?? "resource-api"
+        row["stage"] = stage
+        if ["control-library","dynamic-source-library","dynamic-consumer-compile","icb-library"].contains(stage) { row["library_compiled"] = false }
+        if ["control-pipeline","dynamic-consumer-pipeline","icb-pipeline"].contains(stage) { row["pipeline_created"] = false }
         row["evidence"] = "driver-or-compiler-rejected"
         row["error"] = String(describing:error); emit(row,1)
     }

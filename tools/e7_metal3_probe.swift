@@ -134,8 +134,11 @@ func inventory(_ device: MTLDevice) -> [String: Any] {
     ]
 }
 
-func probe(_ device: MTLDevice, execute: Bool) -> Int32 {
+func probe(_ device: MTLDevice, execute: Bool, modern: Bool = true) -> Int32 {
     var row = inventory(device)
+    row["probe"] = modern ? "msl3" : "msl2-control"
+    row["gpu_submission"] = false
+    row["stage"] = "admission"
     let family = metal3(device)
     guard #available(macOS 13.0, *) else {
         row["reason"] = "macOS 13 SDK runtime required"; emit(row); return 3
@@ -145,7 +148,8 @@ func probe(_ device: MTLDevice, execute: Bool) -> Int32 {
         emit(row); return 3
     }
     let options = MTLCompileOptions()
-    options.languageVersion = .version3_0
+    options.languageVersion = modern ? .version3_0 : .version2_0
+    row["requested_msl"] = modern ? "3.0" : "2.0"
     let source = """
     #include <metal_stdlib>
     using namespace metal;
@@ -156,19 +160,26 @@ func probe(_ device: MTLDevice, execute: Bool) -> Int32 {
     """
     let pipeline: MTLComputePipelineState
     do {
+        row["stage"] = "library"
         let library = try device.makeLibrary(source: source, options: options)
+        row["library_compiled"] = true
+        row["stage"] = "function"
         guard let fn = library.makeFunction(name: "e7_transform") else {
-            row["evidence"] = "compiler-rejected"; emit(row); return 1
+            row["evidence"] = "function-unavailable"
+            row["error"] = "expected function missing"; emit(row); return 1
         }
+        row["stage"] = "pipeline"
         pipeline = try device.makeComputePipelineState(function: fn)
     } catch {
-        row["msl3_pipeline"] = false
-        row["evidence"] = evidence(family,false,nil)
+        if row["stage"] as? String == "library" { row["library_compiled"] = false }
+        if row["stage"] as? String == "pipeline" { row["pipeline_created"] = false }
+        row["evidence"] = "compiler-or-pipeline-rejected"
         row["error"] = String(describing: error)
         emit(row); return 1
     }
-    row["msl3_pipeline"] = true
-    row["evidence"] = evidence(family,true,nil)
+    row["pipeline_created"] = true
+    if modern { row["msl3_pipeline"] = true }
+    row["evidence"] = "pipeline-only"
     if !execute { emit(row); return 0 }
     guard pipeline.maxTotalThreadsPerThreadgroup >= 64,
           let out = device.makeBuffer(length: 64 * MemoryLayout<UInt32>.stride, options: .storageModeShared),
@@ -185,6 +196,7 @@ func probe(_ device: MTLDevice, execute: Bool) -> Int32 {
     encoder.endEncoding()
     let done = DispatchSemaphore(value: 0)
     command.addCompletedHandler { _ in done.signal() }
+    row["gpu_submission"] = true
     command.commit()
     guard done.wait(timeout: .now() + 5) == .success else {
         row["evidence"] = "workload-timeout"; emit(row); return 1
@@ -233,13 +245,17 @@ func bindingProbe(_ device: MTLDevice, direct: Bool) -> Int32 {
     }
     """
     do {
+        row["stage"] = "library"
         let lib = try device.makeLibrary(source: source, options: opts)
         row["library_compiled"] = true
+        row["stage"] = "function"
         guard let function = lib.makeFunction(name: "binding_probe") else {
-            row["evidence"] = "function-unavailable"; emit(row); return 1
+            row["evidence"] = "function-unavailable"; row["error"] = "expected function missing"; emit(row); return 1
         }
+        row["stage"] = "pipeline"
         _ = try device.makeComputePipelineState(function: function)
         row["pipeline_created"] = true
+        row["stage"] = "binding-encoding"
         if direct {
             // Query only: never disclose the address or infer that its mapping is valid.
             guard #available(macOS 13.0, *),
@@ -264,6 +280,8 @@ func bindingProbe(_ device: MTLDevice, direct: Bool) -> Int32 {
         }
         emit(row); return 0
     } catch {
+        if row["stage"] as? String == "library" { row["library_compiled"] = false }
+        if row["stage"] as? String == "pipeline" { row["pipeline_created"] = false }
         row["evidence"] = "compiler-or-pipeline-rejected"
         row["error"] = String(describing: error)
         emit(row); return 1
@@ -278,7 +296,7 @@ func computeProbe(_ device: MTLDevice, mode: String, execute: Bool) -> Int32 {
     row["probe"] = mode
     row["gpu_submission"] = false
     row["evidence"] = "not-tested"
-    guard ["matrix", "threadgroup", "simd"].contains(mode) else { return 2 }
+    guard ["matrix", "threadgroup", "simd", "atomic"].contains(mode) else { return 2 }
     if execute && (!device.supportsFamily(.mac2) || (mode == "simd" && metal3(device) != true)) {
         row["evidence"] = "execution-blocked-by-family-policy"; emit(row); return 3
     }
@@ -313,6 +331,15 @@ func computeProbe(_ device: MTLDevice, mode: String, execute: Bool) -> Int32 {
             if (i == 0u) out[0] = partial[0];
         }
         """
+    case "atomic":
+        source = """
+        kernel void work(device const uint *a [[buffer(0)]],
+                         device const uint *b [[buffer(1)]],
+                         device atomic_uint *out [[buffer(2)]],
+                         uint i [[thread_index_in_threadgroup]]) {
+            atomic_fetch_add_explicit(&out[0], a[i]*b[i], memory_order_relaxed);
+        }
+        """
     default:
         source = """
         kernel void work(device const uint *a [[buffer(0)]],
@@ -330,13 +357,18 @@ func computeProbe(_ device: MTLDevice, mode: String, execute: Bool) -> Int32 {
     row["requested_msl"] = mode == "simd" ? "2.1" : "2.0"
     let pipeline: MTLComputePipelineState
     do {
+        row["stage"] = "library"
         let library = try device.makeLibrary(source: header + source, options: opts)
         row["library_compiled"] = true
+        row["stage"] = "function"
         guard let fn = library.makeFunction(name: "work") else {
-            row["evidence"] = "function-unavailable"; emit(row); return 1
+            row["evidence"] = "function-unavailable"; row["error"] = "expected function missing"; emit(row); return 1
         }
+        row["stage"] = "pipeline"
         pipeline = try device.makeComputePipelineState(function: fn)
     } catch {
+        if row["stage"] as? String == "library" { row["library_compiled"] = false }
+        if row["stage"] as? String == "pipeline" { row["pipeline_created"] = false }
         row["evidence"] = "compiler-or-pipeline-rejected"
         row["error"] = String(describing: error); emit(row); return 1
     }
@@ -345,7 +377,7 @@ func computeProbe(_ device: MTLDevice, mode: String, execute: Bool) -> Int32 {
     row["max_threads_per_threadgroup"] = pipeline.maxTotalThreadsPerThreadgroup
     row["static_threadgroup_memory"] = pipeline.staticThreadgroupMemoryLength
     let maximum = min(pipeline.maxTotalThreadsPerThreadgroup, device.maxThreadsPerThreadgroup.width)
-    guard let width = reductionWidth(mode == "matrix" ? "threadgroup" : mode,
+    guard let width = reductionWidth((mode == "matrix" || mode == "atomic") ? "threadgroup" : mode,
                                      pipeline.threadExecutionWidth, maximum),
           pipeline.staticThreadgroupMemoryLength <= device.maxThreadgroupMemoryLength else {
         row["evidence"] = "dispatch-shape-unavailable"; emit(row); return 3
@@ -373,6 +405,7 @@ func computeProbe(_ device: MTLDevice, mode: String, execute: Bool) -> Int32 {
     let r = right.contents().bindMemory(to: UInt32.self, capacity:64)
     let o = out.contents().bindMemory(to: UInt32.self, capacity:64)
     for i in 0..<64 { l[i] = a[i]; r[i] = b[i]; o[i] = UInt32.max }
+    if mode == "atomic" { o[0] = 0 }
     encoder.setComputePipelineState(pipeline)
     encoder.setBuffer(left, offset:0, index:0)
     encoder.setBuffer(right, offset:0, index:1)
@@ -398,7 +431,7 @@ func computeProbe(_ device: MTLDevice, mode: String, execute: Bool) -> Int32 {
 }
 
 if (args.count == 4 || args.count == 5), args[0] == "--registry-id",
-   let id = UInt64(args[1]), ["matrix","threadgroup","simd"].contains(args[3]) {
+   let id = UInt64(args[1]), ["matrix","threadgroup","simd","atomic"].contains(args[3]) {
     let execute = args[2] == "--execute-compute" && args.count == 5 &&
                   args[4] == "--scheduler-qualified"
     if execute || (args[2] == "--compile-compute" && args.count == 4) {
@@ -414,15 +447,21 @@ if args == ["--inventory"] {
     for device in devices { emit(inventory(device)) }
     exit(0)
 }
+if args.count == 4, args[0] == "--registry-id", let id = UInt64(args[1]),
+   args[2] == "--execute-msl3", args[3] == "--scheduler-qualified" {
+    let matches = MTLCopyAllDevices().filter { $0.registryID == id }
+    guard matches.count == 1 else { fputs("Device not uniquely identified\n",stderr); exit(3) }
+    exit(probe(matches[0], execute: true))
+}
 if args.count == 3, args[0] == "--registry-id", let id = UInt64(args[1]),
-   ["--compile-msl3", "--execute-msl3", "--compile-argument-msl2", "--compile-binding-msl3"].contains(args[2]) {
+   ["--compile-msl2", "--compile-msl3", "--compile-argument-msl2", "--compile-binding-msl3"].contains(args[2]) {
     let matches = MTLCopyAllDevices().filter { $0.registryID == id }
     guard matches.count == 1 else { fputs("Device not uniquely identified\n",stderr); exit(3) }
     if args[2] == "--compile-argument-msl2" || args[2] == "--compile-binding-msl3" {
         exit(bindingProbe(matches[0], direct: args[2] == "--compile-binding-msl3"))
     }
-    exit(probe(matches[0], execute: args[2] == "--execute-msl3"))
+    exit(probe(matches[0], execute: false, modern: args[2] == "--compile-msl3"))
 }
 #endif
-fputs("Usage: e7_metal3_probe --inventory | --registry-id DECIMAL --compile-msl3 | --registry-id DECIMAL --execute-msl3 | --registry-id DECIMAL --compile-argument-msl2 | --registry-id DECIMAL --compile-binding-msl3 | --registry-id DECIMAL --compile-compute matrix|threadgroup|simd | --registry-id DECIMAL --execute-compute matrix|threadgroup|simd --scheduler-qualified | --self-test\n",stderr)
+fputs("Usage: e7_metal3_probe --inventory | --registry-id DECIMAL --compile-msl2 | --registry-id DECIMAL --compile-msl3 | --registry-id DECIMAL --execute-msl3 --scheduler-qualified | --registry-id DECIMAL --compile-argument-msl2 | --registry-id DECIMAL --compile-binding-msl3 | --registry-id DECIMAL --compile-compute matrix|threadgroup|simd|atomic | --registry-id DECIMAL --execute-compute matrix|threadgroup|simd|atomic --scheduler-qualified | --self-test\n",stderr)
 exit(2)

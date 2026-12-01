@@ -220,6 +220,9 @@ jobs:
           build/diagnostics/e6_color_profile --self-test
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e7_metal3_probe.swift -o build/diagnostics/e7_metal3_probe
           build/diagnostics/e7_metal3_probe --self-test
+          status=0
+          build/diagnostics/e7_metal3_probe --registry-id 0 --execute-msl3 || status=$?
+          test "$status" -eq 2
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e7_resource_probe.swift -o build/diagnostics/e7_resource_probe
           build/diagnostics/e7_resource_probe --self-test
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_color_benchmark.swift -o build/diagnostics/e6_color_benchmark
