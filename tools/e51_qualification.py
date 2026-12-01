@@ -2,8 +2,6 @@
 """Bounded E5.1 qualification; no EFI changes or long-duration certification."""
 import argparse
 import json
-import plistlib
-from xml.parsers.expat import ExpatError
 from pathlib import Path
 import re
 import subprocess
@@ -222,7 +220,7 @@ def main():
         parser.error("registry-id must be lowercase hexadecimal")
     try:
         return run(args) if args.action == "run" else worker(args.probe, args.registry_id, args.duration, args.sample_dir)
-    except (OSError, ValueError, plistlib.InvalidFileException, ExpatError,
+    except (OSError, ValueError,
             subprocess.SubprocessError) as error:
         parser.exit(2, f"Qualification stopped: {error}\n")
 

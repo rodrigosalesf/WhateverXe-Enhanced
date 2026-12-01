@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as d:
         # Never reopen the original pathname for execution.
         with Path(args[0]).open('rb') as stream:
             payload = stream.read(0x400000)
-        if not 0x138d78 <= len(payload) < 0x400000:
+        if not 0x4f045 <= len(payload) < 0x400000:
             raise ValueError("donor size outside replay bounds")
         if hashlib.sha256(payload).hexdigest() not in {
             'c004fc1ac9ee4157e2e12736f40fa6639bde025a279326beeb9dd48c9b445731',

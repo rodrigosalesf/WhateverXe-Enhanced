@@ -3,10 +3,9 @@
 import argparse
 import json
 from pathlib import Path
-import plistlib
+import plist_safe
 import struct
 import sys
-from xml.parsers.expat import ExpatError
 import zlib
 
 MAX_INPUT = 16 * 1024 * 1024
@@ -167,7 +166,7 @@ def scanout_receipt(data):
 def analyze(raw):
     if len(raw) > MAX_INPUT:
         raise ValueError("oversize plist")
-    roots = plistlib.loads(raw)
+    roots = plist_safe.loads(raw)
     if not isinstance(roots, list):
         raise ValueError("expected ioreg list")
     found = {key: [] for key in PROPERTIES}
@@ -272,8 +271,7 @@ def main():
             with args.output.open("xb") as stream:
                 stream.write(data)
             print("Created 16-bit RGB sRGB input pattern; output precision is not certified.")
-    except (OSError, ValueError, TypeError, OverflowError, RecursionError,
-            ExpatError, plistlib.InvalidFileException) as error:
+    except (OSError, ValueError, TypeError, OverflowError, RecursionError) as error:
         parser.exit(2, f"Display probe stopped: {error}\n")
 
 

@@ -60,9 +60,10 @@ int main(int argc,char **argv) {
     uint8_t *donor=nullptr;
     if(argc==2) {
         constexpr std::size_t capacity=0x400000;
-        // Highest explicit donor data store ends at 0x138d78. The launcher
-        // separately authenticates the complete original binary layout.
-        constexpr std::streamoff minimum=0x138d78;
+        // The last explicit native entry is at 0x4f044. Donor data stores
+        // may legitimately occupy the zero-filled mapped tail, not file bytes.
+        // The launcher separately authenticates the complete original layout.
+        constexpr std::streamoff minimum=0x4f045;
         std::ifstream f(argv[1],std::ios::binary|std::ios::ate);
         TEST_REQUIRE(f.is_open());
         const std::streamoff length=f.tellg();
