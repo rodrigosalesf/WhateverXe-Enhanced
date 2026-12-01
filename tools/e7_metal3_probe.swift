@@ -430,6 +430,69 @@ func computeProbe(_ device: MTLDevice, mode: String, execute: Bool) -> Int32 {
     emit(row); return match ? 0 : 1
 }
 
+// Matched public render API control; no textures, command queues, encoders or GPU submission.
+func renderProbe(_ device: MTLDevice, modern: Bool) -> Int32 {
+    var row = inventory(device)
+    row["probe"] = modern ? "render-msl3" : "render-msl2"
+    row["gpu_submission"] = false
+    row["requested_msl"] = modern ? "3.0" : "2.0"
+    row["stage"] = "admission"
+    guard #available(macOS 13.0, *) else {
+        row["evidence"] = "os-unavailable"
+        emit(row); return 3
+    }
+    let options = MTLCompileOptions()
+    options.languageVersion = modern ? .version3_0 : .version2_0
+    let source = """
+    #include <metal_stdlib>
+    using namespace metal;
+    struct VertexOut { float4 position [[position]]; };
+    vertex VertexOut e7_vertex(uint id [[vertex_id]]) {
+        VertexOut out;
+        out.position = float4(float(id & 1u), float((id >> 1u) & 1u), 0.0f, 1.0f);
+        return out;
+    }
+    fragment float4 e7_fragment() { return float4(0.25f, 0.5f, 0.75f, 1.0f); }
+    """
+    do {
+        row["stage"] = "library"
+        let library = try device.makeLibrary(source: source, options: options)
+        row["library_compiled"] = true
+        row["stage"] = "function"
+        guard let vertex = library.makeFunction(name: "e7_vertex"),
+              let fragment = library.makeFunction(name: "e7_fragment") else {
+            row["evidence"] = "function-unavailable"
+            row["error"] = "expected render function missing"
+            emit(row); return 1
+        }
+        row["stage"] = "pipeline"
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = vertex
+        descriptor.fragmentFunction = fragment
+        descriptor.colorAttachments[0].pixelFormat = .rgba8Unorm
+        _ = try device.makeRenderPipelineState(descriptor: descriptor)
+        row["pipeline_created"] = true
+        row["evidence"] = "render-pipeline-only"
+        emit(row); return 0
+    } catch {
+        if row["stage"] as? String == "library" { row["library_compiled"] = false }
+        if row["stage"] as? String == "pipeline" { row["pipeline_created"] = false }
+        let failure = error as NSError
+        row["error_domain"] = failure.domain
+        row["error_code"] = failure.code
+        row["error"] = String(describing: error)
+        row["evidence"] = "render-library-or-pipeline-rejected"
+        emit(row); return 1
+    }
+}
+
+if args.count == 3, args[0] == "--registry-id", let id = UInt64(args[1]),
+   ["--compile-render-msl2", "--compile-render-msl3"].contains(args[2]) {
+    let matches = MTLCopyAllDevices().filter { $0.registryID == id }
+    guard matches.count == 1 else { fputs("Device not uniquely identified\\n",stderr); exit(3) }
+    exit(renderProbe(matches[0], modern: args[2] == "--compile-render-msl3"))
+}
+
 if (args.count == 4 || args.count == 5), args[0] == "--registry-id",
    let id = UInt64(args[1]), ["matrix","threadgroup","simd","atomic"].contains(args[3]) {
     let execute = args[2] == "--execute-compute" && args.count == 5 &&
@@ -463,5 +526,5 @@ if args.count == 3, args[0] == "--registry-id", let id = UInt64(args[1]),
     exit(probe(matches[0], execute: false, modern: args[2] == "--compile-msl3"))
 }
 #endif
-fputs("Usage: e7_metal3_probe --inventory | --registry-id DECIMAL --compile-msl2 | --registry-id DECIMAL --compile-msl3 | --registry-id DECIMAL --execute-msl3 --scheduler-qualified | --registry-id DECIMAL --compile-argument-msl2 | --registry-id DECIMAL --compile-binding-msl3 | --registry-id DECIMAL --compile-compute matrix|threadgroup|simd|atomic | --registry-id DECIMAL --execute-compute matrix|threadgroup|simd|atomic --scheduler-qualified | --self-test\n",stderr)
+fputs("Usage: e7_metal3_probe --inventory | --registry-id DECIMAL --compile-msl2 | --registry-id DECIMAL --compile-msl3 | --registry-id DECIMAL --compile-render-msl2 | --registry-id DECIMAL --compile-render-msl3 | --registry-id DECIMAL --execute-msl3 --scheduler-qualified | --registry-id DECIMAL --compile-argument-msl2 | --registry-id DECIMAL --compile-binding-msl3 | --registry-id DECIMAL --compile-compute matrix|threadgroup|simd|atomic | --registry-id DECIMAL --execute-compute matrix|threadgroup|simd|atomic --scheduler-qualified | --self-test\n",stderr)
 exit(2)

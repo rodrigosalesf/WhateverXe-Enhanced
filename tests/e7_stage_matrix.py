@@ -72,6 +72,50 @@ class MatrixTests(unittest.TestCase):
         self.assertTrue(row['pipeline'])
         self.assertEqual(row['failure_stage'], 'archive-required-hit')
 
+    def pair(self, control='render-msl2', modern='render-msl3'):
+        data = fixture()
+        data['probes'][0].update(probe=modern)
+        row = copy.deepcopy(data['probes'][0])
+        row.update(probe=control, pipeline_created=True, error=None)
+        data['probes'].append(row)
+        return data
+
+    def test_render_pipeline_rejection(self):
+        result = summarize(self.pair())
+        self.assertEqual(result['controls']['render'], 'modern-pipeline-rejected')
+        self.assertIsNone(result['features']['render-msl3']['execution'])
+
+    def test_render_library_rejection(self):
+        data = self.pair()
+        data['probes'][0].update(library_compiled=False, pipeline_created=None, stage='library')
+        self.assertEqual(summarize(data)['controls']['render'], 'modern-library-rejected')
+
+    def test_render_function_rejection(self):
+        data = self.pair()
+        data['probes'][0].update(pipeline_created=None, stage='function')
+        self.assertEqual(summarize(data)['controls']['render'], 'modern-function-rejected')
+
+    def test_control_failure_is_not_modern_specific(self):
+        data = self.pair()
+        data['probes'][1].update(pipeline_created=False, error='control rejected')
+        self.assertEqual(summarize(data)['controls']['render'], 'control-not-passed')
+
+    def test_missing_control_and_both_pass(self):
+        data = self.pair()
+        data['probes'][0].update(pipeline_created=True, error=None)
+        self.assertEqual(summarize(data)['controls']['render'], 'both-pipelines-created')
+        data['probes'].pop()
+        self.assertEqual(summarize(data)['controls']['render'], 'incomplete')
+
+    def test_compute_control_uses_same_rules(self):
+        data = self.pair('msl2-control', 'msl3')
+        self.assertEqual(summarize(data)['controls']['compute'], 'modern-pipeline-rejected')
+
+    def test_unlocalized_failure_not_classified(self):
+        data = self.pair()
+        data['probes'][0].update(error=None)
+        self.assertEqual(summarize(data)['controls']['render'], 'incomplete')
+
 
 if __name__ == '__main__':
     unittest.main()

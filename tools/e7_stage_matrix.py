@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 FEATURES = {'msl2-control': 'mac2', 'msl3': 'metal3',
+            'render-msl2': 'mac2', 'render-msl3': 'metal3',
             'msl2-argument-encoder': None, 'msl3-direct-binding': 'argument_buffers_tier2',
             'matrix': None, 'threadgroup': None, 'simd': None, 'atomic': None,
             'archive': None, 'dynamic-library': 'dynamic_libraries', 'heap': None, 'icb': None}
@@ -22,6 +23,24 @@ def matches(row, identity):
     if (not isinstance(row, dict) or type(row.get('schema')) is not int or row['schema'] != 1
             or any(row.get(k) != identity[k] for k in ('registry_id', 'os'))):
         raise ValueError('receipt identity mismatch')
+
+
+def compare_control(control, modern):
+    """Identify a differential public API observation, never a root cause."""
+    if control['failure_stage'] is not None or control['pipeline'] is False:
+        return 'control-not-passed'
+    if control['pipeline'] is not True:
+        return 'incomplete'
+    failure = modern['failure_stage']
+    if failure == 'library' and modern['compiled'] is False and modern['pipeline'] is None:
+        return 'modern-library-rejected'
+    if failure == 'function' and modern['compiled'] is True and modern['pipeline'] is None:
+        return 'modern-function-rejected'
+    if failure == 'pipeline' and modern['compiled'] is True and modern['pipeline'] is False:
+        return 'modern-pipeline-rejected'
+    if failure is None and modern['pipeline'] is True:
+        return 'both-pipelines-created'
+    return 'incomplete'
 
 
 def summarize(data):
@@ -73,8 +92,11 @@ def summarize(data):
             raise ValueError('invalid evidence status')
         features[name].update(compiled=compiled, pipeline=pipeline,
                               failure_stage=stage if error else None, status=status)
+    controls = {'compute': compare_control(features['msl2-control'], features['msl3']),
+                'render': compare_control(features['render-msl2'], features['render-msl3'])}
     return {'schema': 1, 'identity': identity, 'identity_verified': False,
-            'features': features, 'metal3_qualified': False, 'gpu_submission': False}
+            'features': features, 'controls': controls,
+            'metal3_qualified': False, 'gpu_submission': False}
 
 
 def main():
