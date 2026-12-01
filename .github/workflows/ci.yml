@@ -183,9 +183,31 @@ jobs:
           build/diagnostics/e6_color_profile --self-test
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e7_metal3_probe.swift -o build/diagnostics/e7_metal3_probe
           build/diagnostics/e7_metal3_probe --self-test
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e7_resource_probe.swift -o build/diagnostics/e7_resource_probe
+          build/diagnostics/e7_resource_probe --self-test
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_color_benchmark.swift -o build/diagnostics/e6_color_benchmark
           build/diagnostics/e6_color_benchmark --self-test
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_ui_probe.swift -o build/diagnostics/e6_ui_probe
+      - name: Offline Metal shader control (no GPU execution)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/diagnostics/offline-metal
+          out=build/diagnostics/offline-metal
+          if ! xcrun --sdk macosx metal --version > "$out/compiler-version.txt" 2>&1; then
+            cat "$out/compiler-version.txt"
+            echo "::warning::Offline Metal toolchain unavailable; offline compiler qualification not performed"
+            printf '%s\n' 'not-tested-toolchain-unavailable' > "$out/status.txt"
+          else
+            cat "$out/compiler-version.txt"
+            xcrun --sdk macosx metal -std=macos-metal2.0 -mmacosx-version-min=11.0 -c tools/e7_resource.metal -o "$out/msl2.air"
+            xcrun --sdk macosx metallib "$out/msl2.air" -o "$out/msl2.metallib"
+            xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -c tools/e7_resource.metal -o "$out/msl3.air"
+            xcrun --sdk macosx metallib "$out/msl3.air" -o "$out/msl3.metallib"
+            test -s "$out/msl2.metallib" && test -s "$out/msl3.metallib"
+            shasum -a 256 "$out/"*.metallib > "$out/SHA256SUMS"
+            printf '%s\n' 'offline-compiled-not-driver-tested' > "$out/status.txt"
+          fi
       - name: Verify Metal diagnostic host-only logic
         shell: bash
         run: |
