@@ -1,5 +1,7 @@
 # WhateverXe Enhanced
 
+[日本語](README_ja.md)
+
 [![Published E5](https://img.shields.io/badge/Published-E5%20%7C%200.8.6-blue)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5)
 [![E6 display quality](https://img.shields.io/badge/E6-Experimental%20hardware%20results-orange)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/32)
 [![E7.1 Metal research](https://img.shields.io/badge/E7.1-Metal%203%20research-purple)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/35)
@@ -9,7 +11,7 @@
 
 [Download E5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5) · [All releases](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases) · [E6 development](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/32) · [E7.1 development](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/35) · [Report an issue](https://github.com/rodrigosalesf/WhateverXe-Enhanced/issues/new)
 
-> **December 1, 2026:** E5 is the latest public experimental release. E6 has favorable physical display-quality observations, with stability qualification still open. E7.1 is investigating functional Metal 3. Selected upstream 0.8.7 corrections passed isolated CI; no 0.8.7 Enhanced release has been published. The main branch is the project homepage, not the latest development binary.
+> **December 1, 2026:** E5 is the latest public experimental release. E6 has favorable physical display-quality observations, with stability qualification still open. E7.1 is investigating functional Metal 3. Selected upstream 0.8.7 corrections passed isolated and integrated CI; no 0.8.7 Enhanced release has been published. The main branch is the project homepage, not the latest development binary.
 
 ## Where we started — where we are now
 
@@ -46,7 +48,7 @@ Maintainer report, November 25, 2026, Sequoia 15.8.3:
 | Offscreen render with pixel verification | 20,000 | 0 |
 | **Total** | **40,000** | **0** |
 
-Twenty runs of 1,000 iterations per workload verified changing outputs and each pixel of a 16 × 16 render. No timeout was reported. Median command-buffer times were approximately 0.004 ms compute and 0.034–0.039 ms render including blit. These are small correctness workloads, not gaming FPS or a comparative speed benchmark. The original report did not establish the exact E4 release executable UUID. [Metal probe source](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.5-enhanced-e4/tools/metal_probe.swift).
+These are verified small correctness workloads, not gaming FPS or a comparative speed benchmark. The original report did not establish the exact E4 release executable UUID. [Metal probe source](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.5-enhanced-e4/tools/metal_probe.swift).
 
 ### E6: display quality on a 6-bit panel
 
@@ -75,15 +77,7 @@ VideoToolbox reports H.264 and HEVC hardware decoding support on Tahoe; VP9/AV1 
 
 ## Engineering progress
 
-| Validation | Result |
-|---|---|
-| [GitHub CI #362](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46717349815) | Passed; host checks, DEBUG and RELEASE |
-| [Engineering Quality #96](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46717349950) | Passed |
-| [GitLab #51](https://gitlab.com/rodrigosalesf/whateverxe-enhanced/-/pipelines/3139419214) | Passed |
-| [0.8.7 backport candidate #2](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46720653005) | 261 host regressions + 3 targeted donor replays, zero failures; DEBUG/RELEASE compiled; 81 optional cases skipped in host regression |
-| [Graphics 0.4.6 static comparison](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46720653005) | New compiler adapter and Metal binaries audited; runtime unqualified |
-
-[WhateverXe 0.8.7](https://github.com/b00t0x/WhateverXe/releases/tag/0.8.7) and [Graphics 0.4.6](https://github.com/b00t0x/WhateverXe-Graphics/releases/tag/v0.4.6) were released December 1. Selected heap-depth, texture-copy ordering and scheduler-backpressure corrections passed isolated validation. The full upstream release is not automatically adopted. Keep the E6 reference and matching older payloads for comparison and rollback. CI does not prove hardware correctness.
+[WhateverXe 0.8.7](https://github.com/b00t0x/WhateverXe/releases/tag/0.8.7) and [Graphics 0.4.6](https://github.com/b00t0x/WhateverXe-Graphics/releases/tag/v0.4.6) were released December 1. Selected heap-depth, texture-copy ordering and scheduler-backpressure corrections have been integrated into the E7.1 development branch. [Integrated CI #364](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46723813926) passed host tests and DEBUG/RELEASE builds; the [isolated candidate](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46720653005) additionally passed three targeted donor replays. Optional donor cases and physical qualification remain incomplete. This is not a full upstream merge or a public 0.8.7 release.
 
 ## Enhanced roadmap
 
@@ -100,15 +94,121 @@ VideoToolbox reports H.264 and HEVC hardware decoding support on Tahoe; VP9/AV1 
 
 Preserve genuine Metal 2. Require exact hardware/OS/payload identity, reproducible host checks, actual GPU results, stability and rollback before claiming new capabilities. No feature spoofing or arbitrary driver replacement.
 
-## Download and installation
+## Download
 
-- Latest public release: [E5 experimental 0.8.6](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5), with matching [Graphics 0.4.5](https://github.com/b00t0x/WhateverXe-Graphics/releases/tag/v0.4.5).
-- Previous fallback: [E4 experimental 0.8.5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4).
-- E6/E7/0.8.7 development sources are not qualified public releases. Do not mix unmatched Graphics and kext versions.
-- See [upstream compatibility and installation](https://github.com/b00t0x/WhateverXe#installation) and [device selection](docs/device-selection.md). Upstream supports selected Xe-LP systems on Big Sur through Tahoe; Enhanced has not validated every configuration.
-- Follow the exact release instructions, Lilu and AMFIAnchor requirements. Never load WhateverGreen together with WhateverXe. Keep a bootable backup EFI and matching Graphics package.
+Latest: [E5 experimental 0.8.6](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5). Fallback: [E4 experimental 0.8.5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4). E6/E7 development builds are not qualified public releases. Keep a bootable backup EFI and matching Graphics package.
 
-To build the published baseline with macOS, Xcode tools, Python, MacKernelSDK and Lilu development files:
+## Compatibility
+
+The following minimum versions and GPU-family coverage describe the upstream baseline used for E5, not independent Enhanced qualification. See the reference hardware above for Enhanced observations.
+
+| macOS | Required version |
+| --- | --- |
+| Big Sur | 11.7.11 |
+| Monterey | 12.7.6 |
+| Ventura | 13.7.8 |
+| Sonoma | 14.8.9 |
+| Sequoia | 15.8.x |
+| Tahoe | 26.7 or newer |
+
+Sequoia and Tahoe accept compatible updates within their OS family. Future Apple changes may require an update to WEX or Graphics.
+
+### Tested on hardware (upstream)
+
+- Tiger Lake-U: 48- and 80-EU configurations.
+- Alder Lake-N: 16- and 24-EU configurations.
+- Twin Lake: 32-EU configurations.
+- Alder Lake-H: 96-EU configurations, including single-channel operation.
+- Alder Lake-S: UHD Graphics 770.
+- Raptor Lake-U: 48-EU configurations.
+
+See [tested features and known issues](#tested-features-and-known-issues) for OS coverage and display configurations. PCI IDs are listed in [device selection](docs/device-selection.md).
+
+### Expected to work, not yet tested on hardware
+
+- Other supported Tiger Lake-U/H35 configurations, including 96 EU, and Tiger Lake-H45.
+- Other supported Alder Lake-N / Twin Lake configurations.
+- Other supported Alder Lake-H/P/U and Raptor Lake-H/P/U configurations.
+- Other supported Alder Lake-S/HX and Raptor Lake-S/HX configurations.
+- Internal eDP on Alder Lake-N / Twin Lake and Alder Lake-H/P/U / Raptor Lake-H/P/U is implemented but has not been tested on hardware. Brightness supports PCH PWM and standard VESA AUX; panel-specific OLED/Intel HDR brightness remains unqualified.
+
+### Further implementation required
+
+- Rocket Lake-S: display control requires additional support.
+
+### No support planned
+
+- Xe-LPG, including Meteor Lake integrated graphics.
+- Xe2 and later graphics architectures.
+
+## Installation
+
+1. Add Lilu 1.7.2 or later and `WhateverXe.kext` from the [Enhanced E5 **RELEASE** ZIP](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5) to OpenCore, with WEX after Lilu. Install [AMFIAnchor](https://github.com/b00t0x/AMFIAnchor/releases/latest) and [`AMFIAnchorInjector.kext`](https://github.com/b00t0x/AMFIAnchor/tree/main/Injectors) as described in the [OpenCore instructions](https://github.com/b00t0x/AMFIAnchor/blob/main/README.md#install-with-opencore).
+2. Set `csr-active-config=03080000` (`0x803`) and apply the [configuration](#configuration).
+3. Boot the target macOS, install the version-matched [WhateverXe Graphics 0.4.5 pkg](https://github.com/b00t0x/WhateverXe-Graphics/releases/tag/v0.4.5) (not the newer 0.4.6 package), then restart. [Package installation and removal](https://github.com/b00t0x/WhateverXe-Graphics#install).
+
+If upgrading from AMFIPass 1.4.1 Mod, remove its OpenCore entry. Keep AMFI enabled. WhateverGreen and WhateverXe must not be enabled together. `amfi=0x80` and `ipc_control_port_options=0` are unnecessary.
+
+Graphics installs under `/Library` and rebuilds AuxKC without patching System files or snapshots. Restore an old Xe System patch before installing. If you use [OCLP](https://github.com/dortania/OpenCore-Legacy-Patcher) for other root patches, load OCLP's AMFIPass after AMFIAnchor and its injector.
+
+## Configuration
+
+### Required boot arguments
+
+Add to OpenCore's `boot-args`:
+
+```text
+-allow3d -disablegfxfirmware
+```
+
+### DVMT
+
+Set **DVMT Pre-Allocated to 96MB** in BIOS/UEFI where possible.
+If it is fixed at **60MB**, also add `-igfxdvmt` and set these iGPU properties under `DeviceProperties > Add` (usually `PciRoot(0x0)/Pci(0x2,0x0)`):
+
+| Property | Type | Value (hex) |
+| --- | --- | --- |
+| `framebuffer-patch-enable` | Data | `01000000` |
+| `framebuffer-stolenmem` | Data | `0000C003` |
+
+These settings are unnecessary at 96MB and do not increase firmware-allocated memory.
+
+### Other settings
+
+- Add `SSDT-PNLF` for internal-display brightness control.
+- GPU selection is automatic; a `device-id` override is normally unnecessary.
+- Alder Lake-N / Twin Lake and Alder Lake-H/P/U / Raptor Lake-H/P/U select tiling automatically. Do not use `-yTileDisable`; `AAPL,GfxYTile` is unnecessary.
+
+## Tested features and known issues
+
+The upstream common regression checks cover Metal, OpenGL, OpenCL, hardware H.264 encode/decode and HEVC decode. The table summarizes OS coverage and configuration-specific display features.
+
+| Configuration | Verified coverage |
+| --- | --- |
+| Tiger Lake mini PCs | Big Sur–Tahoe: 80 EU, two 1080p60 displays, display off/on, Safari video and Widevine |
+| Tiger Lake laptops | Big Sur–Tahoe: 48 EU, internal eDP and brightness, HDMI/USB-C, up to three displays and display off/on |
+| Alder Lake-N mini PCs | Big Sur–Tahoe: 16/24 EU, two 1080p60 HDMI displays and display off/on |
+| Alder Lake-N / Twin Lake laptops | MicroPC 2 and MiniBook X N100 on Big Sur/Tahoe: MIPI DSI, brightness, rotation, display off/on and HDMI/USB-C coexistence. MicroPC 2: HiDPI and up to three displays; MiniBook X N100: optional 60 Hz |
+| Raptor Lake-U laptop | MiniBook X U300 on Big Sur/Tahoe: internal MIPI DSI, brightness, rotation, HiDPI and up to two USB-C displays. Internal panel: 50 Hz; optional 60 Hz also tested on Big Sur |
+| Alder Lake-H | Big Sur–Tahoe: 96 EU, three displays using HDMI and a DP-to-HDMI adapter. Single-channel `4626` graphics acceleration checked on Big Sur |
+| Alder Lake-S | Big Sur–Tahoe: UHD 770, HDMI/DP/USB-C and up to three displays; Safari video, with Widevine checked on Big Sur/Tahoe |
+
+MIPI DSI support is **experimental**, limited to the tested GPD MicroPC 2 and CHUWI MiniBook X N100/U300 panels. Do not expect it to work on other devices.
+
+System sleep/wake support is **experimental**. Tested configurations are MiniBook X N100/U300 (MIPI DSI) on Big Sur and Tahoe with model-specific ACPI settings, using the internal display alone or up to two external displays. Other models, OS versions and prolonged DarkWake cycles remain unverified.
+
+### Known issues and limits
+
+- DisplayPort reconnection can cause black screens or freezes. Tiger Lake USB-C reconnection is also unreliable; Alder Lake-S DP output/reconnection can be slow.
+- Some image-conversion operations can crash applications.
+- Safari video may occasionally drop frames. FairPlay-protected playback is unsupported.
+- Up to three displays are supported. Resolutions beyond the tested configurations remain unverified.
+- Some connector layouts and backlight methods, MST and Thunderbolt-managed outputs are unsupported.
+
+
+## Build and test
+
+To build the published baseline, use macOS, Xcode command-line tools, Python 3.9+, MacKernelSDK and Lilu 1.7.2 development files. Place `MacKernelSDK/` and `Lilu.kext/` in the repository root, or use `--sdk` and `--lilu` to specify alternative paths:
 
 ```sh
 git checkout v0.8.6-enhanced-e5
