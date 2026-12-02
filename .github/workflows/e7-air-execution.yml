@@ -94,7 +94,7 @@ jobs:
           rustc +nightly-2026-11-03 --version >> evidence/versions.txt
           test ! -e upstream/crates/metal2vulkan-runtime/examples/wex_runtime_probe.rs
           mkdir -p upstream/crates/metal2vulkan-runtime/examples
-          cp tools/e7_runtime_probe.rs upstream/crates/metal2vulkan-runtime/examples/
+          cp tools/e7_runtime_probe.rs upstream/crates/metal2vulkan-runtime/examples/wex_runtime_probe.rs
           printf '\n[[example]]\nname = "wex_runtime_probe"\npath = "examples/wex_runtime_probe.rs"\n' >> upstream/crates/metal2vulkan-runtime/Cargo.toml
           cd upstream
           cargo +nightly-2026-11-03 fetch --locked
