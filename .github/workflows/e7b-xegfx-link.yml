@@ -173,6 +173,13 @@ jobs:
           namespace wex_e7b {
           constexpr bool stage_allowed(int stage) { return stage >= 0 && stage <= 2; }
           constexpr bool ownership_candidate(bool known, unsigned clients) { return known && clients == 0; }
+          // Observation is not ownership: attached services may remain during stage zero.
+          constexpr bool observation_allowed(bool known, bool identity, bool passive, unsigned clients) {
+              return known && identity && (passive || ownership_candidate(known, clients));
+          }
+          constexpr bool passive_request_allowed(int stage, int running, int first_result) {
+              return stage == 0 && running == 0 && first_result == 0;
+          }
           constexpr bool identity_allowed(unsigned count, unsigned vendor,
                                           unsigned device, unsigned cls, unsigned sub) {
               return count == 1 && vendor == 0x8086 && device == 0x46a3 &&
@@ -184,6 +191,17 @@ jobs:
           #include "wex_e7b_probe_guard.h"
           #include <climits>
           static_assert(wex_e7b::ownership_candidate(true, 0));
+          static_assert(wex_e7b::observation_allowed(true, true, true, 1));
+          static_assert(wex_e7b::observation_allowed(true, true, true, 5));
+          static_assert(!wex_e7b::observation_allowed(true, true, false, 1));
+          static_assert(!wex_e7b::observation_allowed(true, true, false, 5));
+          static_assert(!wex_e7b::observation_allowed(false, true, true, 0));
+          static_assert(!wex_e7b::observation_allowed(true, false, true, 0));
+          static_assert(wex_e7b::passive_request_allowed(0, 0, 0));
+          static_assert(!wex_e7b::passive_request_allowed(1, 0, 0));
+          static_assert(!wex_e7b::passive_request_allowed(0, 1, 0));
+          static_assert(!wex_e7b::passive_request_allowed(0, 0, -1));
+          static_assert(!wex_e7b::passive_request_allowed(0, 0, 1));
           static_assert(!wex_e7b::ownership_candidate(false, 0));
           static_assert(!wex_e7b::ownership_candidate(true, 1));
           static_assert(!wex_e7b::ownership_candidate(true, 5));
@@ -207,6 +225,16 @@ jobs:
               return 0;
           }
           CPP
+          # Reproduce the old policy refusing the physically observed one-client case.
+          cat > "$tmp/passive-red.cpp" <<'CPP'
+          #include "wex_e7b_probe_guard.h"
+          static_assert(wex_e7b::ownership_candidate(true, 1),
+                        "OLD_POLICY_REFUSES_PASSIVE_ONE_CLIENT");
+          CPP
+          if xcrun clang++ -std=c++17 -I"$X/shim/include" -fsyntax-only "$tmp/passive-red.cpp" > "$report/passive-red.log" 2>&1; then
+            echo 'Unexpected relaxation of strict ownership policy'; exit 1
+          fi
+          grep -q OLD_POLICY_REFUSES_PASSIVE_ONE_CLIENT "$report/passive-red.log"
           xcrun clang++ -std=c++17 -Wall -Wextra -Werror -I"$X/shim/include" "$tmp/guard-test.cpp" -o "$tmp/guard-test"
           "$tmp/guard-test"
           echo 'E7B_STAGE_POLICY_HOST_PASS; no kernel execution' | tee "$report/stage-policy.txt"
@@ -223,7 +251,7 @@ jobs:
           once('#include "xg_fbreloc.h"', '#include "xg_fbreloc.h"\n#include "wex_e7b_probe_guard.h"')
           # Keep the original MMIO probe compiled as upstream reference but never call it.
           probe = """static int
-          xg_adlp_pci_probe(void)
+          xg_adlp_pci_probe(bool passive)
           {
               if (!gResident)
                   return -ENODEV;
@@ -255,9 +283,12 @@ jobs:
               OSDictionary *d = OSDictionary::withCapacity(8);
               if (!d)
                   return -ENOMEM;
-              int rc = wex_e7b::identity_allowed(count, vendor, device, cls, sub) ? 1 : -ENODEV;
-              if (rc == 1 && !wex_e7b::ownership_candidate(ownership_known, clients))
-                  rc = -EBUSY;
+              bool identity = wex_e7b::identity_allowed(count, vendor, device, cls, sub);
+              bool exclusive_candidate = identity && wex_e7b::ownership_candidate(ownership_known, clients);
+              int rc = !identity ? -ENODEV :
+                  wex_e7b::observation_allowed(ownership_known, identity, passive, clients) ? 1 : -EBUSY;
+              xg_put(d, "passive-only", passive, 8);
+              xg_put(d, "ownership-candidate", exclusive_candidate, 8);
               xg_put(d, "ownership-known", ownership_known, 8);
               xg_put(d, "service-clients", clients);
               xg_put(d, "intel-display-count", count);
@@ -267,7 +298,7 @@ jobs:
               xg_put(d, "subclass", sub, 8);
               xg_put(d, "result", (uint32_t)rc);
               xg_put(d, "pci-only", 1, 8);
-              bool published = gResident->setProperty("XeGfxProbePCIOnly", d);
+              bool published = gResident->setProperty(passive ? "XeGfxPassivePCIOnly" : "XeGfxProbePCIOnly", d);
               d->release();
               return published ? rc : -EIO;
           }
@@ -275,10 +306,14 @@ jobs:
           """
           once("static int\nxg_probe(void)", probe + "static int\nxg_probe(void)")
           once("xg_run_stage(int s)\n{\n\tint rc = 1;",
-               "xg_run_stage(int s)\n{\n\tif (!wex_e7b::stage_allowed(s) || s == 0)\n\t\treturn -EPERM;\n\tif (s == 1) {\n\t\tint preflight = xg_adlp_pci_probe();\n\t\tif (preflight != 1) return preflight;\n\t}\n\tint rc = 1;")
-          once("rc = xg_probe();", "rc = xg_adlp_pci_probe();")
+               "xg_run_stage(int s)\n{\n\tif (!wex_e7b::stage_allowed(s) || s == 0)\n\t\treturn -EPERM;\n\tif (s == 1) {\n\t\tint preflight = xg_adlp_pci_probe(false);\n\t\tif (preflight != 1) return preflight;\n\t}\n\tint rc = 1;")
+          once("rc = xg_probe();", "rc = xg_adlp_pci_probe(false);")
           once("if (v < 0 || v > 7)\n\t\treturn EINVAL;",
                "if (v < 0)\n\t\treturn EINVAL;\n\tif (!wex_e7b::stage_allowed(v))\n\t\treturn EPERM;")
+          # Explicit stage-zero write is a snapshot, not stage advancement.
+          # It never enters xg_run_stage, starts a shim, arms watchdogs or maps BARs.
+          once("IOLockLock(gStageLock);\n\twhile (gStage < v) {",
+               "IOLockLock(gStageLock);\n\tif (v == 0) {\n\t\tint rc = wex_e7b::passive_request_allowed(gStage, gRunning, gResult[1]) ? xg_adlp_pci_probe(true) : -EBUSY;\n\t\tIOLockUnlock(gStageLock);\n\t\treturn rc == 1 ? 0 : -rc;\n\t}\n\twhile (gStage < v) {")
           once("int s = gStage + 1, rc = xg_run_stage(s);",
                "int s = gStage + 1;\n\t\tif (gResult[s] < 0) { err = EIO; break; }\n\t\tint rc = xg_run_stage(s);")
           once("if (rc < 0)\n\t\t\tbreak;\n\t\tgStage = s;",
@@ -483,6 +518,8 @@ jobs:
               "load_authorized": False,
               "binary_published": False,
               "stage_ceiling": 2,
+              "stage_zero_passive_snapshot": True,
+              "passive_snapshot_authorizes_ownership": False,
           }
           (report / "qualification-manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
           print("E7B_QUALIFICATION_MANIFEST_PASS; signature integrity only; no install or load")
