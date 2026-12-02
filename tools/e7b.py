@@ -26,7 +26,9 @@ def verify_firmware(data, expected_sha256):
     return digest
 
 
-def adapt(data):
+def adapt(data, firmware_digest):
+    if len(firmware_digest) != 64 or any(c not in '0123456789abcdef' for c in firmware_digest):
+        raise ValueError('invalid firmware SHA-256')
     if git_blob(data) != LINK_BLOB:
         raise ValueError('unreviewed upstream linker')
     text = data.decode('utf-8')
@@ -36,7 +38,9 @@ def adapt(data):
     text = text.replace(
         'FWS="adlp_guc_70.bin"',
         'FWS="adlp_guc_70.bin"\n'
-        'test -s "$FW/adlp_guc_70.bin" && test -s "$FW/LICENSE.i915" || exit 1',
+        'test -s "$FW/adlp_guc_70.bin" && test -s "$FW/LICENSE.i915" || exit 1\n'
+        'actual=$(shasum -a 256 "$FW/adlp_guc_70.bin")\n'
+        'test "${actual%% *}" = "' + firmware_digest + '" || exit 1',
     )
     return text
 
@@ -49,7 +53,7 @@ def main():
     parser.add_argument('--sha256', required=True)
     args = parser.parse_args()
     firmware_digest = verify_firmware(args.firmware.read_bytes(), args.sha256)
-    candidate = adapt(args.linker.read_bytes())
+    candidate = adapt(args.linker.read_bytes(), firmware_digest)
     with args.output.open('x', encoding='utf-8') as out:
         out.write(candidate)
     print(json.dumps({'candidate_sha256': hashlib.sha256(candidate.encode()).hexdigest(),
