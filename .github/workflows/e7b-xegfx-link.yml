@@ -460,19 +460,22 @@ jobs:
           extras = set(files) - required
           if extras - {"Contents/_CodeSignature/CodeResources"}:
               raise SystemExit("unexpected files in qualification bundle")
-          def inventory_digest(filename, pattern, expected_count):
+          def inventory_digest(filename, pattern, expected_count, expected_digest):
               symbols = sorted(set(re.findall(pattern, (report / filename).read_text())))
               if len(symbols) != expected_count:
                   raise SystemExit("symbol count drift: " + filename)
-              return hashlib.sha256(("\n".join(symbols) + "\n").encode()).hexdigest()
+              digest = hashlib.sha256(("\n".join(symbols) + "\n").encode()).hexdigest()
+              if digest != expected_digest:
+                  raise SystemExit("symbol identity drift: " + filename)
+              return digest
           event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
           manifest = {
               "schema": 1,
               "source_head": event.get("pull_request", {}).get("head", {}).get("sha", os.environ["GITHUB_SHA"]),
               "checkout_sha": os.environ["GITHUB_SHA"],
               "files": files,
-              "undefined_names_sha256": inventory_digest("final-undefined.txt", r"\(undefined\) external (\S+)", 441),
-              "defined_names_sha256": inventory_digest("final-defined.txt", r"\) external (\S+)", 5274),
+              "undefined_names_sha256": inventory_digest("final-undefined.txt", r"\(undefined\) external (\S+)", 440, "d86067353c8ab236b719f2ede0aad2cc8b9920d7261ee914ef307858bcd4d8c1"),
+              "defined_names_sha256": inventory_digest("final-defined.txt", r"\) external (\S+)", 5274, "b5a32894007e64a798e38e1309d997cdab0b6c11713db58e3ce44339f33854be"),
               "signature_integrity": "ADHOC_VERIFIED",
               "host_abi_verified": True,
               "target_public_kpi_verified": False,
