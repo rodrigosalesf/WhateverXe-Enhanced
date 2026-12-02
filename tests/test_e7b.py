@@ -22,7 +22,7 @@ class GateTests(unittest.TestCase):
 
     def test_source_refusal(self):
         with self.assertRaises(ValueError):
-            adapt(b'FWS="mtl_guc_70.bin"\n')
+            adapt(b'FWS="mtl_guc_70.bin"\n', "0" * 64)
 
 
 if __name__ == '__main__':
