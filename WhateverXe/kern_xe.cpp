@@ -8285,7 +8285,7 @@ uint32_t XE::wrapDisplay13GMBusRead(void *access,uint64_t reg) {
 struct AlderLakeNGammaObservation {
     uintptr_t thread {}; void *path {},*access {};
     uint32_t indexReg {},dataReg {},indexWrites {},dataWrites {},indexValues[4] {};
-    uint32_t tableCalls {},nested {},mismatches {},overflow {};
+    uint32_t tableCalls {},nested {},mismatches {},overflow {},verifiedWrites {};
     bool tableReady {},userGamma {};
     uint32_t maxWrites {},maxFailure {},maxOriginal[6] {},maxActual[6] {};
     uint16_t table[3*1024] {};
@@ -8430,7 +8430,7 @@ void XE::wrapAlderLakeNGamma10(void *path,void *transaction,uint32_t control) {
     // the native upload's MMIO lock. No setProperty for each palette write.
     for(auto &o:adlnGammaObservations)if(__sync_bool_compare_and_swap(&o.thread,0,thread)) {
         slot=&o;o.path=path;o.access=nullptr;o.indexReg=o.dataReg=0;
-        o.indexWrites=o.dataWrites=o.tableCalls=o.nested=o.mismatches=o.overflow=0;
+        o.indexWrites=o.dataWrites=o.tableCalls=o.nested=o.mismatches=o.overflow=o.verifiedWrites=0;
         o.tableReady=o.userGamma=false;o.maxWrites=o.maxFailure=0;
         memset(o.maxOriginal,0,sizeof(o.maxOriginal));memset(o.maxActual,0,sizeof(o.maxActual));
         memset(o.indexValues,0,sizeof(o.indexValues));
@@ -8537,7 +8537,8 @@ void XE::wrapDisplay13GMBusWrite(void *access,uint64_t reg,uint32_t value) {
         const auto thread=reinterpret_cast<uintptr_t>(current_thread());
         for(auto &slot:adlnGammaObservations)if(Display13Color::ownsUpload(slot.thread,thread) && access==slot.access) {
             const auto j=slot.indexReg ? Display13Color::maxChannel(slot.indexReg,reg) : 6;
-            if(j<6 && slot.userGamma && slot.tableReady && slot.dataWrites==1024 && !slot.nested) {
+            if(Display13Color::gammaEndpointEligible(j,slot.userGamma,slot.tableReady,slot.tableCalls,
+                   slot.dataWrites,slot.verifiedWrites,slot.nested,slot.mismatches,slot.overflow)) {
                 slot.maxOriginal[j]=value;++slot.maxWrites;
                 if(value==slot.table[(j%3)*1024+1023] && value<=1023)value=Display13Color::gamma10MaxToU16(value);
                 else ++slot.maxFailure;
@@ -8611,6 +8612,7 @@ void XE::wrapDisplay13GMBusWrite(void *access,uint64_t reg,uint32_t value) {
                     const auto expected=((uint32_t(slot.table[i])&1023)<<20)|
                         ((uint32_t(slot.table[1024+i])&1023)<<10)|(uint32_t(slot.table[2048+i])&1023);
                     if(value!=expected)++slot.mismatches;
+                    else ++slot.verifiedWrites;
                 }
             } else ++slot.overflow;
         }
