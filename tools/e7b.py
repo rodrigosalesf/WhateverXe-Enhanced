@@ -6,6 +6,7 @@ from pathlib import Path
 
 LINK_BLOB = 'f18f5542cfba284be88e07fe384c313f0b0dfdd0'
 FIRMWARE = 'adlp_guc_70.bin'
+FIRMWARE_SHA256 = 'b7a800cbdcdf687e7b1c81f3316d040ab75fa3e5c698ebc356f077af17462ef8'
 
 
 def git_blob(data):
@@ -21,7 +22,7 @@ def css_version(data):
 def verify_firmware(data, expected_sha256):
     digest = hashlib.sha256(data).hexdigest()
     if (len(data) != 347904 or css_version(data) != (70, 49, 4)
-            or not git_blob(data).startswith("9f062cea") or digest != expected_sha256):
+            or digest != FIRMWARE_SHA256 or digest != expected_sha256):
         raise ValueError("firmware identity mismatch")
     return digest
 
