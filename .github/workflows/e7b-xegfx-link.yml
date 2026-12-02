@@ -120,20 +120,36 @@ jobs:
             grep -E '^void |^char ' "$X/shim/src/stubs/xg_stubs.c" > "$report/generated-stubs.txt" || true
             echo "GENERATED_STUBS $(wc -l < "$report/generated-stubs.txt")"
           fi
-          test "$rc" = 0
+          printf 'upstream_link_exit=%s\n' "$rc" > "$report/gate-status.txt"
           K="$X/out/XeGfx.kext"
           bin="$K/Contents/MacOS/XeGfx"
           test -s "$bin"
+          # Inspect the linked binary even when an upstream ABI gate refuses it.
           xcrun lipo "$bin" -verify_arch x86_64
           xcrun otool -hv "$bin" | tee "$report/macho-header.txt"
           grep -q KEXT_BUNDLE "$report/macho-header.txt"
           nm -um "$bin" > "$report/final-undefined.txt"
           nm -gUm "$bin" > "$report/final-defined.txt"
           cmp "$XEGFX_FW/adlp_guc_70.bin" "$K/Contents/Resources/adlp_guc_70.bin"
-          # Re-run the three upstream ABI gates explicitly, without skipping any.
-          python3 "$HOME/src/kcabi/linkcheck.py" "$K" --kc "$kc" | tee "$report/kcabi.txt"
-          python3 "$X/tools/kpi_check.py" "$K" | tee "$report/public-kpi.txt"
-          python3 "$X/tools/shadow_check.py" "$K" --kc "$kc" | tee "$report/shadow.txt"
+          # Upstream kpi_check discards kmutil stderr and return code. Capture both.
+          kmrc=0
+          /usr/bin/kmutil libraries -p "$K" --undef-symbols > "$report/kmutil.stdout.txt" 2> "$report/kmutil.stderr.txt" || kmrc=$?
+          printf 'kmutil_exit=%s\n' "$kmrc" | tee -a "$report/gate-status.txt"
+          wc -l "$report/kmutil.stdout.txt" "$report/kmutil.stderr.txt"
+          head -40 "$report/kmutil.stdout.txt"
+          tail -40 "$report/kmutil.stderr.txt"
+          /usr/bin/kmutil libraries --help > "$report/kmutil-help.txt" 2>&1 || true
+          # Run independent ABI gates even if one gate fails; aggregate, never override.
+          kcrc=0; kpirc=0; shrc=0
+          python3 "$HOME/src/kcabi/linkcheck.py" "$K" --kc "$kc" > "$report/kcabi.txt" 2>&1 || kcrc=$?
+          python3 "$X/tools/kpi_check.py" "$K" > "$report/public-kpi.txt" 2>&1 || kpirc=$?
+          python3 "$X/tools/shadow_check.py" "$K" --kc "$kc" > "$report/shadow.txt" 2>&1 || shrc=$?
+          printf 'kcabi_exit=%s\npublic_kpi_exit=%s\nshadow_exit=%s\n' "$kcrc" "$kpirc" "$shrc" | tee -a "$report/gate-status.txt"
+          cat "$report/kcabi.txt" "$report/shadow.txt"
+          if [ "$rc" != 0 ] || [ "$kmrc" != 0 ] || [ "$kcrc" != 0 ] || [ "$kpirc" != 0 ] || [ "$shrc" != 0 ]; then
+            echo 'XEGFX_LINKED_ABI_BLOCKED; no installation permitted' | tee "$report/result.txt"
+            exit 1
+          fi
           echo 'XEGFX_KERNEL_LINK_PASS; host ABI only; no runtime verification; NOT INSTALLABLE' | tee "$report/result.txt"
           # No binary publication, even when all static checks pass.
       - name: Upload diagnostics only (never kext binaries)
