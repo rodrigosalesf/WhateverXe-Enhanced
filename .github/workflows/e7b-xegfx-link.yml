@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/e7b-xegfx-link.yml'
+      - 'tools/e7b_stage1.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -131,7 +132,10 @@ jobs:
           xcrun clang -std=c11 -Wall -Wextra -Werror "$tmp/dispatch-test.c" -o "$tmp/dispatch-green"
           "$tmp/dispatch-green"
           echo 'E7B_DISPATCH_NEGATIVE_AND_POSITIVE_PASS; host mocks only' | tee "$report/dispatch-policy.txt"
-          git -C "$tmp/XeGfx" diff -- shim/src/fbsd/xg_init.c > "$report/dispatch-guard.diff"
+          # Propagate CPU/worker startup failures through the real stage dispatcher.
+          # The tests exercise extracted C functions on the host, not the kernel.
+          python3 tools/e7b_stage1.py "$tmp/XeGfx" "$tmp/stage1-tests" | tee "$report/stage1-contract.txt"
+          git -C "$tmp/XeGfx" diff -- shim/src/fbsd/xg_init.c shim/src/fbsd/xg_kern.c shim/src/fbsd/xg_task.c > "$report/dispatch-guard.diff"
           test -s "$report/dispatch-guard.diff"
           rc=0
           python3 "$tmp/XeGfx/harness/score.py" --obj --json "$report/score.json" > "$report/score.log" 2>&1 || rc=$?
@@ -308,6 +312,9 @@ jobs:
           once("xg_run_stage(int s)\n{\n\tint rc = 1;",
                "xg_run_stage(int s)\n{\n\tif (!wex_e7b::stage_allowed(s) || s == 0)\n\t\treturn -EPERM;\n\tif (s == 1) {\n\t\tint preflight = xg_adlp_pci_probe(false);\n\t\tif (preflight != 1) return preflight;\n\t}\n\tint rc = 1;")
           once("rc = xg_probe();", "rc = xg_adlp_pci_probe(false);")
+          once("void xg_start_stage(int stage);", "int xg_start_stage(int stage);")
+          once("\t\txg_start_stage(s);\n\t\tif (s == 1 && xg_vm_vmap_selftest() != 0)\n\t\t\trc = -12;",
+               "\t\tint start_error = xg_start_stage(s);\n\t\tif (start_error != 0)\n\t\t\trc = -start_error;\n\t\tif (s == 1 && rc == 1 && xg_vm_vmap_selftest() != 0)\n\t\t\trc = -12;")
           once("if (v < 0 || v > 7)\n\t\treturn EINVAL;",
                "if (v < 0)\n\t\treturn EINVAL;\n\tif (!wex_e7b::stage_allowed(v))\n\t\treturn EPERM;")
           # Explicit stage-zero write is a snapshot, not stage advancement.
@@ -518,6 +525,8 @@ jobs:
               "load_authorized": False,
               "binary_published": False,
               "stage_ceiling": 2,
+              "stage1_error_propagation": True,
+              "stage1_physical_execution_verified": False,
               "stage_zero_passive_snapshot": True,
               "passive_snapshot_authorizes_ownership": False,
           }
