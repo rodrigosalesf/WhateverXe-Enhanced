@@ -312,6 +312,77 @@ jobs:
             exit 1
           fi
           echo 'XEGFX_KERNEL_LINK_PASS; stage-limited PCI identity candidate; host ABI only; no runtime verification; NOT INSTALLABLE' | tee "$report/result.txt"
+          # Prepare provenance for a future offline qualification bundle.
+          # Ad-hoc signing is integrity only, not Apple authorization or loadability.
+          /usr/bin/codesign --verify --strict --verbose=2 "$K" > "$report/signature-verify.txt" 2>&1
+          /usr/bin/codesign -d --verbose=4 "$K" > "$report/signature-details.txt" 2>&1
+          grep -Fx 'Signature=adhoc' "$report/signature-details.txt"
+          python3 - "$K" "$report" <<'PY'
+          import hashlib
+          import json
+          import os
+          import plistlib
+          import re
+          import sys
+          from pathlib import Path
+          k, report = map(Path, sys.argv[1:])
+          contents = k / "Contents"
+          info_path = contents / "Info.plist"
+          info = plistlib.loads(info_path.read_bytes())
+          expected = {
+              "CFBundleIdentifier": "org.watchthelight.XeGfx",
+              "CFBundleExecutable": "XeGfx",
+              "CFBundlePackageType": "KEXT",
+              "CFBundleVersion": "0.0.48",
+          }
+          for key, value in expected.items():
+              if info.get(key) != value:
+                  raise SystemExit("unexpected bundle metadata: " + key)
+          personalities = info.get("IOKitPersonalities", {})
+          if set(personalities) != {"XeGfxResident"}:
+              raise SystemExit("unexpected matching personalities")
+          p = personalities["XeGfxResident"]
+          if p.get("IOProviderClass") != "IOResources" or p.get("IOResourceMatch") != "XeGfxArm" or p.get("IOClass") != "XeGfxResident":
+              raise SystemExit("unexpected driver matching")
+          libs = set(info.get("OSBundleLibraries", {}))
+          if libs != {"com.apple.driver.AppleACPIPlatform", "com.apple.iokit.IOPCIFamily", "com.apple.kpi.bsd", "com.apple.kpi.iokit", "com.apple.kpi.libkern", "com.apple.kpi.mach", "com.apple.kpi.unsupported"}:
+              raise SystemExit("unexpected declared dependencies")
+          files = {}
+          for item in sorted(contents.rglob("*")):
+              if item.is_symlink():
+                  raise SystemExit("symlink in qualification bundle")
+              if item.is_file():
+                  files[str(item.relative_to(k))] = {"size": item.stat().st_size, "sha256": hashlib.sha256(item.read_bytes()).hexdigest()}
+          required = {"Contents/Info.plist", "Contents/MacOS/XeGfx", "Contents/Resources/adlp_guc_70.bin", "Contents/Resources/LICENSE.i915"}
+          if not required <= files.keys():
+              raise SystemExit("incomplete qualification bundle")
+          extras = set(files) - required
+          if extras - {"Contents/_CodeSignature/CodeResources"}:
+              raise SystemExit("unexpected files in qualification bundle")
+          def inventory_digest(filename, pattern, expected_count):
+              symbols = sorted(set(re.findall(pattern, (report / filename).read_text())))
+              if len(symbols) != expected_count:
+                  raise SystemExit("symbol count drift: " + filename)
+              return hashlib.sha256(("\n".join(symbols) + "\n").encode()).hexdigest()
+          event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          manifest = {
+              "schema": 1,
+              "source_head": event.get("pull_request", {}).get("head", {}).get("sha", os.environ["GITHUB_SHA"]),
+              "checkout_sha": os.environ["GITHUB_SHA"],
+              "files": files,
+              "undefined_names_sha256": inventory_digest("final-undefined.txt", r"\(undefined\) external (\S+)", 441),
+              "defined_names_sha256": inventory_digest("final-defined.txt", r"\) external (\S+)", 5274),
+              "signature_integrity": "ADHOC_VERIFIED",
+              "host_abi_verified": True,
+              "target_public_kpi_verified": False,
+              "runtime_verified": False,
+              "load_authorized": False,
+              "binary_published": False,
+              "stage_ceiling": 2,
+          }
+          (report / "qualification-manifest.json").write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n")
+          print("E7B_QUALIFICATION_MANIFEST_PASS; signature integrity only; no install or load")
+          PY
           # No binary publication, even when all static checks pass.
       - name: Upload diagnostics only (never kext binaries)
         if: always()
