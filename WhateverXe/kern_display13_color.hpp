@@ -56,6 +56,13 @@ inline uint32_t observationRegister(unsigned pipe,uint32_t reg) {
 // Display13 has 129 uniform knots plus the SAME two extended-range knots.
 // Linear subdivision preserves the donor curve instead of replacing it with
 // identity or disabling pre-CSC gamma. Preserve full 3.16 values and endpoints.
+// Convert endpoints only for a complete, single-table, value-verified upload.
+inline bool gammaEndpointEligible(unsigned channel,bool userGamma,bool tableReady,
+                                 uint32_t tableCalls,uint32_t dataWrites,uint32_t verifiedWrites,
+                                 uint32_t nested,uint32_t mismatches,uint32_t overflow) {
+    return channel<6 && userGamma && tableReady && tableCalls==1 &&
+        dataWrites==1024 && verifiedWrites==1024 && !nested && !mismatches && !overflow;
+}
 constexpr uint32_t gamma10MaxToU16(uint32_t value) {
     return value<=1023 ? static_cast<uint32_t>((uint64_t(value)*65536+511)/1023) : UINT32_MAX;
 }

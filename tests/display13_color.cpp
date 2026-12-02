@@ -82,6 +82,20 @@ int main() {
   assert(!Display13Color::preGammaRegister(reg) && !Display13Color::postGammaRegister(reg) &&
          !Display13Color::gammaEndpointRegister(reg));
  assert(!Display13Color::registerPair(3,0,4,true) && !Display13Color::postIndex(3));
+ // A count of 1024 writes alone is not proof of one matching table.
+ using Display13Color::gammaEndpointEligible;
+ for(unsigned j=0;j<6;++j)assert(gammaEndpointEligible(j,true,true,1,1024,1024,0,0,0));
+ assert(!gammaEndpointEligible(6,true,true,1,1024,1024,0,0,0));
+ assert(!gammaEndpointEligible(0,false,true,1,1024,1024,0,0,0));
+ assert(!gammaEndpointEligible(0,true,false,1,1024,1024,0,0,0));
+ for(unsigned n:{0U,2U})assert(!gammaEndpointEligible(0,true,true,n,1024,1024,0,0,0));
+ for(unsigned n:{0U,1023U,1025U}) {
+  assert(!gammaEndpointEligible(0,true,true,1,n,1024,0,0,0));
+  assert(!gammaEndpointEligible(0,true,true,1,1024,n,0,0,0));
+ }
+ assert(!gammaEndpointEligible(0,true,true,1,1024,1024,1,0,0));
+ assert(!gammaEndpointEligible(0,true,true,1,1024,1023,0,1,0));
+ assert(!gammaEndpointEligible(0,true,true,1,1024,1024,0,0,1));
  assert(Display13Color::gamma10MaxToU16(0)==0 && Display13Color::gamma10MaxToU16(1023)==65536);
  assert(Display13Color::gamma10MaxToU16(512)==32800 && Display13Color::gamma10MaxToU16(1024)==UINT32_MAX);
  for(unsigned i=1;i<=1023;++i)assert(Display13Color::gamma10MaxToU16(i)>Display13Color::gamma10MaxToU16(i-1));
