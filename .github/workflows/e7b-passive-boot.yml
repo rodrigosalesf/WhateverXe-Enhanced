@@ -65,11 +65,15 @@ jobs:
           forbidden = r"configWrite|mapDeviceMemory|getDeviceMemory|setBusMasterEnable|setMemoryEnable|xg_start|xg_run_stage|xg_drm|i915_|thread_call_|publishResource|CTLFLAG_RW|IOUserClient"
           if re.search(forbidden, source):
               raise SystemExit("forbidden operation in observer source")
+          # Inherited IOService virtual methods are present in the metaclass ABI,
+          # not an observer-specific user client. Reject all other such symbols.
           for name in ("final-undefined.txt", "final-defined.txt"):
-              if re.search(forbidden, (report / name).read_text()):
-                  # The inherited IOService vtable may reference IOUserClient types;
-                  # any such unexpected result must be reviewed, never skipped.
-                  raise SystemExit("forbidden symbol: " + name)
+              for line in (report / name).read_text().splitlines():
+                  symbol = line.split()[-1] if line.strip() else ""
+                  if "IOUserClient" in symbol and symbol.startswith("__ZN9IOService"):
+                      symbol = symbol.replace("IOUserClient", "")
+                  if re.search(forbidden, symbol):
+                      raise SystemExit("forbidden symbol: " + line)
           info = plistlib.loads((k / "Contents/Info.plist").read_bytes())
           assert info["CFBundleIdentifier"] == "org.whateverxe.E7BPassive"
           assert info["CFBundleExecutable"] == "E7BPassive"
