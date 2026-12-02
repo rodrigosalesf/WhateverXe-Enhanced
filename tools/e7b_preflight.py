@@ -71,7 +71,8 @@ def main():
         version = capture(['/usr/bin/sw_vers', '-productVersion']).decode().strip()
         build = capture(['/usr/bin/sw_vers', '-buildVersion']).decode().strip()
         kernel = capture(['/usr/bin/uname', '-r']).decode().strip()
-        roots = plistlib.loads(capture(['/usr/sbin/ioreg', '-a', '-l', '-p', 'IOService']))
+        roots = plistlib.loads(capture(['/usr/sbin/ioreg', '-a', '-l', '-w0',
+                                       '-r', '-c', 'IOPCIDevice', '-d', '2', '-p', 'IOService']))
         loaded = capture(['/usr/bin/kmutil', 'showloaded']).decode()
         result = evaluate(roots, loaded, arch, version)
         result.update(os_build=build, kernel_release=kernel)
