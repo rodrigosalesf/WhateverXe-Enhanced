@@ -19,6 +19,7 @@ jobs:
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
+          tmp="$(cd "$tmp" && pwd -P)"
           trap 'rm -rf "$tmp"' EXIT
           export HOME="$tmp/home"
           mkdir -p "$HOME/src/xe-src" build/e7b-link-lab
@@ -103,6 +104,24 @@ jobs:
             echo 'XEGFX_LINK_BLOCKED: host boot kernel collection unavailable' | tee "$report/link.log"
             exit 1
           fi
+          # Correct the pinned upstream verifier's query, not its acceptance policy.
+          test "$(git hash-object "$X/tools/kpi_check.py")" = 7df42cb5d84010590d913cbf7a4d752719a13184
+          python3 - "$X/tools/kpi_check.py" <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          original = p.read_text()
+          old = '["kmutil", "libraries", "-p", kext, "--undef-symbols"]'
+          new = '["/usr/bin/kmutil", "libraries", "-r", os.path.dirname(kext), "-p", kext, "--all-symbols", "--unsupported"]'
+          assert original.count(old) == 1
+          assert original.count("import plistlib, re, subprocess, sys") == 1
+          updated = original.replace(old, new).replace("import plistlib, re, subprocess, sys", "import os, plistlib, re, subprocess, sys")
+          compile(updated, str(p), "exec")
+          p.write_text(updated)
+          PY
+          # Query only; no installation, staging override, or security-policy changes.
+          /usr/bin/kmutil libraries --help > "$report/kmutil-help.txt" 2>&1 || true
           unset NO_LINKCHECK
           export KCABI_KC="$kc"
           rc=0
@@ -133,7 +152,7 @@ jobs:
           cmp "$XEGFX_FW/adlp_guc_70.bin" "$K/Contents/Resources/adlp_guc_70.bin"
           # Upstream kpi_check discards kmutil stderr and return code. Capture both.
           kmrc=0
-          /usr/bin/kmutil libraries -p "$K" --undef-symbols > "$report/kmutil.stdout.txt" 2> "$report/kmutil.stderr.txt" || kmrc=$?
+          /usr/bin/kmutil libraries -r "$(dirname "$K")" -p "$K" --all-symbols --unsupported > "$report/kmutil.stdout.txt" 2> "$report/kmutil.stderr.txt" || kmrc=$?
           printf 'kmutil_exit=%s\n' "$kmrc" | tee -a "$report/gate-status.txt"
           wc -l "$report/kmutil.stdout.txt" "$report/kmutil.stderr.txt"
           head -40 "$report/kmutil.stdout.txt"
