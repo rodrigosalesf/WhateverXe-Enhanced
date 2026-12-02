@@ -68,6 +68,19 @@ class QualificationTests(unittest.TestCase):
             cycle = probe.json.loads((root / "cycle-live.json").read_text())
             self.assertEqual(cycle, {"cycle": 1, "state": "running", "elapsed_seconds": 0})
 
+    def test_worker_rejects_zero_completed_cycles(self):
+        with mock.patch.object(probe.time, "monotonic", side_effect=[0, 180]), \
+                mock.patch.object(probe, "command") as command:
+            self.assertEqual(probe.worker("probe", "0x123", 180), 1)
+            command.assert_not_called()
+
+    def test_worker_accepts_verified_nonempty_workload(self):
+        with mock.patch.object(probe.time, "monotonic", side_effect=[0, 0, 0, 1, 180]), \
+                mock.patch.object(probe, "command", return_value="verified") as command, \
+                mock.patch.object(probe, "verified", return_value=True):
+            self.assertEqual(probe.worker("probe", "0x123", 180), 0)
+            command.assert_called_once()
+
     def test_uuid(self):
         value = "4AE64DEA-7599-38C6-BEDC-A497C6036275"
         row = "60 org.b00t0x.WhateverXe (0.8.6) " + value.lower()
