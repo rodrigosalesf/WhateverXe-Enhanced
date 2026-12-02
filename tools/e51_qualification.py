@@ -143,6 +143,8 @@ def worker(probe, registry, duration=DURATION, sample_dir=None):
                                   {"cycle": cycles, "state": "verified",
                                    "elapsed_seconds": round(now-start, 3)})
     print(f"Verified complete cycles: {cycles}", flush=True)
+    if cycles == 0:
+        return 1
     return 0
 
 

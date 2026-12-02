@@ -18,6 +18,10 @@ PATH and locale, not inherited compiler/loader environment variables. Custom
 Xcode/SDK selections require separate qualification; use the system-selected
 Xcode for the standard tests.
 
+The `e51_qualification` worker must complete at least one verified workload
+cycle before returning success. Host tests cover expiry before any submission
+and a completed cycle; neither establishes GPU execution or stability.
+
 These tests check bounded CPU behavior, dependency metadata and selected driver
 instructions. Passing them does not establish GPU execution, physical display,
 firmware behavior or arbitrary kernel scheduling.
