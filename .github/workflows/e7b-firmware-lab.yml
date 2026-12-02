@@ -1,0 +1,59 @@
+name: E7.1-B firmware preparation lab
+on:
+  pull_request:
+    paths:
+      - 'tools/e7b.py'
+      - 'tests/test_e7b.py'
+      - '.github/workflows/e7b-firmware-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  firmware-preparation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Unit controls
+        run: python3 tests/test_e7b.py
+      - name: Verify actual upstream files and syntax (no build or load)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          base='https://kernel.googlesource.com/pub/scm/linux/kernel/git/jkirsher/firmware/+/20cf22e50252d63cfd0d06b5026c21b7a77ad821'
+          fetch() {
+            curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 90 --max-filesize 4194304 "$1" -o "$2"
+          }
+          fetch 'https://raw.githubusercontent.com/watchthelight-labs/WTLIntelGfx/v0.0.48/tools/link.sh' "$tmp/link.sh"
+          fetch "$base/i915/?format=JSON" "$tmp/tree.json"
+          fetch "$base/i915/adlp_guc_70.bin?format=TEXT" "$tmp/fw.b64"
+          fetch "$base/LICENSE.i915?format=TEXT" "$tmp/license.b64"
+          python3 - "$tmp" <<'PY'
+          import base64
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          tree = (root / "tree.json").read_text()
+          assert tree.startswith(")]}'\n")
+          entries = json.loads(tree[5:])["entries"]
+          matches = [e for e in entries if e["name"] == "adlp_guc_70.bin" and e["type"] == "blob"]
+          assert len(matches) == 1
+          fw = base64.b64decode((root / "fw.b64").read_bytes(), validate=True)
+          actual = hashlib.sha1(b"blob %d\0" % len(fw) + fw).hexdigest()
+          assert actual == matches[0]["id"] and actual.startswith("9f062cea")
+          license_bytes = base64.b64decode((root / "license.b64").read_bytes(), validate=True)
+          assert license_bytes.strip()
+          (root / "adlp_guc_70.bin").write_bytes(fw)
+          (root / "sha256").write_text(hashlib.sha256(fw).hexdigest())
+          PY
+          python3 tools/e7b.py "$tmp/link.sh" "$tmp/candidate.sh" --firmware "$tmp/adlp_guc_70.bin" --sha256 "$(cat "$tmp/sha256")"
+          bash -n "$tmp/candidate.sh"
+          ! grep -q 'mtl_guc_70.bin' "$tmp/candidate.sh"
+          grep -Fq "$(cat "$tmp/sha256")" "$tmp/candidate.sh"
+          echo 'ADLP_PREPARATION_PASS — no kext build, load, or hardware execution'
