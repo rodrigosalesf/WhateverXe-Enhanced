@@ -87,6 +87,7 @@ jobs:
           #pragma once
           namespace wex_e7b {
           constexpr bool stage_allowed(int stage) { return stage >= 0 && stage <= 2; }
+          constexpr bool ownership_candidate(bool known, unsigned clients) { return known && clients == 0; }
           constexpr bool identity_allowed(unsigned count, unsigned vendor,
                                           unsigned device, unsigned cls, unsigned sub) {
               return count == 1 && vendor == 0x8086 && device == 0x46a3 &&
@@ -97,6 +98,10 @@ jobs:
           cat > "$tmp/guard-test.cpp" <<'CPP'
           #include "wex_e7b_probe_guard.h"
           #include <climits>
+          static_assert(wex_e7b::ownership_candidate(true, 0));
+          static_assert(!wex_e7b::ownership_candidate(false, 0));
+          static_assert(!wex_e7b::ownership_candidate(true, 1));
+          static_assert(!wex_e7b::ownership_candidate(true, 5));
           static_assert(wex_e7b::stage_allowed(0));
           static_assert(wex_e7b::stage_allowed(1));
           static_assert(wex_e7b::stage_allowed(2));
@@ -142,7 +147,8 @@ jobs:
               OSSafeReleaseNULL(match);
               if (!it)
                   return -ENODEV;
-              unsigned count = 0, vendor = 0, device = 0, cls = 0, sub = 0;
+              unsigned count = 0, vendor = 0, device = 0, cls = 0, sub = 0, clients = 0;
+              bool ownership_known = false;
               while (OSObject *o = it->getNextObject()) {
                   IOPCIDevice *pci = OSDynamicCast(IOPCIDevice, o);
                   if (!pci || pci->configRead16(kIOPCIConfigVendorID) != 0x8086 ||
@@ -153,12 +159,22 @@ jobs:
                   device = pci->configRead16(kIOPCIConfigDeviceID);
                   cls = pci->configRead8(kIOPCIConfigClassCode + 2);
                   sub = pci->configRead8(kIOPCIConfigClassCode + 1);
+                  OSIterator *attached = pci->getClientIterator();
+                  ownership_known = attached != nullptr;
+                  if (attached) {
+                      while (attached->getNextObject()) ++clients;
+                      attached->release();
+                  }
               }
               it->release();
               OSDictionary *d = OSDictionary::withCapacity(8);
               if (!d)
                   return -ENOMEM;
               int rc = wex_e7b::identity_allowed(count, vendor, device, cls, sub) ? 1 : -ENODEV;
+              if (rc == 1 && !wex_e7b::ownership_candidate(ownership_known, clients))
+                  rc = -EBUSY;
+              xg_put(d, "ownership-known", ownership_known, 8);
+              xg_put(d, "service-clients", clients);
               xg_put(d, "intel-display-count", count);
               xg_put(d, "vendor-id", vendor, 16);
               xg_put(d, "device-id", device, 16);
@@ -174,7 +190,7 @@ jobs:
           """
           once("static int\nxg_probe(void)", probe + "static int\nxg_probe(void)")
           once("xg_run_stage(int s)\n{\n\tint rc = 1;",
-               "xg_run_stage(int s)\n{\n\tif (!wex_e7b::stage_allowed(s) || s == 0)\n\t\treturn -EPERM;\n\tint rc = 1;")
+               "xg_run_stage(int s)\n{\n\tif (!wex_e7b::stage_allowed(s) || s == 0)\n\t\treturn -EPERM;\n\tif (s == 1) {\n\t\tint preflight = xg_adlp_pci_probe();\n\t\tif (preflight != 1) return preflight;\n\t}\n\tint rc = 1;")
           once("rc = xg_probe();", "rc = xg_adlp_pci_probe();")
           once("if (v < 0 || v > 7)\n\t\treturn EINVAL;",
                "if (v < 0)\n\t\treturn EINVAL;\n\tif (!wex_e7b::stage_allowed(v))\n\t\treturn EPERM;")
@@ -184,6 +200,22 @@ jobs:
                "if (rc < 0) { err = -rc; break; }\n\t\tgStage = s;")
           once("IOLockUnlock(gStageLock);\n\treturn 0;",
                "IOLockUnlock(gStageLock);\n\treturn err;")
+          # Disallow external DRM calls and optional mutable panic/NVRAM controls.
+          once('if (name && name->isEqualTo("xgDrmIoctl") && p4) {',
+               'if (name && (name->isEqualTo("xgDrmIoctl") || name->isEqualTo("xgTrace")))\n\t\treturn kIOReturnUnsupported;\n\tif (name && name->isEqualTo("xgDrmIoctl") && p4) {')
+          once('gTraceOn = xg_env_has("xegfx.nvram_trace=1");', 'gTraceOn = false;')
+          # Register only the stage control and read-only evidence, never optional
+          # sysctl hold/trace/env/wdog or fd/mem diagnostic paths.
+          start = s.index("static struct sysctl_oid *const gOids[] = {")
+          end = s.index("\n};", start) + len("\n};")
+          s = s[:start] + """static struct sysctl_oid *const gOids[] = {
+              &sysctl__debug_xegfx_stage, &sysctl__debug_xegfx_results,
+              &sysctl__debug_xegfx_running, &sysctl__debug_xegfx_progress,
+              &sysctl__debug_xegfx_log,
+          };""" + s[end:]
+          # No proven teardown of the resident service or periodic IRQ callback.
+          # A disposable test boot must end by reboot, never by kext unload.
+          once("if (gStage > 0)\n\t\treturn KERN_FAILURE;", "if (gResident || gRunning || gStage > 0 || gIrqoffArmed)\n\t\treturn KERN_FAILURE;")
           p.write_text(s)
           PY
           git -C "$X" diff -- shim/src/xnu/xg_kext.cpp > "$report/stage-guard.diff"
