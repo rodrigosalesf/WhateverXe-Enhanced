@@ -208,7 +208,8 @@ template<class IO> Result acquire(IO &io, State &s, Lease &lease, uint32_t domai
         }
         if (!(value & request(d))) {
             io.write(control(d), value | request(d)); ++r.writes;
-            s.owned |= mask; added |= mask;
+            // A vanished predecessor request is now ours, not borrowed.
+            s.owned |= mask; s.borrowed &= ~mask; added |= mask;
         } else if (!(s.owned & mask)) s.borrowed |= mask;
         if (!valid(io, control(d), value)) { r.status = Status::Unavailable; break; }
         if (!(value & request(d))) { r.status = Status::RequestLost; break; }
@@ -332,6 +333,7 @@ template<class IO,class PrepareDDIA> Result restore(IO &io,State &s,bool deferTC
         if(!(value&request(d))) {
             if(!s.suspended) {r.status=Status::RequestLost;break;}
             io.write(control(d),value|request(d));++r.writes;s.owned|=1U<<d;
+            s.borrowed&=~(1U<<d); // No surviving predecessor request for this domain.
         }
         if(!valid(io,control(d),value)) {r.status=Status::Unavailable;break;}
         if(!(value&request(d))) {r.status=Status::RequestLost;break;}
