@@ -1,0 +1,130 @@
+# WhateverXe-Enhanced — Technical guide
+
+[← Back to homepage](../README.md)
+[Português (Brasil)](TECHNICAL-GUIDE.pt-BR.md) · [日本語](TECHNICAL-GUIDE.ja.md)
+
+[![Latest experimental release: E5](https://img.shields.io/badge/Download-E5%200.8.6-blue)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5)
+[![Target: v1.0.0](https://img.shields.io/badge/Target-v1.0.0%20stable-blueviolet)](#roadmap-to-v100)
+[![Status: in development](https://img.shields.io/badge/Status-in%20development-orange)](#release-acceptance)
+[![Metal 2 baseline](https://img.shields.io/badge/Metal-2%20baseline-informational)](#hardware-evidence)
+
+**Intel Xe-LP graphics reliability, display quality and performance for macOS.**
+
+WhateverXe-Enhanced is an independent BSD-3-Clause fork of [b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe), derived from WhateverGreen and powered by Lilu. Its goal is to deliver a carefully qualified daily-use graphics solution through defensive engineering, accurate communication with the GPU, measurable improvements and reproducible validation. We aim to exceed the upstream baseline where evidence supports it, not to claim superiority before comparative tests.
+
+**Current public release:** [Enhanced E5 (0.8.6), experimental](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5). **Development target:** the first official stable release of this independent fork, v1.0.0. It has not been released or qualified yet.
+
+[Releases](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases) · [CI](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions) · [E6 engineering reference](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/32) · [Upstream](https://github.com/b00t0x/WhateverXe)
+
+## From E1–E6 to one stable release
+
+E1 through E6 are the research and engineering foundations of a single integrated release. Development will use internal candidates and grouped changes; only one final production package will be promoted after all applicable release gates pass. Previously rejected experiments are not automatically carried forward.
+
+| Generation | Foundation to preserve |
+| --- | --- |
+| E1 — Core Stability | Bounded clock/PCODE waits, sleepable delay accounting, eDP power-state guards. |
+| E2 — Hardware Intelligence | Aligned/bounded MMIO, memory reservation validation, physical identity, topology and hardware constraints. |
+| E3 — Display Intelligence | Defensive DVMT, DDI/AUX, lane and brightness checks, wake-input diagnostics. |
+| E4 — Graphics Stability | GGTT ownership checks, bounded reset paths, verified Metal compute and render workloads. |
+| E5 — Optimization and Diagnostics | GPU telemetry, frequency and power observations, frame pacing, memory accounting, flight recorder and installation preflight. |
+| E5.1 — Scheduler Stability | CSB safety, exact rejection regression replay, diagnostic checkpoints and ownership analysis. |
+| E6 — Advanced Display Quality | Panel-aware output depth, spatial dithering, gradient/banding evaluation, RPS response and display safeguards. |
+
+Start from the documented [CI #322 source baseline](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/e6/ci322-baseline) (source commit 7eb568c767879434701fc30b54d967adec1b8cd1). Preserve the historical [visual reference](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/e6/visual-reference-20261129) and reconcile later changes individually. CI #328 was rejected by the maintainer after visual degradation; its reported symptom is not a proven root cause. Review compatible upstream fixes independently. No blind merges, unverified register programming, artificial capability flags or fabricated results.
+
+## Hardware evidence
+
+| Reference system | Observed configuration |
+| --- | --- |
+| Laptop | Acer Aspire A515-57 |
+| CPU/GPU | Intel Core i5-12450H, Xe-LP UHD, PCI 8086:46A3 |
+| Operating systems | Sequoia 15.8.3 and Tahoe 26.7.3 (25G342), tested separately |
+| Display | Internal 1920×1080, 6-bpc reported; external HDMI 1080p image observed |
+| Memory | 20 GB system RAM; reported graphics memory is shared, not dedicated VRAM |
+
+On Sequoia, the historical E4 test completed **20,000 compute and 20,000 render operations with verified outputs and zero observed failures**. These are small correctness workloads, not FPS measurements; the exact loaded E4 release UUID was not confirmed in that report.
+
+On Tahoe, selected E6 settings improved perceived gradients, banding and interface appearance on the reference panel. An earlier reference had a matched loaded executable UUID; later candidates require independent matching and A/B checks. A sustained qualification reproduced a CSB12 rejection and freeze. Defensive fixes to a separate late-DMA race do not establish a fix for that incident. HDMI image is working in observed tests, HDMI audio is unresolved, and prolonged sleep/wake requires qualification. H.264/HEVC hardware decode capability was reported; actual workload correctness, encoding and smooth 4K playback require separate tests.
+
+See [E6 development evidence](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/e6/advanced-display-quality/docs/E6-DEVELOPMENT.md), [scheduler investigation](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/31) and [Metal probe](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.5-enhanced-e4/tools/metal_probe.swift). Compile success, modeled host tests, physical observations and verified GPU output are distinct evidence levels.
+
+## Roadmap to v1.0.0
+
+All modules below are planned release work, not completed fixes.
+
+| Module | Work and required outcome |
+| --- | --- |
+| 1.0.01 — Core Consolidation | Inventory E1–E6 commits, regressions and test evidence; reconcile the chosen baseline; retain proven fixes, eliminate duplication and reject regressions. Pin compatible dependencies and configuration. |
+| 1.0.02 — GPU Scheduler & Stability | Investigate sudden interface freezes, WindowServer stalls, CSB12 rejection, HWSP/MMIO synchronization, context ownership, queues, interrupts, memory lifetime and native recovery. Exact incident replay, correctness and physical regression tests required. |
+| 1.0.03 — Shutdown & Red Apple | Reproduce red shutdown logo; compare warm reboot and cold boot, inspect native display teardown, LUT/gamma/dither and framebuffer restoration. Correct the demonstrated cause, not the appearance alone. |
+| 1.0.04 — Display Integrity | Prevent artifacts, flicker, black screens and color corruption; preserve validated spatial dithering, adaptive output depth, gradients, ICC and brightness. Compare screenshots and fixed-exposure panel photos; validate internal/external displays and safe native fallback. |
+| 1.0.05 — Smooth Graphics & FPS | Measure presentation intervals, dropped/late frames, stutter while dragging/resizing windows, Dock, Mission Control, Finder, Safari and transparency. Study VBlank, GPU frequency response, queues and memory pressure; compare matched upstream and baseline workloads. |
+| 1.0.06 — HDMI Audio & External Display | Investigate EDID audio support, ELD, connector/framebuffer/HDA/codec association and system audio integration. Require actual audio playback, hotplug and wake tests without regressions to internal audio or display. |
+| 1.0.07 — Sleep, Wake & Hibernation | Reproduce prolonged sleep failures; compare HibernationFixup configurations and power logs; distinguish system/ACPI issues from GPU restoration. Test lid, AC/battery, display and HDMI recovery. |
+| 1.0.08 — Power & Thermal Efficiency | Verify clock/utilization counters, RPS, RC6, DC5/DC6 and ForceWake ownership; compare temperature and power under matched workloads; avoid speculative power policies. |
+| 1.0.09 — Metal 2 & Multimedia | Preserve real compute/render correctness; validate textures, heaps, memory coherence, H.264/HEVC decoding and supported encoding; measure 1080p/4K playback and applicable OpenGL/OpenCL. Report unavailable capabilities accurately. |
+| 1.0.10 — Build Security & Code Hardening | Review C++/Python/Swift syntax, types, bounds, lifetime, concurrency, error handling, compiler warnings and static findings. Run applicable sanitizers, fuzzing, dependency and CI security checks; no bypass of mandatory checks. |
+| 1.0.11 — Release Integrity | Pin source, toolchain, dependencies and exact payload; verify ABI, Info.plist, executable UUID and SHA-256; record SBOM, build provenance and reproducibility limits. Validate installation and rollback; publish the exact qualified artifact. |
+| 1.0.12 — Final Qualification | Complete automated and physical tests, resolve release-blocking defects, document OS/hardware coverage, known limitations and rollback. Publish v1.0.0 only after acceptance. |
+
+### Execution batches
+
+1. **A — Foundation:** 1.0.01, establish provenance, evidence inventory and regression baseline.
+2. **B — Reliability:** 1.0.02–04, 1.0.06–07, resolve known stability, display, audio and recovery issues.
+3. **C — Optimization:** 1.0.05, 1.0.08–09, measure performance and efficiency without regressions.
+4. **D — Assurance:** 1.0.10–11, final review and packaging; security and quality checks also run in every preceding batch.
+5. **E — Qualification:** 1.0.12, test and promote one stable production artifact.
+
+Each batch has an explicit scope, acceptance criteria, evidence review, implementation, tests, independent checks and a documented decision. A blocked batch remains blocked; no passing status is inferred from unrelated checks.
+
+## Engineering and validation policy
+
+- **GPU communication:** establish documented hardware behavior, exact OS/driver ABI, ownership and state transitions before changing kernel code. Prefer bounded, readable, typed code, minimal justified changes and native fallback. Do not treat simulated behavior as physical evidence.
+- **Real implementations:** reproduce defects first, write targeted regression tests, implement the smallest correct fix, review resource lifetimes and error paths, then compare before/after evidence. No cosmetic claims, fabricated capabilities, placeholder fixes or warning suppression to force a pass.
+- **GitHub:** use applicable Actions DEBUG/RELEASE builds, compiler diagnostics, CodeQL, Clang-Tidy, Cppcheck, PVS-Studio, Ruff, SwiftLint, sanitizers, CodSpeed, Codecov, Codacy and CodeRabbit. Record which tools actually ran and which were unavailable or inapplicable.
+- **GitLab:** independent host validation with SAST, secret and dependency scanning, Trivy, Gitleaks, OSV Scanner, GCC Analyzer, Valgrind, AFL++, LLVM LibFuzzer, GCovr and compiler comparisons as applicable. Investigate failures, distinguish actionable findings from unfixable dependency issues, document justified dispositions.
+- **Research:** use public Intel documentation, Linux i915, Apple developer interfaces, upstream sources and licensed community evidence; use AI-assisted review and research tools to cross-check hypotheses, never as a substitute for tests. Review licenses and retain attribution.
+- **Physical tests:** macOS tests on the reference Acer; Linux can corroborate hardware behavior, but cannot prove macOS compatibility. Use pinned OS, boot configuration, dependencies, loaded binary UUID and comparable workloads. Keep a bootable fallback. Redact private EFI identifiers and logs before public sharing.
+- **Testing cadence:** short guided smoke tests between batches; repeat shutdown, hotplug and sleep/wake, including prolonged sleep and normal daily use, before final release. Record failures, workload duration, repetitions and coverage limits.
+
+## Release acceptance
+
+| Area | Required evidence before stable publication |
+| --- | --- |
+| Stability | No observed graphics panic, interface freeze or unresolved reproducible release-blocking scheduler defect during the defined qualification matrix. |
+| Shutdown | No red-logo corruption in repeat cold/warm cycles; investigate demonstrated root cause. |
+| Display | No observed new artifacts or flicker; visual quality at least as good as the accepted E6 comparator. |
+| Responsiveness | Matched A/B frame-time distributions and dropped-frame counts; demonstrable improvement in targeted stutter or documented physical limit. |
+| HDMI | Actual audio playback, image, reconnect and wake on qualified configuration. |
+| Sleep/wake | Repeated short and prolonged sleep with functional recovery; dependency/configuration documented if required. |
+| Graphics/media | Real Metal 2 output verification and preservation of supported media/display workloads. |
+| Security | Mandatory checks pass; no unresolved critical release-blocking finding; all exceptions justified and reviewed. |
+| Integrity | Exact tested executable, SHA-256, dependency inventory, build record and rollback verified. |
+| Compatibility | Explicit hardware and macOS qualification scope, not universal claims. |
+
+A 60 Hz display has a nominal 16.67 ms refresh interval; actual presentation timing, not a claimed FPS label, is the optimization metric. Absolute freedom from future failures cannot be guaranteed; stability claims must be tied to measured coverage. If a required item remains unresolved, do not promote the package as stable.
+
+## Planned production package
+
+The proposed release tag is `v1.0.0` of the Enhanced fork. The package contains one production `WhateverXe.kext`, installation instructions, compatibility and known-issues documentation, changelog, validation report, release manifest, SHA-256 checksums, SBOM and license. Matching external dependencies are pinned and documented; no experimental binaries are shipped as production components. Final packaging and publication are conditional on qualification.
+
+## Downloads, installation and compatibility
+
+The latest available binary is [E5 experimental 0.8.6](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5); [E4 experimental 0.8.5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4) remains a historical fallback. The `main` branch is the homepage, not a stable production binary. Use the chosen release's own installation instructions and compatible [WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases), [Lilu](https://github.com/acidanthera/Lilu) and upstream configuration guidance. Back up a bootable EFI before changes; do not combine WhateverGreen and WhateverXe. Do not treat security settings as universally applicable.
+
+The independent Enhanced reference is the Acer described above; the original project's hardware and macOS coverage are inherited references, not proof of Enhanced v1.0.0 support. See [upstream compatibility and known issues](https://github.com/b00t0x/WhateverXe), [device selection](../docs/device-selection.md) and [release history](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases). Contributions with redacted logs, exact binary/OS identity, repeatable steps and workload results are welcome.
+
+## License and credits
+
+WhateverXe retains WhateverGreen's copyright notices and BSD-3-Clause license.
+See [LICENSE.txt](../LICENSE.txt). Lilu and MacKernelSDK are separate dependencies.
+
+Thanks to [JulioNectar/XPS13Plus](https://github.com/JulioNectar/Hackintosh-XPS13Plus-IrisXe-Tahoe) for sharing its Xe graphics work. Its compiler adapter and LLVM bridge informed the OS-native AIR conversion used in WhateverXe Graphics.
+
+Internal-panel work also draws on [WhateverXe-RaptorLakeP](https://github.com/samranahmad09/WhateverXe-RaptorLakeP), [X1Carbon-G11](https://github.com/dssoftx/Hackintosh-X1Carbon-G11-IrisXe-Tahoe), XPS13Plus and the [Linux i915 display sources](https://github.com/torvalds/linux/tree/v6.12/drivers/gpu/drm/i915/display) for hardware behavior and implementation comparisons.
+
+eDP boot-handoff and startup corrections also reference the reports and patches from [ann0see](https://github.com/ann0see/WhateverXe/tree/522c0a1bd60b9beac66e00dfd7414823680639dd), [belugaa-01](https://github.com/belugaa-01/WhateverXe-Patched), [Thatisjigen](https://github.com/Thatisjigen/WhateverXe), and [zsz-of](https://github.com/zsz-of/WhateverXe).
+
+The optional MiniBook X 60 Hz panel timing also draws on the [minibookx-ctl display guide](https://github.com/ishad0w/minibookx-ctl/blob/main/docs/guide/display.md).
+
+Display wake rearming and GGTT restoration were informed by [jkbuha/WhateverXe](https://github.com/jkbuha/WhateverXe). The AUX brightness investigation also referenced [JulioNectar](https://github.com/JulioNectar/Hackintosh-XPS13Plus-IrisXe-Tahoe); the VESA implementation uses protocol facts from Linux DRM, without copying NootedGreen code.
