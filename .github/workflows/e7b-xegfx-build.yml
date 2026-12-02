@@ -1,0 +1,84 @@
+name: E7.1-B XeGfx object compatibility
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/e7b-xegfx-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile-objects:
+    runs-on: macos-15-intel
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Fetch exact source candidates and compile objects only
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          export HOME="$tmp/home"
+          mkdir -p "$HOME/src/xe-src" build/e7b-object-lab
+          report="$PWD/build/e7b-object-lab"
+          checkout_pin() {
+            local url="$1" rev="$2" dst="$3"
+            shift 3
+            git init -q "$dst"
+            git -C "$dst" remote add origin "$url"
+            if [ "$#" -gt 0 ]; then
+              git -C "$dst" sparse-checkout init --cone
+              git -C "$dst" sparse-checkout set "$@"
+            fi
+            git -C "$dst" fetch --depth=1 --no-tags --filter=blob:none origin "$rev"
+            git -C "$dst" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dst" rev-parse HEAD)" = "$rev"
+            printf '%s %s\n' "$url" "$rev" >> "$report/source-pins.txt"
+          }
+          checkout_pin https://github.com/watchthelight-labs/WTLIntelGfx.git 972d75a30c1bc95c6b68987190072840de1d6b02 "$tmp/XeGfx" shim harness xkpi
+          checkout_pin https://github.com/freebsd/drm-kmod.git c16de0f9fa84f70b9551f69fde837a7f3a73c0e9 "$HOME/src/xe-src/drm-kmod"
+          # Candidate, not a claimed upstream build pin.
+          checkout_pin https://github.com/freebsd/freebsd-src.git d2145e9b96448da34d3cfede24c509af6d830c92 "$HOME/src/xe-src/freebsd" sys
+          checkout_pin https://github.com/torvalds/linux.git 38fec10eb60d687e30c8c6b5420d86e8149f7557 "$HOME/src/xe-src/linux" include/uapi
+          test "$(git hash-object "$tmp/XeGfx/harness/score.py")" = 947b5e27d311febdf86ce03e7f091c29ce8b52a2
+          xcrun clang --version > "$report/compiler.txt"
+          sw_vers > "$report/host.txt"
+          mkdir -p "$tmp/XeGfx/out"
+          export XEGFX_OVERLAY="$tmp/XeGfx/xkpi"
+          rc=0
+          python3 "$tmp/XeGfx/harness/score.py" --obj --json "$report/score.json" > "$report/score.log" 2>&1 || rc=$?
+          tail -100 "$report/score.log"
+          if [ -f "$tmp/XeGfx/out/licence.txt" ]; then
+            cp "$tmp/XeGfx/out/licence.txt" "$report/licence.txt"
+          fi
+          if [ -f "$tmp/XeGfx/out/undefined.txt" ]; then
+            cp "$tmp/XeGfx/out/undefined.txt" "$report/undefined.txt"
+          fi
+          test "$rc" = 0
+          test -f "$report/licence.txt"
+          test ! -s "$report/licence.txt"
+          python3 - "$report/score.json" <<'PY'
+          import json
+          import sys
+          from collections import Counter
+          from pathlib import Path
+          rows = json.loads(Path(sys.argv[1]).read_text())
+          modules = {"shim", "kern", "lkpi", "drm", "dmabuf", "ttm", "i915"}
+          if set(r["mod"] for r in rows) != modules:
+              raise SystemExit("missing modules")
+          totals = Counter(r["mod"] for r in rows)
+          passed = Counter(r["mod"] for r in rows if r["ok"] is True)
+          print("MODULE_COUNTS", dict(totals), dict(passed))
+          if totals != passed:
+              raise SystemExit("object compile failures")
+          print("XEGFX_OBJECT_COMPILE_PASS; candidate source set; no kernel link, installation or execution")
+          PY
+      - name: Upload source and compile evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: e7b-object-evidence
+          path: build/e7b-object-lab/
+          if-no-files-found: warn
