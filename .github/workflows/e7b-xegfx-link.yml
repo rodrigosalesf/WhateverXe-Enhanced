@@ -48,6 +48,91 @@ jobs:
           sw_vers > "$report/host.txt"
           mkdir -p "$tmp/XeGfx/out"
           export XEGFX_OVERLAY="$tmp/XeGfx/xkpi"
+          # Restrict the C-side dispatcher as well as the XNU sysctl entry.
+          # The upstream legacy xg_start() otherwise calls stages 1, 3 and 4 directly.
+          test "$(git hash-object "$tmp/XeGfx/shim/src/fbsd/xg_init.c")" = 9c69813bfc97e072a5976400c4c114de35dc5545
+          python3 - "$tmp/XeGfx/shim/src/fbsd/xg_init.c" "$tmp/dispatch-test.c" <<'PY'
+          from pathlib import Path
+          import sys
+          p, test = map(Path, sys.argv[1:])
+          s = p.read_text()
+          start = s.index("void\nxg_start_stage(int stage)\n")
+          end = s.index("\nvoid\nlog(", start)
+          original = s[start:end]
+          # Exercise the real extracted dispatch bodies, with inert fake dependencies.
+          harness = r"""
+          #include <assert.h>
+          static int shim, forbidden;
+          void xg_kern_init(void) { ++shim; }
+          void xg_sched_init(void) { ++shim; }
+          void xg_vm_init(void) { ++shim; }
+          void xg_misc_init(void) { ++shim; }
+          void xg_task_init(void) { ++shim; }
+          void xg_pci_init(void) { ++forbidden; }
+          void xg_dma_init(void) { ++forbidden; }
+          void xg_run_set(const char *name, int reverse) { (void)name; (void)reverse; ++forbidden; }
+          void xg_newbus_dump(void) { ++forbidden; }
+          """
+          cases = r"""
+          int main(void) {
+              xg_start(); xg_stop();
+              for (int i = -1; i <= 8; ++i) if (i != 1) xg_start_stage(i);
+              assert(shim == 0 && forbidden == 0);
+              xg_start_stage(1);
+              assert(shim == 5 && forbidden == 0);
+              return 0;
+          }
+          """
+          test.write_text(harness + original + cases)
+          p.with_name("xg_init.c.original").write_text(s)
+          PY
+          xcrun clang -std=c11 -Wall -Wextra -Werror "$tmp/dispatch-test.c" -o "$tmp/dispatch-red"
+          if "$tmp/dispatch-red" > "$report/dispatch-red.log" 2>&1; then
+            echo 'Expected legacy dispatcher negative control to fail'; exit 1
+          fi
+          python3 - "$tmp/XeGfx/shim/src/fbsd/xg_init.c" "$tmp/dispatch-test.c" <<'PY'
+          from pathlib import Path
+          import sys
+          p, test = map(Path, sys.argv[1:])
+          s = p.read_text()
+          start = s.index("void\nxg_start_stage(int stage)\n")
+          end = s.index("\nvoid\nlog(", start)
+          old = s[start:end]
+          new = """void
+          xg_start_stage(int stage)
+          {
+              if (stage != 1)
+                  return;
+              xg_kern_init();
+              xg_sched_init();
+              xg_vm_init();
+              xg_misc_init();
+              xg_task_init();
+          }
+
+          /* No legacy full startup or SYSUNINIT in this qualification build. */
+          void
+          xg_start(void)
+          {
+          }
+
+          void
+          xg_stop(void)
+          {
+          }
+          """
+          assert s.count(old) == 1
+          t = test.read_text()
+          assert t.count(old) == 1
+          p.write_text(s.replace(old, new))
+          test.write_text(t.replace(old, new))
+          p.with_name("xg_init.c.original").unlink()
+          PY
+          xcrun clang -std=c11 -Wall -Wextra -Werror "$tmp/dispatch-test.c" -o "$tmp/dispatch-green"
+          "$tmp/dispatch-green"
+          echo 'E7B_DISPATCH_NEGATIVE_AND_POSITIVE_PASS; host mocks only' | tee "$report/dispatch-policy.txt"
+          git -C "$tmp/XeGfx" diff -- shim/src/fbsd/xg_init.c > "$report/dispatch-guard.diff"
+          test -s "$report/dispatch-guard.diff"
           rc=0
           python3 "$tmp/XeGfx/harness/score.py" --obj --json "$report/score.json" > "$report/score.log" 2>&1 || rc=$?
           tail -100 "$report/score.log"
@@ -216,6 +301,22 @@ jobs:
           # No proven teardown of the resident service or periodic IRQ callback.
           # A disposable test boot must end by reboot, never by kext unload.
           once("if (gStage > 0)\n\t\treturn KERN_FAILURE;", "if (gResident || gRunning || gStage > 0 || gIrqoffArmed)\n\t\treturn KERN_FAILURE;")
+          # All resources are still inactive before sysctl registration/publication.
+          # Free each successfully allocated resource on the partial-start path.
+          once("if (!gStageLock || !gWdogCall || !gHoldCall || !gTraceCall || !gLogLock || !gSnapLock)\n\t\treturn KERN_FAILURE;",
+               """if (!gIrqoffCall || !gStageLock || !gWdogCall || !gHoldCall || !gTraceCall || !gLogLock || !gSnapLock) {
+                  if (gIrqoffCall) { thread_call_free(gIrqoffCall); gIrqoffCall = nullptr; }
+                  if (gWdogCall) { thread_call_free(gWdogCall); gWdogCall = nullptr; }
+                  if (gHoldCall) { thread_call_free(gHoldCall); gHoldCall = nullptr; }
+                  if (gTraceCall) { thread_call_free(gTraceCall); gTraceCall = nullptr; }
+                  if (gStageLock) { IOLockFree(gStageLock); gStageLock = nullptr; }
+                  if (gLogLock) { IOSimpleLockFree(gLogLock); gLogLock = nullptr; }
+                  if (gSnapLock) { IOLockFree(gSnapLock); gSnapLock = nullptr; }
+                  return KERN_FAILURE;
+              }""")
+          # No proven service/sysctl teardown even at stage zero after publication.
+          once("if (gResident || gRunning || gStage > 0 || gIrqoffArmed)\n\t\treturn KERN_FAILURE;",
+               "return KERN_FAILURE;")
           p.write_text(s)
           PY
           git -C "$X" diff -- shim/src/xnu/xg_kext.cpp > "$report/stage-guard.diff"
