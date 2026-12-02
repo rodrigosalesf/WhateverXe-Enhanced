@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from e7b import adapt, css_version, verify_firmware  # noqa: E402
 from e7b_preflight import evaluate  # noqa: E402
+from e7b_target_abi import inspect_symbols, evaluate_symbols  # noqa: E402
 
 
 class GateTests(unittest.TestCase):
@@ -57,6 +58,38 @@ class PreflightTests(unittest.TestCase):
     def test_malformed(self):
         self.assertEqual(self.check(nodes=[pci(children='bad')])['status'], 'BLOCKED')
         self.assertEqual(self.check(loaded='')['status'], 'BLOCKED')
+
+
+class TargetABITests(unittest.TestCase):
+    def test_nm(self):
+        self.assertEqual(
+            inspect_symbols(' (undefined) external _foo\n',
+                            '00000001 (__TEXT,__text) external _bar\n'),
+            ({'_foo'}, {'_bar'}))
+
+    def test_missing_and_shadow(self):
+        r = evaluate_symbols({'_foo', '_lost'}, {'_bar', '_kmod_info'},
+                             {'_foo': 'com.apple.kernel', '_bar': 'com.apple.kernel',
+                              '_kmod_info': 'com.apple.kernel'})
+        self.assertEqual(r['missing'], ['_lost'])
+        self.assertEqual(r['shadow'], ['_bar'])
+        self.assertEqual(r['status'], 'BLOCKED')
+
+    def test_owner(self):
+        r = evaluate_symbols({'_foo'}, {'_bar'}, {'_foo': 'com.example.other'})
+        self.assertEqual(r['undeclared'], {'_foo': 'com.example.other'})
+        self.assertEqual(r['status'], 'BLOCKED')
+
+    def test_pass_never_authorizes(self):
+        r = evaluate_symbols({'_foo'}, {'_bar'}, {'_foo': 'com.apple.kernel'})
+        self.assertEqual(r['status'], 'SYMBOL_CANDIDATE_ONLY')
+        self.assertFalse(r['load_authorized'])
+        self.assertFalse(r['public_kpi_verified'])
+
+    def test_empty(self):
+        for a, b in [(set(), {'_bar'}), ({'_foo'}, set())]:
+            self.assertEqual(evaluate_symbols(a, b, {'_foo': 'com.apple.kernel'})['status'],
+                             'BLOCKED')
 
 
 if __name__ == '__main__':
