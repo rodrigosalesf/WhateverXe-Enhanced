@@ -4,6 +4,7 @@ on:
     paths:
       - 'tools/e7b.py'
       - 'tests/test_e7b.py'
+      - 'tools/e7b_fw_table_probe.c'
       - '.github/workflows/e7b-firmware-lab.yml'
   workflow_dispatch:
 permissions:
@@ -57,3 +58,92 @@ jobs:
           ! grep -q 'mtl_guc_70.bin' "$tmp/candidate.sh"
           grep -Fq "$(cat "$tmp/sha256")" "$tmp/candidate.sh"
           echo 'ADLP_PREPARATION_PASS — no kext build, load, or hardware execution'
+  firmware-object:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Compile only the reviewed firmware table and verify it in userspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          base='https://kernel.googlesource.com/pub/scm/linux/kernel/git/jkirsher/firmware/+/20cf22e50252d63cfd0d06b5026c21b7a77ad821'
+          fetch() {
+            curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 90 --max-filesize 4194304 "$1" -o "$2"
+          }
+          fetch 'https://raw.githubusercontent.com/watchthelight-labs/WTLIntelGfx/v0.0.48/tools/link.sh' "$tmp/link.sh"
+          fetch "$base/i915/?format=JSON" "$tmp/tree.json"
+          fetch "$base/i915/adlp_guc_70.bin?format=TEXT" "$tmp/fw.b64"
+          fetch "$base/LICENSE.i915?format=TEXT" "$tmp/license.b64"
+          python3 - "$tmp" <<'PY'
+          import base64
+          import hashlib
+          import json
+          import sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          tree = (root / "tree.json").read_text()
+          assert tree.startswith(")]}'\n")
+          entries = json.loads(tree[5:])["entries"]
+          matches = [e for e in entries if e["name"] == "adlp_guc_70.bin" and e["type"] == "blob"]
+          assert len(matches) == 1
+          fw = base64.b64decode((root / "fw.b64").read_bytes(), validate=True)
+          actual = hashlib.sha1(b"blob %d\0" % len(fw) + fw).hexdigest()
+          assert actual == matches[0]["id"] and actual.startswith("9f062cea")
+          license_bytes = base64.b64decode((root / "license.b64").read_bytes(), validate=True)
+          assert license_bytes.strip()
+          (root / "LICENSE.i915").write_bytes(license_bytes)
+          (root / "adlp_guc_70.bin").write_bytes(fw)
+          (root / "sha256").write_text(hashlib.sha256(fw).hexdigest())
+          PY
+          python3 tools/e7b.py "$tmp/link.sh" "$tmp/candidate.sh" --firmware "$tmp/adlp_guc_70.bin" --sha256 "$(cat "$tmp/sha256")"
+          bash -n "$tmp/candidate.sh"
+          ! grep -q 'mtl_guc_70.bin' "$tmp/candidate.sh"
+          grep -Fq "$(cat "$tmp/sha256")" "$tmp/candidate.sh"
+          # The candidate was generated from the exact audited upstream Git blob.
+          # Extract only the firmware assembler section. No full linker execution.
+          python3 - "$tmp" <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          s = (p / "candidate.sh").read_text()
+          a = s.index("FW=${XEGFX_FW:")
+          end = ' -o "$O/xg_fwblob.o"'
+          b = s.index(end, a) + len(end)
+          (p / "table-only.sh").write_text("set -euo pipefail\n" + s[a:b] + "\n")
+          PY
+          mkdir "$tmp/obj"
+          export O="$tmp/obj" XEGFX_FW="$tmp"
+          bash -n "$tmp/table-only.sh"
+          bash "$tmp/table-only.sh"
+          xcrun lipo -verify_arch x86_64 "$O/xg_fwblob.o"
+          xcrun clang -arch x86_64 -std=c11 -Wall -Wextra -Werror tools/e7b_fw_table_probe.c "$O/xg_fwblob.o" -o "$tmp/probe"
+          "$tmp/probe" "$tmp/adlp_guc_70.bin"
+          python3 - "$tmp" <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          data = bytearray((p / "adlp_guc_70.bin").read_bytes())
+          data[-1] ^= 1
+          (p / "bad.bin").write_bytes(data)
+          (p / "short.bin").write_bytes(data[:-1])
+          PY
+          for bad in bad.bin short.bin; do
+            rc=0
+            "$tmp/probe" "$tmp/$bad" || rc=$?
+            test "$rc" = 1
+          done
+          mv "$tmp/adlp_guc_70.bin" "$tmp/good.bin"
+          cp "$tmp/bad.bin" "$tmp/adlp_guc_70.bin"
+          if bash "$tmp/table-only.sh"; then
+            echo 'corrupted firmware unexpectedly assembled'; exit 1
+          fi
+          rm "$tmp/adlp_guc_70.bin"
+          if bash "$tmp/table-only.sh"; then
+            echo 'missing firmware unexpectedly assembled'; exit 1
+          fi
+          echo 'ADLP_MACHO_TABLE_PASS — userspace oracle only; no kext or GPU execution'
