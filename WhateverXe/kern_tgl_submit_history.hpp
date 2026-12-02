@@ -26,7 +26,9 @@ template<unsigned Capacity=256,unsigned Early=64> struct History {
  bool put(Slot &s,uint64_t sequence,const Record &r) {
   uint32_t free=0;
   if(!__atomic_compare_exchange_n(&s.busy,&free,1U,false,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED))return false;
-  const bool ok=!stopped();
+  // A delayed writer can arrive after a newer attempt reused this slot.
+  // Reject stale/duplicate sequence numbers while holding the same slot gate.
+  const bool ok=!stopped() && sequence>s.sequence;
   if(ok) {s.record=r;s.sequence=sequence;}
   __atomic_store_n(&s.busy,0U,__ATOMIC_RELEASE);return ok;
  }

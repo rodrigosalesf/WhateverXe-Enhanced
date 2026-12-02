@@ -18,6 +18,18 @@ int main() {
  h.freeze(123);h.append(r);assert(h.attempts==20 && h.frozenAt==123);
  assert(!h.put(h.recent[0],100,r));assert(h.copy(h.recent[0],out)==17);
 
+ // Model a writer delayed across a ring wrap: the newer receipt must win.
+ History<8,2> delayed{};Record older{},latest{};
+ older.q[3]=0;latest.q[3]=8;
+ assert(delayed.put(delayed.recent[0],9,latest));
+ assert(!delayed.put(delayed.recent[0],1,older));
+ assert(delayed.copy(delayed.recent[0],out)==9 && out.q[3]==8);
+ assert(!delayed.put(delayed.recent[0],9,older));
+ assert(!delayed.put(delayed.recent[1],0,older));
+ assert(delayed.copy(delayed.recent[0],out)==9 && out.q[3]==8);
+ assert(delayed.put(delayed.recent[0],17,older));
+ assert(delayed.copy(delayed.recent[0],out)==17 && out.q[3]==0);
+
  // Exact donor-shaped memory, including both banks and a shared active item.
  std::vector<uint8_t> memory(0x30000);
  auto put=[&](uint64_t p,uint64_t value,unsigned n=8){memcpy(memory.data()+p,&value,n);};
