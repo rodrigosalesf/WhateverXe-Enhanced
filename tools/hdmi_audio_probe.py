@@ -212,6 +212,10 @@ def hda_gfx_value(node):
             value = value.decode("ascii")
         except UnicodeDecodeError:
             return raw
+        # AppleALC sets OSData using sizeof("onboard-1"), including its
+        # C-string terminator. Compare only a single, printable ASCII token.
+        if len(value) > 1 and value.endswith("\x00") and value[:-1].isprintable():
+            value = value[:-1]
         if not value.isprintable():
             return raw
     if (not isinstance(value, str) or not value or len(value) > 128
@@ -232,6 +236,8 @@ def hda_gfx_value_category(node):
             decoded = value.decode("ascii")
         except UnicodeDecodeError:
             return "non-ascii-data"
+        if len(decoded) > 1 and decoded.endswith("\x00") and decoded[:-1].isprintable():
+            return "ascii-c-string-data"
         return "ascii-data" if decoded.isprintable() else "non-printable-data"
     if isinstance(value, str):
         if not value:
