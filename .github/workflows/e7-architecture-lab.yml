@@ -105,38 +105,7 @@ jobs:
               grep -F 'HOSTED_REFERENCE_ONLY; ACER_NATIVE_SCHEDULER_NOT_QUALIFIED; METAL3_NOT_QUALIFIED' command-evidence/command.log
               ;;
             77)
-              grep -E '^REFERENCE_COMMAND_NOT_RUN; (NO_UNAMBIGUOUS_MAC2_DEVICE|SHARED_EVENT_UNAVAILABLE)    runs-on: macos-15-intel
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        family: [mac2, metal3]
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Check safe argument parser
-        run: python3 tools/e7_archive_toolchain.py --self-test
-      - name: Independently investigate Apple offline compiler targets
-        env:
-          FAMILY: ${{ matrix.family }}
-        run: |
-          set -euo pipefail
-          python3 tools/e7_archive_toolchain.py --family "$FAMILY" --out evidence
-          cat evidence/report.json
-          git rev-parse HEAD > evidence/SOURCE-SHA
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always()
-        with:
-          name: E7-native-slices-${{ matrix.family }}
-          path: |
-            evidence/*.json
-            evidence/*.stdout
-            evidence/*.stderr
-            evidence/SOURCE-SHA
-          if-no-files-found: error
- command-evidence/command.log
+              grep -E '^REFERENCE_COMMAND_NOT_RUN; (NO_UNAMBIGUOUS_MAC2_DEVICE|SHARED_EVENT_UNAVAILABLE)$' command-evidence/command.log
               echo "::notice::Hosted reference execution unavailable; not a functional pass"
               ;;
             *) exit "$rc" ;;
