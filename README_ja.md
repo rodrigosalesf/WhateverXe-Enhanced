@@ -34,6 +34,8 @@ E5 0.8.6は試験版として公開中です。E1〜E6の成果を統合した�
 
 [対応macOS・GPU](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#対応範囲) · [確認済み機能と既知の問題](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#動作確認済みの機能と既知の問題) · [デバイス選択](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/docs/device-selection.md)
 
+**MIPI DSI（試験的）:** 上流の対応範囲は、検証済みのGPD MicroPC 2およびCHUWI MiniBook X N100/U300の内蔵パネルに限ります。他の機器での動作を期待しないでください。[E5の対応情報](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#動作確認済みの機能と既知の問題)を参照してください。
+
 HDMI音声、長時間スリープ復帰と操作の安定性は引き続き検証対象です。
 
 ## ダウンロードと導入

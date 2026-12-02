@@ -43,6 +43,8 @@ Enhanced targets selected Intel Xe-LP integrated GPUs. The following **upstream 
 
 [Supported macOS versions and GPU details](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#compatibility) · [Tested features and known issues](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#tested-features-and-known-issues) · [Device selection](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/docs/device-selection.md)
 
+**MIPI DSI (experimental):** upstream support is limited to the tested internal panels of the GPD MicroPC 2 and CHUWI MiniBook X N100/U300. Do not expect it to work on other devices. See the [E5 compatibility reference](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#tested-features-and-known-issues).
+
 HDMI audio, prolonged sleep/wake and desktop stability remain qualification targets. Check your exact GPU and OS before installing.
 
 ## Download & installation

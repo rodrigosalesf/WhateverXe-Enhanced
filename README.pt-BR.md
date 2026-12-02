@@ -43,6 +43,8 @@ A Enhanced destina-se a GPUs integradas Intel Xe-LP selecionadas. A tabela resum
 
 [Versões do macOS e GPUs](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#compatibility) · [Recursos testados e limitações](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#tested-features-and-known-issues) · [Seleção de dispositivos](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/docs/device-selection.md)
 
+**MIPI DSI (experimental):** o suporte do projeto original limita-se aos painéis internos testados do GPD MicroPC 2 e CHUWI MiniBook X N100/U300. Não espere funcionamento em outros dispositivos. Consulte a [referência de compatibilidade E5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#tested-features-and-known-issues).
+
 Áudio HDMI, repouso prolongado e estabilidade da interface continuam em qualificação. Confira sua GPU e seu macOS antes de instalar.
 
 ## Download e instalação
