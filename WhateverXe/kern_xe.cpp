@@ -4780,7 +4780,7 @@ static Display13GMBusScope adlnGMBusScopes[8];
 static void adlnObserveGMBus(bool write,uint64_t reg,uint32_t value,uintptr_t caller,uintptr_t start) {
     if(reg<0xC5100 || reg>0xC5110 || (reg&3))return;
     const auto thread=reinterpret_cast<uintptr_t>(current_thread());
-    for(auto &o:adlnGMBusScopes)if(__sync_fetch_and_add(&o.thread,0)==thread) {
+    for(auto &o:adlnGMBusScopes)if(Display13Color::ownsUpload(o.thread,thread)) {
         if(write)++o.writes;
         else if(reg==0xC5108) {if(!o.reads++)o.first=value;o.last=value;o.combined|=value;if(!o.error && (value&0x400))o.error=value;}
         if(o.samples<arrsize(o.history)) {
@@ -21008,7 +21008,7 @@ void XE::wrapTGLRegisterWrite(void *access, unsigned long reg, uint32_t value) {
 	tglFBIRQEnd(irq,0);
 	if (reg < 0x4A000 || reg >= 0x4C000) return;
 	const auto thread = reinterpret_cast<uintptr_t>(current_thread());
-	for (auto &slot : tglGammaObservations) if (__sync_fetch_and_add(&slot.thread, 0) == thread) {
+	for (auto &slot : tglGammaObservations) if (Display13Color::ownsUpload(slot.thread,thread)) {
 		if (slot.count < arrsize(slot.writes)) slot.writes[slot.count++] = (uint64_t(reg) << 32) | value;
 		else ++slot.dropped;
 		// The 10-bit uploader's final EXT2_MAX write precedes its unlock.
@@ -21016,6 +21016,9 @@ void XE::wrapTGLRegisterWrite(void *access, unsigned long reg, uint32_t value) {
 		// the index and never write the LUT data port. BDW+ read auto-increment
 		// contract is documented in Linux bdw_read_lut_10.
 		if (slot.indexReg && reg == slot.indexReg + 0x38 && slot.count == 1033 && !slot.dropped) {
+			// Preserve the old full barrier at the actual native LUT readback.
+			// Ordinary receipt collection needs only the atomic identity load.
+			__atomic_thread_fence(__ATOMIC_SEQ_CST);
 			auto a = static_cast<uint8_t *>(access);
 			auto base = *reinterpret_cast<volatile uint8_t **>(a + 0x50);
 			if (base && *reinterpret_cast<uint32_t *>(a + 0x60) > slot.indexReg + 8) {
@@ -21049,7 +21052,7 @@ void XE::wrapTGLGamma10(void *path, void *transaction, uint32_t control) {
 	const auto thread = reinterpret_cast<uintptr_t>(current_thread());
 	TGLGammaObservation *slot = nullptr;
 	// A nested upload is retained but marks its parent's record ambiguous.
-	for (auto &entry : tglGammaObservations) if (__sync_fetch_and_add(&entry.thread, 0) == thread) {
+	for (auto &entry : tglGammaObservations) if (Display13Color::ownsUpload(entry.thread,thread)) {
 		FunctionCast(wrapTGLGamma10, callbackXE->orgTGLGamma10)(path, transaction, control);
 		++entry.dropped;
 		return;

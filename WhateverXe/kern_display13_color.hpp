@@ -26,7 +26,7 @@ constexpr bool gammaEndpointRegister(uint64_t reg) {
 // The synchronous upload owner is claimed by CAS and retired by the
 // existing native wrapper. A read-only identity check need not dirty the
 // shared cache line with a locked add-zero. Retain seq_cst ordering.
-inline bool ownsUpload(const uintptr_t &owner,uintptr_t thread) {
+inline bool ownsUpload(const volatile uintptr_t &owner,uintptr_t thread) {
     return thread && __atomic_load_n(&owner,__ATOMIC_SEQ_CST)==thread;
 }
 // Only expose words initialized by this upload; an incomplete upload
