@@ -1,10 +1,11 @@
-name: E7.1 translated AIR execution (CPU Vulkan)
+name: E7.1 translated AIR execution and persistent cache (CPU Vulkan)
 on:
   pull_request:
     branches: [e7/metal3-initial, e6/ci322-baseline]
     paths:
       - '.github/workflows/e7-air-execution.yml'
       - 'tools/e7_runtime_probe.rs'
+      - 'tools/e7_linux_air_session.sh'
       - 'tools/e7_resource.metal'
       - 'tools/e7_link_*.metal'
   workflow_dispatch:
@@ -104,9 +105,32 @@ jobs:
         run: |
           set -euo pipefail
           timeout 20 vulkaninfo --summary > evidence/vulkan-summary.txt 2>&1
-          timeout --kill-after=5 100 upstream/target/release/examples/wex_runtime_probe --software-control inputs 2>&1 | tee evidence/execution.log
-          test "$(grep -c '16/16 words PASS' evidence/execution.log)" -eq 4
-          grep -F 'SOFTWARE_AIR_EXECUTION_PASS; PHYSICAL_GPU_NOT_TESTED; NATIVE_METAL3_NOT_QUALIFIED' evidence/execution.log
+          exe=upstream/target/release/examples/wex_runtime_probe
+          mkdir fresh-cache
+          rc=0
+          timeout --kill-after=5 20 "$exe" --intel-46a3-preflight inputs > evidence/wrong-device.log 2>&1 || rc=$?
+          test "$rc" -eq 1
+          grep -F 'requested target absent or ambiguous; no fallback' evidence/wrong-device.log
+          for mode in cold warm; do
+            timeout --kill-after=5 120 "$exe" --software-control inputs fresh-cache "$mode" 2>&1 | tee "evidence/execution-$mode.log"
+            test "$(grep -c '16/16 words PASS' "evidence/execution-$mode.log")" -eq 8
+            grep -F "$mode cache PASS" "evidence/execution-$mode.log"
+            grep -F 'SOFTWARE_AIR_EXECUTION_PASS; PHYSICAL_GPU_NOT_TESTED; NATIVE_METAL3_NOT_QUALIFIED' "evidence/execution-$mode.log"
+          done
+      - name: Assemble source-only physical reference kit after software qualification
+        run: |
+          set -euo pipefail
+          mkdir -p physical-kit/inputs
+          cp inputs/* physical-kit/inputs/
+          cp tools/e7_runtime_probe.rs tools/e7_linux_air_session.sh physical-kit/
+          cp upstream/Cargo.lock physical-kit/translator.Cargo.lock
+          cp docs/E7.1-AIR-EXECUTION.md physical-kit/README.md
+          (cd physical-kit && sha256sum inputs/* e7_runtime_probe.rs e7_linux_air_session.sh translator.Cargo.lock README.md > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: E7-physical-AIR-source-kit
+          path: physical-kit/
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

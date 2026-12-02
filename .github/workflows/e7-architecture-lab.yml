@@ -1,7 +1,7 @@
 name: E7.1 targeted architecture contract lab
 on:
   pull_request:
-    branches: [e7/metal3-initial]
+    branches: [e7/metal3-initial, e6/ci322-baseline]
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // WEX authored control. Use the pinned upstream runtime, not a guessed SPIR-V binding ABI.
-// Linux CPU ICD only. No Metal device, kernel modifications, capability claims or physical GPU.
+// Linux software control and explicitly selected 46A3 ANV reference. No macOS driver changes.
 use metal2vulkan::library::DynamicLibrary;
 use metal2vulkan::pipeline::DynamicLibraries;
 use metal2vulkan::Budget;
@@ -8,10 +8,12 @@ use metal2vulkan_runtime::{
     CommandBufferStatus, ComputePipelineDescriptor, Device, DeviceOptions, DispatchType,
     FunctionDescriptor, Instance, Library, MemoryClass, StageSource,
 };
+use ash::vk;
 use std::{error::Error, fs, path::Path, sync::mpsc, time::Duration};
 
 const WORDS: usize = 16;
 const SIZE: usize = WORDS * 4;
+const GUARDED_SIZE: usize = SIZE + 16;
 const INSTALL_NAME: &str = "libE7Utility.metallib";
 
 fn golden(multiplier: u32, offset: u32) -> [u32; WORDS] {
@@ -72,23 +74,43 @@ fn run_case(
     desc: &ComputePipelineDescriptor,
     expected: [u32; WORDS],
     label: &str,
+    indirect: bool,
 ) -> Result<(), Box<dyn Error>> {
     let state = device.new_compute_pipeline_state(desc, |samplers| {
         // No sampler appears in these authored kernels. The runtime validates the count.
         let _ = samplers;
         Ok(Vec::new())
     })?;
-    let block = device.take_block(MemoryClass::Shared, SIZE as u64)?;
-    let buffer = device.new_buffer(block.id, 0, SIZE as u64, None)?;
+    let block = device.take_block(MemoryClass::Shared, 4096)?;
+    let buffer = device.new_buffer(block.id, 0, GUARDED_SIZE as u64, None)?;
+    let arguments = device.new_buffer(block.id, 256, 12, None)?;
     let contents = buffer.contents().ok_or("shared buffer is not host mapped")?;
-    // SAFETY: The freshly created buffer owns a mapped SIZE-byte range, with no GPU work yet.
-    unsafe { std::ptr::write_bytes(contents.as_ptr(), 0xff, SIZE) };
+    let args_ptr = arguments.contents().ok_or("indirect arguments not mapped")?;
+    let args_bytes = [1u32, 1, 1].map(u32::to_le_bytes).concat();
+    // SAFETY: Both mapped, nonoverlapping ranges are newly allocated; no GPU work yet.
+    unsafe {
+        std::ptr::write_bytes(contents.as_ptr(), 0xff, GUARDED_SIZE);
+        std::ptr::copy_nonoverlapping(args_bytes.as_ptr(), args_ptr.as_ptr(), 12);
+    }
     let queue = device.new_command_queue(1)?;
     let command = queue.command_buffer()?;
     let mut encoder = command.compute_command_encoder(DispatchType::Serial)?;
     encoder.set_compute_pipeline_state(&state)?;
     encoder.set_buffer(Some(&buffer), 0, 0)?;
-    encoder.dispatch_threadgroups([1, 1, 1], [WORDS as u32, 1, 1])?;
+    if indirect {
+        use metal2vulkan_runtime::{Error as RuntimeError, Refusal};
+        if !matches!(encoder.dispatch_threadgroups_with_indirect_buffer(&arguments, 1, [WORDS as u32, 1, 1]),
+            Err(RuntimeError::Refused(Refusal::IndirectOffset { .. }))) {
+            return Err("unaligned indirect arguments not rejected".into());
+        }
+        if !matches!(encoder.dispatch_threadgroups_with_indirect_buffer(&arguments, 4, [WORDS as u32, 1, 1]),
+            Err(RuntimeError::Refused(Refusal::IndirectArgumentsPastEnd { .. }))) {
+            return Err("out-of-range indirect arguments not rejected".into());
+        }
+        encoder.dispatch_threadgroups_with_indirect_buffer(&arguments, 0, [WORDS as u32, 1, 1])?;
+    } else {
+        encoder.dispatch_threadgroups([1, 1, 1], [WORDS as u32, 1, 1])?;
+    }
     encoder.end_encoding();
     command.commit()?;
     // A bounded host wait. Never unwind and destroy live objects after a timeout.
@@ -107,42 +129,131 @@ fn run_case(
     }
     worker.join().map_err(|_| "completion thread panicked")?;
     // SAFETY: The same mapped range is alive. Completion settles Shared memory for host reads.
-    let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), SIZE) };
-    let got = read_words(bytes)?;
+    let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), GUARDED_SIZE) };
+    let got = read_words(&bytes[..SIZE])?;
+    if bytes[SIZE..].iter().any(|&b| b != 0xff) {
+        return Err("output guard overwritten".into());
+    }
+    // SAFETY: Completion has settled both mapped ranges, and the arguments remain alive.
+    let actual_args = unsafe { std::slice::from_raw_parts(args_ptr.as_ptr(), 12) };
+    if actual_args != args_bytes.as_slice() {
+        return Err("indirect arguments modified".into());
+    }
     if got != expected {
         return Err(format!("{label}: output mismatch: got {got:?}, expected {expected:?}").into());
     }
-    println!("{label}: 16/16 words PASS {got:?}");
+    let dispatch = if indirect { "indirect" } else { "direct" };
+    println!("{label} {dispatch}: 16/16 words PASS {got:?}; guards PASS");
     Ok(())
+}
+
+fn target_matches(software: bool, vendor: u32, device: u32, kind: vk::PhysicalDeviceType) -> bool {
+    if software {
+        kind == vk::PhysicalDeviceType::CPU
+    } else {
+        vendor == 0x8086 && device == 0x46a3 && kind == vk::PhysicalDeviceType::INTEGRATED_GPU
+    }
+}
+
+#[test]
+fn only_exact_physical_target_or_explicit_cpu_matches() {
+    use vk::PhysicalDeviceType as Kind;
+    assert!(target_matches(false, 0x8086, 0x46a3, Kind::INTEGRATED_GPU));
+    assert!(!target_matches(false, 0x8086, 0x46a2, Kind::INTEGRATED_GPU));
+    assert!(!target_matches(false, 0x10005, 0, Kind::CPU));
+    assert!(!target_matches(false, 0x8086, 0x46a3, Kind::DISCRETE_GPU));
+    assert!(!target_matches(true, 0x8086, 0x46a3, Kind::INTEGRATED_GPU));
+    assert!(target_matches(true, 0x10005, 0, Kind::CPU));
+}
+
+fn cache_options(path: &Path, warm: bool) -> Result<DeviceOptions, Box<dyn Error>> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.is_dir() {
+        return Err("cache must be a real directory, not a symlink".into());
+    }
+    let nonempty = fs::read_dir(path)?.next().transpose()?.is_some();
+    if warm != nonempty {
+        return Err("cold cache must be empty; warm cache must be populated".into());
+    }
+    let mut options = DeviceOptions::default();
+    options.pipeline_cache_dir = Some(path.to_path_buf());
+    options.pipeline_cache_cap = Some(16 * 1024 * 1024);
+    Ok(options)
+}
+
+fn run_pair(device: &Device, desc: &ComputePipelineDescriptor, expected: [u32; WORDS], label: &str)
+    -> Result<(), Box<dyn Error>>
+{
+    run_case(device, desc, expected, label, false)?;
+    run_case(device, desc, expected, label, true)
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().collect();
-    if args.len() != 3 || args[1] != "--software-control" {
-        return Err("usage: wex_runtime_probe --software-control INPUT_DIR".into());
+    if args.len() != 3 && args.len() != 5 {
+        return Err("usage: wex_runtime_probe --software-control|--intel-46a3|--intel-46a3-preflight INPUT_DIR [CACHE_DIR cold|warm]".into());
     }
+    let software = args[1] == "--software-control";
+    let preflight = args[1] == "--intel-46a3-preflight";
+    if !software && !preflight && args[1] != "--intel-46a3" {
+        return Err("unknown execution mode".into());
+    }
+    if !software && !cfg!(target_os = "linux") {
+        return Err("physical reference is Linux-only".into());
+    }
+    if (preflight && args.len() != 3) || (!software && !preflight && args.len() != 5) {
+        return Err("physical execution requires explicit cache mode; preflight takes no cache".into());
+    }
+    let warm = args.len() == 5 && args[4] == "warm";
+    if args.len() == 5 && !warm && args[4] != "cold" {
+        return Err("invalid cache mode".into());
+    }
+    let options = if args.len() == 5 {
+        cache_options(Path::new(&args[3]), warm)?
+    } else {
+        DeviceOptions::default()
+    };
     let root = Path::new(&args[2]);
     let instance = Instance::new(&[])?;
     let (_, vk_instance) = instance.raw();
-    let mut cpus = Vec::new();
+    let mut matches = Vec::new();
     for physical in instance.physical_devices()? {
-        // SAFETY: The instance owns this enumerated physical handle; query only.
+        // SAFETY: The instance owns the enumerated physical handle; query only.
         let props = unsafe { vk_instance.get_physical_device_properties(physical.raw()) };
-        if props.device_type == ash::vk::PhysicalDeviceType::CPU {
-            cpus.push(physical);
-        } else {
+        if target_matches(software, props.vendor_id, props.device_id, props.device_type) {
+            matches.push(physical);
+        } else if software {
             return Err("non-CPU Vulkan device enumerated; refusing execution".into());
         }
     }
-    if cpus.len() != 1 {
-        return Err("expected exactly one CPU Vulkan device".into());
+    if matches.len() != 1 {
+        return Err("requested target absent or ambiguous; no fallback".into());
     }
-    let physical = &cpus[0];
+    let physical = &matches[0];
     let props = unsafe { vk_instance.get_physical_device_properties(physical.raw()) };
-    println!("software-only device={:?} vendor=0x{:04x} device=0x{:04x}", props.device_name, props.vendor_id, props.device_id);
-    physical.check().map_err(|e| format!("runtime floor refused: {e}"))?;
-    println!("runtime floor PASS");
-    let device = Device::new(physical, DeviceOptions::default())?;
+    if props.api_version < vk::API_VERSION_1_2 {
+        return Err("Vulkan 1.2 properties required".into());
+    }
+    let mut driver = vk::PhysicalDeviceDriverProperties::default();
+    {
+        let mut extended = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
+        // SAFETY: Vulkan >=1.2, live physical device and writable pNext storage.
+        unsafe { vk_instance.get_physical_device_properties2(physical.raw(), &mut extended) };
+    }
+    if !software && driver.driver_id != vk::DriverId::INTEL_OPEN_SOURCE_MESA {
+        return Err(format!("physical 46A3 requires Mesa ANV, observed {:?}", driver.driver_id).into());
+    }
+    let name = unsafe { std::ffi::CStr::from_ptr(props.device_name.as_ptr()) }.to_string_lossy();
+    println!("mode={} device={name} vendor=0x{:04x} device=0x{:04x} driver={:?} driverVersion={}",
+        if software { "software" } else { "physical" }, props.vendor_id, props.device_id, driver.driver_id, props.driver_version);
+    let caps = physical.check().map_err(|e| format!("runtime floor refused: {e}"))?;
+    println!("runtime floor PASS; runtime render ICB prerequisites={}", caps.indirect_commands.is_some());
+    if preflight {
+        println!("PHYSICAL_PREFLIGHT_PASS; NO_SUBMISSION");
+        return Ok(());
+    }
+    let device = Device::new(physical, options)?;
+    let counters = device.counters();
     let control2 = load(root, "msl2.air", true)?;
     let control3 = load(root, "msl3.air", true)?;
     let client = load(root, "linked-consumer.metallib", false)?;
@@ -151,23 +262,37 @@ fn main() -> Result<(), Box<dyn Error>> {
     if primary.install_name() != INSTALL_NAME || alternate.install_name() != INSTALL_NAME {
         return Err("unexpected dynamic install name".into());
     }
-    // The previous offline API experiment establishes the exact typed missing-dependency
-    // refusal. Here require the runtime not to make a pipeline without the library.
     let missing = descriptor(&client, DynamicLibraries::new())?;
     if device.new_compute_pipeline_state(&missing, |_| Ok(Vec::new())).is_ok() {
         return Err("missing dependency silently accepted by runtime".into());
     }
     println!("missing dependency rejected by runtime");
-    run_case(&device, &descriptor(&control2, DynamicLibraries::new())?, golden(19, 7), "MSL2 AIR")?;
-    run_case(&device, &descriptor(&control3, DynamicLibraries::new())?, golden(19, 7), "MSL3 AIR")?;
-    run_case(&device, &descriptor(&client, DynamicLibraries::new().with_loaded(INSTALL_NAME, primary))?,
+    run_pair(&device, &descriptor(&control2, DynamicLibraries::new())?, golden(19, 7), "MSL2 AIR")?;
+    run_pair(&device, &descriptor(&control3, DynamicLibraries::new())?, golden(19, 7), "MSL3 AIR")?;
+    run_pair(&device, &descriptor(&client, DynamicLibraries::new().with_loaded(INSTALL_NAME, primary))?,
         golden(19, 7), "linked primary AIR")?;
-    run_case(&device, &descriptor(&client, DynamicLibraries::new().with_loaded(INSTALL_NAME, alternate))?,
+    run_pair(&device, &descriptor(&client, DynamicLibraries::new().with_loaded(INSTALL_NAME, alternate))?,
         golden(23, 11), "linked alternate AIR")?;
     drop(device);
     if !instance.wait_until_devices_torn_down(Duration::from_secs(10)) {
         return Err("runtime teardown not confirmed".into());
     }
-    println!("SOFTWARE_AIR_EXECUTION_PASS; PHYSICAL_GPU_NOT_TESTED; NATIVE_METAL3_NOT_QUALIFIED");
+    let metrics = counters.metrics();
+    println!("translations={} translations_loaded={} cache_bytes_written={}",
+        metrics.translations, metrics.translations_loaded, metrics.cache_bytes_written);
+    if args.len() == 5 {
+        if warm && metrics.translations_loaded == 0 {
+            return Err("warm cache did not load any lowering".into());
+        }
+        if !warm && (metrics.translations_loaded != 0 || metrics.cache_bytes_written == 0) {
+            return Err("cold cache evidence inconsistent".into());
+        }
+        println!("{} cache PASS", if warm { "warm" } else { "cold" });
+    }
+    if software {
+        println!("SOFTWARE_AIR_EXECUTION_PASS; PHYSICAL_GPU_NOT_TESTED; NATIVE_METAL3_NOT_QUALIFIED");
+    } else {
+        println!("PHYSICAL_LINUX_AIR_EXECUTION_PASS; NATIVE_METAL3_NOT_QUALIFIED");
+    }
     Ok(())
 }
