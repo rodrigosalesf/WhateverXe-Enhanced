@@ -14,6 +14,19 @@ int main() {
  assert(!Display13Color::ownsUpload(owner,2));
  __sync_lock_test_and_set(&owner,0);
  assert(!Display13Color::ownsUpload(owner,1));
+ // The GMBus observer uses a volatile CPU owner; compare the previous
+ // atomic add-zero result for valid identities, reject the empty owner.
+ volatile uintptr_t observed=0;
+ for(uintptr_t id:{uintptr_t(1),uintptr_t(2),UINTPTR_MAX}) {
+  assert(!Display13Color::ownsUpload(observed,id));
+  assert(__sync_bool_compare_and_swap(&observed,0,id));
+  for(uintptr_t peer:{uintptr_t(1),uintptr_t(2),UINTPTR_MAX})
+   assert(Display13Color::ownsUpload(observed,peer)==(__sync_fetch_and_add(&observed,0)==peer));
+  assert(!Display13Color::ownsUpload(observed,0));
+  __sync_lock_test_and_set(&observed,0);
+  assert(!Display13Color::ownsUpload(observed,id));
+ }
+ assert(!Display13Color::ownsUpload(observed,0));
  // Reuse dirty CPU receipt storage; compare against clear-on-claim for
  // every possible partial/full upload length and the first overflow.
  std::mt19937 rng(0x46a3);
