@@ -1,0 +1,145 @@
+name: E7.1-B XeGfx kernel link lab
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/e7b-xegfx-link.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  link-kernel:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Compile objects and link ADL-P candidate in temporary workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          export HOME="$tmp/home"
+          mkdir -p "$HOME/src/xe-src" build/e7b-link-lab
+          report="$PWD/build/e7b-link-lab"
+          checkout_pin() {
+            local url="$1" rev="$2" dst="$3"
+            shift 3
+            git init -q "$dst"
+            git -C "$dst" remote add origin "$url"
+            if [ "$#" -gt 0 ]; then
+              git -C "$dst" sparse-checkout init --cone
+              git -C "$dst" sparse-checkout set "$@"
+            fi
+            git -C "$dst" fetch --depth=1 --no-tags --filter=blob:none origin "$rev"
+            git -C "$dst" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dst" rev-parse HEAD)" = "$rev"
+            printf '%s %s\n' "$url" "$rev" >> "$report/source-pins.txt"
+          }
+          checkout_pin https://github.com/watchthelight-labs/WTLIntelGfx.git 972d75a30c1bc95c6b68987190072840de1d6b02 "$tmp/XeGfx" shim harness xkpi tools kext build
+          checkout_pin https://github.com/freebsd/drm-kmod.git c16de0f9fa84f70b9551f69fde837a7f3a73c0e9 "$HOME/src/xe-src/drm-kmod"
+          # Candidate, not a claimed upstream build pin.
+          checkout_pin https://github.com/freebsd/freebsd-src.git d2145e9b96448da34d3cfede24c509af6d830c92 "$HOME/src/xe-src/freebsd" sys
+          checkout_pin https://github.com/torvalds/linux.git 38fec10eb60d687e30c8c6b5420d86e8149f7557 "$HOME/src/xe-src/linux" include/uapi
+          test "$(git hash-object "$tmp/XeGfx/harness/score.py")" = 947b5e27d311febdf86ce03e7f091c29ce8b52a2
+          xcrun clang --version > "$report/compiler.txt"
+          sw_vers > "$report/host.txt"
+          mkdir -p "$tmp/XeGfx/out"
+          export XEGFX_OVERLAY="$tmp/XeGfx/xkpi"
+          rc=0
+          python3 "$tmp/XeGfx/harness/score.py" --obj --json "$report/score.json" > "$report/score.log" 2>&1 || rc=$?
+          tail -100 "$report/score.log"
+          if [ -f "$tmp/XeGfx/out/licence.txt" ]; then
+            cp "$tmp/XeGfx/out/licence.txt" "$report/licence.txt"
+          fi
+          if [ -f "$tmp/XeGfx/out/undefined.txt" ]; then
+            cp "$tmp/XeGfx/out/undefined.txt" "$report/undefined.txt"
+          fi
+          test "$rc" = 0
+          test -f "$report/licence.txt"
+          test ! -s "$report/licence.txt"
+          python3 - "$report/score.json" <<'PY'
+          import json
+          import sys
+          from collections import Counter
+          from pathlib import Path
+          rows = json.loads(Path(sys.argv[1]).read_text())
+          modules = {"shim", "kern", "lkpi", "drm", "dmabuf", "ttm", "i915"}
+          if set(r["mod"] for r in rows) != modules:
+              raise SystemExit("missing modules")
+          totals = Counter(r["mod"] for r in rows)
+          passed = Counter(r["mod"] for r in rows if r["ok"] is True)
+          print("MODULE_COUNTS", dict(totals), dict(passed))
+          if totals != passed:
+              raise SystemExit("object compile failures")
+          print("XEGFX_OBJECT_COMPILE_PASS; candidate source set; no kernel link, installation or execution")
+          PY
+          # No installed kext, no kmutil load, no changes to boot configuration.
+          checkout_pin https://github.com/watchthelight-labs/WTLKcAbi.git 99808a2dcd645b971eaa19a65ca9e94682892ddb "$HOME/src/kcabi"
+          X="$tmp/XeGfx"
+          export XEGFX_FW="$HOME/src/xe-src/linux-firmware"
+          mkdir -p "$XEGFX_FW"
+          base='https://kernel.googlesource.com/pub/scm/linux/kernel/git/jkirsher/firmware/+/20cf22e50252d63cfd0d06b5026c21b7a77ad821'
+          for item in i915/adlp_guc_70.bin LICENSE.i915; do
+            curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 90 --max-filesize 4194304 "$base/$item?format=TEXT" -o "$tmp/fw.b64"
+            python3 - "$tmp/fw.b64" "$XEGFX_FW/$(basename "$item")" <<'PY'
+          import base64
+          import sys
+          from pathlib import Path
+          Path(sys.argv[2]).write_bytes(base64.b64decode(Path(sys.argv[1]).read_bytes(), validate=True))
+          PY
+          done
+          python3 tools/e7b.py "$X/tools/link.sh" "$X/tools/link-adlp.sh" \
+            --firmware "$XEGFX_FW/adlp_guc_70.bin" \
+            --sha256 b7a800cbdcdf687e7b1c81f3316d040ab75fa3e5c698ebc356f077af17462ef8 | tee "$report/firmware.json"
+          bash -n "$X/tools/link-adlp.sh"
+          export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          printf '%s\n' "$SDKROOT" > "$report/sdk.txt"
+          test -d "$SDKROOT/System/Library/Frameworks/Kernel.framework/Headers"
+          # kpi_split reads the host boot collection. Fail closed if unavailable.
+          kc=/System/Library/KernelCollections/BootKernelExtensions.kc
+          if [ ! -r "$kc" ]; then
+            echo 'XEGFX_LINK_BLOCKED: host boot kernel collection unavailable' | tee "$report/link.log"
+            exit 1
+          fi
+          unset NO_LINKCHECK
+          export KCABI_KC="$kc"
+          rc=0
+          bash "$X/tools/link-adlp.sh" > "$report/link.log" 2>&1 || rc=$?
+          tail -120 "$report/link.log"
+          for item in kpi-have.txt kpi-todo.txt kpi-clash.txt; do
+            if [ -f "$X/out/$item" ]; then
+              cp "$X/out/$item" "$report/$item"
+            fi
+          done
+          if [ -f "$X/out/link/ld.txt" ]; then
+            cp "$X/out/link/ld.txt" "$report/ld.txt"
+          fi
+          if [ -f "$X/shim/src/stubs/xg_stubs.c" ]; then
+            grep -E '^void |^char ' "$X/shim/src/stubs/xg_stubs.c" > "$report/generated-stubs.txt" || true
+            echo "GENERATED_STUBS $(wc -l < "$report/generated-stubs.txt")"
+          fi
+          test "$rc" = 0
+          K="$X/out/XeGfx.kext"
+          bin="$K/Contents/MacOS/XeGfx"
+          test -s "$bin"
+          xcrun lipo "$bin" -verify_arch x86_64
+          xcrun otool -hv "$bin" | tee "$report/macho-header.txt"
+          grep -q KEXT_BUNDLE "$report/macho-header.txt"
+          nm -um "$bin" > "$report/final-undefined.txt"
+          nm -gUm "$bin" > "$report/final-defined.txt"
+          cmp "$XEGFX_FW/adlp_guc_70.bin" "$K/Contents/Resources/adlp_guc_70.bin"
+          # Re-run the three upstream ABI gates explicitly, without skipping any.
+          python3 "$HOME/src/kcabi/linkcheck.py" "$K" --kc "$kc" | tee "$report/kcabi.txt"
+          python3 "$X/tools/kpi_check.py" "$K" | tee "$report/public-kpi.txt"
+          python3 "$X/tools/shadow_check.py" "$K" --kc "$kc" | tee "$report/shadow.txt"
+          echo 'XEGFX_KERNEL_LINK_PASS; host ABI only; no runtime verification; NOT INSTALLABLE' | tee "$report/result.txt"
+          # No binary publication, even when all static checks pass.
+      - name: Upload diagnostics only (never kext binaries)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: e7b-link-evidence
+          path: build/e7b-link-lab/
+          if-no-files-found: warn
