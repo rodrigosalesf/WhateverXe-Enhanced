@@ -298,6 +298,7 @@ fn run_render_replay(
     device: &Device,
     library: &Library,
     indirect: bool,
+    texture_index: u32,
 ) -> Result<Vec<u8>, Box<dyn Error>> {
     use metal2vulkan::metal::{IndexType, PixelFormat, PrimitiveTopologyClass, PrimitiveType,
         TextureType, TextureUsage};
@@ -319,7 +320,18 @@ fn run_render_replay(
         RENDER_WIDTH as u32, RENDER_HEIGHT as u32);
     tex_desc.storage_mode = StorageMode::Private;
     tex_desc.usage = TextureUsage::RENDER_TARGET;
-    let target = device.new_texture(&tex_desc, None)?;
+    // Render-target color attachments require a granted texture index even
+    // without SHADER_READ/SHADER_WRITE usage. Reproduce the observed refusal
+    // before allocating the valid attachment; neither call submits a draw.
+    use metal2vulkan_runtime::{Error as RuntimeError, Refusal};
+    if !matches!(device.new_texture(&tex_desc, None),
+        Err(RuntimeError::Refused(Refusal::TextureIndex { index: None }))) {
+        return Err("unindexed color target did not return the expected refusal".into());
+    }
+    let target = device.new_texture(&tex_desc, Some(texture_index))?;
+    if target.gpu_resource_id().index != texture_index {
+        return Err("render target resource index mismatch".into());
+    }
 
     let block = device.take_block(MemoryClass::Shared, 4096)?;
     let index = device.new_buffer(block.id, 0, 6, None)?;
@@ -599,8 +611,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     if render_only {
         let lib = load(root, "render-replay.metallib", false)?;
-        let direct = run_render_replay(&device, &lib, false)?;
-        let indirect = run_render_replay(&device, &lib, true)?;
+        // Grants last for the device lifetime. Use distinct live indices;
+        // never recycle a descriptor that may still be held by the runtime.
+        let grant = device.grant_indices(metal2vulkan_runtime::IndexClass::Texture, 1, 2)?;
+        let direct = run_render_replay(&device, &lib, false, grant.first)?;
+        let indirect = run_render_replay(&device, &lib, true, grant.first + 1)?;
         if direct != indirect {
             return Err("direct/indirect render readback differs".into());
         }

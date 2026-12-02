@@ -109,6 +109,7 @@ jobs:
           cargo +nightly-2026-11-03 test --offline --locked -p metal2vulkan-runtime --example wex_runtime_probe 2>&1 | tee ../evidence/oracle-tests.log
           cargo +nightly-2026-11-03 build --offline --locked --release -p metal2vulkan-runtime --example wex_runtime_probe 2>&1 | tee ../evidence/build.log
       - name: Execute only on the pinned software ICD
+        id: compute-control
         run: |
           set -euo pipefail
           timeout 20 vulkaninfo --summary > evidence/vulkan-summary.txt 2>&1
@@ -133,6 +134,7 @@ jobs:
           grep -F 'render indirect: 32/32 pixels PASS; range/reset slots and guards PASS' evidence/render-replay.log
           grep -F 'SOFTWARE_RENDER_REPLAY_PASS; DGC_NOT_USED; NATIVE_ICB_NOT_QUALIFIED' evidence/render-replay.log
       - name: Execute GPU-produced indirect arguments and synchronization chain on software
+        if: ${{ !cancelled() && steps.compute-control.outcome == 'success' }}
         run: |
           set -euo pipefail
           exe=upstream/target/release/examples/wex_runtime_probe
