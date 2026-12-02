@@ -8,6 +8,7 @@ on:
       - 'tools/e7_linux_air_session.sh'
       - 'tools/e7_resource.metal'
       - 'tools/e7_render_replay.metal'
+      - 'tools/e7_sync_chain.metal'
       - 'docs/E7.1-AIR-EXECUTION.md'
       - 'tools/e7_link_*.metal'
   workflow_dispatch:
@@ -36,6 +37,8 @@ jobs:
           xcrun --sdk macosx metal inputs/consumer.air -o inputs/linked-consumer.metallib -lE7Utility -L inputs
           xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -c tools/e7_render_replay.metal -o inputs/render-replay.air
           xcrun --sdk macosx metal inputs/render-replay.air -o inputs/render-replay.metallib
+          xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -c tools/e7_sync_chain.metal -o inputs/sync-chain.air
+          xcrun --sdk macosx metal inputs/sync-chain.air -o inputs/sync-chain.metallib
           git rev-parse HEAD > inputs/SOURCE-SHA
           (cd inputs && shasum -a 256 *.air *.metallib SOURCE-SHA apple-compiler.txt > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -129,6 +132,15 @@ jobs:
           grep -F 'render direct: 32/32 pixels PASS; range/reset slots and guards PASS' evidence/render-replay.log
           grep -F 'render indirect: 32/32 pixels PASS; range/reset slots and guards PASS' evidence/render-replay.log
           grep -F 'SOFTWARE_RENDER_REPLAY_PASS; DGC_NOT_USED; NATIVE_ICB_NOT_QUALIFIED' evidence/render-replay.log
+      - name: Execute GPU-produced indirect arguments and synchronization chain on software
+        run: |
+          set -euo pipefail
+          exe=upstream/target/release/examples/wex_runtime_probe
+          timeout --kill-after=5 120 "$exe" --software-sync inputs 2>&1 | tee evidence/sync-chain.log
+          for label in 'serial hazards' 'explicit barrier' 'encoder boundary'; do
+            grep -F "$label: 16/16 words PASS; producer, indirect arguments, blit and guards PASS" evidence/sync-chain.log
+          done
+          grep -F 'SOFTWARE_SYNC_CHAIN_PASS; NATIVE_SCHEDULER_NOT_QUALIFIED' evidence/sync-chain.log
       - name: Assemble source-only physical reference kit after software qualification
         run: |
           set -euo pipefail

@@ -396,15 +396,135 @@ fn run_render_replay(
     Ok(pixels)
 }
 
+// Bounded GPU-produced indirect dispatch arguments and producer/consumer visibility.
+// The authored producer always writes either [1,1,1] or the initial zero counts
+// remain; no externally supplied dispatch dimensions are accepted.
+#[derive(Clone, Copy, Debug)]
+enum SyncMode {
+    Serial,
+    ConcurrentBarrier,
+    SeparateEncoders,
+}
+
+fn verify_sync_output(bytes: &[u8], expected: [u32; WORDS])
+    -> Result<(), Box<dyn Error>>
+{
+    if bytes.len() != GUARDED_SIZE {
+        return Err("sync buffer length mismatch".into());
+    }
+    if read_words(&bytes[..SIZE])? != expected {
+        return Err("sync buffer values mismatch".into());
+    }
+    if bytes[SIZE..].iter().any(|&byte| byte != 0xff) {
+        return Err("sync buffer guard overwritten".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn sync_oracle_rejects_stale_producer_and_overwritten_guard() {
+    let input = golden(5, 3);
+    let expected = input.map(|v| v * 7 + 11);
+    let mut bytes = vec![0xff; GUARDED_SIZE];
+    assert!(verify_sync_output(&bytes, expected).is_err());
+    for (word, value) in bytes[..SIZE].chunks_exact_mut(4).zip(expected) {
+        word.copy_from_slice(&value.to_le_bytes());
+    }
+    assert!(verify_sync_output(&bytes, expected).is_ok());
+    bytes[SIZE] = 0;
+    assert!(verify_sync_output(&bytes, expected).is_err());
+    assert!(verify_sync_output(&bytes[..SIZE], expected).is_err());
+}
+
+fn run_sync_case(
+    device: &Device,
+    library: &Library,
+    mode: SyncMode,
+) -> Result<(), Box<dyn Error>> {
+    let producer_desc = ComputePipelineDescriptor::new(StageSource::Function(
+        FunctionDescriptor::new(library.function("e7_sync_produce")?)));
+    let consumer_desc = ComputePipelineDescriptor::new(StageSource::Function(
+        FunctionDescriptor::new(library.function("e7_sync_consume")?)));
+    let producer = device.new_compute_pipeline_state(&producer_desc, |_| Ok(Vec::new()))?;
+    let consumer = device.new_compute_pipeline_state(&consumer_desc, |_| Ok(Vec::new()))?;
+    let block = device.take_block(MemoryClass::Shared, 4096)?;
+    let data = device.new_buffer(block.id, 0, GUARDED_SIZE as u64, None)?;
+    let args = device.new_buffer(block.id, 256, 28, None)?;
+    let output = device.new_buffer(block.id, 512, GUARDED_SIZE as u64, None)?;
+    let readback = device.new_buffer(block.id, 768, GUARDED_SIZE as u64, None)?;
+    let dp = data.contents().ok_or("sync producer not mapped")?;
+    let ap = args.contents().ok_or("sync arguments not mapped")?;
+    let op = output.contents().ok_or("sync consumer not mapped")?;
+    let rp = readback.contents().ok_or("sync readback not mapped")?;
+    // SAFETY: four non-overlapping newly allocated shared ranges; no GPU work yet.
+    unsafe {
+        std::ptr::write_bytes(dp.as_ptr(), 0xff, GUARDED_SIZE);
+        std::ptr::write_bytes(ap.as_ptr(), 0xff, 28);
+        std::ptr::write_bytes(ap.as_ptr(), 0, 12);
+        std::ptr::write_bytes(op.as_ptr(), 0xff, GUARDED_SIZE);
+        std::ptr::write_bytes(rp.as_ptr(), 0xff, GUARDED_SIZE);
+    }
+    let queue = device.new_command_queue(1)?;
+    let command = queue.command_buffer()?;
+    let dispatch = match mode {
+        SyncMode::ConcurrentBarrier => DispatchType::Concurrent,
+        _ => DispatchType::Serial,
+    };
+    let mut enc = command.compute_command_encoder(dispatch)?;
+    enc.set_compute_pipeline_state(&producer)?;
+    enc.set_buffer(Some(&data), 0, 0)?;
+    enc.set_buffer(Some(&args), 0, 1)?;
+    enc.dispatch_threadgroups([1, 1, 1], [WORDS as u32, 1, 1])?;
+    match mode {
+        SyncMode::SeparateEncoders => {
+            enc.end_encoding();
+            enc = command.compute_command_encoder(DispatchType::Serial)?;
+        }
+        SyncMode::ConcurrentBarrier => enc.memory_barrier(),
+        SyncMode::Serial => {}
+    }
+    enc.set_compute_pipeline_state(&consumer)?;
+    enc.set_buffer(Some(&data), 0, 0)?;
+    enc.set_buffer(Some(&output), 0, 1)?;
+    enc.dispatch_threadgroups_with_indirect_buffer(&args, 0, [WORDS as u32, 1, 1])?;
+    enc.end_encoding();
+    let mut blit = command.blit_command_encoder()?;
+    blit.copy_from_buffer_to_buffer(&output, 0, &readback, 0, SIZE as u64)?;
+    blit.end_encoding();
+    let label = match mode {
+        SyncMode::Serial => "serial hazards",
+        SyncMode::ConcurrentBarrier => "explicit barrier",
+        SyncMode::SeparateEncoders => "encoder boundary",
+    };
+    wait_for_completion(command, label)?;
+    // SAFETY: confirmed completion makes the retained shared ranges readable.
+    let input = unsafe { std::slice::from_raw_parts(dp.as_ptr(), GUARDED_SIZE) };
+    let arguments = unsafe { std::slice::from_raw_parts(ap.as_ptr(), 28) };
+    let result = unsafe { std::slice::from_raw_parts(op.as_ptr(), GUARDED_SIZE) };
+    let copied = unsafe { std::slice::from_raw_parts(rp.as_ptr(), GUARDED_SIZE) };
+    let expected_input = golden(5, 3);
+    let expected_output = expected_input.map(|v| v * 7 + 11);
+    verify_sync_output(input, expected_input)?;
+    verify_sync_output(result, expected_output)?;
+    verify_sync_output(copied, expected_output)?;
+    let expected_args = [1u32, 1, 1].map(u32::to_le_bytes).concat();
+    if arguments[..12] != expected_args || arguments[12..].iter().any(|&b| b != 0xff) {
+        return Err("GPU-produced indirect arguments or guard mismatch".into());
+    }
+    println!("{label}: 16/16 words PASS; producer, indirect arguments, blit and guards PASS");
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().collect();
     if args.len() != 3 && args.len() != 5 {
-        return Err("usage: wex_runtime_probe --software-control|--software-render|--intel-46a3|--intel-46a3-preflight INPUT_DIR [CACHE_DIR cold|warm]".into());
+        return Err("usage: wex_runtime_probe --software-control|--software-render|--software-sync|--intel-46a3|--intel-46a3-preflight INPUT_DIR [CACHE_DIR cold|warm]".into());
     }
     let render_only = args[1] == "--software-render";
-    let software = args[1] == "--software-control" || render_only;
-    if render_only && args.len() != 3 {
-        return Err("software render takes only an input directory".into());
+    let sync_only = args[1] == "--software-sync";
+    let software = args[1] == "--software-control" || render_only || sync_only;
+    if (render_only || sync_only) && args.len() != 3 {
+        return Err("software render/sync takes only an input directory".into());
     }
     let preflight = args[1] == "--intel-46a3-preflight";
     if !software && !preflight && args[1] != "--intel-46a3" {
@@ -465,6 +585,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     let device = Device::new(physical, options)?;
+    if sync_only {
+        let lib = load(root, "sync-chain.metallib", false)?;
+        for mode in [SyncMode::Serial, SyncMode::ConcurrentBarrier, SyncMode::SeparateEncoders] {
+            run_sync_case(&device, &lib, mode)?;
+        }
+        drop(device);
+        if !instance.wait_until_devices_torn_down(Duration::from_secs(10)) {
+            return Err("sync teardown not confirmed".into());
+        }
+        println!("SOFTWARE_SYNC_CHAIN_PASS; NATIVE_SCHEDULER_NOT_QUALIFIED");
+        return Ok(());
+    }
     if render_only {
         let lib = load(root, "render-replay.metallib", false)?;
         let direct = run_render_replay(&device, &lib, false)?;
