@@ -7,6 +7,8 @@ on:
       - 'tools/e7_runtime_probe.rs'
       - 'tools/e7_linux_air_session.sh'
       - 'tools/e7_resource.metal'
+      - 'tools/e7_render_replay.metal'
+      - 'docs/E7.1-AIR-EXECUTION.md'
       - 'tools/e7_link_*.metal'
   workflow_dispatch:
 permissions:
@@ -32,6 +34,8 @@ jobs:
           xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -dynamiclib tools/e7_link_alternate.metal -o inputs/alternate.metallib -install_name libE7Utility.metallib
           xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -c tools/e7_link_consumer.metal -o inputs/consumer.air
           xcrun --sdk macosx metal inputs/consumer.air -o inputs/linked-consumer.metallib -lE7Utility -L inputs
+          xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -c tools/e7_render_replay.metal -o inputs/render-replay.air
+          xcrun --sdk macosx metal inputs/render-replay.air -o inputs/render-replay.metallib
           git rev-parse HEAD > inputs/SOURCE-SHA
           (cd inputs && shasum -a 256 *.air *.metallib SOURCE-SHA apple-compiler.txt > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -117,6 +121,14 @@ jobs:
             grep -F "$mode cache PASS" "evidence/execution-$mode.log"
             grep -F 'SOFTWARE_AIR_EXECUTION_PASS; PHYSICAL_GPU_NOT_TESTED; NATIVE_METAL3_NOT_QUALIFIED' "evidence/execution-$mode.log"
           done
+      - name: Execute DGC-free indexed render control on software
+        run: |
+          set -euo pipefail
+          exe=upstream/target/release/examples/wex_runtime_probe
+          timeout --kill-after=5 120 "$exe" --software-render inputs 2>&1 | tee evidence/render-replay.log
+          grep -F 'render direct: 32/32 pixels PASS; range/reset slots and guards PASS' evidence/render-replay.log
+          grep -F 'render indirect: 32/32 pixels PASS; range/reset slots and guards PASS' evidence/render-replay.log
+          grep -F 'SOFTWARE_RENDER_REPLAY_PASS; DGC_NOT_USED; NATIVE_ICB_NOT_QUALIFIED' evidence/render-replay.log
       - name: Assemble source-only physical reference kit after software qualification
         run: |
           set -euo pipefail

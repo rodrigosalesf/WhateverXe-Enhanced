@@ -112,22 +112,7 @@ fn run_case(
         encoder.dispatch_threadgroups([1, 1, 1], [WORDS as u32, 1, 1])?;
     }
     encoder.end_encoding();
-    command.commit()?;
-    // A bounded host wait. Never unwind and destroy live objects after a timeout.
-    let (tx, rx) = mpsc::sync_channel(1);
-    let worker = std::thread::spawn(move || {
-        let result = command.wait_until_completed();
-        let status = command.status();
-        let _ = tx.send((result, status));
-    });
-    match rx.recv_timeout(Duration::from_secs(10)) {
-        Ok((Ok(()), CommandBufferStatus::Completed)) => {}
-        other => {
-            eprintln!("{label}: completion refused or timed out: {other:?}");
-            std::process::exit(86);
-        }
-    }
-    worker.join().map_err(|_| "completion thread panicked")?;
+    wait_for_completion(command, label)?;
     // SAFETY: The same mapped range is alive. Completion settles Shared memory for host reads.
     let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), GUARDED_SIZE) };
     let got = read_words(&bytes[..SIZE])?;
@@ -188,12 +173,239 @@ fn run_pair(device: &Device, desc: &ComputePipelineDescriptor, expected: [u32; W
     run_case(device, desc, expected, label, true)
 }
 
+fn wait_for_completion(command: metal2vulkan_runtime::CommandBuffer, label: &str)
+    -> Result<(), Box<dyn Error>>
+{
+    command.commit()?;
+    // A bounded host wait. Never unwind and destroy live objects after a timeout.
+    let (tx, rx) = mpsc::sync_channel(1);
+    let worker = std::thread::spawn(move || {
+        let result = command.wait_until_completed();
+        let status = command.status();
+        let _ = tx.send((result, status));
+    });
+    match rx.recv_timeout(Duration::from_secs(10)) {
+        Ok((Ok(()), CommandBufferStatus::Completed)) => {}
+        other => {
+            eprintln!("{label}: completion refused or timed out: {other:?}");
+            std::process::exit(86);
+        }
+    }
+    worker.join().map_err(|_| "completion thread panicked")?;
+    Ok(())
+}
+
+// A restricted host-authored list, not a GPU-generated Metal ICB.
+// Its draws inherit one pipeline and one immutable index buffer. No DGC token
+// stream, native ICB capability or physical GPU admission is involved.
+const RENDER_WIDTH: usize = 8;
+const RENDER_HEIGHT: usize = 4;
+const ROW_BYTES: usize = 256;
+const IMAGE_BYTES: usize = ROW_BYTES * RENDER_HEIGHT;
+const READBACK_BYTES: usize = IMAGE_BYTES + 16;
+const RED: [u8; 4] = [255, 0, 0, 255];
+const BLUE: [u8; 4] = [0, 0, 255, 255];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct DrawSlot {
+    x: u32,
+    index_count: u32,
+}
+
+fn select_draws(
+    slots: &[Option<DrawSlot>],
+    start: usize,
+    count: usize,
+) -> Result<Vec<DrawSlot>, &'static str> {
+    let end = start.checked_add(count).ok_or("draw range overflow")?;
+    if slots.len() > 64 || end > slots.len() {
+        return Err("draw range outside bounded list");
+    }
+    let mut selected = Vec::with_capacity(count);
+    for draw in slots[start..end].iter().flatten() {
+        if draw.index_count != 3 || draw.x > RENDER_WIDTH as u32 - 2 {
+            return Err("draw outside fixed index or scissor bounds");
+        }
+        selected.push(*draw);
+    }
+    Ok(selected)
+}
+
+#[test]
+fn selected_draws_preserve_order_and_skip_reset_slots() {
+    let a = DrawSlot { x: 0, index_count: 3 };
+    let b = DrawSlot { x: 4, index_count: 3 };
+    let outside = DrawSlot { x: 6, index_count: 3 };
+    let slots = [Some(outside), Some(a), None, Some(b), Some(outside)];
+    assert_eq!(select_draws(&slots, 1, 3).unwrap(), vec![a, b]);
+    assert!(select_draws(&slots, 5, 0).unwrap().is_empty());
+    assert!(select_draws(&slots, 4, 2).is_err());
+    assert!(select_draws(&slots, usize::MAX, 2).is_err());
+    assert!(select_draws(&slots, 6, 0).is_err());
+    assert!(select_draws(&[Some(DrawSlot { x: 7, index_count: 3 })], 0, 1).is_err());
+    assert!(select_draws(&[Some(DrawSlot { x: 0, index_count: 4 })], 0, 1).is_err());
+    assert!(select_draws(&[None; 65], 0, 0).is_err());
+}
+
+fn verify_render_pixels(bytes: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
+    if bytes.len() != READBACK_BYTES {
+        return Err("render readback length mismatch".into());
+    }
+    let mut pixels = Vec::with_capacity(RENDER_WIDTH * RENDER_HEIGHT * 4);
+    for y in 0..RENDER_HEIGHT {
+        let row = &bytes[y * ROW_BYTES..(y + 1) * ROW_BYTES];
+        for x in 0..RENDER_WIDTH {
+            let expected = if x < 2 || (4..6).contains(&x) { RED } else { BLUE };
+            let got = &row[x * 4..x * 4 + 4];
+            if got != expected.as_slice() {
+                return Err(format!("render pixel ({x},{y}) mismatch: {got:?} != {expected:?}").into());
+            }
+            pixels.extend_from_slice(got);
+        }
+        if row[RENDER_WIDTH * 4..].iter().any(|&b| b != 0xff) {
+            return Err("render row padding overwritten".into());
+        }
+    }
+    if bytes[IMAGE_BYTES..].iter().any(|&b| b != 0xff) {
+        return Err("render readback guard overwritten".into());
+    }
+    Ok(pixels)
+}
+
+#[test]
+fn render_oracle_rejects_empty_draw_wrong_color_and_padding() {
+    let mut data = vec![0xff; READBACK_BYTES];
+    for y in 0..RENDER_HEIGHT {
+        for x in 0..RENDER_WIDTH {
+            let at = y * ROW_BYTES + x * 4;
+            let value = if x < 2 || (4..6).contains(&x) { RED } else { BLUE };
+            data[at..at + 4].copy_from_slice(&value);
+        }
+    }
+    assert_eq!(verify_render_pixels(&data).unwrap().len(), RENDER_WIDTH * RENDER_HEIGHT * 4);
+    let mut wrong = data.clone();
+    wrong[..4].copy_from_slice(&BLUE);
+    assert!(verify_render_pixels(&wrong).is_err());
+    let mut padding = data.clone();
+    padding[RENDER_WIDTH * 4] = 0;
+    assert!(verify_render_pixels(&padding).is_err());
+    data[IMAGE_BYTES] = 0;
+    assert!(verify_render_pixels(&data).is_err());
+    assert!(verify_render_pixels(&data[..IMAGE_BYTES]).is_err());
+}
+
+fn run_render_replay(
+    device: &Device,
+    library: &Library,
+    indirect: bool,
+) -> Result<Vec<u8>, Box<dyn Error>> {
+    use metal2vulkan::metal::{IndexType, PixelFormat, PrimitiveTopologyClass, PrimitiveType,
+        TextureType, TextureUsage};
+    use metal2vulkan_runtime::{BufferLayout, ClearColor, ColorAttachmentDescriptor, IndexBuffer,
+        LoadAction, RenderPassDescriptor, RenderPipelineDescriptor, ScissorRect, StorageMode,
+        StoreAction, TextureDescriptor, TexturePlace};
+
+    let mut descriptor = RenderPipelineDescriptor::new(StageSource::Function(
+        FunctionDescriptor::new(library.function("e7_replay_vertex")?)));
+    descriptor.fragment = Some(StageSource::Function(
+        FunctionDescriptor::new(library.function("e7_replay_fragment")?)));
+    descriptor.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
+    descriptor.input_primitive_topology = PrimitiveTopologyClass::Triangle;
+    // This path is explicitly NOT an ICB pipeline.
+    descriptor.support_indirect_command_buffers = false;
+    let pipeline = device.new_render_pipeline_state(&descriptor, |_| Ok(Vec::new()))?;
+
+    let mut tex_desc = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm,
+        RENDER_WIDTH as u32, RENDER_HEIGHT as u32);
+    tex_desc.storage_mode = StorageMode::Private;
+    tex_desc.usage = TextureUsage::RENDER_TARGET;
+    let target = device.new_texture(&tex_desc, None)?;
+
+    let block = device.take_block(MemoryClass::Shared, 4096)?;
+    let index = device.new_buffer(block.id, 0, 6, None)?;
+    let args = device.new_buffer(block.id, 256, 20, None)?;
+    let output = device.new_buffer(block.id, 512, READBACK_BYTES as u64, None)?;
+    let ip = index.contents().ok_or("index buffer not mapped")?;
+    let ap = args.contents().ok_or("render arguments not mapped")?;
+    let op = output.contents().ok_or("render readback not mapped")?;
+    let index_bytes = [0u16, 1, 2].map(u16::to_le_bytes).concat();
+    let argument_bytes = [3u32, 1, 0, 0, 0].map(u32::to_le_bytes).concat();
+    // SAFETY: disjoint newly allocated host-visible ranges, no submissions yet.
+    unsafe {
+        std::ptr::copy_nonoverlapping(index_bytes.as_ptr(), ip.as_ptr(), index_bytes.len());
+        std::ptr::copy_nonoverlapping(argument_bytes.as_ptr(), ap.as_ptr(), argument_bytes.len());
+        std::ptr::write_bytes(op.as_ptr(), 0xff, READBACK_BYTES);
+    }
+
+    let slots = [
+        Some(DrawSlot { x: 6, index_count: 3 }), // outside requested range
+        Some(DrawSlot { x: 0, index_count: 3 }),
+        None, // reset/empty slot
+        Some(DrawSlot { x: 4, index_count: 3 }),
+        Some(DrawSlot { x: 6, index_count: 3 }), // outside requested range
+    ];
+    let selected = select_draws(&slots, 1, 3)?;
+    let mut pass = RenderPassDescriptor::default();
+    pass.color_attachments[0].texture = Some(target.clone());
+    pass.color_attachments[0].load_action = LoadAction::Clear;
+    pass.color_attachments[0].store_action = StoreAction::Store;
+    pass.color_attachments[0].clear_color = ClearColor::new(0.0, 0.0, 1.0, 1.0);
+    let queue = device.new_command_queue(1)?;
+    let command = queue.command_buffer()?;
+    let mut enc = command.render_command_encoder(&pass)?;
+    enc.set_render_pipeline_state(&pipeline)?;
+    let indices = IndexBuffer { buffer: &index, offset: 0, index_type: IndexType::UInt16 };
+    if indirect {
+        use metal2vulkan_runtime::{Error as RuntimeError, Refusal};
+        if !matches!(enc.draw_indexed_primitives_indirect(PrimitiveType::Triangle, indices, &args, 1),
+            Err(RuntimeError::Refused(Refusal::IndirectOffset { .. }))) {
+            return Err("unaligned render indirect argument not rejected".into());
+        }
+        if !matches!(enc.draw_indexed_primitives_indirect(PrimitiveType::Triangle, indices, &args, 4),
+            Err(RuntimeError::Refused(Refusal::IndirectArgumentsPastEnd { .. }))) {
+            return Err("out-of-range render indirect argument not rejected".into());
+        }
+    }
+    for draw in selected {
+        enc.set_scissor_rect(ScissorRect { x: u64::from(draw.x), y: 0,
+            width: 2, height: RENDER_HEIGHT as u64 });
+        if indirect {
+            enc.draw_indexed_primitives_indirect(PrimitiveType::Triangle, indices, &args, 0)?;
+        } else {
+            enc.draw_indexed_primitives(PrimitiveType::Triangle, draw.index_count, indices, 1, 0, 0)?;
+        }
+    }
+    enc.end_encoding();
+    let mut blit = command.blit_command_encoder()?;
+    blit.copy_from_texture_to_buffer(&target, TexturePlace::default(),
+        [RENDER_WIDTH as u32, RENDER_HEIGHT as u32, 1], &output,
+        BufferLayout { offset: 0, bytes_per_row: ROW_BYTES as u64,
+            bytes_per_image: IMAGE_BYTES as u64 })?;
+    blit.end_encoding();
+    let label = if indirect { "render indirect" } else { "render direct" };
+    wait_for_completion(command, label)?;
+    // SAFETY: completion settles the shared ranges; all three buffers are retained here.
+    let actual = unsafe { std::slice::from_raw_parts(op.as_ptr(), READBACK_BYTES) };
+    let actual_indices = unsafe { std::slice::from_raw_parts(ip.as_ptr(), index_bytes.len()) };
+    let actual_args = unsafe { std::slice::from_raw_parts(ap.as_ptr(), argument_bytes.len()) };
+    if actual_indices != index_bytes.as_slice() || actual_args != argument_bytes.as_slice() {
+        return Err("render input buffer changed".into());
+    }
+    let pixels = verify_render_pixels(actual)?;
+    println!("{label}: 32/32 pixels PASS; range/reset slots and guards PASS");
+    Ok(pixels)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().collect();
     if args.len() != 3 && args.len() != 5 {
-        return Err("usage: wex_runtime_probe --software-control|--intel-46a3|--intel-46a3-preflight INPUT_DIR [CACHE_DIR cold|warm]".into());
+        return Err("usage: wex_runtime_probe --software-control|--software-render|--intel-46a3|--intel-46a3-preflight INPUT_DIR [CACHE_DIR cold|warm]".into());
     }
-    let software = args[1] == "--software-control";
+    let render_only = args[1] == "--software-render";
+    let software = args[1] == "--software-control" || render_only;
+    if render_only && args.len() != 3 {
+        return Err("software render takes only an input directory".into());
+    }
     let preflight = args[1] == "--intel-46a3-preflight";
     if !software && !preflight && args[1] != "--intel-46a3" {
         return Err("unknown execution mode".into());
@@ -253,6 +465,20 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
     let device = Device::new(physical, options)?;
+    if render_only {
+        let lib = load(root, "render-replay.metallib", false)?;
+        let direct = run_render_replay(&device, &lib, false)?;
+        let indirect = run_render_replay(&device, &lib, true)?;
+        if direct != indirect {
+            return Err("direct/indirect render readback differs".into());
+        }
+        drop(device);
+        if !instance.wait_until_devices_torn_down(Duration::from_secs(10)) {
+            return Err("render teardown not confirmed".into());
+        }
+        println!("SOFTWARE_RENDER_REPLAY_PASS; DGC_NOT_USED; NATIVE_ICB_NOT_QUALIFIED");
+        return Ok(());
+    }
     let counters = device.counters();
     let control2 = load(root, "msl2.air", true)?;
     let control3 = load(root, "msl3.air", true)?;

@@ -14,3 +14,5 @@ Renumbered from the former E8 on 30 Nov 2026 by maintainer direction. Maintainer
 | E7.9 | Integrated benchmarks, regression tests, documentation and rollback |
 
 E6 now owns Advanced Display Quality; The former HDMI audio, display recovery and suspend/resume roadmap is removed from active project scope. E7.1 initial diagnostic implementation is in progress; remaining modules are planned. No new GPU capability is guaranteed by physical silicon capability alone.
+
+E7.1 physical Linux checkpoint (2026-12-02): maintainer receipts show 256/256 compute values and 4/4 persistent lowering reuse on exact Intel 46A3/ANV. This qualifies only the tested translated Linux workloads. Native Metal3, native archives/ICB, scheduler and macOS transport are still unqualified. DGC-free indexed rendering is an isolated software experiment, pending CI; see [execution evidence](E7.1-AIR-EXECUTION.md).
