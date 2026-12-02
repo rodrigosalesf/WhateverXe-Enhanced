@@ -92,11 +92,11 @@ static bool readSurface(IOSurfaceRef surface) {
     return ok && status == KERN_SUCCESS;
 }
 
-static bool surfaceRoundtrip(void) {
+static IOSurfaceRef createSurface(void) {
     size_t row = IOSurfaceAlignProperty(kIOSurfaceBytesPerRow, Width * PixelBytes + 16);
-    if (row < Width * PixelBytes + 16 || row > MaxAllocation / Height) return false;
+    if (row < Width * PixelBytes + 16 || row > MaxAllocation / Height) return NULL;
     size_t allocation = IOSurfaceAlignProperty(kIOSurfaceAllocSize, row * Height);
-    if (!validLayout(Width, Height, row, allocation)) return false;
+    if (!validLayout(Width, Height, row, allocation)) return NULL;
     NSDictionary *properties = @{
         (__bridge NSString *)kIOSurfaceWidth: @(Width),
         (__bridge NSString *)kIOSurfaceHeight: @(Height),
@@ -105,7 +105,11 @@ static bool surfaceRoundtrip(void) {
         (__bridge NSString *)kIOSurfaceAllocSize: @(allocation),
         (__bridge NSString *)kIOSurfacePixelFormat: @(0x42475241u)
     };
-    IOSurfaceRef original = IOSurfaceCreate((__bridge CFDictionaryRef)properties);
+    return IOSurfaceCreate((__bridge CFDictionaryRef)properties);
+}
+
+static bool surfaceRoundtrip(void) {
+    IOSurfaceRef original = createSurface();
     if (!original) return false;
     bool ok = false;
     if (writeSurface(original)) {
@@ -125,6 +129,119 @@ static bool surfaceRoundtrip(void) {
     }
     if (original) CFRelease(original);
     return ok;
+}
+
+// The texture wrapper owns the underlying surface through the public Metal API.
+// Managed storage on Intel is intentionally not treated as coherent GPU memory.
+// No command queue, GPU copy, replaceRegion or getBytes is used in this test.
+static MTLStorageMode textureStorageMode(void) {
+#if defined(__arm64__)
+    return MTLStorageModeShared;
+#else
+    return MTLStorageModeManaged;
+#endif
+}
+
+static MTLTextureDescriptor *surfaceDescriptor(void) {
+    MTLTextureDescriptor *descriptor = [MTLTextureDescriptor
+        texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+        width:Width height:Height mipmapped:NO];
+    descriptor.storageMode = textureStorageMode();
+    descriptor.usage = MTLTextureUsageShaderRead;
+    return descriptor;
+}
+
+static bool descriptorValid(MTLTextureDescriptor *descriptor, IOSurfaceRef surface,
+                            NSUInteger plane) {
+    return descriptor && surface && surfaceLayout(surface) && plane == 0 &&
+           descriptor.textureType == MTLTextureType2D &&
+           descriptor.pixelFormat == MTLPixelFormatBGRA8Unorm &&
+           descriptor.width == Width && descriptor.height == Height &&
+           descriptor.depth == 1 && descriptor.arrayLength == 1 &&
+           descriptor.mipmapLevelCount == 1 && descriptor.sampleCount == 1 &&
+           descriptor.storageMode == textureStorageMode() &&
+           descriptor.usage == MTLTextureUsageShaderRead;
+}
+
+static bool descriptorControls(void) {
+    IOSurfaceRef surface = createSurface();
+    if (!surface) return false;
+    MTLTextureDescriptor *d = surfaceDescriptor();
+    bool ok = descriptorValid(d, surface, 0) &&
+              !descriptorValid(d, surface, 1) &&
+              !descriptorValid(d, NULL, 0) &&
+              !descriptorValid(nil, surface, 0);
+    d.width = Width + 1;
+    ok = ok && !descriptorValid(d, surface, 0);
+    d.width = Width;
+    d.pixelFormat = MTLPixelFormatRGBA8Unorm;
+    ok = ok && !descriptorValid(d, surface, 0);
+    d.pixelFormat = MTLPixelFormatBGRA8Unorm;
+    d.storageMode = MTLStorageModePrivate;
+    ok = ok && !descriptorValid(d, surface, 0);
+    d.storageMode = textureStorageMode();
+    d.usage = MTLTextureUsageRenderTarget;
+    ok = ok && !descriptorValid(d, surface, 0);
+    CFRelease(surface);
+    return ok;
+}
+
+static id<MTLTexture> wrapSurface(id<MTLDevice> device, IOSurfaceRef surface,
+                                  MTLTextureDescriptor *descriptor, NSUInteger plane) {
+    if (!device || !descriptorValid(descriptor, surface, plane)) return nil;
+    return [device newTextureWithDescriptor:descriptor iosurface:surface plane:plane];
+}
+
+static bool textureMatches(id<MTLTexture> texture, id<MTLDevice> device,
+                           IOSurfaceID identity) {
+    if (!texture || !device || !identity) return false;
+    IOSurfaceRef backing = texture.iosurface;
+    return backing && IOSurfaceGetID(backing) == identity &&
+           surfaceLayout(backing) && texture.device.registryID == device.registryID &&
+           texture.iosurfacePlane == 0 && texture.width == Width &&
+           texture.height == Height && texture.depth == 1 &&
+           texture.textureType == MTLTextureType2D &&
+           texture.pixelFormat == MTLPixelFormatBGRA8Unorm &&
+           texture.mipmapLevelCount == 1 && texture.arrayLength == 1 &&
+           texture.sampleCount == 1 && texture.storageMode == textureStorageMode() &&
+           (texture.usage & MTLTextureUsageShaderRead) != 0;
+}
+
+static bool textureRoundtrip(id<MTLDevice> device) {
+    IOSurfaceRef original = createSurface();
+    IOSurfaceRef independent = createSurface();
+    if (!original || !independent) {
+        if (original) CFRelease(original);
+        if (independent) CFRelease(independent);
+        return false;
+    }
+    IOSurfaceID identity = IOSurfaceGetID(original);
+    IOSurfaceID other = IOSurfaceGetID(independent);
+    bool initialized = identity != 0 && other != 0 && identity != other &&
+                       writeSurface(original) && writeSurface(independent);
+    // Explicit lifetime extends through the borrowed IOSurface property checks.
+    __attribute__((objc_precise_lifetime)) id<MTLTexture> first = nil;
+    __attribute__((objc_precise_lifetime)) id<MTLTexture> alias = nil;
+    __attribute__((objc_precise_lifetime)) id<MTLTexture> control = nil;
+    if (initialized) {
+        first = wrapSurface(device, original, surfaceDescriptor(), 0);
+        alias = wrapSurface(device, original, surfaceDescriptor(), 0);
+        control = wrapSurface(device, independent, surfaceDescriptor(), 0);
+    }
+    bool ok = initialized && first != alias &&
+              textureMatches(first, device, identity) &&
+              textureMatches(alias, device, identity) &&
+              textureMatches(control, device, other) &&
+              !textureMatches(control, device, identity);
+    CFRelease(original);
+    CFRelease(independent);
+    // No exporter CF ownership remains. Drop the first wrapper; the second
+    // must keep the original surface alive. This proves CPU handle retention,
+    // not GPU-visible aliasing or fence completion.
+    first = nil;
+    return ok && textureMatches(alias, device, identity) &&
+           textureMatches(control, device, other) &&
+           readSurface(alias.iosurface) && readSurface(control.iosurface);
 }
 
 static bool parseID(const char *input, uint64_t *result) {
@@ -158,11 +275,19 @@ static bool pciWord(io_registry_entry_t entry, CFStringRef key, uint32_t *word) 
 
 // IORegistry matching consumes the dictionary. Require exactly one service
 // and a single-parent chain; stop on ambiguity, malformed properties or cycles.
-static int inspect(uint64_t registryID) {
-    unsigned metalMatches = 0;
-    for (id<MTLDevice> dev in MTLCopyAllDevices())
-        if (dev.registryID == registryID) ++metalMatches;
-    if (metalMatches != 1) return 3;
+static id<MTLDevice> selectDevice(uint64_t registryID) {
+    id<MTLDevice> selected = nil;
+    for (id<MTLDevice> dev in MTLCopyAllDevices()) {
+        if (dev.registryID != registryID) continue;
+        if (selected) return nil;
+        selected = dev;
+    }
+    return selected;
+}
+
+static int inspect(id<MTLDevice> device) {
+    if (!device || !device.registryID) return 3;
+    uint64_t registryID = device.registryID;
     CFMutableDictionaryRef match = IORegistryEntryIDMatching(registryID);
     if (!match) return 3;
     io_iterator_t iterator = IO_OBJECT_NULL;
@@ -235,13 +360,39 @@ int main(int argc, const char *argv[]) {
                 return 1;
             }
             puts("IOSURFACE_CPU_ROUNDTRIP_PASS; 32/32 pixels; row guards PASS; NO_GPU_SUBMISSION");
+            if (!descriptorControls()) return 1;
+            puts("TEXTURE_DESCRIPTOR_CONTROLS_PASS");
+            return 0;
+        }
+        if (argc == 2 && strcmp(argv[1], "--reference-texture-test") == 0) {
+            NSArray<id<MTLDevice>> *devices = MTLCopyAllDevices();
+            if (devices.count != 1 || !devices[0].registryID) {
+                puts("REFERENCE_TEXTURE_NOT_RUN; NO_UNAMBIGUOUS_METAL_DEVICE");
+                return 77;
+            }
+            if (!textureRoundtrip(devices[0])) {
+                fputs("reference texture backing/lifetime FAIL\n", stderr);
+                return 1;
+            }
+            puts("REFERENCE_TEXTURE_BACKING_PASS; 64/64 CPU pixels; NO_GPU_SUBMISSION");
             return 0;
         }
         uint64_t idValue = 0;
-        if (argc != 3 || strcmp(argv[1], "--registry-id") != 0 ||
+        if (argc != 3 ||
+            (strcmp(argv[1], "--registry-id") != 0 && strcmp(argv[1], "--wrap-46a3") != 0) ||
             !parseID(argv[2], &idValue)) return 2;
-        int result = inspect(idValue);
-        if (result != 0) fputs("exact 46A3 registry ancestry not established; refused\n", stderr);
-        return result;
+        id<MTLDevice> selected = selectDevice(idValue);
+        int result = inspect(selected);
+        if (result != 0) {
+            fputs("exact 46A3 registry ancestry not established; refused\n", stderr);
+            return result;
+        }
+        if (strcmp(argv[1], "--registry-id") == 0) return 0;
+        if (!textureRoundtrip(selected)) {
+            fputs("46A3 texture backing/lifetime FAIL\n", stderr);
+            return 1;
+        }
+        puts("EXACT_46A3_TEXTURE_BACKING_PASS; 64/64 CPU pixels; NO_GPU_SUBMISSION");
+        return 0;
     }
 }

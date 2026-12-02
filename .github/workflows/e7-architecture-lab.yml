@@ -46,11 +46,23 @@ jobs:
           transport-kit/e7_macos_transport --self-test | tee transport-kit/self-test.log
           grep -F 'HOST_LAYOUT_IDENTITY_PASS' transport-kit/self-test.log
           grep -F 'IOSURFACE_CPU_ROUNDTRIP_PASS; 32/32 pixels; row guards PASS; NO_GPU_SUBMISSION' transport-kit/self-test.log
+          grep -F 'TEXTURE_DESCRIPTOR_CONTROLS_PASS' transport-kit/self-test.log
+          rc=0
+          transport-kit/e7_macos_transport --wrap-46a3 0 || rc=$?
+          test "$rc" -eq 2
           rc=0
           transport-kit/e7_macos_transport --registry-id 18446744073709551616 || rc=$?
           test "$rc" -eq 2
+          rc=0
+          transport-kit/e7_macos_transport --reference-texture-test > transport-kit/reference-texture.log 2>&1 || rc=$?
+          cat transport-kit/reference-texture.log
+          case "$rc" in
+            0) grep -F 'REFERENCE_TEXTURE_BACKING_PASS; 64/64 CPU pixels; NO_GPU_SUBMISSION' transport-kit/reference-texture.log ;;
+            77) grep -F 'REFERENCE_TEXTURE_NOT_RUN; NO_UNAMBIGUOUS_METAL_DEVICE' transport-kit/reference-texture.log ;;
+            *) exit "$rc" ;;
+          esac
           git rev-parse HEAD > transport-kit/SOURCE-SHA
-          (cd transport-kit && shasum -a 256 e7_macos_transport self-test.log SOURCE-SHA > SHA256SUMS)
+          (cd transport-kit && shasum -a 256 e7_macos_transport self-test.log reference-texture.log SOURCE-SHA > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: E7-macos-shared-transport
