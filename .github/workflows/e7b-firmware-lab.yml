@@ -120,7 +120,7 @@ jobs:
           export O="$tmp/obj" XEGFX_FW="$tmp"
           bash -n "$tmp/table-only.sh"
           bash "$tmp/table-only.sh"
-          xcrun lipo -verify_arch x86_64 "$O/xg_fwblob.o"
+          xcrun lipo "$O/xg_fwblob.o" -verify_arch x86_64
           xcrun clang -arch x86_64 -std=c11 -Wall -Wextra -Werror tools/e7b_fw_table_probe.c "$O/xg_fwblob.o" -o "$tmp/probe"
           "$tmp/probe" "$tmp/adlp_guc_70.bin"
           python3 - "$tmp" <<'PY'
