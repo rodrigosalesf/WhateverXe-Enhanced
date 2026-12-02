@@ -127,7 +127,7 @@ jobs:
           # Inspect the linked binary even when an upstream ABI gate refuses it.
           xcrun lipo "$bin" -verify_arch x86_64
           xcrun otool -hv "$bin" | tee "$report/macho-header.txt"
-          grep -q KEXT_BUNDLE "$report/macho-header.txt"
+          grep -Eq '(^|[[:space:]])(KEXTBUNDLE|KEXT_BUNDLE)([[:space:]]|$)' "$report/macho-header.txt"
           nm -um "$bin" > "$report/final-undefined.txt"
           nm -gUm "$bin" > "$report/final-defined.txt"
           cmp "$XEGFX_FW/adlp_guc_70.bin" "$K/Contents/Resources/adlp_guc_70.bin"
