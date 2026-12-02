@@ -1,0 +1,115 @@
+name: E7.1 translated AIR execution (CPU Vulkan)
+on:
+  pull_request:
+    branches: [e7/metal3-initial, e6/ci322-baseline]
+    paths:
+      - '.github/workflows/e7-air-execution.yml'
+      - 'tools/e7_runtime_probe.rs'
+      - 'tools/e7_resource.metal'
+      - 'tools/e7_link_*.metal'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  apple-air:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Compile project-owned inputs
+        run: |
+          set -euo pipefail
+          mkdir inputs
+          xcrun --sdk macosx metal --version > inputs/apple-compiler.txt 2>&1
+          xcrun --sdk macosx metal -std=macos-metal2.0 -mmacosx-version-min=11.0 -c tools/e7_resource.metal -o inputs/msl2.air
+          xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -c tools/e7_resource.metal -o inputs/msl3.air
+          xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -dynamiclib tools/e7_link_utility.metal -o inputs/libE7Utility.metallib -install_name libE7Utility.metallib
+          xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -dynamiclib tools/e7_link_alternate.metal -o inputs/alternate.metallib -install_name libE7Utility.metallib
+          xcrun --sdk macosx metal -std=metal3.0 -mmacosx-version-min=13.0 -c tools/e7_link_consumer.metal -o inputs/consumer.air
+          xcrun --sdk macosx metal inputs/consumer.air -o inputs/linked-consumer.metallib -lE7Utility -L inputs
+          git rev-parse HEAD > inputs/SOURCE-SHA
+          (cd inputs && shasum -a 256 *.air *.metallib SOURCE-SHA apple-compiler.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: E7-owned-execution-inputs
+          path: inputs/
+          if-no-files-found: error
+  software-execution:
+    needs: apple-air
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_NET_RETRY: '2'
+      CARGO_HTTP_TIMEOUT: '60'
+      LP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: E7-owned-execution-inputs
+          path: inputs
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: steelbrain/metal2vulkan
+          ref: 89fb4207967f7a354d3ae96b9d5f09d3ba852ad4
+          path: upstream
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: E7-AIR-Lab
+          run-id: 46713947553
+          github-token: ${{ github.token }}
+          path: first-lab
+      - name: Verify provenance and install software ICD
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          test "$(git rev-parse HEAD)" = "$(cat inputs/SOURCE-SHA)"
+          (cd inputs && sha256sum -c SHA256SUMS)
+          test "$(git -C upstream rev-parse HEAD)" = 89fb4207967f7a354d3ae96b9d5f09d3ba852ad4
+          test "$(sha256sum first-lab/translator.Cargo.lock | cut -d ' ' -f1)" = 772e2e16ea775fbe425bbfc0308c1fdae84bad210f132e0fd1ea1f0646252c77
+          cp first-lab/translator.Cargo.lock upstream/Cargo.lock
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 vulkan-tools
+          mapfile -t drivers < <(dpkg -L mesa-vulkan-drivers | grep -E '/lvp_icd(\.[^/]+)?\.json$')
+          test "${#drivers[@]}" -eq 1
+          test -f "${drivers[0]}"
+          printf 'VK_DRIVER_FILES=%s\n' "${drivers[0]}" >> "$GITHUB_ENV"
+          dpkg-query -W mesa-vulkan-drivers libvulkan1 vulkan-tools > evidence/versions.txt
+          cp inputs/SHA256SUMS inputs/SOURCE-SHA inputs/apple-compiler.txt evidence/
+          git -C upstream rev-parse HEAD > evidence/translator-revision.txt
+      - name: Build pinned runtime and run CPU oracle tests
+        run: |
+          set -euo pipefail
+          rustup toolchain install nightly-2026-11-03 --profile minimal
+          rustc +nightly-2026-11-03 --version >> evidence/versions.txt
+          test ! -e upstream/crates/metal2vulkan-runtime/examples/wex_runtime_probe.rs
+          mkdir -p upstream/crates/metal2vulkan-runtime/examples
+          cp tools/e7_runtime_probe.rs upstream/crates/metal2vulkan-runtime/examples/
+          printf '\n[[example]]\nname = "wex_runtime_probe"\npath = "examples/wex_runtime_probe.rs"\n' >> upstream/crates/metal2vulkan-runtime/Cargo.toml
+          cd upstream
+          cargo +nightly-2026-11-03 fetch --locked
+          cargo +nightly-2026-11-03 test --offline --locked -p metal2vulkan-runtime --example wex_runtime_probe 2>&1 | tee ../evidence/oracle-tests.log
+          cargo +nightly-2026-11-03 build --offline --locked --release -p metal2vulkan-runtime --example wex_runtime_probe 2>&1 | tee ../evidence/build.log
+      - name: Execute only on the pinned software ICD
+        run: |
+          set -euo pipefail
+          timeout 20 vulkaninfo --summary > evidence/vulkan-summary.txt 2>&1
+          timeout --kill-after=5 100 upstream/target/release/examples/wex_runtime_probe --software-control inputs 2>&1 | tee evidence/execution.log
+          test "$(grep -c '16/16 words PASS' evidence/execution.log)" -eq 4
+          grep -F 'SOFTWARE_AIR_EXECUTION_PASS; PHYSICAL_GPU_NOT_TESTED; NATIVE_METAL3_NOT_QUALIFIED' evidence/execution.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: E7-AIR-execution-receipts
+          path: evidence/
+          if-no-files-found: warn
