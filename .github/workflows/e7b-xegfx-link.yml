@@ -79,6 +79,116 @@ jobs:
           # No installed kext, no kmutil load, no changes to boot configuration.
           checkout_pin https://github.com/watchthelight-labs/WTLKcAbi.git 99808a2dcd645b971eaa19a65ca9e94682892ddb "$HOME/src/kcabi"
           X="$tmp/XeGfx"
+          # Stage-limited candidate; upstream remains the unmodified reference.
+          test "$(git hash-object "$X/shim/src/xnu/xg_kext.cpp")" = 95bbffa8bb7e74beb6f94b05841aeb7559383687
+          cat > "$X/shim/include/wex_e7b_probe_guard.h" <<'CPP'
+          // SPDX-License-Identifier: BSD-2-Clause
+          // WhateverXe-Enhanced E7.1-B: deliberately limited qualification build.
+          #pragma once
+          namespace wex_e7b {
+          constexpr bool stage_allowed(int stage) { return stage >= 0 && stage <= 2; }
+          constexpr bool identity_allowed(unsigned count, unsigned vendor,
+                                          unsigned device, unsigned cls, unsigned sub) {
+              return count == 1 && vendor == 0x8086 && device == 0x46a3 &&
+                     cls == 0x03 && (sub == 0x00 || sub == 0x80);
+          }
+          }
+          CPP
+          cat > "$tmp/guard-test.cpp" <<'CPP'
+          #include "wex_e7b_probe_guard.h"
+          #include <climits>
+          static_assert(wex_e7b::stage_allowed(0));
+          static_assert(wex_e7b::stage_allowed(1));
+          static_assert(wex_e7b::stage_allowed(2));
+          static_assert(!wex_e7b::stage_allowed(-1));
+          static_assert(!wex_e7b::stage_allowed(INT_MIN));
+          static_assert(!wex_e7b::stage_allowed(INT_MAX));
+          static_assert(wex_e7b::identity_allowed(1,0x8086,0x46a3,3,0));
+          static_assert(wex_e7b::identity_allowed(1,0x8086,0x46a3,3,0x80));
+          static_assert(!wex_e7b::identity_allowed(0,0x8086,0x46a3,3,0));
+          static_assert(!wex_e7b::identity_allowed(2,0x8086,0x46a3,3,0));
+          static_assert(!wex_e7b::identity_allowed(1,0x8086,0x46a6,3,0));
+          static_assert(!wex_e7b::identity_allowed(1,0x10de,0x46a3,3,0));
+          static_assert(!wex_e7b::identity_allowed(1,0x8086,0x46a3,2,0));
+          static_assert(!wex_e7b::identity_allowed(1,0x8086,0x46a3,3,1));
+          int main() {
+              for (int stage = 3; stage <= 7; ++stage)
+                  if (wex_e7b::stage_allowed(stage)) return 1;
+              return 0;
+          }
+          CPP
+          xcrun clang++ -std=c++17 -Wall -Wextra -Werror -I"$X/shim/include" "$tmp/guard-test.cpp" -o "$tmp/guard-test"
+          "$tmp/guard-test"
+          echo 'E7B_STAGE_POLICY_HOST_PASS; no kernel execution' | tee "$report/stage-policy.txt"
+          python3 - "$X/shim/src/xnu/xg_kext.cpp" <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          def once(old, new):
+              global s
+              if s.count(old) != 1:
+                  raise SystemExit("unreviewed source anchor: " + old)
+              s = s.replace(old, new)
+          once('#include "xg_fbreloc.h"', '#include "xg_fbreloc.h"\n#include "wex_e7b_probe_guard.h"')
+          # Keep the original MMIO probe compiled as upstream reference but never call it.
+          probe = """static int
+          xg_adlp_pci_probe(void)
+          {
+              if (!gResident)
+                  return -ENODEV;
+              OSDictionary *match = IOService::serviceMatching("IOPCIDevice");
+              OSIterator *it = match ? IOService::getMatchingServices(match) : nullptr;
+              OSSafeReleaseNULL(match);
+              if (!it)
+                  return -ENODEV;
+              unsigned count = 0, vendor = 0, device = 0, cls = 0, sub = 0;
+              while (OSObject *o = it->getNextObject()) {
+                  IOPCIDevice *pci = OSDynamicCast(IOPCIDevice, o);
+                  if (!pci || pci->configRead16(kIOPCIConfigVendorID) != 0x8086 ||
+                      pci->configRead8(kIOPCIConfigClassCode + 2) != 0x03)
+                      continue;
+                  ++count;
+                  vendor = pci->configRead16(kIOPCIConfigVendorID);
+                  device = pci->configRead16(kIOPCIConfigDeviceID);
+                  cls = pci->configRead8(kIOPCIConfigClassCode + 2);
+                  sub = pci->configRead8(kIOPCIConfigClassCode + 1);
+              }
+              it->release();
+              OSDictionary *d = OSDictionary::withCapacity(8);
+              if (!d)
+                  return -ENOMEM;
+              int rc = wex_e7b::identity_allowed(count, vendor, device, cls, sub) ? 1 : -ENODEV;
+              xg_put(d, "intel-display-count", count);
+              xg_put(d, "vendor-id", vendor, 16);
+              xg_put(d, "device-id", device, 16);
+              xg_put(d, "class", cls, 8);
+              xg_put(d, "subclass", sub, 8);
+              xg_put(d, "result", (uint32_t)rc);
+              xg_put(d, "pci-only", 1, 8);
+              bool published = gResident->setProperty("XeGfxProbePCIOnly", d);
+              d->release();
+              return published ? rc : -EIO;
+          }
+
+          """
+          once("static int\nxg_probe(void)", probe + "static int\nxg_probe(void)")
+          once("xg_run_stage(int s)\n{\n\tint rc = 1;",
+               "xg_run_stage(int s)\n{\n\tif (!wex_e7b::stage_allowed(s) || s == 0)\n\t\treturn -EPERM;\n\tint rc = 1;")
+          once("rc = xg_probe();", "rc = xg_adlp_pci_probe();")
+          once("if (v < 0 || v > 7)\n\t\treturn EINVAL;",
+               "if (v < 0)\n\t\treturn EINVAL;\n\tif (!wex_e7b::stage_allowed(v))\n\t\treturn EPERM;")
+          once("int s = gStage + 1, rc = xg_run_stage(s);",
+               "int s = gStage + 1;\n\t\tif (gResult[s] < 0) { err = EIO; break; }\n\t\tint rc = xg_run_stage(s);")
+          once("if (rc < 0)\n\t\t\tbreak;\n\t\tgStage = s;",
+               "if (rc < 0) { err = -rc; break; }\n\t\tgStage = s;")
+          once("IOLockUnlock(gStageLock);\n\treturn 0;",
+               "IOLockUnlock(gStageLock);\n\treturn err;")
+          p.write_text(s)
+          PY
+          git -C "$X" diff -- shim/src/xnu/xg_kext.cpp > "$report/stage-guard.diff"
+          test -s "$report/stage-guard.diff"
+          cp "$X/shim/include/wex_e7b_probe_guard.h" "$report/stage-guard.h"
           export XEGFX_FW="$HOME/src/xe-src/linux-firmware"
           mkdir -p "$XEGFX_FW"
           base='https://kernel.googlesource.com/pub/scm/linux/kernel/git/jkirsher/firmware/+/20cf22e50252d63cfd0d06b5026c21b7a77ad821'
@@ -169,7 +279,7 @@ jobs:
             echo 'XEGFX_LINKED_ABI_BLOCKED; no installation permitted' | tee "$report/result.txt"
             exit 1
           fi
-          echo 'XEGFX_KERNEL_LINK_PASS; host ABI only; no runtime verification; NOT INSTALLABLE' | tee "$report/result.txt"
+          echo 'XEGFX_KERNEL_LINK_PASS; stage-limited PCI identity candidate; host ABI only; no runtime verification; NOT INSTALLABLE' | tee "$report/result.txt"
           # No binary publication, even when all static checks pass.
       - name: Upload diagnostics only (never kext binaries)
         if: always()
