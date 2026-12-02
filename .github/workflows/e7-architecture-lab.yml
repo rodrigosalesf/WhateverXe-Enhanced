@@ -30,6 +30,32 @@ jobs:
           name: E7-architecture-owner
           path: kit/
           if-no-files-found: error
+  macos-shared-transport:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Build and verify public IOSurface transport foundation
+        run: |
+          set -euo pipefail
+          mkdir transport-kit
+          xcrun clang -fobjc-arc -Wall -Wextra -Werror -target x86_64-apple-macos11.0 -framework Foundation -framework IOKit -framework IOSurface -framework Metal tools/e7_macos_transport.m -o transport-kit/e7_macos_transport
+          transport-kit/e7_macos_transport --self-test | tee transport-kit/self-test.log
+          grep -F 'HOST_LAYOUT_IDENTITY_PASS' transport-kit/self-test.log
+          grep -F 'IOSURFACE_CPU_ROUNDTRIP_PASS; 32/32 pixels; row guards PASS; NO_GPU_SUBMISSION' transport-kit/self-test.log
+          rc=0
+          transport-kit/e7_macos_transport --registry-id 18446744073709551616 || rc=$?
+          test "$rc" -eq 2
+          git rev-parse HEAD > transport-kit/SOURCE-SHA
+          (cd transport-kit && shasum -a 256 e7_macos_transport self-test.log SOURCE-SHA > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: E7-macos-shared-transport
+          path: transport-kit/
+          if-no-files-found: error
   offline-native-slices:
     runs-on: macos-15-intel
     timeout-minutes: 15
