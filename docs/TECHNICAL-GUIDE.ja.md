@@ -26,11 +26,9 @@ Intel Xe-LP内蔵GPU向けの独立したWhateverXeフォークです。安定�
 
 [詳細な英語版ロードマップ](TECHNICAL-GUIDE.md#roadmap-to-v100)に作業ブロック、終了条件、GitHub/GitLabでの独立検証とセキュリティ方針を記載しています。実機での証拠とCI・ホスト試験は区別します。
 
-## 実機での観察と制限
+## 検証範囲
 
-Acer Aspire A515-57、i5-12450H、Xe-LP 8086:46A3、Sequoia 15.8.3とTahoe 26.7.3を別々に試験しました。Sequoiaでの歴史的なE4試験では計算・描画それぞれ20,000回の出力確認に成功しました。FPS測定ではなく、当時の正確なE4バイナリーUUIDは未確認です。TahoeでE6の一部構成の画質改善を観察しましたが、CSB12拒否と停止が再現され、HDMI音声や長時間スリープ復帰も未認定です。
-
-[CI #322の基準ソース](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/e6/ci322-baseline)から選択的に修正を統合します。画質が悪化したCI #328を無条件に採用しません。
+公開E5は試験版です。Metal 2、画質、描画、動画機能を検証対象とし、停止、シャットダウン時の色異常、HDMI音声、長時間スリープ復帰と操作感は未解決の課題です。CIとホスト試験は実機での動作を証明しません。個別機器の観察記録と内部調査は公開手順に含めません。
 
 ## 安定版の条件
 
@@ -39,6 +37,21 @@ Acer Aspire A515-57、i5-12450H、Xe-LP 8086:46A3、Sequoia 15.8.3とTahoe 26.7.
 ## ダウンロードと対応範囲
 
 [公開版一覧](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases)から対応する試験版と導入手順を確認してください。開発版を安定版として使用しないでください。起動可能なEFIバックアップを保持し、互換性のあるGraphicsとLiluを使用してください。上流の[対応範囲と既知の問題](https://github.com/b00t0x/WhateverXe)はEnhanced独自の認定結果ではありません。
+
+## 公開版の設定・互換性・ビルド
+
+E5公開ソースの[導入](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#インストール)、[設定](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#設定)、[対応範囲](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#対応範囲)、[既知の問題](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#動作確認済みの機能と既知の問題)、[テスト契約](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/tests/README.md)を参照してください。次期安定版の認定結果ではありません。
+
+## ビルドとテスト（開発者向け）
+
+ホームページのブランチではなく、[E5ソースタグ](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.6-enhanced-e5)を使用します。macOS、Xcode Command Line Tools、Python 3.9以上、MacKernelSDK、Lilu 1.7.2開発用ヘッダー／ライブラリが必要です。
+
+```sh
+python3 tools/build.py --release
+python3 tools/test.py
+```
+
+[詳細なビルド手順](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#ビルドとテスト) · [テスト契約](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/tests/README.md)
 
 ## ライセンスとクレジット
 

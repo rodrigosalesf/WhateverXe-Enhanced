@@ -14,13 +14,13 @@ An independent, open-source fork of [WhateverXe](https://github.com/b00t0x/Whate
 
 | | Our focus |
 | --- | --- |
-| **Beautiful visuals** | Selected development builds have shown smoother-looking gradients and less visible color banding on the reference laptop. |
+| **Beautiful visuals** | Development focuses on smoother gradients and reduced visible color banding. |
 | **A responsive desktop** | We are working to reduce stutter when moving windows, switching apps and using macOS animations. |
 | **Reliable graphics** | Defensive driver improvements and verified graphics workloads help establish a more dependable foundation. |
-| **Everyday compatibility** | Real Metal 2 acceleration and HDMI picture have been observed on our test system. |
+| **Everyday compatibility** | Targets Metal 2 acceleration and HDMI picture on compatible configurations. |
 | **Careful releases** | Each production candidate must pass code review, security checks, real hardware tests and a verified rollback procedure. |
 
-Visual improvements observed in E6 development builds are not all included in the current public E5 download. Performance and reliability gains vary by system and configuration.
+E6 display-quality work is not all included in the current public E5 download. Performance and reliability gains vary by system and configuration.
 
 ## Where we are today
 
@@ -32,15 +32,24 @@ We will only label v1.0.0 stable after it meets our documented acceptance criter
 
 ## Compatibility
 
-Our main test laptop is the **Acer Aspire 5 A515-57**, with Intel Core i5-12450H and Intel Xe-LP UHD graphics. We have tested graphics functionality on macOS Sequoia and Tahoe separately.
+Enhanced targets selected Intel Xe-LP integrated GPUs. The following **upstream E5 reference coverage** is not independent Enhanced v1.0.0 certification.
 
-Other systems may work depending on the GPU, macOS version and configuration. The original project's compatibility list is not an independent Enhanced certification. See the [technical guide](docs/TECHNICAL-GUIDE.md#hardware-evidence) before installing.
+| GPU families | Upstream status |
+| --- | --- |
+| Tiger Lake-U (48/80 EU), Alder Lake-N (16/24 EU), Twin Lake (32 EU), Alder Lake-H (96 EU), Alder Lake-S (UHD 770), Raptor Lake-U (48 EU) | Hardware-tested configurations |
+| Other supported Tiger Lake-U/H35/H45, Alder Lake-N/Twin Lake, Alder Lake-H/P/U/S/HX and Raptor Lake-H/P/U/S/HX configurations | Expected, not yet hardware-tested |
+| Rocket Lake-S | Further display implementation required |
+| Xe-LPG (including Meteor Lake), Xe2 and later | No support planned |
+
+[Supported macOS versions and GPU details](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#compatibility) · [Tested features and known issues](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#tested-features-and-known-issues) · [Device selection](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/docs/device-selection.md)
+
+HDMI audio, prolonged sleep/wake and desktop stability remain qualification targets. Check your exact GPU and OS before installing.
 
 ## Download & installation
 
 **[Download E5 — experimental release](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5)** · [All releases](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases)
 
-Follow the instructions for the selected release and use compatible Lilu and WhateverXe Graphics components. Keep a bootable EFI backup, and never enable WhateverGreen and WhateverXe together. The main branch is documentation, not a stable binary.
+Requirements: OpenCore, Lilu 1.7.2 or later, compatible WhateverXe Graphics, AMFIAnchor and its injector. Follow the E5 [installation guide](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#installation) and [configuration guide](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#configuration). Keep AMFI enabled. Keep a bootable EFI backup, and never enable WhateverGreen and WhateverXe together. The main branch is documentation, not a stable binary.
 
 ## For enthusiasts and developers
 
@@ -48,7 +57,21 @@ Want to know how it works, what we tested, or how the next release is being buil
 
 **[Explore the technical guide →](docs/TECHNICAL-GUIDE.md)**
 
-It includes the E1–E6 history, complete v1.0.0 roadmap, hardware evidence, development batches, GitHub/GitLab validation, security and release-integrity requirements.
+It includes the E1–E6 history, complete v1.0.0 roadmap, validation criteria, development batches, GitHub/GitLab validation, security and release-integrity requirements.
+
+<details>
+<summary>Build and test (advanced)</summary>
+
+For developers, check out the intended [E5 source tag](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.6-enhanced-e5), not the homepage branch. Requires macOS, Xcode command-line tools, Python 3.9+, MacKernelSDK and Lilu 1.7.2 development headers/library.
+
+```sh
+python3 tools/build.py --release
+python3 tools/test.py
+```
+
+[Full build instructions](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#build-and-test) · [Test contracts](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/tests/README.md)
+
+</details>
 
 ## Open source & credits
 

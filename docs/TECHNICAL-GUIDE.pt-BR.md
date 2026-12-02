@@ -21,13 +21,11 @@ Fork independente do [WhateverXe original](https://github.com/b00t0x/WhateverXe)
 | E5.1 | Scheduler, CSB, sincronização, diagnóstico e regressões. |
 | E6 | Profundidade de cor adaptativa, dithering espacial, gradientes e responsividade. |
 
-A base documentada é a [CI #322](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/e6/ci322-baseline), commit 7eb568c767879434701fc30b54d967adec1b8cd1. A CI #328 foi rejeitada por degradação visual; não incorporar suas mudanças indiscriminadamente. As gerações anteriores são estudos para um único pacote oficial final, não seis produtos separados.
+Integrar seletivamente as correções aprovadas na base de desenvolvimento e preservar a compatibilidade, sem incorporar regressões. As gerações anteriores fundamentam um único pacote oficial final.
 
-## Evidência física
+## Escopo de validação
 
-Acer Aspire A515-57, i5-12450H, Xe-LP 8086:46A3, painel interno 1920×1080 com 6 bpc reportados, HDMI 1080p e 20 GB de RAM. Testes em Sequoia 15.8.3 e Tahoe 26.7.3 (25G342) são evidências separadas.
-
-No Sequoia, 20.000 operações Compute e 20.000 Render tiveram saída verificada e zero falhas observadas. São workloads pequenos de correção, não medições de FPS; o UUID exato da versão E4 não foi confirmado nesse relatório. No Tahoe, configurações selecionadas da E6 apresentaram melhora percebida em gradientes, banding e interface. Um teste sustentado reproduziu rejeição CSB12 e congelamento; corrigir uma condição de corrida distinta não resolve automaticamente esse incidente. HDMI com imagem foi observado; áudio HDMI e repouso prolongado seguem sem qualificação completa.
+A E5 pública continua experimental. Metal 2, qualidade gráfica e mídia suportada são áreas de qualificação. Travamentos, alteração de cor no desligamento, áudio HDMI, repouso prolongado e fluidez continuam pendentes. CI e testes de CPU não substituem evidência física. Registros de investigação e resultados específicos de equipamentos não fazem parte das instruções públicas.
 
 ## Roadmap v1.0.0
 
@@ -58,7 +56,7 @@ A — fundação (01); B — correção de falhas (02–04, 06–07); C — otim
 - GitHub: Actions DEBUG/RELEASE, CodeQL, Clang-Tidy, Cppcheck, PVS-Studio, Ruff, SwiftLint, sanitizadores, CodSpeed, Codecov, Codacy e CodeRabbit, conforme aplicabilidade.
 - GitLab: validação independente, SAST, Secret Detection, Trivy, Gitleaks, OSV Scanner, GCC Analyzer, Valgrind, AFL++, LLVM LibFuzzer, GCovr e comparação de compiladores.
 - Pesquisa técnica em Intel, Linux i915, Apple, upstream e comunidade, com ferramentas de pesquisa e revisão assistida por IA. Registrar ferramentas efetivamente executadas, falhas e limitações. Respeitar licenças e créditos.
-- Testes físicos no Acer e, quando necessário, Linux para estudo de hardware. Linux e CI não substituem validação macOS. Usar identidade exata do binário, OS e configuração, ocultar identificadores privados da EFI e manter recuperação por mídia inicializável.
+- Testes físicos em configurações de referência e, quando necessário, Linux para estudo de hardware. Linux e CI não substituem validação macOS. Usar identidade exata do binário, OS e configuração, ocultar identificadores privados da EFI e manter recuperação por mídia inicializável.
 
 ## Critérios para publicação
 
@@ -68,6 +66,21 @@ Nenhum congelamento, panic gráfico ou defeito crítico reproduzível conhecido 
 
 Tag v1.0.0 do fork Enhanced, com uma WhateverXe.kext de produção, instruções de instalação, compatibilidade, changelog, problemas conhecidos, relatório de validação, manifesto, SHA-256, SBOM e licença. Dependências externas compatíveis serão fixadas e documentadas. O lançamento depende da aceitação; não está disponível atualmente.
 
-[Releases](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases) · [CI](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions) · [Evidências E6](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/e6/advanced-display-quality/docs/E6-DEVELOPMENT.md) · [Licença e créditos](TECHNICAL-GUIDE.md#license-and-credits)
+[Releases](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases) · [CI](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions) · [Licença e créditos](TECHNICAL-GUIDE.md#license-and-credits)
 
 Use somente as instruções da versão instalada e mantenha uma EFI de recuperação. A cobertura de hardware do upstream não comprova compatibilidade do Enhanced. Não instale candidatos de desenvolvimento como se fossem uma versão estável.
+
+## Instalação e configuração da versão pública
+
+Referências da tag E5 (em inglês): [instalação](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#installation), [configuração](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#configuration), [compatibilidade](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#compatibility), [recursos e limitações](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#tested-features-and-known-issues), [testes](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/tests/README.md). Não equivalem à qualificação da próxima versão.
+
+## Compilação e testes (avançado)
+
+Para desenvolvedores: use a [tag de código E5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.6-enhanced-e5), não a branch da página inicial. Requisitos: macOS, ferramentas de linha de comando do Xcode, Python 3.9+, MacKernelSDK e cabeçalhos/biblioteca de desenvolvimento do Lilu 1.7.2.
+
+```sh
+python3 tools/build.py --release
+python3 tools/test.py
+```
+
+[Instruções completas](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#build-and-test) · [Contratos de teste](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/tests/README.md)

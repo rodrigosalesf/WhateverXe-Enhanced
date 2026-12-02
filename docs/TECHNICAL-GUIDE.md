@@ -6,7 +6,7 @@
 [![Latest experimental release: E5](https://img.shields.io/badge/Download-E5%200.8.6-blue)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5)
 [![Target: v1.0.0](https://img.shields.io/badge/Target-v1.0.0%20stable-blueviolet)](#roadmap-to-v100)
 [![Status: in development](https://img.shields.io/badge/Status-in%20development-orange)](#release-acceptance)
-[![Metal 2 baseline](https://img.shields.io/badge/Metal-2%20baseline-informational)](#hardware-evidence)
+[![Metal 2 baseline](https://img.shields.io/badge/Metal-2%20baseline-informational)](#validation-scope)
 
 **Intel Xe-LP graphics reliability, display quality and performance for macOS.**
 
@@ -14,7 +14,7 @@ WhateverXe-Enhanced is an independent BSD-3-Clause fork of [b00t0x/WhateverXe](h
 
 **Current public release:** [Enhanced E5 (0.8.6), experimental](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5). **Development target:** the first official stable release of this independent fork, v1.0.0. It has not been released or qualified yet.
 
-[Releases](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases) · [CI](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions) · [E6 engineering reference](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/32) · [Upstream](https://github.com/b00t0x/WhateverXe)
+[Releases](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases) · [CI](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions) · [Upstream](https://github.com/b00t0x/WhateverXe)
 
 ## From E1–E6 to one stable release
 
@@ -30,23 +30,11 @@ E1 through E6 are the research and engineering foundations of a single integrate
 | E5.1 — Scheduler Stability | CSB safety, exact rejection regression replay, diagnostic checkpoints and ownership analysis. |
 | E6 — Advanced Display Quality | Panel-aware output depth, spatial dithering, gradient/banding evaluation, RPS response and display safeguards. |
 
-Start from the documented [CI #322 source baseline](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/e6/ci322-baseline) (source commit 7eb568c767879434701fc30b54d967adec1b8cd1). Preserve the historical [visual reference](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/e6/visual-reference-20261129) and reconcile later changes individually. CI #328 was rejected by the maintainer after visual degradation; its reported symptom is not a proven root cause. Review compatible upstream fixes independently. No blind merges, unverified register programming, artificial capability flags or fabricated results.
+Integrate only reviewed fixes from the accepted development baseline. Retain compatible upstream corrections independently and reject regressions. Do not use unverified register programming, artificial capability flags or fabricated results.
 
-## Hardware evidence
+## Validation scope
 
-| Reference system | Observed configuration |
-| --- | --- |
-| Laptop | Acer Aspire A515-57 |
-| CPU/GPU | Intel Core i5-12450H, Xe-LP UHD, PCI 8086:46A3 |
-| Operating systems | Sequoia 15.8.3 and Tahoe 26.7.3 (25G342), tested separately |
-| Display | Internal 1920×1080, 6-bpc reported; external HDMI 1080p image observed |
-| Memory | 20 GB system RAM; reported graphics memory is shared, not dedicated VRAM |
-
-On Sequoia, the historical E4 test completed **20,000 compute and 20,000 render operations with verified outputs and zero observed failures**. These are small correctness workloads, not FPS measurements; the exact loaded E4 release UUID was not confirmed in that report.
-
-On Tahoe, selected E6 settings improved perceived gradients, banding and interface appearance on the reference panel. An earlier reference had a matched loaded executable UUID; later candidates require independent matching and A/B checks. A sustained qualification reproduced a CSB12 rejection and freeze. Defensive fixes to a separate late-DMA race do not establish a fix for that incident. HDMI image is working in observed tests, HDMI audio is unresolved, and prolonged sleep/wake requires qualification. H.264/HEVC hardware decode capability was reported; actual workload correctness, encoding and smooth 4K playback require separate tests.
-
-See [E6 development evidence](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/e6/advanced-display-quality/docs/E6-DEVELOPMENT.md), [scheduler investigation](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/31) and [Metal probe](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.5-enhanced-e4/tools/metal_probe.swift). Compile success, modeled host tests, physical observations and verified GPU output are distinct evidence levels.
+The public E5 release remains experimental. Metal 2, display quality, graphics correctness and media support are qualification areas. Unexpected freezes, shutdown discoloration, HDMI audio, prolonged sleep/wake and desktop responsiveness remain open release targets. Host checks and successful builds do not establish physical GPU behavior. Detailed investigation records and machine-specific results are not part of the public instructions.
 
 ## Roadmap to v1.0.0
 
@@ -84,7 +72,7 @@ Each batch has an explicit scope, acceptance criteria, evidence review, implemen
 - **GitHub:** use applicable Actions DEBUG/RELEASE builds, compiler diagnostics, CodeQL, Clang-Tidy, Cppcheck, PVS-Studio, Ruff, SwiftLint, sanitizers, CodSpeed, Codecov, Codacy and CodeRabbit. Record which tools actually ran and which were unavailable or inapplicable.
 - **GitLab:** independent host validation with SAST, secret and dependency scanning, Trivy, Gitleaks, OSV Scanner, GCC Analyzer, Valgrind, AFL++, LLVM LibFuzzer, GCovr and compiler comparisons as applicable. Investigate failures, distinguish actionable findings from unfixable dependency issues, document justified dispositions.
 - **Research:** use public Intel documentation, Linux i915, Apple developer interfaces, upstream sources and licensed community evidence; use AI-assisted review and research tools to cross-check hypotheses, never as a substitute for tests. Review licenses and retain attribution.
-- **Physical tests:** macOS tests on the reference Acer; Linux can corroborate hardware behavior, but cannot prove macOS compatibility. Use pinned OS, boot configuration, dependencies, loaded binary UUID and comparable workloads. Keep a bootable fallback. Redact private EFI identifiers and logs before public sharing.
+- **Physical tests:** macOS tests on supported reference configurations; Linux can corroborate hardware behavior, but cannot prove macOS compatibility. Use pinned OS, boot configuration, dependencies, loaded binary UUID and comparable workloads. Keep a bootable fallback. Redact private EFI identifiers and logs before public sharing.
 - **Testing cadence:** short guided smoke tests between batches; repeat shutdown, hotplug and sleep/wake, including prolonged sleep and normal daily use, before final release. Record failures, workload duration, repetitions and coverage limits.
 
 ## Release acceptance
@@ -112,7 +100,22 @@ The proposed release tag is `v1.0.0` of the Enhanced fork. The package contains 
 
 The latest available binary is [E5 experimental 0.8.6](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5); [E4 experimental 0.8.5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4) remains a historical fallback. The `main` branch is the homepage, not a stable production binary. Use the chosen release's own installation instructions and compatible [WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases), [Lilu](https://github.com/acidanthera/Lilu) and upstream configuration guidance. Back up a bootable EFI before changes; do not combine WhateverGreen and WhateverXe. Do not treat security settings as universally applicable.
 
-The independent Enhanced reference is the Acer described above; the original project's hardware and macOS coverage are inherited references, not proof of Enhanced v1.0.0 support. See [upstream compatibility and known issues](https://github.com/b00t0x/WhateverXe), [device selection](../docs/device-selection.md) and [release history](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases). Contributions with redacted logs, exact binary/OS identity, repeatable steps and workload results are welcome.
+The original project's hardware and macOS coverage are inherited references, not proof of Enhanced v1.0.0 support. See [upstream compatibility and known issues](https://github.com/b00t0x/WhateverXe), [device selection](../docs/device-selection.md) and [release history](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases). Contributions with redacted logs, exact binary/OS identity, repeatable steps and workload results are welcome.
+
+## Release-specific setup, compatibility and build
+
+For the public E5 release: [installation](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#installation), [configuration](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#configuration), [OS and GPU coverage](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#compatibility), [tested features and known issues](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#tested-features-and-known-issues), [build and test](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#build-and-test), [test contracts](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/tests/README.md). These are pinned to the published source tag and do not certify the next release.
+
+## Build and test (advanced)
+
+For developers, check out the intended [E5 source tag](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.6-enhanced-e5), not the homepage branch. Requires macOS, Xcode command-line tools, Python 3.9+, MacKernelSDK and Lilu 1.7.2 development headers/library.
+
+```sh
+python3 tools/build.py --release
+python3 tools/test.py
+```
+
+[Full build instructions](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#build-and-test) · [Test contracts](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/tests/README.md)
 
 ## License and credits
 
