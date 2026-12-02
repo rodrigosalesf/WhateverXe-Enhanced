@@ -84,37 +84,26 @@ jobs:
           clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer tests/e7_command_contract.c -o /tmp/e7-command-contract-san
           /tmp/e7-command-contract-san
   hosted-reference-command:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-15]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Test bounded public Metal command submission on hosted reference only
+      - name: Test bounded public Metal submission on hosted reference only
         run: |
           set -euo pipefail
-          mkdir command-evidence
-          xcrun clang -fobjc-arc -fblocks -Wall -Wextra -Werror -target x86_64-apple-macos11.0 -DWEX_HOSTED_REFERENCE_SUBMISSION=1 -framework Foundation -framework Metal tools/e7_reference_command.m -o /tmp/e7-reference-command
-          rc=0
-          /tmp/e7-reference-command > command-evidence/command.log 2>&1 || rc=$?
-          cat command-evidence/command.log
-          case "$rc" in
-            0)
-              grep -F 'REFERENCE_TWO_QUEUE_BLIT_PASS; 128/128 copied bytes; guards PASS; event=2' command-evidence/command.log
-              grep -F 'HOSTED_REFERENCE_ONLY; ACER_NATIVE_SCHEDULER_NOT_QUALIFIED; METAL3_NOT_QUALIFIED' command-evidence/command.log
-              ;;
-            77)
-              grep -E '^REFERENCE_COMMAND_NOT_RUN; (NO_UNAMBIGUOUS_MAC2_DEVICE|SHARED_EVENT_UNAVAILABLE)$' command-evidence/command.log
-              echo "::notice::Hosted reference execution unavailable; not a functional pass"
-              ;;
-            *) exit "$rc" ;;
-          esac
+          /bin/bash tools/e7_run_reference_command.sh "$PWD/command-evidence"
           git rev-parse HEAD > command-evidence/SOURCE-SHA
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: E7-hosted-reference-command-evidence
+          name: E7-hosted-reference-command-${{ matrix.runner }}
           path: command-evidence/
           if-no-files-found: warn
   offline-native-slices:

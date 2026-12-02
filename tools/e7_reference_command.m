@@ -112,17 +112,34 @@ static int referenceTest(id<MTLDevice> device) {
 
 int main(void) {
     @autoreleasepool {
-        NSString *ci = NSProcessInfo.processInfo.environment[@"GITHUB_ACTIONS"];
-        if (![ci isEqualToString:@"true"]) {
+        NSDictionary<NSString *, NSString *> *env = NSProcessInfo.processInfo.environment;
+        bool github = [env[@"GITHUB_ACTIONS"] isEqualToString:@"true"];
+        bool gitlab = [env[@"GITLAB_CI"] isEqualToString:@"true"];
+        if (github == gitlab || ![env[@"WEX_REFERENCE_LAB"] isEqualToString:@"1"]) {
             fputs("hosted reference mode only\n", stderr);
             return 2;
         }
         NSArray<id<MTLDevice>> *devices = MTLCopyAllDevices();
-        if (devices.count != 1 || !devices[0].registryID ||
-            ![devices[0] supportsFamily:MTLGPUFamilyMac2]) {
-            puts("REFERENCE_COMMAND_NOT_RUN; NO_UNAMBIGUOUS_MAC2_DEVICE");
+        printf("REFERENCE_DEVICE_COUNT=%lu\n", (unsigned long)devices.count);
+        if (devices.count != 1) {
+            puts("REFERENCE_COMMAND_NOT_RUN; DEVICE_COUNT");
             return 77;
         }
-        return referenceTest(devices[0]);
+        id<MTLDevice> device = devices[0];
+        bool mac2 = [device supportsFamily:MTLGPUFamilyMac2];
+        bool apple7 = [device supportsFamily:MTLGPUFamilyApple7];
+        printf("REFERENCE_DEVICE_PROPERTIES registry_id_present=%d mac2=%d apple7=%d unified_memory=%d\n",
+               device.registryID != 0, mac2, apple7, device.hasUnifiedMemory);
+        if (!device.registryID) {
+            puts("REFERENCE_COMMAND_NOT_RUN; REGISTRY_ID_MISSING");
+            return 77;
+        }
+        // Conservative reference policy, not an API requirement or capability
+        // claim. Apple-family devices are not Intel ABI comparators.
+        if (!mac2 && !apple7) {
+            puts("REFERENCE_COMMAND_NOT_RUN; FAMILY_POLICY");
+            return 77;
+        }
+        return referenceTest(device);
     }
 }
