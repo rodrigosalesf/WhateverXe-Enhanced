@@ -1,0 +1,143 @@
+name: E7.1-B passive USB boot candidate
+on:
+  pull_request:
+    paths:
+      - 'experiments/e7b-passive/**'
+      - '.github/workflows/e7b-passive-boot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  passive-boot:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build independent stage-zero observer and verify static gates
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="$PWD/experiments/e7b-passive"
+          report="$PWD/build/e7b-passive"
+          mkdir -p "$report"
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          sw_vers > "$report/host.txt"
+          xcrun clang++ --version > "$report/compiler.txt"
+          # A negative control must fail the same contract assertions.
+          sed 's/return complete \&\& target(/return target(/' "$src/Probe.cpp" > "$tmp/negative.cpp"
+          if xcrun clang++ -std=c++17 -DWEX_E7B_HOST_TEST -fsyntax-only "$tmp/negative.cpp" > "$report/negative.log" 2>&1; then
+            echo 'Negative control unexpectedly accepted incomplete inventory'; exit 1
+          fi
+          grep -q 'static assertion failed' "$report/negative.log"
+          xcrun clang++ -std=c++17 -Wall -Wextra -Werror -DWEX_E7B_HOST_TEST "$src/Probe.cpp" -o "$tmp/contract"
+          "$tmp/contract"
+          echo PASS > "$report/contract.txt"
+          K="$tmp/E7BPassive.kext"
+          mkdir -p "$K/Contents/MacOS"
+          cp "$src/Info.plist" "$K/Contents/Info.plist"
+          /usr/bin/plutil -lint "$K/Contents/Info.plist"
+          SDK="$(xcrun --sdk macosx --show-sdk-path)"
+          H="$SDK/System/Library/Frameworks/Kernel.framework/Headers"
+          test -d "$H"
+          xcrun clang++ -arch x86_64 -mmacosx-version-min=15.0 -fapple-kext -mkernel -nostdinc -isysroot "$SDK" -I"$H" \
+            -DKERNEL -DKERNEL_PRIVATE -DDRIVER_PRIVATE -DAPPLE -DNeXT -std=c++17 -fno-rtti -fno-exceptions \
+            -O2 -Wall -Wno-deprecated-declarations -c "$src/Probe.cpp" -o "$tmp/Probe.o"
+          bin="$K/Contents/MacOS/E7BPassive"
+          xcrun clang++ -arch x86_64 -mmacosx-version-min=15.0 -fapple-kext -nostdlib -Xlinker -kext \
+            -lkmodc++ -lkmod -lcc_kext "$tmp/Probe.o" -o "$bin"
+          xcrun lipo "$bin" -verify_arch x86_64
+          xcrun otool -hv "$bin" | tee "$report/macho.txt"
+          grep -Eq '(^|[[:space:]])(KEXTBUNDLE|KEXT_BUNDLE)([[:space:]]|$)' "$report/macho.txt"
+          nm -um "$bin" > "$report/final-undefined.txt"
+          nm -gUm "$bin" > "$report/final-defined.txt"
+          /usr/bin/codesign -s - -f "$K"
+          /usr/bin/codesign --verify --strict --verbose=2 "$K" > "$report/signature.txt" 2>&1
+          /usr/bin/codesign -d --verbose=4 "$K" > "$report/signature-details.txt" 2>&1
+          grep -Fx 'Signature=adhoc' "$report/signature-details.txt"
+          # The sole object is Probe.o. No upstream GPU implementation or firmware.
+          python3 - "$src" "$K" "$report" <<'PY'
+          import pathlib, plistlib, re, sys
+          src, k, report = map(pathlib.Path, sys.argv[1:])
+          source = (src / "Probe.cpp").read_text()
+          forbidden = r"configWrite|mapDeviceMemory|getDeviceMemory|setBusMasterEnable|setMemoryEnable|xg_start|xg_run_stage|xg_drm|i915_|thread_call_|publishResource|CTLFLAG_RW|IOUserClient"
+          if re.search(forbidden, source):
+              raise SystemExit("forbidden operation in observer source")
+          for name in ("final-undefined.txt", "final-defined.txt"):
+              if re.search(forbidden, (report / name).read_text()):
+                  # The inherited IOService vtable may reference IOUserClient types;
+                  # any such unexpected result must be reviewed, never skipped.
+                  raise SystemExit("forbidden symbol: " + name)
+          info = plistlib.loads((k / "Contents/Info.plist").read_bytes())
+          assert info["CFBundleIdentifier"] == "org.whateverxe.E7BPassive"
+          assert info["CFBundleExecutable"] == "E7BPassive"
+          assert info["OSBundleRequired"] == "Root"
+          assert set(info["IOKitPersonalities"]) == {"WEXE7BPassive"}
+          p = info["IOKitPersonalities"]["WEXE7BPassive"]
+          assert p["IOProviderClass"] == "IOResources"
+          assert p["IOResourceMatch"] == "IOKit"
+          assert p["IOMatchCategory"] == "WEXE7BPassiveObserver"
+          assert "IOUserClientClass" not in p
+          assert not (k / "Contents/Resources").exists()
+          PY
+          # Independently audit the host collection and kmutil symbol ownership.
+          mkdir -p "$tmp/kcabi"
+          git -C "$tmp/kcabi" init -q
+          git -C "$tmp/kcabi" remote add origin https://github.com/watchthelight-labs/WTLKcAbi.git
+          git -C "$tmp/kcabi" fetch --depth=1 --no-tags origin 99808a2dcd645b971eaa19a65ca9e94682892ddb
+          git -C "$tmp/kcabi" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$tmp/kcabi" rev-parse HEAD)" = 99808a2dcd645b971eaa19a65ca9e94682892ddb
+          test "$(git hash-object "$tmp/kcabi/kcfile.py")" = 5d31e8a73e5cb175851e7407529456f223683589
+          test "$(git hash-object "$tmp/kcabi/linkcheck.py")" = 5712ae422c42f73d37b2708a6c4b6cadab5412e8
+          kc=/System/Library/KernelCollections/BootKernelExtensions.kc
+          test -r "$kc"
+          python3 "$tmp/kcabi/linkcheck.py" "$K" --kc "$kc" | tee "$report/kcabi.txt"
+          /usr/bin/kmutil libraries -r "$tmp" -p "$K" --all-symbols --unsupported > "$report/kmutil.txt" 2> "$report/kmutil.stderr.txt"
+          python3 - "$K" "$report" "$tmp/kcabi" "$kc" <<'PY'
+          import hashlib, json, pathlib, plistlib, re, sys
+          k, report, abi, kc = map(pathlib.Path, sys.argv[1:])
+          sys.path.insert(0, str(abi))
+          from kcfile import KC
+          from linkcheck import exported
+          info = plistlib.loads((k / "Contents/Info.plist").read_bytes())
+          decl = set(info["OSBundleLibraries"]) - {"com.apple.kpi.private"}
+          und = set(re.findall(r"\(undefined\) external (\S+)", (report / "final-undefined.txt").read_text()))
+          defined = set(re.findall(r"\) external (\S+)", (report / "final-defined.txt").read_text()))
+          assert und and defined
+          ok, cur = set(), None
+          for line in (report / "kmutil.txt").read_text().splitlines():
+              m = re.match(r"^\s+(_\S+) in (multiple:|/\S+: (\S+) \()", line)
+              if m:
+                  cur = m.group(1)
+                  if m.group(3) in decl: ok.add(cur)
+                  continue
+              m = re.match(r"^\s+/\S+: (\S+) \(", line)
+              if m and cur and m.group(1) in decl: ok.add(cur)
+          if und - ok: raise SystemExit("KPI refusal: " + repr(sorted(und-ok)))
+          exports = exported(KC(str(kc)))
+          glue = {"_kmod_info", "__realmain", "__antimain", "__kext_apple_cc", "_KextBuild", "__start", "__stop"}
+          shadow = (defined & exports.keys()) - glue
+          if shadow: raise SystemExit("shadow refusal: " + repr(sorted(shadow)))
+          if und - exports.keys(): raise SystemExit("missing host exports")
+          def digest(names):
+              return hashlib.sha256(("\n".join(sorted(names)) + "\n").encode()).hexdigest()
+          files = {str(p.relative_to(k)): hashlib.sha256(p.read_bytes()).hexdigest()
+                   for p in sorted(k.rglob("*")) if p.is_file()}
+          result = {"schema":1,"source_checkout":__import__("os").environ["GITHUB_SHA"],
+                    "files":files,"undefined_count":len(und),"defined_count":len(defined),
+                    "undefined_names_sha256":digest(und),"defined_names_sha256":digest(defined),
+                    "host_abi_verified":True,"target_abi_verified":False,"runtime_verified":False,
+                    "load_authorized":False,"binary_published":False,"stage_ceiling":0,
+                    "gpu_ownership_authorized":False}
+          (report / "manifest.json").write_text(json.dumps(result, indent=2, sort_keys=True)+"\n")
+          print("E7B_PASSIVE_HOST_STATIC_PASS", len(und), len(defined))
+          PY
+      - name: Upload evidence, not an installable kext
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: e7b-passive-evidence
+          path: build/e7b-passive/
+          if-no-files-found: warn
