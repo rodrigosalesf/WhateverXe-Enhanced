@@ -65,15 +65,6 @@ jobs:
           forbidden = r"configWrite|mapDeviceMemory|getDeviceMemory|setBusMasterEnable|setMemoryEnable|xg_start|xg_run_stage|xg_drm|i915_|thread_call_|publishResource|CTLFLAG_RW|IOUserClient"
           if re.search(forbidden, source):
               raise SystemExit("forbidden operation in observer source")
-          # Inherited IOService virtual methods are present in the metaclass ABI,
-          # not an observer-specific user client. Reject all other such symbols.
-          for name in ("final-undefined.txt", "final-defined.txt"):
-              for line in (report / name).read_text().splitlines():
-                  symbol = line.split()[-1] if line.strip() else ""
-                  if "IOUserClient" in symbol and symbol.startswith("__ZN9IOService"):
-                      symbol = symbol.replace("IOUserClient", "")
-                  if re.search(forbidden, symbol):
-                      raise SystemExit("forbidden symbol: " + line)
           info = plistlib.loads((k / "Contents/Info.plist").read_bytes())
           assert info["CFBundleIdentifier"] == "org.whateverxe.E7BPassive"
           assert info["CFBundleExecutable"] == "E7BPassive"
@@ -86,6 +77,7 @@ jobs:
           assert "IOUserClientClass" not in p
           assert not (k / "Contents/Resources").exists()
           PY
+          python3 "$src/audit_relocations.py" "$bin" | tee "$report/relocation-audit.txt"
           # Independently audit the host collection and kmutil symbol ownership.
           mkdir -p "$tmp/kcabi"
           git -C "$tmp/kcabi" init -q
