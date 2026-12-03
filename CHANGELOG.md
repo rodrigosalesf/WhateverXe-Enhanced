@@ -8,6 +8,8 @@
 - Preallocate 90 value-type frame receipts in the presentation probe instead of ten growing dictionaries. Snapshot under the existing lock and format JSON outside it; retain optional fields, zero values, callback ordering and the existing command admission policy. Add a GPU-free Swift receipt self-test to CI. No claim of desktop or driver performance gains.
 - Skip already-resolved interior ranges in startup GGTT receipt selection while retaining newest-record semantics, immutable history and native PTE validation. Add overlap oracle cases and synthetic benchmark patterns. No mapping ownership, PTE writes or scheduler policy change.
 
+- Derive pending ring-page mask directly in bounded submit diagnostics, visiting only selected pages in original ascending order, including wrap and empty cases. Preserve copy attempts, partial-copy evidence, native validation and submission ordering; no live scheduler policy change.
+
 ## Enhanced E6 — unreleased
 
 - Integrated candidate: retained precision/rounding receipt parity, RPe capture, metadata-only default, revalidate CSB submit generation/sticky state, private adversarial test fixtures. Original CSB root cause and red shutdown logo remain unresolved. See docs/E6-INTEGRATED-CANDIDATE.md.
