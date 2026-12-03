@@ -2,7 +2,7 @@
 
 - Reject ambiguous XML/binary plist dictionary keys and preserve input bounds.
 - Host test stages must admit only checkout fixtures, a qualified compiler with fixed flags, and the executable created by the current successful compilation. Do not accept arbitrary command strings or shell evaluation.
-- Enforce bounded stage duration and output; terminate the stage process group on failure or timeout. Detached sessions are outside this boundary. Record timeout as failure and do not execute subsequent stages.
+- Enforce bounded stage duration and output; terminate the stage process group on failure or timeout. Detached sessions are outside this boundary, including separately launched nested sessions until their cancellation contract is qualified. Record timeout as failure and do not execute subsequent stages. Test cleanup with a synchronized descendant holding an OS file lock for its lifetime; the negative control must detect a surviving descendant when group cleanup is disabled. Fixture cleanup is cooperative and bounded; it must not signal a possibly reused PID.
 - Keep the test inventory exact, including required Debug and NDEBUG variants. Treat analyzer findings as blocking and preserve diagnostic reports.
 - Require GitHub macOS build, independent exact-source Linux validation and configured security/quality checks. Explicitly identify unavailable or skipped checks. Physical validation remains separate; CI cannot prove a defect-free driver.
 - Preserve callback-boundary state checks even when a static analyzer treats state as invariant across callbacks. Require an isolated host mutation regression for these checks; never equate a successful report-generation job with zero diagnostics.

@@ -2,6 +2,7 @@
 """Check omissions, failure stages and output isolation in the real runner."""
 import argparse
 import contextlib
+import fcntl
 import io
 import json
 from pathlib import Path
@@ -120,34 +121,74 @@ class RunnerContract(unittest.TestCase):
             self.assertEqual(len(result['stages']), 1)
             self.assertFalse((root/'broken/test').exists())
 
+    def descendant_fixture(self, root, *, timeout_parent):
+        """The child holds an OS lock for its entire lifetime, not a timer marker."""
+        witness = root/'descendant.lock'
+        witness.touch()
+        ready = root/'descendant.ready'
+        stop = root/'descendant.stop'
+        source = self.fixture(root, 'descendant.py',
+            'import fcntl,os,time\nfrom pathlib import Path\n'
+            'reader,writer=os.pipe()\n'
+            'if os.fork() == 0:\n'
+            '    os.close(reader)\n'
+            f'    with open({str(witness)!r}, "r+") as lock:\n'
+            '        fcntl.flock(lock,fcntl.LOCK_EX)\n'
+            f'        Path({str(ready)!r}).write_text(str(os.getpid()))\n'
+            '        os.write(writer,b"1")\n'
+            '        os.close(writer)\n'
+            '        os.close(1)\n        os.close(2)\n'
+            '        deadline=time.monotonic()+20\n'
+            f'        while not Path({str(stop)!r}).exists() and time.monotonic()<deadline:\n'
+            '            time.sleep(0.05)\n'
+            '        os._exit(0)\n'
+            'os.close(writer)\n'
+            'if os.read(reader,1)!=b"1": raise SystemExit(8)\n'
+            'os.close(reader)\n'
+            'print("child started", flush=True)\n'
+            + ('time.sleep(30)\n' if timeout_parent else 'raise SystemExit(9)\n'))
+        return source, witness, ready, stop
+
+    def descendant_exited(self, witness, timeout=2):
+        # In this fixture only child exit releases the lock. Zombies have
+        # already closed their descriptors; stopped processes have not.
+        deadline = time.monotonic() + timeout
+        with witness.open('r+') as lock:
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        return False
+                    time.sleep(0.02)
+                else:
+                    return True
+
     def test_stage_timeout_kills_descendants_and_stops_execution(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
             sentinel = root/'unexpected'
-            child_marker = root/'descendant-survived'
-            source = self.fixture(root, 'timeout.py',
-                'import os,time\nfrom pathlib import Path\n'
-                'if os.fork() == 0:\n'
-                '    time.sleep(2)\n'
-                f'    Path({str(child_marker)!r}).touch()\n'
-                '    os._exit(0)\n'
-                'print("child started", flush=True)\ntime.sleep(10)\n')
+            source, witness, ready, stop = self.descendant_fixture(root, timeout_parent=True)
             later = self.fixture(root, 'later.py',
                 f'from pathlib import Path\nPath({str(sentinel)!r}).touch()\n')
             job = runner.Job('timeout', 'cpu', [
                 ('script', [sys.executable, str(source)]),
                 ('script', [sys.executable, str(later)])])
-            with patch.object(runner, 'ROOT', root), patch.object(runner, 'STAGE_TIMEOUT_SECONDS', 1):
-                _, result = runner.run_job(job, root)
-            self.assertEqual(result['status'], 'failed')
-            self.assertEqual(result['failed_stage'], 'script')
-            self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 124}])
-            self.assertFalse(sentinel.exists())
-            log = (root/'timeout/test.log').read_text()
-            self.assertIn('child started', log)
-            self.assertIn('stage timed out', log)
-            time.sleep(2)
-            self.assertFalse(child_marker.exists())
+            try:
+                with patch.object(runner, 'ROOT', root), patch.object(runner, 'STAGE_TIMEOUT_SECONDS', 3):
+                    _, result = runner.run_job(job, root)
+                self.assertEqual(result['status'], 'failed')
+                self.assertEqual(result['failed_stage'], 'script')
+                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 124}])
+                self.assertFalse(sentinel.exists())
+                self.assertTrue(ready.is_file(), 'descendant never acquired its lock')
+                log = (root/'timeout/test.log').read_text()
+                self.assertIn('child started', log)
+                self.assertIn('stage timed out', log)
+                self.assertTrue(self.descendant_exited(witness), 'descendant still owns its lock')
+            finally:
+                stop.touch()
+                self.assertTrue(self.descendant_exited(witness), 'fixture cleanup failed')
 
     def test_execution_failure_is_distinguished(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -192,21 +233,35 @@ class RunnerContract(unittest.TestCase):
     def test_failed_parent_cleans_descendants_with_closed_pipes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
-            marker = root/'descendant-survived'
-            source = self.fixture(root, 'failed.py',
-                'import os,time\nfrom pathlib import Path\n'
-                'if os.fork() == 0:\n'
-                '    os.close(1)\n    os.close(2)\n'
-                '    time.sleep(2)\n'
-                f'    Path({str(marker)!r}).touch()\n'
-                '    os._exit(0)\n'
-                'raise SystemExit(9)\n')
+            source, witness, ready, stop = self.descendant_fixture(root, timeout_parent=False)
             job = runner.Job('failed', 'cpu', [('script', [sys.executable, str(source)])])
-            with patch.object(runner, 'ROOT', root):
-                _, result = runner.run_job(job, root)
-            self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 9}])
-            time.sleep(2.5)
-            self.assertFalse(marker.exists())
+            try:
+                with patch.object(runner, 'ROOT', root):
+                    _, result = runner.run_job(job, root)
+                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 9}])
+                self.assertTrue(ready.is_file(), 'descendant never acquired its lock')
+                self.assertTrue(self.descendant_exited(witness), 'descendant still owns its lock')
+            finally:
+                stop.touch()
+                self.assertTrue(self.descendant_exited(witness), 'fixture cleanup failed')
+
+    def test_liveness_witness_detects_surviving_descendant(self):
+        # Negative control: disable only the cleanup in this isolated job.
+        # The child is alive with closed output pipes; its lock must prove it.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            source, witness, ready, stop = self.descendant_fixture(root, timeout_parent=False)
+            job = runner.Job('surviving', 'cpu', [('script', [sys.executable, str(source)])])
+            try:
+                with patch.object(runner, 'ROOT', root), patch.object(
+                        runner.checked_exec, '_terminate_group'):
+                    _, result = runner.run_job(job, root)
+                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 9}])
+                self.assertTrue(ready.is_file(), 'descendant never acquired its lock')
+                self.assertFalse(self.descendant_exited(witness, timeout=0.1))
+            finally:
+                stop.touch()
+                self.assertTrue(self.descendant_exited(witness), 'fixture cleanup failed')
 
     def test_existing_output_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as tmp:
