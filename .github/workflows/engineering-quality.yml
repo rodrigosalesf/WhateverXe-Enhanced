@@ -58,7 +58,7 @@ jobs:
           set -euo pipefail
           mkdir -p quality-results
           clang-tidy --version | tee quality-results/clang-tidy-version.txt
-          units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp)
+          units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp tests/xelp_video_irq_host.cpp)
           rc=0
           for unit in "${units[@]}"; do
             clang-tidy "$unit" --checks='clang-analyzer-*,bugprone-*,performance-*' -- -std=c++17 -IWhateverXe 2>&1 | tee "quality-results/$(basename "$unit").tidy.txt" || rc=1
@@ -70,8 +70,11 @@ jobs:
           set -euo pipefail
           mkdir -p quality-results
           cppcheck --version | tee quality-results/cppcheck-version.txt
-          units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp)
-          cppcheck --enable=warning,performance,portability --std=c++17 --language=c++ --inline-suppr -IWhateverXe --xml --xml-version=2 "${units[@]}" 2>quality-results/cppcheck.xml
+          units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp tests/xelp_video_irq_host.cpp)
+          rc=0
+          cppcheck --error-exitcode=1 --enable=warning,performance,portability --std=c++17 --language=c++ --inline-suppr -IWhateverXe --xml --xml-version=2 "${units[@]}" 2>quality-results/cppcheck.xml || rc=$?
+          cat quality-results/cppcheck.xml
+          exit "$rc"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

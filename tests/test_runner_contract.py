@@ -40,7 +40,7 @@ class RunnerContract(unittest.TestCase):
             self.assertIn(name,{j.name for j in jobs})
             self.assertIn(name+'_cpp',{j.name for j in jobs})
         cpp = [j for j in jobs if j.steps[0][0] == 'compile']
-        # Four targeted units also run with assertions disabled. Verify the
+        # Selected targeted units also run with assertions disabled. Verify the
         # complete baseline inventory and the exact additional jobs separately.
         normal = [j for j in cpp if '-DNDEBUG' not in j.steps[0][1]]
         release = [j for j in cpp if '-DNDEBUG' in j.steps[0][1]]
@@ -48,7 +48,7 @@ class RunnerContract(unittest.TestCase):
                             if not p.stem.endswith('_fixture')}
         self.assertEqual(len(normal), len(expected_sources))
         self.assertEqual({j.steps[0][1][-3] for j in normal}, expected_sources)
-        variants = {'tgl_csb', 'tgl_host_map_overlap', 'xelp_queue_memory', 'xelp_queue_trace'}
+        variants = {'tgl_csb', 'tgl_host_map_overlap', 'xelp_queue_memory', 'xelp_queue_trace', 'xelp_video_irq_host'}
         self.assertEqual(len(release), len(variants))
         for job in release:
             source = Path(job.steps[0][1][-3])
@@ -98,6 +98,22 @@ class RunnerContract(unittest.TestCase):
             self.assertEqual(result['failed_stage'],'compile')
             self.assertEqual(result['stages'],[{'stage':'compile','returncode':7}])
             self.assertFalse(sentinel.exists())
+
+    def test_stage_timeout_is_failure_and_stops_execution(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp)
+            sentinel = output/'unexpected'
+            job = runner.Job('timeout', 'cpu', [
+                ('compile', [sys.executable, '-c', 'import time; time.sleep(10)']),
+                ('execute', [sys.executable, '-c', f'open({str(sentinel)!r},"w").close()'])])
+            with patch.object(runner, 'STAGE_TIMEOUT_SECONDS', 1):
+                _, result = runner.run_job(job, output)
+            self.assertEqual(result['status'], 'failed')
+            self.assertEqual(result['failed_stage'], 'compile')
+            self.assertEqual(result['stages'], [{'stage': 'compile', 'returncode': 124}])
+            self.assertFalse(sentinel.exists())
+            self.assertIn('stage timed out', (output/'timeout'/'test.log').read_text())
 
     def test_execution_failure_is_distinguished(self):
         with tempfile.TemporaryDirectory() as tmp:

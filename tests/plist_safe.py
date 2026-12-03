@@ -53,6 +53,23 @@ class PlistSafe(unittest.TestCase):
             with self.assertRaises(ValueError):
                 plist_safe._binary_preflight(bytes(malformed))
 
+    def test_duplicate_dictionary_keys(self):
+        xml = (b'<plist><dict><key>enabled</key><false/>'
+               b'<key>enabled</key><true/></dict></plist>')
+        nested = (b'<plist><array><dict><key>enabled</key><false/>'
+                  b'<key>enabled</key><true/></dict></array></plist>')
+        # Small binary plist: dictionary marker followed by two key references.
+        binary = bytearray(plistlib.dumps({"a": False, "b": True}, fmt=plistlib.FMT_BINARY))
+        self.assertEqual(binary[8:11], b'\xd2\x01\x02')
+        binary[10] = binary[9]
+        for raw in (xml, nested, bytes(binary)):
+            with self.subTest(raw=raw), self.assertRaises(plistlib.InvalidFileException):
+                plist_safe.loads(raw)
+        # The same key in different dictionaries is not a duplicate.
+        expected = [{"enabled": False}, {"enabled": True}]
+        for fmt in (plistlib.FMT_XML, plistlib.FMT_BINARY):
+            self.assertEqual(plist_safe.loads(plistlib.dumps(expected, fmt=fmt)), expected)
+
     def test_binary_cycle(self):
         cyclic = []
         cyclic.append(cyclic)

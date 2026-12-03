@@ -6,7 +6,7 @@ The power-domain state distinguishes requests owned by the bridge from predecess
 Clear only the specific borrowed bit when the existing path writes a new request and records ownership. Do not change MMIO addresses, timing, ordering, reference counts, wait behavior, fail-closed handling, or boot parameters. Preserve unrelated borrowed markers and initial hardware snapshots. No new HPD behavior is introduced.
 
 ## Evidence
-An extracted C++ host harness of the two acquisition branches was compiled with UBSan and strict warnings. Both stale-marker assertions failed on the old statements (exit 134); both passed with the corrected statements (exit 0). This is an isolated state-transition test, not the full repository fixture or physical GPU execution. The full display13_power fixture adds a suspend/restore ownership assertion and an unreferenced predecessor-loss acquisition regression. Require both CI platforms before integration.
+The repository display13_power regression checks suspend/restore ownership and unreferenced predecessor-loss acquisition. [GitHub CI #439](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46988013454) and [GitLab #94](https://gitlab.com/whateverxe-enhanced/whateverxe-enhanced/-/pipelines/3145650519) passed. The earlier isolated harness is not retained as qualification evidence. No physical GPU execution.
 
 ## References
 - [Linux i915 display power lifecycle](https://kernel.googlesource.com/pub/scm/linux/kernel/git/netdev/net-next/+/7dda2a8bfde23c8f787aa34e5ce40725a6be65b9/drivers/gpu/drm/i915/display/intel_display_power.c): review suspend/resume and state sanitization.

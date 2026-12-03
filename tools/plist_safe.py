@@ -15,6 +15,15 @@ def _invalid(*_args):
     raise plistlib.InvalidFileException("unsupported plist declaration or structure")
 
 
+class _UniqueKeys(dict):
+    """Reject ambiguous dictionary keys before they overwrite prior values."""
+
+    def __setitem__(self, key, value):
+        if not isinstance(key, str) or key in self:
+            raise plistlib.InvalidFileException("invalid or duplicate plist key")
+        super().__setitem__(key, value)
+
+
 class _PlistReader(DefusedExpatParser):
     # defusedxml 0.7.1 installs its security handlers in reset(), not __init__.
     # The SAX lexical DTD callback omits has_internal_subset. Retain the
@@ -109,6 +118,6 @@ def loads(raw):
             _binary_preflight(raw)
         else:
             _xml_preflight(raw)
-        return _bounded_graph(plistlib.loads(raw))
+        return _bounded_graph(plistlib.loads(raw, dict_type=_UniqueKeys))
     except (SAXParseException, DefusedXmlException, RecursionError, OverflowError, struct.error) as exc:
         raise plistlib.InvalidFileException("malformed or excessive plist") from exc

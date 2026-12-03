@@ -12,6 +12,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
+STAGE_TIMEOUT_SECONDS = 300
 PYTHON_TESTS = """
 tgl_aux_observer tgl_aux_parent tgl_ccs
 tgl_gt2_urb framebuffer_training_registration framebuffer_common display13_shared_registration
@@ -79,7 +80,7 @@ def make_jobs(args, root, output):
             ('compile', ['clang++','-std=c++17','-O1','-g','-fsanitize=address,undefined',
                          '-fno-omit-frame-pointer','-I'+str(root/'WhateverXe'),str(source),'-o',str(exe)]),
             ('execute', [str(exe)])]))
-        if source.stem in {"tgl_csb", "tgl_host_map_overlap", "xelp_queue_memory", "xelp_queue_trace"}:
+        if source.stem in {"tgl_csb", "tgl_host_map_overlap", "xelp_queue_memory", "xelp_queue_trace", "xelp_video_irq_host"}:
             release_exe = output/(name+"_ndebug")/"test"
             jobs.append(Job(name+"_ndebug", 'cpu', [
                 ('compile', ['clang++','-std=c++17','-O1','-g','-DNDEBUG',
@@ -154,7 +155,11 @@ def run_job(job, output):
         for stage, command in job.steps:
             log.write('STAGE '+stage+'\n');log.flush()
             try:
-                rc = subprocess.run(command,stdout=log,stderr=log).returncode
+                rc = subprocess.run(command, stdout=log, stderr=log,
+                                    timeout=STAGE_TIMEOUT_SECONDS).returncode
+            except subprocess.TimeoutExpired:
+                log.write(f"stage timed out after {STAGE_TIMEOUT_SECONDS} seconds\n")
+                rc = 124
             except OSError as error:
                 log.write(str(error)+'\n');rc = 127
             result['stages'].append({'stage':stage,'returncode':rc})
