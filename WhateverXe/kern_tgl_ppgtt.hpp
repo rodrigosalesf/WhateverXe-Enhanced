@@ -9,6 +9,17 @@ struct Mapping {
  uint64_t rootPhysical {}, pteAddress {}, pte {}, physical {};
  uint32_t status {}, reads {};
 };
+// A failed no-fault read can modify its output. Publish only a complete word.
+// Check the full inclusive byte range before invoking the reader.
+template <typename Read>
+bool loadWord(Read &load,uint64_t base,uint64_t offset,uint64_t &value) {
+ value=0;
+ if(!base || offset>UINT64_MAX-(sizeof(value)-1) ||
+    base>UINT64_MAX-offset-(sizeof(value)-1))return false;
+ uint64_t candidate=0;
+ if(!load(base+offset,candidate))return false;
+ value=candidate;return true;
+}
 // Caller supplies a no-fault reader and owns the page-table lifetime. This
 // inspects software state; it does not prove the GPU's cached translation.
 // Never call native virtual methods, acquire a lock or map physical memory.
@@ -16,7 +27,7 @@ template <typename Read>
 Mapping inspect(uint64_t table, uint64_t gpu, Read read) {
  Mapping out;
  auto get=[&](uint64_t base,uint64_t offset,uint64_t &value)->bool {
-  if (!base || base>UINT64_MAX-offset || !read(base+offset,value)) {
+  if (!loadWord(read,base,offset,value)) {
    out.status=1;return false;
   }
   ++out.reads;return true;
@@ -62,7 +73,7 @@ Chain inspectChain(uint64_t table,uint64_t gpu,Read read,Physical physical) {
  if (m.status) {q[1]=1;return out;}
  const unsigned shifts[] {39,30,21,12};
  auto get=[&](uint64_t base,uint64_t offset,uint64_t &value)->bool {
-  if ((base>>47)!=0x1FFFF || base>UINT64_MAX-offset || !read(base+offset,value)) return false;
+  if ((base>>47)!=0x1FFFF || !loadWord(read,base,offset,value)) return false;
   ++q[2];return true;
  };
  for(unsigned i=0;i<4;++i) {

@@ -447,6 +447,11 @@ its own configured workflow actually executes.
 
 ## Maintaining test contracts
 
+`tgl_ppgtt` exercises the production software walk and chain comparison with
+owned synthetic page tables. Require exact read order, complete scalar spans,
+zero on failed scalar reads, preserved successfully read roots, and unchanged
+missing-leaf status. This is CPU validation, not GPU cache or lifetime proof.
+
 `tgl_submit_history` checks bounded sequence publication, busy-slot omission,
 freeze, and donor-shaped slot reads. Short no-fault reads that modify a prefix
 must leave the failed field zero and retain the invalid receipt status without

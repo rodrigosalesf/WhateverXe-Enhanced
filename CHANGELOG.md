@@ -2,6 +2,8 @@
 
 ## Enhanced v1.0.12 — unreleased
 
+- Require complete scalar reads and nonwrapping address spans in PPGTT diagnostic walks, preserving successful root observations and native mapping behavior.
+
 - Clear incomplete scalar fields in submit-history diagnostic receipts while preserving invalid status, error accounting and pointer guards. Keep the wire format and native scheduler behavior unchanged.
 
 - Extend the owner-only PVS push allowlist to frame-pacing and scheduler-memory-integrity, with additional submit capture/history and startup GGTT host units. Preserve the exact baseline, opt-in and credential guards; add candidate CodeRabbit base configuration. No kernel behavior change.
