@@ -5,14 +5,20 @@ import concurrent.futures
 from dataclasses import dataclass
 import fnmatch
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
 
+import checked_exec
+
 ROOT = Path(__file__).resolve().parents[1]
 STAGE_TIMEOUT_SECONDS = 300
+COMPILE_FLAGS = ('-std=c++17', '-O1', '-g')
+SANITIZER_FLAGS = ('-fsanitize=address,undefined', '-fno-omit-frame-pointer')
+REPLAY_FLAGS = frozenset(('--linux-tables', '--audit-copy', '--donor', '--kernel', '--hde-source', '--host'))
 PYTHON_TESTS = """
 tgl_aux_observer tgl_aux_parent tgl_ccs
 tgl_gt2_urb framebuffer_training_registration framebuffer_common display13_shared_registration
@@ -146,20 +152,58 @@ def missing_inputs(job, args):
             args.kernels.get(key) if key in FAMILIES else getattr(args,key))]
 
 
+def _stage_argv(stage, command, directory, compiled):
+    """Admit only checkout fixtures, the qualified compiler, and this job's build."""
+    if (type(command) is not list or not command or
+            any(type(arg) is not str or '\x00' in arg for arg in command)):
+        raise ValueError("invalid test argument vector")
+    executable = str(directory/'test')
+    if stage == 'compile':
+        source = Path(command[-3]) if len(command) >= 4 else Path()
+        prefix = ['clang++', *COMPILE_FLAGS]
+        suffix = [*SANITIZER_FLAGS, '-I'+str(ROOT/'WhateverXe'), str(source), '-o', executable]
+        if (command not in (prefix+suffix, prefix+['-DNDEBUG']+suffix) or
+                source.parent != ROOT/'tests' or source.suffix != '.cpp' or
+                source.is_symlink() or not source.is_file() or
+                (directory/'test').exists() or (directory/'test').is_symlink()):
+            raise ValueError("unqualified test compilation")
+        return [checked_exec.find_compiler(), *command[1:]]
+    if stage == 'execute':
+        if not compiled or command != [executable]:
+            raise ValueError("execution requires this job's successful compilation")
+        checked_exec._regular(directory/'test', executable=True)
+        return command
+    if stage == 'script' and len(command) >= 2 and command[0] == sys.executable:
+        script = Path(command[1])
+        if (script.parent == ROOT/'tests' and script.suffix == '.py' and
+                not script.is_symlink() and script.is_file() and
+                all(arg in REPLAY_FLAGS or Path(arg).is_absolute() for arg in command[2:])):
+            return command
+    raise ValueError("unqualified test stage")
+
+
 def run_job(job, output):
-    directory = output/job.name
-    directory.mkdir()
+    if not re.fullmatch(r'[A-Za-z0-9_-]+', job.name):
+        raise ValueError("invalid test job name")
+    directory = output.resolve()/job.name
+    directory.mkdir(mode=0o700)
+    compiled = False
     result = {'kind':job.kind,'requires':list(job.requires),'status':'passed','stages':[]}
     start = time.monotonic()
     with (directory/'test.log').open('w') as log:
         for stage, command in job.steps:
             log.write('STAGE '+stage+'\n');log.flush()
             try:
-                rc = subprocess.run(command, stdout=log, stderr=log,
-                                    timeout=STAGE_TIMEOUT_SECONDS).returncode
+                argv = _stage_argv(stage, command, directory, compiled)
+                rc = checked_exec._run(argv, timeout=STAGE_TIMEOUT_SECONDS,
+                                       capture_output=True, check=False, log=log).returncode
+                if stage == 'compile':
+                    compiled = rc == 0
             except subprocess.TimeoutExpired:
                 log.write(f"stage timed out after {STAGE_TIMEOUT_SECONDS} seconds\n")
                 rc = 124
+            except (ValueError, RuntimeError, checked_exec.OutputLimitError) as error:
+                log.write(str(error)+'\n');rc = 125
             except OSError as error:
                 log.write(str(error)+'\n');rc = 127
             result['stages'].append({'stage':stage,'returncode':rc})

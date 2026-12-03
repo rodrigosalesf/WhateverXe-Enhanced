@@ -7,7 +7,9 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'tools'))
@@ -48,7 +50,7 @@ class RunnerContract(unittest.TestCase):
                             if not p.stem.endswith('_fixture')}
         self.assertEqual(len(normal), len(expected_sources))
         self.assertEqual({j.steps[0][1][-3] for j in normal}, expected_sources)
-        variants = {'tgl_csb', 'tgl_host_map_overlap', 'xelp_queue_memory', 'xelp_queue_trace', 'xelp_video_irq_host'}
+        variants = {'tgl_csb', 'tgl_host_map_overlap', 'xelp_queue_memory', 'xelp_queue_trace', 'xelp_video_irq_host', 'e6_display_quality', 'xelp_flight_recorder'}
         self.assertEqual(len(release), len(variants))
         for job in release:
             source = Path(job.steps[0][1][-3])
@@ -88,39 +90,88 @@ class RunnerContract(unittest.TestCase):
             self.assertEqual(report['summary']['skipped']['host_power_native'],['host','hde_source'])
             self.assertFalse(report['summary']['fully_executed'])
 
+    def fixture(self, root, name, source):
+        directory = root/'tests'
+        directory.mkdir(exist_ok=True)
+        path = directory/name
+        path.write_text(source)
+        return path
+
+    def compile_job(self, root, output, name, source):
+        exe = str(output/name/'test')
+        return runner.Job(name, 'cpu', [
+            ('compile', ['clang++', *runner.COMPILE_FLAGS, *runner.SANITIZER_FLAGS,
+                         '-I'+str(root/'WhateverXe'), str(source), '-o', exe]),
+            ('execute', [exe])])
+
     def test_failed_compile_never_runs_stale_executable(self):
         with tempfile.TemporaryDirectory() as tmp:
-            output = Path(tmp);sentinel = output/'stale-executed'
-            job = runner.Job('broken','cpu',[
-                ('compile',[sys.executable,'-c','raise SystemExit(7)']),
-                ('execute',[sys.executable,'-c',f'open({str(sentinel)!r},"w").close()'])])
-            _, result = runner.run_job(job,output)
-            self.assertEqual(result['failed_stage'],'compile')
-            self.assertEqual(result['stages'],[{'stage':'compile','returncode':7}])
-            self.assertFalse(sentinel.exists())
-
-    def test_stage_timeout_is_failure_and_stops_execution(self):
-        from unittest.mock import patch
-        with tempfile.TemporaryDirectory() as tmp:
-            output = Path(tmp)
-            sentinel = output/'unexpected'
-            job = runner.Job('timeout', 'cpu', [
-                ('compile', [sys.executable, '-c', 'import time; time.sleep(10)']),
-                ('execute', [sys.executable, '-c', f'open({str(sentinel)!r},"w").close()'])])
-            with patch.object(runner, 'STAGE_TIMEOUT_SECONDS', 1):
-                _, result = runner.run_job(job, output)
-            self.assertEqual(result['status'], 'failed')
+            root = Path(tmp).resolve()
+            source = self.fixture(root, 'invalid.cpp', 'not valid C++')
+            job = self.compile_job(root, root, 'broken', source)
+            with patch.object(runner, 'ROOT', root):
+                _, result = runner.run_job(job, root)
             self.assertEqual(result['failed_stage'], 'compile')
-            self.assertEqual(result['stages'], [{'stage': 'compile', 'returncode': 124}])
+            self.assertNotEqual(result['stages'][0]['returncode'], 0)
+            self.assertEqual(len(result['stages']), 1)
+            self.assertFalse((root/'broken/test').exists())
+
+    def test_stage_timeout_kills_descendants_and_stops_execution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            sentinel = root/'unexpected'
+            child_marker = root/'descendant-survived'
+            source = self.fixture(root, 'timeout.py',
+                'import os,time\nfrom pathlib import Path\n'
+                'if os.fork() == 0:\n'
+                '    time.sleep(2)\n'
+                f'    Path({str(child_marker)!r}).touch()\n'
+                '    os._exit(0)\n'
+                'print("child started", flush=True)\ntime.sleep(10)\n')
+            later = self.fixture(root, 'later.py',
+                f'from pathlib import Path\nPath({str(sentinel)!r}).touch()\n')
+            job = runner.Job('timeout', 'cpu', [
+                ('script', [sys.executable, str(source)]),
+                ('script', [sys.executable, str(later)])])
+            with patch.object(runner, 'ROOT', root), patch.object(runner, 'STAGE_TIMEOUT_SECONDS', 1):
+                _, result = runner.run_job(job, root)
+            self.assertEqual(result['status'], 'failed')
+            self.assertEqual(result['failed_stage'], 'script')
+            self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 124}])
             self.assertFalse(sentinel.exists())
-            self.assertIn('stage timed out', (output/'timeout'/'test.log').read_text())
+            log = (root/'timeout/test.log').read_text()
+            self.assertIn('child started', log)
+            self.assertIn('stage timed out', log)
+            time.sleep(2)
+            self.assertFalse(child_marker.exists())
 
     def test_execution_failure_is_distinguished(self):
         with tempfile.TemporaryDirectory() as tmp:
-            _, result = runner.run_job(runner.Job('bad-run','cpu',[
-                ('compile',[sys.executable,'-c','pass']),
-                ('execute',[sys.executable,'-c','raise SystemExit(9)'])]),Path(tmp))
-            self.assertEqual(result['failed_stage'],'execute')
+            root = Path(tmp).resolve()
+            source = self.fixture(root, 'failure.cpp', 'int main() { return 9; }')
+            with patch.object(runner, 'ROOT', root):
+                _, result = runner.run_job(self.compile_job(root, root, 'bad-run', source), root)
+            self.assertEqual(result['failed_stage'], 'execute')
+            self.assertEqual(result['stages'][-1]['returncode'], 9)
+
+    def test_unqualified_commands_are_rejected_before_launch(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(runner.checked_exec, '_run') as launch:
+            root = Path(tmp).resolve()
+            source = self.fixture(root, 'valid.py', 'raise SystemExit(0)')
+            cases = [
+                ('script', ['/bin/sh', str(source)]),
+                ('script', [sys.executable, '-c', 'pass']),
+                ('script', [sys.executable, str(source), '--unexpected']),
+                ('script', [sys.executable, str(root/'outside.py')]),
+                ('execute', [str(root/'bad-4/test')]),
+                ('compile', ['clang++', '-o', '/tmp/unqualified']),
+            ]
+            with patch.object(runner, 'ROOT', root):
+                for index, step in enumerate(cases):
+                    _, result = runner.run_job(runner.Job(f'bad-{index}', 'cpu', [step]), root)
+                    self.assertEqual(result['status'], 'failed')
+                    self.assertEqual(result['stages'][0]['returncode'], 125)
+            launch.assert_not_called()
 
     def test_existing_output_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as tmp:

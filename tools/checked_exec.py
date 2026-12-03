@@ -48,7 +48,7 @@ def _timeout(value):
     return value
 
 
-def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT):
+def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT, log=None):
     """Internal POSIX launch primitive; callers construct qualified argv.
 
     Bound both pipes together, including when the caller wants console output.
@@ -90,6 +90,9 @@ def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT):
                         continue
                     if len(data) > remaining:
                         raise OutputLimitError("combined process output exceeds budget")
+                    if log is not None:
+                        log.buffer.write(data)
+                        log.buffer.flush()
                     buffers[key.data].extend(data)
                     remaining -= len(data)
         seconds = deadline - time.monotonic()
