@@ -18,3 +18,13 @@
 - https://cppcheck.sourceforge.io/devinfo/doxyoutput/cmdlineparser_8cpp_source.html
 - https://pvs-studio.com/en/docs/manual/0017/
 - https://pvs-studio.com/en/docs/manual/0038/
+
+## Physical reference — CI #470 (2026-12-03)
+
+Source `03e5e3160b04aaf883d904b83e6f7cc9837df487`, RELEASE UUID `DC2402C9-EEDF-3880-AABF-0B9EA29E19B8`, Acer Aspire A515-57, Intel 8086:46a3, macOS 25G342. The tester reports improved fluidity, responsiveness and system speed, and excellent visual effects, display quality and colors. Prior telemetry recorded 37,568 consumed CSB12 events across the four active engines, with no recorded retries or fallbacks in those engines during the capture. This is a qualitative physical reference and a bounded telemetry observation, not a controlled performance benchmark or endurance result. The tester reports resolving the energy problem separately from WhateverXe; the exact remediation and post-fix power data were not supplied. Do not attribute a battery-life gain to the driver.
+
+Keep this tested driver behavior unchanged while closing host-only review findings. The next performance cycle should first establish repeatable frame-pacing and latency measurements against this reference, then investigate demonstrated bottlenecks. No Metal 3 capability claims or experimental backend activation.
+
+## Final review follow-up
+
+The PVS gate rejects direct single-line disabling pragmas in audited C/C++ files, including whitespace variants; the fixture baseline is independent of the collector. This is not an exhaustive C/C++ preprocessor or PVS configuration audit. Remaining review items: cancellation at child exit and process-group identity across reap; cleanup-error reporting; administrative environment/branch protection for licensed analysis. No driver changes in this follow-up.

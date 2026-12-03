@@ -26,10 +26,13 @@ class GateContract(unittest.TestCase):
         self.line = f"{self.source}:2:1: error: V547 Expression is always false."
         self.report.write_text(self.line + "\n", encoding="utf-8")
         self.baseline = self.root / "baseline.json"
-        expected = pvs_gate.collect(self.root, self.report)
-        self.baseline.write_text(json.dumps(
-            {key: list(value.elements()) for key, value in expected.items()}),
-            encoding="utf-8")
+        context = "first();\nif (bad) return;\nlast();"
+        expected = {
+            "findings": [["WhateverXe/a.hpp", "error", "V547",
+                          "Expression is always false.", context]],
+            "marks": [["WhateverXe/a.hpp", "V547", context]],
+        }
+        self.baseline.write_text(json.dumps(expected), encoding="utf-8")
 
     def result(self):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -89,6 +92,16 @@ class GateContract(unittest.TestCase):
             with self.subTest(directive=directive):
                 (self.root / "tests" / "b.cpp").write_text(
                     "int n;\n" + directive + "\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "nonlocal PVS suppression"):
+                    self.result()
+
+    def test_reject_pragma_suppression(self):
+        for directive in ("#pragma pvs(disable: 547)",
+                          "  # pragma pvs ( disable : 547, 560 )",
+                          "#pragma pvs(disable: 547)\n#pragma pvs(enable: 547)"):
+            with self.subTest(directive=directive):
+                (self.root / "tests" / "b.cpp").write_text(
+                    directive + "\nint n;\n", encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "nonlocal PVS suppression"):
                     self.result()
 
