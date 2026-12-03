@@ -38,18 +38,21 @@ struct XE {
  struct {bool dsi=true;}adlnOutputWiring;
  uint32_t displayWakeEventBusy=0,displayWakeEventEpoch=0,displayWakeEventErrors=0;
  uint32_t displayWakeEventPhase[3]{};
- bool restoreDisplay13Ports(IOService*){assert(!held);return true;}
+ bool changeDuringRestore=false;
+ bool restoreDisplay13Ports(IOService*){assert(!held);if(changeDuringRestore)++display13FBPower.restoreEpoch;return true;}
  bool finishDisplay13SystemWake(IOService*,bool=false);
 };
 FUNCTION
 template<class T> void put(IOService &fb,unsigned offset,T value){memcpy(fb.bytes+offset,&value,sizeof(value));}
 unsigned wakes[3]{},ons[3]{}; bool powerThread=true;
+XE *changeOwner=nullptr;int changeEvent=0;
 uint32_t event(IOService *fb,int what,void *arg){
  assert(!held);
  if(!powerThread)return 0; // handleEvent's successful no-delivery path
  const auto i=Display13FBMemory::field<uint32_t>(fb,0x1DC);
  if(what==4){assert(arg==reinterpret_cast<void*>(1));++wakes[i];fb->bytes[0x199]|=0x20;}
  else {assert(what==8 && !arg);++ons[i];}
+ if(changeOwner && what==changeEvent){++changeOwner->display13FBPower.restoreEpoch;changeOwner=nullptr;}
  return 0;
 }
 int main(){
@@ -89,6 +92,24 @@ int main(){
  assert(!xe.finishDisplay13SystemWake(&fb[0]));assert(!wakes[0]);
  powerThread=true;assert(xe.finishDisplay13SystemWake(&fb[0]));assert(wakes[0]==1);
  assert(!xe.displayWakeEventBusy && !held);
+ // A superseding generation during unlocked port restore must not deliver
+ // any notifications using the earlier epoch. Claim/release must balance.
+ reset(false);xe.changeDuringRestore=true;
+ assert(!xe.finishDisplay13SystemWake(&fb[0]));
+ for(unsigned i=0;i<3;++i)assert(!wakes[i] && !ons[i] && fb[i].refs==1);
+ assert(!xe.displayWakeEventBusy && !held);
+ xe.changeDuringRestore=false;
+ assert(xe.finishDisplay13SystemWake(&fb[0]));
+ // A callback can change the epoch. An already entered event cannot be
+ // recalled, but the old attempt must not send further events or peers.
+ for(int changed:{4,8}) {
+  reset(false);changeOwner=&xe;changeEvent=changed;
+  assert(!xe.finishDisplay13SystemWake(&fb[0]));
+  assert(wakes[0]==1 && ons[0]==unsigned(changed==8));
+  assert(!wakes[1] && !wakes[2] && !ons[1] && !ons[2]);
+  assert(!xe.displayWakeEventBusy && !held);
+  for(auto &peer:fb)assert(peer.refs==1);
+ }
  puts("production wake notification ownership: OK");
 }
 '''.replace('FUNCTION',function).replace('#include <cstdio>', '#include <cstdio>\n#include <initializer_list>')
