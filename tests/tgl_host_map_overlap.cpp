@@ -68,6 +68,20 @@ int main(int argc,char **argv) {
     // cannot hide the large middle. Exercise one-page/half-open boundaries.
     for(auto &row:rows)row={Base+4096,62*4096};
     verify(Base,64,1024,loadRecord);
+    // A fully covered interior interval may be skipped only for a subset.
+    // Partial overlaps must resolve new pages; older intervals cannot replace
+    // newer selections or hide unresolved pages at either boundary.
+    rows[1022]={Base+2*4096,60*4096};
+    rows[1021]={Base+4096,62*4096};
+    rows[0]={Base,64*4096};
+    verify(Base,64,1024,loadRecord);
+    rows[1023]={Base+16*4096,16*4096};
+    rows[1022]={Base+8*4096,16*4096};
+    rows[1021]={Base+24*4096,16*4096};
+    rows[1020]={Base+12*4096,28*4096};
+    rows[1019]={Base,8*4096};
+    rows[1018]={Base+40*4096,24*4096};
+    verify(Base,64,1024,loadRecord);
     for(uint64_t offset: {0ULL,1ULL,4095ULL,4096ULL,4097ULL}) {
         for(uint64_t length: {0ULL,1ULL,4095ULL,4096ULL,4097ULL,8192ULL,static_cast<unsigned long long>(UINT64_MAX)}) {
             rows[0]={Base+offset,length};
@@ -95,12 +109,14 @@ int main(int argc,char **argv) {
     // CPU-only and synthetic, not Metal/GPU latency or a CodSpeed report.
     if(argc==2 && std::strcmp(argv[1],"--benchmark")==0) {
         volatile unsigned sink=0;
-        for(unsigned pattern=0;pattern<4;++pattern) {
+        for(unsigned pattern=0;pattern<6;++pattern) {
             for(unsigned i=0;i<1024;++i) {
                 if(pattern==0)rows[i]={Base,64*4096};
                 if(pattern==1)rows[i]={Base+4096,63*4096};
                 if(pattern==2)rows[i]={Base+uint64_t(i%64)*4096,4096};
                 if(pattern==3)rows[i]={Base+64*4096,4096};
+                if(pattern==4)rows[i]={Base+4096,62*4096};
+                if(pattern==5)rows[i]={Base,31*4096};
             }
             const auto start=std::chrono::steady_clock::now();
             for(unsigned i=0;i<10000;++i) {

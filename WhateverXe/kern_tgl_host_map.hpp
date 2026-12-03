@@ -11,6 +11,7 @@ template<class Read> bool select(uint64_t gpu,unsigned pages,unsigned count,Read
     if(!pages || pages>MaxPages || (gpu&4095) || gpu>0x100000000ULL-uint64_t(pages)*4096 || count>MaxRecords)return false;
     unsigned remaining=pages;
     unsigned lower=0,upper=pages;
+    unsigned coveredFirst=0,coveredEnd=0;
     for(unsigned i=count;i && remaining;--i) {
         const auto m=loadRecord(i-1);if(!m || !m[1])continue;
         unsigned first=lower;
@@ -32,9 +33,14 @@ template<class Read> bool select(uint64_t gpu,unsigned pages,unsigned count,Read
         } else {
             const uint64_t span=(available-1)/4096;
             const unsigned end=span>=upper-first-1 ? upper : first+1+static_cast<unsigned>(span);
+            // Every page in the last fully visited interior interval is
+            // resolved permanently within this immutable history prefix.
+            // Skip only contained intervals. Partial overlaps still scan.
+            if(first>=coveredFirst && end<=coveredEnd)continue;
             for(;j<end;++j) {
                 if(!selected[j]) {selected[j]=static_cast<uint16_t>(i);--remaining;}
             }
+            if(first>lower && end<upper) {coveredFirst=first;coveredEnd=end;}
         }
         // Older records cannot replace a resolved prefix or suffix.
         // A nonzero remaining count guarantees both scans stop in bounds.
