@@ -12,6 +12,7 @@
 - Restrict licensed PVS runs to the repository owner, explicit branches and the existing opt-in variable; never execute the licensed job on pull requests. Actor checks are defense in depth only: repository administrators must separately protect workflow modification and migrate the PVS credentials to a restricted GitHub environment. Until those controls are independently verified, credential isolation is not certified. License expiry remains a separate operational requirement.
 - Stop qualification immediately on cooperative cancellation; propagate cancellation through recoverable query handlers and report signal-derived exit status at the CLI boundary. Do not publish a completed report or start later stages after cancellation.
 - Require Python 3.13+ for qualified macOS diagnostics and host tests; Linux requires POSIX waitid/WNOWAIT. Keep physical qualification and licensed analysis prerequisites explicit.
+- Use the bounded launcher for the fixed Darwin process-table inspection; inspection failure or malformed/empty output must not authorize a denied group signal, and inspection cleanup must not recurse. Real child exit tests must verify the unreaped status and final result through the qualified launcher.
 - Keep existing driver, EFI, and hardware admission behavior unchanged.
 
 ## References
