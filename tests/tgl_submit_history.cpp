@@ -1,11 +1,54 @@
 #include "kern_tgl_submit_history.hpp"
+#include <algorithm>
 #include <array>
 #include "test_check.hpp"
 #include <cstdio>
 #include <cstring>
 #include <vector>
 using namespace TGLSubmitHistory;
+static void checkScalarBounds() {
+ uint64_t value=0,address=0;
+ unsigned calls=0,width=0;
+ auto copyBytes=[&](uint64_t p,void *out,unsigned n)->unsigned {
+  TEST_REQUIRE(out && n<=sizeof(uint64_t));
+  ++calls;address=p;width=n;
+  std::fill_n(static_cast<uint8_t *>(out),n,uint8_t{0xAB});
+  return n;
+ };
+ for(unsigned n:{0U,2U,3U,5U,6U,7U,9U,UINT32_MAX}) {
+  value=UINT64_MAX;
+  TEST_REQUIRE(!readScalar(copyBytes,0x100,0,value,n));
+  TEST_REQUIRE(value==0 && calls==0);
+ }
+ for(unsigned n:{1U,4U,8U}) {
+  const unsigned before=calls;
+  value=UINT64_MAX;
+  TEST_REQUIRE(!readScalar(copyBytes,0,1,value,n) && value==0);
+  TEST_REQUIRE(!readScalar(copyBytes,UINT64_MAX-n+1,0,value,n));
+  TEST_REQUIRE(!readScalar(copyBytes,UINT64_MAX-3,4,value,n));
+  TEST_REQUIRE(value==0 && calls==before);
+  TEST_REQUIRE(readScalar(copyBytes,UINT64_MAX-4-n,4,value,n));
+  TEST_REQUIRE(calls==before+1 && address==UINT64_MAX-n && width==n);
+  uint64_t expected=0;
+  std::fill_n(reinterpret_cast<uint8_t *>(&expected),n,uint8_t{0xAB});
+  TEST_REQUIRE(value==expected);
+  for(unsigned count=0;count<n;++count) {
+   auto partial=[&](uint64_t,void *out,unsigned requested)->unsigned {
+    TEST_REQUIRE(out && requested==n && count<requested);
+    std::fill_n(static_cast<uint8_t *>(out),count,uint8_t{0xCD});
+    return count;
+   };
+   value=UINT64_MAX;
+   TEST_REQUIRE(!readScalar(partial,0x100,0,value,n) && value==0);
+  }
+  auto overreported=[](uint64_t,void *,unsigned requested){return requested+1;};
+  value=UINT64_MAX;
+  TEST_REQUIRE(!readScalar(overreported,0x100,0,value,n) && value==0);
+ }
+}
+
 int main() {
+ checkScalarBounds();
  History<8,2> h{};Record r{},out{};
  for(unsigned i=0;i<19;++i) {r.q[3]=i;h.append(r);}
  TEST_REQUIRE(h.attempts==19 && !h.drops);
@@ -34,8 +77,10 @@ int main() {
  // Exact donor-shaped memory, including both banks and a shared active item.
  std::vector<uint8_t> memory(0x30000);
  auto put=[&](uint64_t p,uint64_t value,unsigned n=8){memcpy(memory.data()+p,&value,n);};
- auto read=[&](uint64_t p,void *to,unsigned n)->unsigned {
-  if(p+n>memory.size())return 0;memcpy(to,memory.data()+p,n);return n;
+ auto copyFromFixture=[&](uint64_t p,void *to,unsigned n)->unsigned {
+  if(!to || n>sizeof(uint64_t) || p>memory.size() || n>memory.size()-p)return 0;
+  std::copy_n(memory.data()+p,n,static_cast<uint8_t *>(to));
+  return n;
  };
  constexpr uint64_t owner=0x100,streamer=0x200,desc=0x300,item=0x400,ctx=0x500;
  constexpr uint64_t buffer=0x600,ring=0x1000,stamps=0x2000,image=0x10000;
@@ -49,7 +94,7 @@ int main() {
  put(stamps+64,768,4);put(ring+0x8a0,769,4);
  for(unsigned bank=0;bank<2;++bank) {
   r={};r.q[5]=owner;r.q[6]=streamer;put(streamer+0x50,bank,4);
-  contextSlots(r,read);TEST_REQUIRE(!r.q[9] && !r.q[10] && r.q[8]==bank);
+  contextSlots(r,copyFromFixture);TEST_REQUIRE(!r.q[9] && !r.q[10] && r.q[8]==bank);
   TEST_REQUIRE(r.slots[0][5]==0xffff0446 && r.slots[0][6]==768 && r.slots[0][7]==769);
   TEST_REQUIRE(!memcmp(r.slots[0],r.slots[2],sizeof(r.slots[0])) && !r.slots[1][0]);
  }
@@ -64,8 +109,12 @@ int main() {
    unsigned followed=0;
    contextSlots(r,[&](uint64_t p,void *out,unsigned n)->unsigned {
     if(p==ctx+0x50)++followed;
-    if(p==target) {std::memset(out,0xAB,count);return count;}
-    return read(p,out,n);
+    if(p==target) {
+     TEST_REQUIRE(out && count<n && n<=sizeof(uint64_t));
+     std::fill_n(static_cast<uint8_t *>(out),count,uint8_t{0xAB});
+     return count;
+    }
+    return copyFromFixture(p,out,n);
    });
    TEST_REQUIRE(r.q[9]==(target==streamer+0x50?1:3));
    TEST_REQUIRE(r.q[10]==(target==item?2:1) && followed==0);
@@ -75,7 +124,7 @@ int main() {
   }
  }
  put(streamer+0x40,item);
- auto reject=[&](){r={};r.q[5]=owner;r.q[6]=streamer;contextSlots(r,read);TEST_REQUIRE(r.q[9]);};
+ auto reject=[&](){r={};r.q[5]=owner;r.q[6]=streamer;contextSlots(r,copyFromFixture);TEST_REQUIRE(r.q[9]);};
  put(image+0x12d8,0x2080,4);reject();put(image+0x12d8,0x2084,4);
  put(buffer+0x20,4096);reject();put(buffer+0x20,81920);
  put(ring+0x38,64,4);reject();put(ring+0x38,1,4);

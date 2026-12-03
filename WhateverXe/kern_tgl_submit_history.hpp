@@ -49,13 +49,20 @@ template<unsigned Capacity=256,unsigned Early=64> struct History {
   __atomic_store_n(&s.busy,0U,__ATOMIC_RELEASE);return sequence;
  }
 };
+// Read only native byte, dword or qword fields into bounded temporary storage.
 template<class Read>
-void contextSlots(Record &r,Read read) {
+bool readScalar(Read &readBytes,uint64_t p,unsigned off,uint64_t &v,unsigned n) {
+ v=0;
+ if((n!=1 && n!=4 && n!=sizeof(v)) || !p || p>UINT64_MAX-off-n)return false;
+ uint64_t candidate=0;
+ if(readBytes(p+off,&candidate,n)!=n)return false;
+ v=candidate;
+ return true;
+}
+template<class Read>
+void contextSlots(Record &r,Read readBytes) {
  auto field=[&](uint64_t p,unsigned off,uint64_t &v,unsigned n=8) {
-  v=0;
-  // A no-fault read may modify a prefix before reporting a short count.
-  // Leave the failed diagnostic field empty, not a plausible partial address.
-  if(!p || p+off+n<p || read(p+off,&v,n)!=n) {v=0;++r.q[10];return false;}
+  if(!readScalar(readBytes,p,off,v,n)) {++r.q[10];return false;}
   return true;
  };
  uint64_t owner=0,desc=0,engine=255;

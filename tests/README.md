@@ -450,7 +450,9 @@ its own configured workflow actually executes.
 `tgl_submit_history` checks bounded sequence publication, busy-slot omission,
 freeze, and donor-shaped slot reads. Short no-fault reads that modify a prefix
 must leave the failed field zero and retain the invalid receipt status without
-following incomplete pointers. Test conditions remain active under NDEBUG.
+following incomplete pointers. Verify native scalar widths, address overflow,
+exact range boundaries, short and overreported counts, and bounded fixture
+copies. Test conditions remain active under NDEBUG.
 These CPU fixtures do not establish native locking or GPU execution.
 
 `tgl_recovery` runs the production wrapper and helper against ABI-matched
