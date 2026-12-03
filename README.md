@@ -75,6 +75,10 @@ python3 tools/test.py
 
 </details>
 
+## SAST Tools
+
+[PVS-Studio](https://pvs-studio.com/en/pvs-studio/?utm_source=website&utm_medium=github&utm_campaign=open_source) - static code analyzer for Enterprise (C, C++, C#, Go, and Java) and Web (JS and TS) development.
+
 ## Open source & credits
 
 Enhanced builds on the work of the original WhateverXe, WhateverGreen and Lilu communities. We welcome reproducible reports and contributions.
