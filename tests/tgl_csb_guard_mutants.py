@@ -26,16 +26,16 @@ MUTATIONS = (
      "\tio.readFence();\n\twhile"),
     ("sample", "\t\t" + CHECK + "\n\t\t\treturn state.error;\n\t\tif (sample.source",
      "\t\tif (sample.source"),
-    ("admission", "\t\tconst bool admitted = admit(sample);\n\t\t" + CHECK + "\n\t\t\treturn state.error;",
-     "\t\tconst bool admitted = admit(sample);"),
+    ("admission", "callbackOutcome(state.error, admitted)",
+     "callbackOutcome(Error::None, admitted)"),
     ("commit-fence", "\t\t\tio.readFence();\n\t\t\t" + CHECK + " return state.error;",
      "\t\t\tio.readFence();"),
     ("commit-read", "\t\t\tconst auto late = io.readEntry(next);\n\t\t\t" + CHECK + " return state.error;",
      "\t\t\tconst auto late = io.readEntry(next);"),
     ("poison", "\t\tio.writeEntry(next, Sentinel);\n\t\t" + CHECK + "\n\t\t\treturn state.error;",
      "\t\tio.writeEntry(next, Sentinel);"),
-    ("consumer", "\t\tconst bool accepted = accept(sample);\n\t\t" + CHECK + "\n\t\t\treturn state.error;",
-     "\t\tconst bool accepted = accept(sample);"),
+    ("consumer", "callbackOutcome(state.error, accepted)",
+     "callbackOutcome(Error::None, accepted)"),
 )
 
 

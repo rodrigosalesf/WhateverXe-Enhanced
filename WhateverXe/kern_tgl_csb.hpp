@@ -166,6 +166,13 @@ struct State {
 	bool initializing {}; // same native serialization, never a cross-CPU lock
 };
 
+// The callback may latch a more specific error while reentering the same
+// serialized ring. Preserve that first error ahead of a generic rejection.
+constexpr Error callbackOutcome(Error latched, bool accepted) {
+    return latched != Error::None ? latched :
+        (accepted ? Error::None : Error::Rejected);
+}
+
 // A native submit may occur inside a healthy drain callback. Never
 // submit through a failed or half-initialized CSB, and never implicitly
 // clear a sticky error by retrying initialization on that path.
@@ -368,10 +375,9 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 		if (sample.raw == Sentinel)
 			return state.error = Error::Unavailable;
 		const bool admitted = admit(sample);
-		if (state.error != Error::None) //-V547
-			return state.error;
-		if (!admitted)
-			return state.error = Error::Rejected;
+		const Error admissionError = callbackOutcome(state.error, admitted);
+		if (admissionError != Error::None)
+			return state.error = admissionError;
 		// Admission can take time. A DMA publication after the indexed
 		// fallback's first cross-check must not be overwritten by a
 		// conflicting MMIO value. Keep the accepted HWSP fast path unchanged.
@@ -390,10 +396,9 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 			return state.error;
 		state.head = next;
 		const bool accepted = accept(sample);
-		if (state.error != Error::None) //-V547
-			return state.error;
-		if (!accepted)
-			return state.error = Error::Rejected;
+		const Error consumerError = callbackOutcome(state.error, accepted);
+		if (consumerError != Error::None)
+			return state.error = consumerError;
 	}
 	return Error::None;
 }

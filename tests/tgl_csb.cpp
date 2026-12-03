@@ -636,6 +636,14 @@ int main(int argc, char **argv) {
 			TEST_REQUIRE(accept.samples.back().raw == 0x100000000ULL + sequence);
 		}
 	}
+	// The explicit callback-result contract preserves all preexisting errors.
+	for (unsigned value = 0; value <= unsigned(Error::ResetDuringDrain); ++value) {
+		const auto latched = static_cast<Error>(value);
+		for (bool accepted : {false, true}) {
+			const Error expected = value ? latched : (accepted ? Error::None : Error::Rejected);
+			TEST_REQUIRE(callbackOutcome(latched, accepted) == expected);
+		}
+	}
 	// Recursive entry through a callback must never acquire a second
 	// consumer, overwrite the original error, or consume later work.
 	for (bool duringAdmission : {false, true}) {
