@@ -164,7 +164,7 @@ class RunnerContract(unittest.TestCase):
                 ('script', [sys.executable, str(source), '--unexpected']),
                 ('script', [sys.executable, str(root/'outside.py')]),
                 ('execute', [str(root/'bad-4/test')]),
-                ('compile', ['clang++', '-o', '/tmp/unqualified']),
+                ('compile', ['clang++', '-o', str(root/'unqualified')]),
             ]
             with patch.object(runner, 'ROOT', root):
                 for index, step in enumerate(cases):
