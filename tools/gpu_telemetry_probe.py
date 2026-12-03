@@ -98,15 +98,15 @@ def decode_csb(raw):
     return {"status": "observed-nonatomic", "engines": engines}
 
 
-def decode_power(raw):
-    """Exact upstream TGLPowerSample schema 285; readout only."""
+def decode_power(raw, expected_schema=285):
+    """Decode TGL 285 or Display13 N97 1285, bound to its property."""
     if not isinstance(raw, bytes) or len(raw) != 16 * 8:
         return {"status": "unsupported-layout"}
     q = struct.unpack("<16Q", raw)
-    if q[0] != 285 or q[1] not in (0, 1):
+    if expected_schema not in (285, 1285) or q[0] != expected_schema or q[1] not in (0, 1):
         return {"status": "unsupported-layout"}
     result = {"status": "unavailable", "sample_index": q[11],
-              "rps_calls": q[12], "rps_answers": q[13]}
+              "source_schema": q[0], "rps_calls": q[12], "rps_answers": q[13]}
     if not q[1] or q[11] >= 512:
         return result
     if any(value >= 2**32 - 1 for value in q[3:7]):
@@ -164,6 +164,8 @@ def analyze_scheduler(raw):
             found["csb"].append(decode_csb(node["TGLCSB12Live"]))
         if "TGLPowerSample" in node:
             found["power"].append(decode_power(node["TGLPowerSample"]))
+        if "N97GTPowerSample" in node:
+            found["power"].append(decode_power(node["N97GTPowerSample"], 1285))
         if "TGLRecoveryLive" in node:
             found["recovery"].append(decode_recovery(node["TGLRecoveryLive"]))
         if type(node.get("WEXEnhancedNoCCSConfigured")) is bool:

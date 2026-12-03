@@ -128,6 +128,33 @@ class TelemetryTests(unittest.TestCase):
         q[0] = 284
         self.assertEqual(probe.decode_power(struct.pack("<16Q", *q))["status"], "unsupported-layout")
 
+    def test_display13_power_schema_is_bound_to_property(self):
+        q = [1285, 1, 1000, 36 << 11, 100, 0, 0, 3, 4, 0, 0, 2, 10, 9, 15 << 23, 0]
+        raw = struct.pack("<16Q", *q)
+        self.assertEqual(probe.decode_power(raw)["status"], "unsupported-layout")
+        report = probe.analyze_scheduler(plistlib.dumps([
+            {"N97GTPowerSample": raw, "IORegistryEntryName": "FIXTURE"},
+            {"TGLPowerSample": raw}]))
+        rows = report["power"]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["status"], "unsupported-layout")
+        self.assertEqual(rows[1]["source_schema"], 1285)
+        self.assertEqual(rows[1]["actual_mhz"], 600)
+        self.assertEqual(rows[1]["host_rps_answer_mhz"], 250)
+        self.assertEqual(rows[1]["rc6_ticks"], 100)
+        self.assertNotIn("FIXTURE", json.dumps(report))
+        q[0] = 285
+        self.assertEqual(probe.decode_power(struct.pack("<16Q", *q), 1285)["status"],
+                         "unsupported-layout")
+        q[0] = 1285
+        q[1] = 0
+        self.assertEqual(probe.decode_power(struct.pack("<16Q", *q), 1285)["status"],
+                         "unavailable")
+        q[1] = 1
+        q[4] = 0xffffffff
+        self.assertEqual(probe.decode_power(struct.pack("<16Q", *q), 1285)["status"],
+                         "invalid-register-word")
+
     def test_recovery_records_and_redaction(self):
         q = [2, 1] + [0] * (16 * 16)
         q[2:18] = [123, 1, 10, 20, 0xDEADBEEF, 0xDEADBEEF, 0xDEADBEEF,
