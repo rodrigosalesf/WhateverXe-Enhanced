@@ -5,6 +5,7 @@
 - Enforce bounded stage duration and output; terminate the stage process group on failure or timeout. Detached sessions are outside this boundary. Record timeout as failure and do not execute subsequent stages.
 - Keep the test inventory exact, including required Debug and NDEBUG variants. Treat analyzer findings as blocking and preserve diagnostic reports.
 - Require GitHub macOS build, independent exact-source Linux validation and configured security/quality checks. Explicitly identify unavailable or skipped checks. Physical validation remains separate; CI cannot prove a defect-free driver.
+- Preserve callback-boundary state checks even when a static analyzer treats state as invariant across callbacks. Require an isolated host mutation regression for these checks; never equate a successful report-generation job with zero diagnostics.
 - Keep existing driver, EFI, and hardware admission behavior unchanged.
 
 ## References

@@ -48,6 +48,13 @@ def _timeout(value):
     return value
 
 
+def _terminate_group(proc):
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
 def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT, log=None):
     """Internal POSIX launch primitive; callers construct qualified argv.
 
@@ -102,15 +109,10 @@ def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT, log=None)
         if code:
             # A failed parent may have closed both pipes before exiting.
             # Do not leave descendants in its dedicated process group.
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            _terminate_group(proc)
     except BaseException:
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+            _terminate_group(proc)
         finally:
             proc.wait(timeout=5)
         raise

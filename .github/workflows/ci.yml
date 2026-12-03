@@ -172,6 +172,7 @@ jobs:
           --require wex_patch_preflight
           --require tgl_csb
           --require tgl_csb_integration
+          --require tgl_csb_guard_mutants
           --require tgl_load_observation
           --require e51_qualification
           --require e6_display_quality
