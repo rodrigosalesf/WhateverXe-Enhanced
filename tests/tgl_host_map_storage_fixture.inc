@@ -7,8 +7,6 @@
 #include <vector>
 #define arrsize(x) (sizeof(x)/sizeof((x)[0]))
 #include "records.inc"
-static TGLHostRecord tglFBIRQ[7][16];
-static uint32_t tglFBIRQCount[7]{};
 using Bytes=std::vector<uint8_t>;
 struct OSSerialize {Bytes bytes;};
 static unsigned liveObjects=0;
@@ -27,7 +25,6 @@ struct IORegistryEntry {
  bool setProperty(const char *key,void *ptr,unsigned int n){auto p=static_cast<const uint8_t *>(ptr);properties[key]=Bytes(p,p+n);return true;}
  bool setProperty(const char *key,unsigned long long value,unsigned int bits){TEST_REQUIRE(bits==32);uint32_t word=static_cast<uint32_t>(value);return setProperty(key,&word,sizeof(word));}
 };
-static void tglFBIRQPublish(){}
 #include "publishers.inc"
 static uint64_t word(const Bytes &bytes,size_t off){TEST_REQUIRE(off<=bytes.size() && bytes.size()-off>=8);uint64_t v;memcpy(&v,bytes.data()+off,8);return v;}
 int main(){
@@ -36,24 +33,38 @@ int main(){
  TEST_REQUIRE(sizeof(tglHost.map[0])==136);
  TEST_REQUIRE(sizeof(tglHost.map)==139264);
  TEST_REQUIRE(sizeof(TGLHostRecord)*1024-sizeof(tglHost.map)==917504);
+ TEST_REQUIRE(sizeof(tglHost.csb[0])==520 && sizeof(tglHost.wait[0])==520);
+ TEST_REQUIRE(sizeof(tglHost.irq[0][0])==136 && sizeof(tglFBIRQ[0][0])==264);
+ TEST_REQUIRE(sizeof(TGLHostRecord)*(1024+128+96+112)-sizeof(tglHost.csb)-sizeof(tglHost.wait)-sizeof(tglHost.irq)-sizeof(tglFBIRQ)==761856);
  tglHost.maps=1025;
  for(unsigned i=0;i<arrsize(tglHost.map);++i){
   auto &r=tglHost.map[i];for(unsigned j=0;j<16;++j)r.q[j]=uint64_t(i+1)*100+j;
   __atomic_store_n(&r.ready,i%3,__ATOMIC_RELEASE);
  }
  // Other groups retain their original capacity, record widths and paired semantics.
- tglHost.submits=1;tglHost.waits=1;
- for(unsigned j=0;j<128;++j){tglHost.submit[0].q[j]=j+1;tglHost.wait[0].q[j]=j+2;}
- tglHost.submit[0].ready=2;tglHost.wait[0].ready=1;
+ tglHost.submits=1;tglHost.waits=129;tglHost.csbs=1025;
+ for(unsigned j=0;j<128;++j)tglHost.submit[0].q[j]=j+1;
+ tglHost.submit[0].ready=2;
+ auto populate=[](auto &records,unsigned words){for(unsigned i=0;i<arrsize(records);++i){for(unsigned j=0;j<words;++j)records[i].q[j]=uint64_t(i+1)*100+j;__atomic_store_n(&records[i].ready,i%3,__ATOMIC_RELEASE);}};
+ populate(tglHost.wait,64);populate(tglHost.csb,64);
+ for(unsigned k=0;k<3;++k){tglHost.irqCount[k]=33;populate(tglHost.irq[k],16);}
+ for(unsigned k=0;k<7;++k){tglFBIRQCount[k]=17;populate(tglFBIRQ[k],32);}
  OSSerialize out;TEST_REQUIRE(tglIRQLiveSerialize(nullptr,nullptr,&out));TEST_REQUIRE(!liveObjects);
  constexpr size_t mapOffset=128+7*16*(8+32*8)+128*(8+96*8)+3*32*(8+16*8)+128*(8+128*8)+128*(8+64*8)+1024*(8+64*8);
  constexpr size_t submitOffset=128+7*16*(8+32*8)+128*(8+96*8)+3*32*(8+16*8);
  constexpr size_t waitOffset=submitOffset+128*(8+128*8);
  TEST_REQUIRE(out.bytes.size()==mapOffset+1024*(8+16*8));
  TEST_REQUIRE(word(out.bytes,0)==4 && word(out.bytes,15*8)==1025);
- TEST_REQUIRE(word(out.bytes,submitOffset)==2 && word(out.bytes,waitOffset)==1);
+ TEST_REQUIRE(word(out.bytes,submitOffset)==2);
  for(unsigned j=0;j<128;++j)TEST_REQUIRE(word(out.bytes,submitOffset+8+j*8)==j+1);
- for(unsigned j=0;j<64;++j)TEST_REQUIRE(word(out.bytes,waitOffset+8+j*8)==(j<32?j+2:0));
+ auto verifyGroup=[&](size_t offset,unsigned count,unsigned words,bool paired){
+  for(unsigned i=0;i<count;++i){const size_t off=offset+i*(8+words*8);const unsigned ready=i%3;TEST_REQUIRE(word(out.bytes,off)==ready);
+   for(unsigned j=0;j<words;++j)TEST_REQUIRE(word(out.bytes,off+8+j*8)==(ready && (!paired || ready==2 || j<words/2)?uint64_t(i+1)*100+j:0));}
+ };
+ verifyGroup(waitOffset,128,64,true);
+ verifyGroup(waitOffset+128*(8+64*8),1024,64,false);
+ for(unsigned k=0;k<7;++k)verifyGroup(128+k*16*(8+32*8),16,32,true);
+ for(unsigned k=0;k<3;++k)verifyGroup(submitOffset-3*32*(8+16*8)+k*32*(8+16*8),32,16,false);
  for(unsigned i=0;i<1024;++i){
   const size_t off=mapOffset+i*(8+16*8);
   TEST_REQUIRE(word(out.bytes,off)==i%3);
@@ -63,7 +74,16 @@ int main(){
  for(size_t limit:{mapOffset,mapOffset+8}){byteLimit=limit;OSSerialize failed;TEST_REQUIRE(!tglIRQLiveSerialize(nullptr,nullptr,&failed));TEST_REQUIRE(!liveObjects && failed.bytes.empty());}
  byteLimit=SIZE_MAX;
  tglHostPublish();auto &props=IORegistryEntry::getRegistryRoot()->properties;
- TEST_REQUIRE(props.at("TGLHostSubmit0").size()==1024 && props.at("TGLHostWait0").size()==256);
+ TEST_REQUIRE(props.at("TGLHostSubmit0").size()==1024);
+ auto verifyProperty=[&](const std::string &prefix,unsigned count,unsigned limit,unsigned words,bool paired,bool completedOnly){
+  for(unsigned i=0;i<count;++i){const auto key=prefix+std::to_string(i);const unsigned ready=i%3;
+   if(i>=limit || !ready || (completedOnly && ready!=2))TEST_REQUIRE(!props.count(key));
+   else {const auto &bytes=props.at(key);const unsigned n=paired && ready==1?words/2:words;TEST_REQUIRE(bytes.size()==n*8);for(unsigned j=0;j<n;++j)TEST_REQUIRE(word(bytes,j*8)==uint64_t(i+1)*100+j);}}
+ };
+ verifyProperty("TGLHostWait",128,16,64,true,false);
+ verifyProperty("TGLHostCSB",1024,256,64,false,false);
+ for(unsigned k=0;k<3;++k)verifyProperty("TGLHostIRQ"+std::to_string(k)+"_",32,32,16,false,false);
+ for(unsigned k=0;k<7;++k)verifyProperty("TGLFBIRQ"+std::to_string(k)+"_",16,16,32,false,true);
  for(unsigned i=0;i<1024;++i){
   auto key="TGLHostMap"+std::to_string(i);
   if(i>=256 || i%3==0)TEST_REQUIRE(!props.count(key));

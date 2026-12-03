@@ -9,6 +9,9 @@ source = (root / 'WhateverXe/kern_xe.cpp').read_text()
 start = source.index('struct TGLHostRecord {')
 end = source.index('} tglHost;', start) + len('} tglHost;')
 records = source[start:end]
+fb_start = source.index("volatile uint32_t tglFBIRQCount[7] {};")
+fb_end = source.index(" tglFBIRQ[7][16];", fb_start) + len(" tglFBIRQ[7][16];")
+records += "\n" + source[fb_start:fb_end]
 
 def function(signature):
     start = source.index(signature)
@@ -16,7 +19,7 @@ def function(signature):
 
 start = source.index('bool tglIRQLiveRecord(')
 end = source.index('\n}', source.index('bool tglIRQLiveSerialize(', start)) + 2
-publishers = source[start:end] + '\n' + function('void tglHostPublish() {')
+publishers = source[start:end] + '\n' + function('void tglFBIRQPublish() {') + '\n' + function('void tglHostPublish() {')
 with tempfile.TemporaryDirectory(prefix='wex-ggtt-storage-') as directory:
     out = Path(directory)
     (out / 'records.inc').write_text(records + '\n')

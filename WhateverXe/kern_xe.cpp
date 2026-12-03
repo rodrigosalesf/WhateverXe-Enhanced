@@ -468,7 +468,12 @@ const TGLGGTTPatch tglGGTTPatches[] {
 // GGTT writer correction is independent of these diagnostic slots.
 struct TGLHostRecord { uint64_t q[128] {}; volatile uint32_t ready {}; };
 // Map history exports exactly sixteen words; retain independent ready publication.
-struct TGLHostMapRecord { uint64_t q[16] {}; volatile uint32_t ready {}; };
+template<unsigned Words> struct TGLHostCompactRecord { uint64_t q[Words] {}; volatile uint32_t ready {}; };
+using TGLHostMapRecord=TGLHostCompactRecord<16>;
+using TGLHostIRQRecord=TGLHostCompactRecord<16>;
+using TGLFBIRQRecord=TGLHostCompactRecord<32>;
+using TGLHostHalfRecord=TGLHostCompactRecord<64>;
+static_assert(sizeof(TGLFBIRQRecord)==264 && sizeof(TGLHostHalfRecord)==520,"compact IRQ/history layout");
 static_assert(sizeof(TGLHostMapRecord)==136,"GGTT history storage layout");
 struct TGLHostObservation {
  void *owner {}; uint64_t barSize {}; uintptr_t startThread {};
@@ -476,9 +481,10 @@ struct TGLHostObservation {
  bool captureStarted {}; void *startingOwner {};
  volatile uint32_t maps {}, submits {}, waits {}, csbs {}, loads {};
  TGLHostMapRecord map[1024];
- TGLHostRecord submit[128], wait[128], csb[1024], load[128];
+ TGLHostRecord submit[128], load[128];
+ TGLHostHalfRecord wait[128], csb[1024];
  volatile uint32_t irqCount[3] {};
- TGLHostRecord irq[3][32];
+ TGLHostIRQRecord irq[3][32];
 } tglHost;
 // r127: CCS_E requires HALIGN16. Restrict this candidate to single-level,
 // single-layer, uncompressed color formats with widths already divisible by16.
@@ -2473,7 +2479,7 @@ bool tglVMSerialize(void *,void *,OSSerialize *serializer) {
 }
 // r86: framebuffer-owned primary IRQ lifecycle, including before accel start.
 volatile uint32_t tglFBIRQCount[7] {};
-TGLHostRecord tglFBIRQ[7][16];
+TGLFBIRQRecord tglFBIRQ[7][16];
 void tglFBIRQState(uint64_t *q,void *controller,uint64_t arg,uintptr_t caller) {
  auto c=static_cast<uint8_t *>(controller);uint64_t t;clock_get_uptime(&t);absolutetime_to_nanoseconds(t,q);
  q[1]=reinterpret_cast<uintptr_t>(current_thread());q[2]=reinterpret_cast<uintptr_t>(c);q[3]=arg;q[4]=caller;
@@ -2489,12 +2495,12 @@ void tglFBIRQState(uint64_t *q,void *controller,uint64_t arg,uintptr_t caller) {
  }
  q[14]=*reinterpret_cast<uint32_t *>(c+0xD5C);q[15]=*reinterpret_cast<uintptr_t *>(c+0xD38);
 }
-TGLHostRecord *tglFBIRQBegin(unsigned kind,void *controller,uint64_t arg,uintptr_t caller) {
+TGLFBIRQRecord *tglFBIRQBegin(unsigned kind,void *controller,uint64_t arg,uintptr_t caller) {
  if (!controller) return nullptr;
  const auto n=__sync_fetch_and_add(&tglFBIRQCount[kind],1);if (n>=16) return nullptr;
  auto &r=tglFBIRQ[kind][n];tglFBIRQState(r.q,controller,arg,caller);__atomic_store_n(&r.ready,1,__ATOMIC_RELEASE);return &r;
 }
-void tglFBIRQEnd(TGLHostRecord *r,uint64_t result) {
+void tglFBIRQEnd(TGLFBIRQRecord *r,uint64_t result) {
  if (!r) return;
  tglFBIRQState(r->q+16,reinterpret_cast<void *>(r->q[2]),result,r->q[4]);
  __atomic_store_n(&r->ready,2,__ATOMIC_RELEASE);
@@ -2523,10 +2529,11 @@ bool tglIRQLiveRecord(OSData *data,const TGLHostRecord &r,unsigned words,bool pa
  } else if (ready) memcpy(q,r.q,(paired && ready==1 ? words/2 : words)*sizeof(uint64_t));
  return data->appendBytes(&ready,sizeof(ready)) && data->appendBytes(q,words*sizeof(uint64_t));
 }
-bool tglIRQLiveMapRecord(OSData *data,const TGLHostMapRecord &r) {
+template<unsigned Words>
+bool tglIRQLiveCompactRecord(OSData *data,const TGLHostCompactRecord<Words> &r,bool paired=false) {
  const uint64_t ready=__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE);
- uint64_t q[16] {};
- if (ready) memcpy(q,r.q,sizeof(q));
+ uint64_t q[Words] {};
+ if (ready) memcpy(q,r.q,(paired && ready==1 ? Words/2 : Words)*sizeof(uint64_t));
  return data->appendBytes(&ready,sizeof(ready)) && data->appendBytes(q,sizeof(q));
 }
 bool tglIRQLiveSerialize(void *,void *,OSSerialize *serializer) {
@@ -2537,13 +2544,13 @@ bool tglIRQLiveSerialize(void *,void *,OSSerialize *serializer) {
  header[14]=tglHost.csbs;header[15]=tglHost.maps;
  auto data=OSData::withCapacity(1012480);if (!data) return false;
  bool ok=data->appendBytes(header,sizeof(header));
- for (unsigned k=0;k<7 && ok;++k) for (unsigned i=0;i<16 && ok;++i) ok=tglIRQLiveRecord(data,tglFBIRQ[k][i],32,true);
+ for (unsigned k=0;k<7 && ok;++k) for (unsigned i=0;i<16 && ok;++i) ok=tglIRQLiveCompactRecord(data,tglFBIRQ[k][i],true);
  for (unsigned i=0;i<arrsize(tglHost.load) && ok;++i) ok=tglIRQLiveRecord(data,tglHost.load[i],96,false,true);
- for (unsigned k=0;k<3 && ok;++k) for (unsigned i=0;i<32 && ok;++i) ok=tglIRQLiveRecord(data,tglHost.irq[k][i],16);
+ for (unsigned k=0;k<3 && ok;++k) for (unsigned i=0;i<32 && ok;++i) ok=tglIRQLiveCompactRecord(data,tglHost.irq[k][i]);
  for (unsigned i=0;i<arrsize(tglHost.submit) && ok;++i) ok=tglIRQLiveRecord(data,tglHost.submit[i],128,true);
- for (unsigned i=0;i<arrsize(tglHost.wait) && ok;++i) ok=tglIRQLiveRecord(data,tglHost.wait[i],64,true);
- for (unsigned i=0;i<arrsize(tglHost.csb) && ok;++i) ok=tglIRQLiveRecord(data,tglHost.csb[i],64);
- for (unsigned i=0;i<arrsize(tglHost.map) && ok;++i) ok=tglIRQLiveMapRecord(data,tglHost.map[i]);
+ for (unsigned i=0;i<arrsize(tglHost.wait) && ok;++i) ok=tglIRQLiveCompactRecord(data,tglHost.wait[i],true);
+ for (unsigned i=0;i<arrsize(tglHost.csb) && ok;++i) ok=tglIRQLiveCompactRecord(data,tglHost.csb[i]);
+ for (unsigned i=0;i<arrsize(tglHost.map) && ok;++i) ok=tglIRQLiveCompactRecord(data,tglHost.map[i]);
  if (ok) ok=data->serialize(serializer);data->release();return ok;
 }
 const uint32_t tglHostRegs[] {0x2030,0x2034,0x2038,0x203C,0x2064,0x2068,
@@ -3150,14 +3157,18 @@ void tglHostPublish() {
   char key[40];snprintf(key,sizeof(key),"TGLHostMap%u",i);
   root->setProperty(key,r.q,sizeof(r.q));
  }
- struct Group {const char *name; TGLHostRecord *r; uint32_t count,limit,words;};
- const Group groups[] {{"Submit",tglHost.submit,tglHost.submits,16,64},{"Wait",tglHost.wait,tglHost.waits,16,32},
-  {"CSB",tglHost.csb,tglHost.csbs,256,64},{"Load",tglHost.load,tglHost.loads,16,96}};
- for (const auto &g:groups) for (uint32_t i=0;i<g.count && i<g.limit;++i) {
-  const auto ready=__atomic_load_n(&g.r[i].ready,__ATOMIC_ACQUIRE); if (!ready) continue;
-  char key[40];snprintf(key,sizeof(key),"TGLHost%s%u",g.name,i);
-  root->setProperty(key,g.r[i].q,g.words*sizeof(uint64_t)*(ready==2 && (g.r==tglHost.submit || g.r==tglHost.wait) ? 2 : 1));
- }
+ auto publishGroup=[&](const char *name,auto &records,uint32_t count,uint32_t limit,unsigned words,bool paired) {
+  for (uint32_t i=0;i<count && i<limit;++i) {
+   auto &r=records[i];const auto ready=__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE);if (!ready) continue;
+   char key[40];snprintf(key,sizeof(key),"TGLHost%s%u",name,i);
+   const auto bytes=static_cast<unsigned>(words*sizeof(uint64_t)*(paired && ready==2 ? 2 : 1));
+   root->setProperty(key,r.q,bytes);
+  }
+ };
+ publishGroup("Submit",tglHost.submit,tglHost.submits,16,64,true);
+ publishGroup("Wait",tglHost.wait,tglHost.waits,16,32,true);
+ publishGroup("CSB",tglHost.csb,tglHost.csbs,256,64,false);
+ publishGroup("Load",tglHost.load,tglHost.loads,16,96,false);
 }
 
 // First DMA only: immediately after all six native writes, then on return.
@@ -16055,7 +16066,7 @@ bool XE::wrapTGLAcceleratorEngine(IOService *that) {
 // r85: initial-start IRQ delivery. No MMIO, locks, allocation, publication or
 // scheduling here. Keep entry/return and caller to distinguish hardware callbacks
 // from software dispatch, including contention at the streamer's native lock.
-static TGLHostRecord *tglHostIRQBegin(unsigned kind,void *object,uint64_t arg,int count,uintptr_t caller) {
+static TGLHostIRQRecord *tglHostIRQBegin(unsigned kind,void *object,uint64_t arg,int count,uintptr_t caller) {
  auto x=static_cast<uint8_t *>(object);
  if (!tglHost.owner || !x || *reinterpret_cast<void **>(x+0x10)!=tglHost.owner) return nullptr;
  const auto n=__sync_fetch_and_add(&tglHost.irqCount[kind],1);if (n>=32) return nullptr;
@@ -16069,7 +16080,7 @@ static TGLHostRecord *tglHostIRQBegin(unsigned kind,void *object,uint64_t arg,in
  // Publish only completed records; counters also include pending calls.
  return &r;
 }
-static void tglHostIRQEnd(TGLHostRecord *r) {
+static void tglHostIRQEnd(TGLHostIRQRecord *r) {
  if (!r) return;
  tglHostClock(r->q+1);__atomic_store_n(&r->ready,1,__ATOMIC_RELEASE);
 }
@@ -16475,7 +16486,7 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
   *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)=engine.state.head;
   // Publish the consumed sentinel before a handler can enqueue further work.
   __asm__ volatile("sfence" ::: "memory");
-  TGLHostRecord *record=nullptr;
+  TGLHostHalfRecord *record=nullptr;
   if (tglHost.owner==io.owner) {
    const auto n=__sync_fetch_and_add(&tglHost.csbs,1);
    if (n<arrsize(tglHost.csb)) {

@@ -2,6 +2,8 @@
 
 ## Enhanced v1.0.12 — unreleased
 
+- Compact CSB, wait and IRQ receipt backing by 744 KiB on x86_64, retaining all slots, live schema 4, startup property limits and existing release/acquire publication. Expand actual-publisher regressions; native allocation and recovery policy unchanged.
+
 - Fix CI503 macOS SDK byte-pointer compatibility in compact GGTT startup publication; retain the mutable record reference and tighten the host fixture to the SDK overloads. No change to storage or output schema.
 
 - Compact 1024 GGTT diagnostic map records from 128 to 16 words each, saving 896 KiB of static backing on x86_64. Preserve ready publication, map count, capacity, startup properties and live schema 4; add extracted publisher regressions. No native mapping or allocation policy change.
