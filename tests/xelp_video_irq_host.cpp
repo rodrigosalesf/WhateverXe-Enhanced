@@ -32,13 +32,27 @@ struct FixtureIO {
     FixtureIO()=default;
     FixtureIO(const FixtureIO &)=delete;
     FixtureIO &operator=(const FixtureIO &)=delete;
-    void write(uint32_t reg,uint32_t value) {
+    struct RegisterWrite {
+        uint32_t address;
+        uint32_t value;
+    };
+    void storeRegister(RegisterWrite request) {
+        const auto reg=request.address;
+        const auto value=request.value;
         if(reg==Selector){selected=value;return;}
         if(reg==Identity){require(value==Valid);identity=0;++acknowledgements;return;}
         if(reg==Bank){bankAck=value;return;}
         for(unsigned i=0;i<mask.size();++i)if(reg==masks[i]){mask.at(i)=value;return;}
         std::abort();
     }
+    // The template's fixed two-argument callback is adapted at the boundary.
+    struct RegisterWriter {
+        FixtureIO &owner;
+        void operator()(uint32_t address,uint32_t value) const {
+            owner.storeRegister({address,value});
+        }
+    };
+    RegisterWriter write{*this};
 };
 }
 

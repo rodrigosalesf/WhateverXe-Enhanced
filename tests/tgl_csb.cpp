@@ -744,12 +744,14 @@ int main(int argc, char **argv) {
                (!error && head<Capacity && !initializing));
     }
     // A healthy initial permission does not survive reset/rebind or failure.
-    for(bool same:{false,true})for(bool ready:{false,true})
-    for(bool generation:{false,true})for(bool failed:{false,true}) {
-        State state; state.error=failed?Error::Rejected:Error::None;
+    for(unsigned flags=0;flags<16;++flags) {
+        const bool same=(flags&1U)!=0, ready=(flags&2U)!=0;
+        const unsigned generation=(flags&4U)!=0?7U:8U;
+        State state; state.error=(flags&8U)!=0?Error::Rejected:Error::None;
         state.draining=true;
-        TEST_REQUIRE(submissionStillOwned(same,ready,7,generation?7:8,state)==
-                     (same && ready && generation && !failed));
+        // Independent truth-table oracle: only same, ready, matching
+        // generation and no error may retain the submission.
+        TEST_REQUIRE(submissionStillOwned(same,ready,7,generation,state)==(flags==7U));
         TEST_REQUIRE(state.draining && state.head==ResetIndex);
     }
     // Posting read never admits a rejected event or changes the state.

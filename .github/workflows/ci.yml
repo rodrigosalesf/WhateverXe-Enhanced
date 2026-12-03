@@ -153,6 +153,8 @@ jobs:
           --require test_runner_contract
           --require xelp_video_irq_host
           --require xelp_video_irq_host_ndebug
+          --require e6_display_quality_ndebug
+          --require xelp_flight_recorder_ndebug
           --require hdmi_audio_probe
           --require hdmi_audio_payload
           --require hdmi_audio_abi
