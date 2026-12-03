@@ -2546,12 +2546,29 @@ bool tglIRQLiveImmutableRecord(OSData *data,const TGLHostMapRecord &r) {
  const uint64_t ready=__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE);
  return data->appendBytes(&ready,sizeof(ready)) && data->appendBytes(ready?r.q:nullptr,sizeof(r.q));
 }
+// CSB12 publishes q[0..44] before dispatch and q[45..50] only on
+// native return, with q[51] as a separate release-published marker.
+// Legacy CSB receipts have no return suffix. Never read an in-flight suffix.
+static uint64_t tglHostCSBSnapshot(const TGLHostHalfRecord &r,uint64_t (&q)[64]) {
+ memset(q,0,sizeof(q));
+ const uint64_t ready=__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE);
+ if(ready) {
+  memcpy(q,r.q,45*sizeof(uint64_t));
+  const auto done=__atomic_load_n(&r.q[51],__ATOMIC_ACQUIRE);
+  if(done) {memcpy(q+45,r.q+45,6*sizeof(uint64_t));q[51]=done;}
+ }
+ return ready;
+}
+static bool tglIRQLiveCSBRecord(OSData *data,const TGLHostHalfRecord &r) {
+ uint64_t q[64];const auto ready=tglHostCSBSnapshot(r,q);
+ return data->appendBytes(&ready,sizeof(ready)) && data->appendBytes(q,sizeof(q));
+}
 bool tglIRQLiveSerialize(void *,void *,OSSerialize *serializer) {
  uint64_t header[16] {4};
  for (unsigned k=0;k<7;++k) header[1+k]=__atomic_load_n(&tglFBIRQCount[k],__ATOMIC_RELAXED);
  for (unsigned k=0;k<3;++k) header[8+k]=__atomic_load_n(&tglHost.irqCount[k],__ATOMIC_RELAXED);
  header[11]=tglHost.loads;header[12]=tglHost.submits;header[13]=tglHost.waits;
- header[14]=tglHost.csbs;header[15]=tglHost.maps;
+ header[14]=__atomic_load_n(&tglHost.csbs,__ATOMIC_RELAXED);header[15]=tglHost.maps;
  auto data=OSData::withCapacity(1012480);if (!data) return false;
  bool ok=data->appendBytes(header,sizeof(header));
  for (unsigned k=0;k<7 && ok;++k) for (unsigned i=0;i<16 && ok;++i) ok=tglIRQLiveCompactRecord(data,tglFBIRQ[k][i],true);
@@ -2559,7 +2576,7 @@ bool tglIRQLiveSerialize(void *,void *,OSSerialize *serializer) {
  for (unsigned k=0;k<3 && ok;++k) for (unsigned i=0;i<32 && ok;++i) ok=tglIRQLiveImmutableRecord(data,tglHost.irq[k][i]);
  for (unsigned i=0;i<arrsize(tglHost.submit) && ok;++i) ok=tglIRQLiveRecord(data,tglHost.submit[i],128,true);
  for (unsigned i=0;i<arrsize(tglHost.wait) && ok;++i) ok=tglIRQLiveCompactRecord(data,tglHost.wait[i],true);
- for (unsigned i=0;i<arrsize(tglHost.csb) && ok;++i) ok=tglIRQLiveCompactRecord(data,tglHost.csb[i]);
+ for (unsigned i=0;i<arrsize(tglHost.csb) && ok;++i) ok=tglIRQLiveCSBRecord(data,tglHost.csb[i]);
  for (unsigned i=0;i<arrsize(tglHost.map) && ok;++i) ok=tglIRQLiveImmutableRecord(data,tglHost.map[i]);
  if (ok) ok=data->serialize(serializer);data->release();return ok;
 }
@@ -3159,7 +3176,8 @@ void tglHostPublish() {
  root->setProperty("TGLHostMapCount",tglHost.maps,32);
  root->setProperty("TGLHostSubmitCount",tglHost.submits,32);
  root->setProperty("TGLHostWaitCount",tglHost.waits,32);
- root->setProperty("TGLHostCSBCount",tglHost.csbs,32);
+ const auto csbs=__atomic_load_n(&tglHost.csbs,__ATOMIC_ACQUIRE);
+ root->setProperty("TGLHostCSBCount",csbs,32);
  root->setProperty("TGLHostLoadCount",tglHost.loads,32);
  for (uint32_t i=0;i<tglHost.maps && i<256;++i) {
   auto &r=tglHost.map[i];
@@ -3177,7 +3195,11 @@ void tglHostPublish() {
  };
  publishGroup("Submit",tglHost.submit,tglHost.submits,16,64,true);
  publishGroup("Wait",tglHost.wait,tglHost.waits,16,32,true);
- publishGroup("CSB",tglHost.csb,tglHost.csbs,256,64,false);
+ for(uint32_t i=0;i<csbs && i<256;++i) {
+  uint64_t q[64];if(!tglHostCSBSnapshot(tglHost.csb[i],q))continue;
+  char key[40];snprintf(key,sizeof(key),"TGLHostCSB%u",i);
+  root->setProperty(key,q,sizeof(q));
+ }
  publishGroup("Load",tglHost.load,tglHost.loads,16,96,false);
 }
 
@@ -17125,16 +17147,19 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
  auto &trail=tglFatalLogStorage.bytes.csb.trail;size_t used=0;uint32_t kept=0;uint64_t streamer=reinterpret_cast<uintptr_t>(failedStreamer);
  // Locate this failure's streamer, then retain its history across interrupt
  // threads. Fixed records are read only here, after the native fatal decision.
- for (uint32_t i=tglHost.csbs<arrsize(tglHost.csb) ? tglHost.csbs : arrsize(tglHost.csb);i && kept<6;--i) {
+ const auto csbCount=__atomic_load_n(&tglHost.csbs,__ATOMIC_ACQUIRE);
+ for (uint32_t i=csbCount<arrsize(tglHost.csb) ? csbCount : arrsize(tglHost.csb);i && kept<6;--i) {
   const auto &r=tglHost.csb[i-1];if (!__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)) continue;
   const auto q=r.q;
   if (!streamer && q[1]==reinterpret_cast<uintptr_t>(current_thread())) streamer=q[2];
   if (!streamer || q[2]!=streamer) continue;
+  // Return marker is not a GPU completion or retirement receipt.
+  const auto done=__atomic_load_n(&q[51],__ATOMIC_ACQUIRE);
   const int count=snprintf(trail+used,sizeof(trail)-used,
    " #%u t=%llu s=%llx e=%llu i=%llu a=%llu ids=%llx,%llx,%llx,%llx mode=%llu tail=%llx/%llx raw=%llx:%llx/%llx:%llx out=%llx:%llx src=%llu retry=%llu kind=%llu done=%llu handler=%llu post=%llx,%llx,%llx,%llx",
    i-1,q[0],q[2],q[3],q[4],q[5],q[21],q[22],q[23],q[24],q[10],q[12],q[17],
    q[14],q[13],q[16],q[15],q[19],q[18],q[29],q[30],q[31],
-   __atomic_load_n(&q[51],__ATOMIC_ACQUIRE),q[45],q[47],q[48],q[49],q[50]);
+   done,done?q[45]:0,done?q[47]:0,done?q[48]:0,done?q[49]:0,done?q[50]:0);
   if (count<0 || static_cast<size_t>(count)>=sizeof(trail)-used) break;
   used+=count;++kept;
  }

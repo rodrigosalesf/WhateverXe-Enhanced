@@ -48,7 +48,14 @@ int main(){
  for(unsigned j=0;j<128;++j)tglHost.submit[0].q[j]=j+1;
  tglHost.submit[0].ready=2;
  auto populate=[](auto &records,unsigned words){for(unsigned i=0;i<arrsize(records);++i){for(unsigned j=0;j<words;++j)records[i].q[j]=uint64_t(i+1)*100+j;__atomic_store_n(&records[i].ready,i%3,__ATOMIC_RELEASE);}};
- populate(tglHost.wait,64);populate(tglHost.csb,64);
+ populate(tglHost.wait,64);
+ // The native CSB writer publishes the prefix before the handler returns.
+ // Simulate a partially written suffix, then a separately published suffix.
+ for(unsigned i=0;i<arrsize(tglHost.csb);++i){
+  auto &r=tglHost.csb[i];for(unsigned j=0;j<51;++j)r.q[j]=uint64_t(i+1)*100+j;
+  __atomic_store_n(&r.q[51],uint64_t(i%3==2),__ATOMIC_RELEASE);
+  __atomic_store_n(&r.ready,uint32_t(i%3!=0),__ATOMIC_RELEASE);
+ }
  for(unsigned k=0;k<3;++k){tglHost.irqCount[k]=33;populate(tglHost.irq[k],16);}
  for(unsigned k=0;k<7;++k){tglFBIRQCount[k]=17;populate(tglFBIRQ[k],32);}
  OSSerialize out;TEST_REQUIRE(tglIRQLiveSerialize(nullptr,nullptr,&out));TEST_REQUIRE(!liveObjects);
@@ -64,7 +71,18 @@ int main(){
    for(unsigned j=0;j<words;++j)TEST_REQUIRE(word(out.bytes,off+8+j*8)==(ready && (!paired || ready==2 || j<words/2)?uint64_t(i+1)*100+j:0));}
  };
  verifyGroup(waitOffset,128,64,true);
- verifyGroup(waitOffset+128*(8+64*8),1024,64,false);
+ constexpr size_t csbOffset=waitOffset+128*(8+64*8);
+ auto csbValue=[](unsigned i,unsigned j)->uint64_t {
+  if(i%3==0 || j>=52)return 0;
+  if(j<45)return uint64_t(i+1)*100+j;
+  if(i%3!=2)return 0;
+  return j==51?1:uint64_t(i+1)*100+j;
+ };
+ for(unsigned i=0;i<1024;++i){
+  const size_t off=csbOffset+i*(8+64*8);
+  TEST_REQUIRE(word(out.bytes,off)==unsigned(i%3!=0));
+  for(unsigned j=0;j<64;++j)TEST_REQUIRE(word(out.bytes,off+8+j*8)==csbValue(i,j));
+ }
  for(unsigned k=0;k<7;++k)verifyGroup(128+k*16*(8+32*8),16,32,true);
  for(unsigned k=0;k<3;++k)verifyGroup(submitOffset-3*32*(8+16*8)+k*32*(8+16*8),32,16,false);
  for(unsigned i=0;i<1024;++i){
@@ -99,7 +117,12 @@ int main(){
    else {const auto &bytes=props.at(key);const unsigned n=paired && ready==1?words/2:words;TEST_REQUIRE(bytes.size()==n*8);for(unsigned j=0;j<n;++j)TEST_REQUIRE(word(bytes,j*8)==uint64_t(i+1)*100+j);}}
  };
  verifyProperty("TGLHostWait",128,16,64,true,false);
- verifyProperty("TGLHostCSB",1024,256,64,false,false);
+ for(unsigned i=0;i<1024;++i){
+  const auto key="TGLHostCSB"+std::to_string(i);
+  if(i>=256 || i%3==0)TEST_REQUIRE(!props.count(key));
+  else {const auto &bytes=props.at(key);TEST_REQUIRE(bytes.size()==64*8);
+   for(unsigned j=0;j<64;++j)TEST_REQUIRE(word(bytes,j*8)==csbValue(i,j));}
+ }
  for(unsigned k=0;k<3;++k)verifyProperty("TGLHostIRQ"+std::to_string(k)+"_",32,32,16,false,false);
  for(unsigned k=0;k<7;++k)verifyProperty("TGLFBIRQ"+std::to_string(k)+"_",16,16,32,false,true);
  for(unsigned i=0;i<1024;++i){

@@ -2,6 +2,8 @@
 
 ## Enhanced v1.0.12 — unreleased
 
+- Gate CSB return-field diagnostics on their own acquire-published handler-return marker in live/startup exporters and fatal formatting. Preserve all prefix fields and existing wire width, hide unpublished suffixes and add full-slot regression coverage. Native admission, dispatch and recovery unchanged.
+
 - Avoid intermediate GGTT map and completed host IRQ receipt copies in live diagnostics using OSData's documented immediate copy/zero-fill contract. Preserve live schema, staged partial histories, failure propagation and GPU synchronization policy; extend extracted publisher tests.
 
 - Prevent catch-up bursts in the read-only memory collector by requiring a quiet interval after each capture; retain GART used/free observations and gap-aware counter segments to investigate progressive slowdown. Document a matched early/late ordinary-use evidence protocol. No kernel or native allocation policy change.
