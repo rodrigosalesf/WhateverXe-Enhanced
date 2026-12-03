@@ -2,6 +2,8 @@
 
 ## Enhanced v1.0.12 — unreleased
 
+- Require the reported native CPS allocation extent to cover the requested 4/8 KiB initialization before writing or publishing it. Preserve existing single-release failure, native reuse and cache publication. Add independent extracted-wrapper tests and update the donor fixture. Reject two unprofitable GGTT lookup experiments; preserve the existing implementation.
+
 - Extend the native CSB admission integration fixture to replay the CI211 historical pair at all twelve ring positions and reject an incorrect default handler, with release-active checks. Document the unresolved native ownership and recovery evidence requirements. No production kernel change.
 
 - Keep recovery fixture checks and semantic mutation verdicts active under C++ NDEBUG and Python optimization; bound subprocess duration and require explicit fixture rejection rather than accepting an arbitrary failure. No change to native recovery policy.

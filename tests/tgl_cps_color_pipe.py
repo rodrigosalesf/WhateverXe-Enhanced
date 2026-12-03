@@ -34,7 +34,7 @@ static uint8_t saved[0x40000],descriptor[8];static void *descriptorVT[100];
 static void *savedAddress(void *d){assert(d==descriptor);return saved;}
 static uint8_t buffer[0x48],map[0x100];static void *vtable[64];
 static uint64_t addr=0x34567000;static unsigned allocations=0;static bool allocFail=false,cpuFail=false;static void *expectedTask;
-static void *alloc(void *task,size_t n,unsigned options,unsigned fill){assert(task==expectedTask&&n==(tglContextCacheEnabled?8192U:4096U)&&options==3&&fill==0);++allocations;return allocFail?nullptr:buffer;}
+static void *alloc(void *task,size_t n,unsigned options,unsigned fill){assert(task==expectedTask&&n==(tglContextCacheEnabled?8192U:4096U)&&options==3&&fill==0);++allocations;if(allocFail)return nullptr;const uint64_t extent=n;memcpy(buffer+0x20,&extent,sizeof(extent));return buffer;}
 static void *cpu(void *b){assert(b==buffer);return cpuFail?nullptr:page;}
 static uint64_t gpu(void *m){assert(m==map);return addr;}
 static bool initOK=true;

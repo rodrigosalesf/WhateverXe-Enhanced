@@ -533,7 +533,9 @@ static bool tglCPSPrepare(void *owner) {
  auto buffer=allocate(task,extent,3,0); // same allocation contract as native HWS
  if(!buffer)return fail();
  auto cpu=static_cast<uint8_t *>(cpuAddress(buffer));const auto gpu=gpuAddress(buffer);
- if(!cpu || (reinterpret_cast<uintptr_t>(cpu)&63) || !gpu || (gpu&4095) || gpu>0x100000000ULL-extent) {
+ // The same native buffer extent field is used by context restoration.
+ const auto allocated=*reinterpret_cast<uint64_t *>(static_cast<uint8_t *>(buffer)+0x20);
+ if(allocated<extent || !cpu || (reinterpret_cast<uintptr_t>(cpu)&63) || !gpu || (gpu&4095) || gpu>0x100000000ULL-extent) {
   reinterpret_cast<OSObject *>(buffer)->release();return fail();
  }
  // r146: FF_MODE2 CPU reads are unreliable (Wa1608008084). Apply the
