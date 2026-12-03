@@ -207,8 +207,10 @@ int main() {
     const auto unavailable=E6RPS::encodeEfficient(3,4,acerCaps,[]{return UINT32_MAX;});
     assert(unavailable==units(4));
     reads=0;
-    assert(E6RPS::encodeEfficient(3,0,acerCaps,[&]{++reads;return 0x600U;})==units(3));
-    assert(E6RPS::encodeEfficient(3,3,acerCaps,[&]{++reads;return 0x600U;})==units(3));
+    const auto ordinary=E6RPS::encodeEfficient(3,0,acerCaps,[&]{++reads;return 0x600U;});
+    const auto equalBoost=E6RPS::encodeEfficient(3,3,acerCaps,[&]{++reads;return 0x600U;});
+    assert(ordinary==units(3));
+    assert(equalBoost==units(3));
     assert(!reads);
     assert(E6RPS::encodeEfficient(3,4,acerCaps,[]{return 0x600U;})==units(5));
     assert(E6RPS::encodeEfficient(3,4,acerCaps,[]{return 0x400U;})==units(4));
