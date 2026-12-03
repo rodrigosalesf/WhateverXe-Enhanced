@@ -23,8 +23,9 @@ struct OSData {
 struct IORegistryEntry {
  std::map<std::string,Bytes> properties;
  static IORegistryEntry *getRegistryRoot(){static IORegistryEntry root;return &root;}
- void setProperty(const char *key,const void *ptr,size_t n){auto p=static_cast<const uint8_t *>(ptr);properties[key]=Bytes(p,p+n);}
- void setProperty(const char *key,uint32_t value,unsigned bits){TEST_REQUIRE(bits==32);setProperty(key,&value,sizeof(value));}
+ // Match the kernel SDK byte-pointer contract: const storage cannot bind here.
+ bool setProperty(const char *key,void *ptr,unsigned int n){auto p=static_cast<const uint8_t *>(ptr);properties[key]=Bytes(p,p+n);return true;}
+ bool setProperty(const char *key,unsigned long long value,unsigned int bits){TEST_REQUIRE(bits==32);uint32_t word=static_cast<uint32_t>(value);return setProperty(key,&word,sizeof(word));}
 };
 static void tglFBIRQPublish(){}
 #include "publishers.inc"

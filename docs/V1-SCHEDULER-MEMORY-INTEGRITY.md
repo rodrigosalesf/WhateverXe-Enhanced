@@ -47,6 +47,8 @@ Baseline CI502 / source `f86e9366c02943847621c2eefc4ccd23188bf274`. All 1024 fix
 
 Actual extracted storage and live/startup publication fixture failed against baseline at the compact-size requirement, then passed O0, O2/NDEBUG and ASan/UBSan, also under Python optimization. Checks all 1024 record positions, three ready states, exact live wire widths, startup publication limit, paired submit/wait semantics, failure propagation and release. Exact fragments verified against Git blob hashes; complete remote CI still required. Existing map count semantics retained rather than silently saturating the exported count; wrap and native lifetime remain separate audit topics.
 
+CI503 correction: the macOS kernel SDK rejects a const byte pointer passed to IORegistryEntry::setProperty. The initial host fixture accepted const void *, masking the compile-time incompatibility. Model the SDK's mutable void * and unsigned integer overloads in the host fixture; use the original mutable record reference in startup publication, without casts or extra copies. The updated fixture reproduces the CI503 compiler diagnostic against the previous source and passes O0, O2/NDEBUG and ASan/UBSan after correction (also under Python -O). No change to storage size, ready publication or wire data. Full macOS compilation and remote qualification must be repeated.
+
 ## Remaining sequence
 
 v1.0.12 scheduler/memory; v1.0.13 display and color continuity; v1.0.14 Reverse Display Handoff (last functional package); v1.0.15 integrated qualification; final stable release. Shutdown color restoration requires native ownership, valid power state, selective restoration and measured timing. No stale scanout references, blanket register snapshots or writes after loss of access.

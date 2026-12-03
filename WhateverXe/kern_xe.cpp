@@ -3145,7 +3145,7 @@ void tglHostPublish() {
  root->setProperty("TGLHostCSBCount",tglHost.csbs,32);
  root->setProperty("TGLHostLoadCount",tglHost.loads,32);
  for (uint32_t i=0;i<tglHost.maps && i<256;++i) {
-  const auto &r=tglHost.map[i];
+  auto &r=tglHost.map[i];
   if (!__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)) continue;
   char key[40];snprintf(key,sizeof(key),"TGLHostMap%u",i);
   root->setProperty(key,r.q,sizeof(r.q));
