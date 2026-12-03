@@ -467,12 +467,16 @@ const TGLGGTTPatch tglGGTTPatches[] {
 // Old startup-only functional gates remain explicitly limited to startup. The
 // GGTT writer correction is independent of these diagnostic slots.
 struct TGLHostRecord { uint64_t q[128] {}; volatile uint32_t ready {}; };
+// Map history exports exactly sixteen words; retain independent ready publication.
+struct TGLHostMapRecord { uint64_t q[16] {}; volatile uint32_t ready {}; };
+static_assert(sizeof(TGLHostMapRecord)==136,"GGTT history storage layout");
 struct TGLHostObservation {
  void *owner {}; uint64_t barSize {}; uintptr_t startThread {};
  volatile bool startupDone {};
  bool captureStarted {}; void *startingOwner {};
  volatile uint32_t maps {}, submits {}, waits {}, csbs {}, loads {};
- TGLHostRecord map[1024], submit[128], wait[128], csb[1024], load[128];
+ TGLHostMapRecord map[1024];
+ TGLHostRecord submit[128], wait[128], csb[1024], load[128];
  volatile uint32_t irqCount[3] {};
  TGLHostRecord irq[3][32];
 } tglHost;
@@ -2519,6 +2523,12 @@ bool tglIRQLiveRecord(OSData *data,const TGLHostRecord &r,unsigned words,bool pa
  } else if (ready) memcpy(q,r.q,(paired && ready==1 ? words/2 : words)*sizeof(uint64_t));
  return data->appendBytes(&ready,sizeof(ready)) && data->appendBytes(q,words*sizeof(uint64_t));
 }
+bool tglIRQLiveMapRecord(OSData *data,const TGLHostMapRecord &r) {
+ const uint64_t ready=__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE);
+ uint64_t q[16] {};
+ if (ready) memcpy(q,r.q,sizeof(q));
+ return data->appendBytes(&ready,sizeof(ready)) && data->appendBytes(q,sizeof(q));
+}
 bool tglIRQLiveSerialize(void *,void *,OSSerialize *serializer) {
  uint64_t header[16] {4};
  for (unsigned k=0;k<7;++k) header[1+k]=__atomic_load_n(&tglFBIRQCount[k],__ATOMIC_RELAXED);
@@ -2533,7 +2543,7 @@ bool tglIRQLiveSerialize(void *,void *,OSSerialize *serializer) {
  for (unsigned i=0;i<arrsize(tglHost.submit) && ok;++i) ok=tglIRQLiveRecord(data,tglHost.submit[i],128,true);
  for (unsigned i=0;i<arrsize(tglHost.wait) && ok;++i) ok=tglIRQLiveRecord(data,tglHost.wait[i],64,true);
  for (unsigned i=0;i<arrsize(tglHost.csb) && ok;++i) ok=tglIRQLiveRecord(data,tglHost.csb[i],64);
- for (unsigned i=0;i<arrsize(tglHost.map) && ok;++i) ok=tglIRQLiveRecord(data,tglHost.map[i],16);
+ for (unsigned i=0;i<arrsize(tglHost.map) && ok;++i) ok=tglIRQLiveMapRecord(data,tglHost.map[i]);
  if (ok) ok=data->serialize(serializer);data->release();return ok;
 }
 const uint32_t tglHostRegs[] {0x2030,0x2034,0x2038,0x203C,0x2064,0x2068,
@@ -3134,9 +3144,14 @@ void tglHostPublish() {
  root->setProperty("TGLHostWaitCount",tglHost.waits,32);
  root->setProperty("TGLHostCSBCount",tglHost.csbs,32);
  root->setProperty("TGLHostLoadCount",tglHost.loads,32);
+ for (uint32_t i=0;i<tglHost.maps && i<256;++i) {
+  const auto &r=tglHost.map[i];
+  if (!__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)) continue;
+  char key[40];snprintf(key,sizeof(key),"TGLHostMap%u",i);
+  root->setProperty(key,r.q,sizeof(r.q));
+ }
  struct Group {const char *name; TGLHostRecord *r; uint32_t count,limit,words;};
- const Group groups[] {{"Map",tglHost.map,tglHost.maps,256,16},
-  {"Submit",tglHost.submit,tglHost.submits,16,64},{"Wait",tglHost.wait,tglHost.waits,16,32},
+ const Group groups[] {{"Submit",tglHost.submit,tglHost.submits,16,64},{"Wait",tglHost.wait,tglHost.waits,16,32},
   {"CSB",tglHost.csb,tglHost.csbs,256,64},{"Load",tglHost.load,tglHost.loads,16,96}};
  for (const auto &g:groups) for (uint32_t i=0;i<g.count && i<g.limit;++i) {
   const auto ready=__atomic_load_n(&g.r[i].ready,__ATOMIC_ACQUIRE); if (!ready) continue;

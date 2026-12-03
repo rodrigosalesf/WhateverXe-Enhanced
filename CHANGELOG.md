@@ -2,6 +2,8 @@
 
 ## Enhanced v1.0.12 — unreleased
 
+- Compact 1024 GGTT diagnostic map records from 128 to 16 words each, saving 896 KiB of static backing on x86_64. Preserve ready publication, map count, capacity, startup properties and live schema 4; add extracted publisher regressions. No native mapping or allocation policy change.
+
 - Require the reported native CPS allocation extent to cover the requested 4/8 KiB initialization before writing or publishing it. Preserve existing single-release failure, native reuse and cache publication. Add independent extracted-wrapper tests and update the donor fixture. Reject two unprofitable GGTT lookup experiments; preserve the existing implementation.
 
 - Extend the native CSB admission integration fixture to replay the CI211 historical pair at all twelve ring positions and reject an incorrect default handler, with release-active checks. Document the unresolved native ownership and recovery evidence requirements. No production kernel change.
