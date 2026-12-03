@@ -1,4 +1,4 @@
-# Enhanced status — 2026-11-29
+# Enhanced status — 2026-12-03
 Single Enhanced evidence index (upstream compatibility tables describe upstream, not this fork).
 Published experimental [E5 0.8.6](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5), rollback [E4 0.8.5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4).
 RC2 source 9767ce5fea6e6e9b74a388d8c57a8f892e7b83d5: [CI #155](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46226059916) passed CPU/build/static analysis/package. RC6 source 4c3f13d357f44e5931db9163ac3dc87f54d418df: [CI #170](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/46232952980) passed. Consolidated RC7–RC9 work is in [draft PR #31](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/31); check CI on the exact current head separately. RC9 CI #179 passed; the RELEASE UUID 4AE64DEA-7599-38C6-BEDC-A497C6036275 matched the loaded Acer kext in the initial test. Later owner-supplied 180-second stress transcript contains 45 complete cycles (45,000 compute and 45,000 render iterations), but does not repeat the UUID. Treat it as RC9-associated short evidence, not a fresh candidate qualification.
@@ -44,3 +44,7 @@ CI241 cf3b0d4 RELEASE DAE3D296-6ED5-316A-BF26-241E71CA517C, Tahoe 25G342, Acer 4
 
 ## E6 integrated candidate (2026-12-01)
 Prior CI317/318 and engineering51/52 passed; GitLab32 15/15 on 3f7b5b5. [Integrated experimental candidate](docs/E6-INTEGRATED-CANDIDATE.md) has new changes and pending CI; no stable release.
+
+## Current development reference — CI #486
+
+[PR #50](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/50) and [PR #51](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/51) remain open. Exact PR51 source 4c030384eca27280a9d578270c8a8cc67bee64c5 passed [CI #486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/47136043943), engineering #234 and pinned GitLab #141. RELEASE UUID matched physical ordinary-use observation; no new active CSB errors, resets or recovery during the short interval. No controlled speedup or prolonged stability claim. Red shutdown logo persists. [v1.0.12 plan](docs/V1-SCHEDULER-MEMORY-INTEGRITY.md) defines the next work and revised sequence; prior sections are historical.

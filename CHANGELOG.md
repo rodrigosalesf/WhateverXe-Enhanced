@@ -1,5 +1,9 @@
 # Changelog
 
+## Enhanced v1.0.12 — unreleased
+
+- Begin scheduler and memory integrity contract audit on the physically observed CI #486 source. Record limited qualification, correct prior unsupported standalone-test claims, and defer reverse display handoff until the last functional package. Documentation only; no scheduler, memory, display or recovery behavior change.
+
 ## Enhanced v1.0.11 — unreleased
 
 - Analyze 3–10 matched presentation captures with `tools/e6_ui_probe.py --repeat`; report per-run ranges and reject incomplete or incompatible evidence. Offline analysis only; no driver change or performance claim.
