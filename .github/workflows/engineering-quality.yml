@@ -212,8 +212,19 @@ jobs:
           entries = [{"directory": str(root), "file": str(root / p), "arguments": ["g++", "-std=c++17", "-I" + str(root / "WhateverXe"), "-c", str(root / p)]} for p in paths]
           Path("compile_commands.json").write_text(json.dumps(entries))
           PY
-          pvs-studio-analyzer analyze -f compile_commands.json -o quality-results/pvs.log -j 2
+          # Exit 2 is a license-expiration warning, not a failed analysis.
+          analysis_status=0
+          pvs-studio-analyzer analyze -f compile_commands.json -o quality-results/pvs.log -j 2 || analysis_status=$?
+          case "$analysis_status" in
+            0) ;;
+            2) echo "::warning::PVS-Studio license expires within 30 days; renew before expiration." ;;
+            *) exit "$analysis_status" ;;
+          esac
+          test -s quality-results/pvs.log
           plog-converter -t sarif -o quality-results/pvs.sarif quality-results/pvs.log
+          test -s quality-results/pvs.sarif
+          plog-converter -t errorfile -o quality-results/pvs.txt quality-results/pvs.log
+          cat quality-results/pvs.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
