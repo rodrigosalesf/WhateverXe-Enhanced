@@ -2,6 +2,7 @@
 """Host replay of the actual native CSB admission guard and schema contract."""
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,9 @@ wrapper = source[start:end]
 admit_start = wrapper.index(" auto admit=")
 consume_start = wrapper.index(" auto consume=")
 admission = wrapper[admit_start:consume_start]
+handler_start = admission.index("  handler=4;")
+handler_end = admission.index("  // Record both decisions", handler_start)
+handler_selection = admission[handler_start:handler_end]
 readiness = admission[admission.index("  bool admitted="):admission.index("  // The existing donor two-item")]
 assert "engine.hardwareReady && handler<4" in readiness
 construct = source[source.index("bool XE::wrapTGLCSBInit("):source.index("void XE::wrapTGLCSBWake(")]
@@ -75,7 +79,7 @@ observations = "\n".join(native_function(signature) for signature in (
 assert isinstance(guard, str) and guard.strip().startswith("if (admitted && handler==2)")
 fixture = r'''
 #include "kern_tgl_csb.hpp"
-#include <cassert>
+#include "test_check.hpp"
 #include <cstdint>
 #include <cstring>
 using namespace TGLCSB;
@@ -83,8 +87,8 @@ struct IO {
  alignas(8) uint8_t bytes[128]{};
  uint8_t *streamer=bytes;
  uint64_t slots[12]{};
- uint32_t tail=0,writes=0;
- uint32_t readTail(){return tail;}
+ uint32_t tail=0,writes=0,tailReads=0;
+ uint32_t readTail(){++tailReads;return tail;}
  void readFence(){}
  uint64_t readEntry(uint32_t i){return slots[i];}
  uint64_t nowNs(){return 0;}
@@ -92,6 +96,11 @@ struct IO {
  uint64_t readMMIO64(uint32_t){return Sentinel;}
  void writeEntry(uint32_t i,uint64_t v){slots[i]=v;++writes;}
 };
+unsigned nativeHandler(const Event &event) {
+ unsigned handler;
+// NATIVE_HANDLER
+ return handler;
+}
 bool hardwareAdmit(bool initialized,unsigned handler,const Event &event,uint32_t ownerFlags) {
  struct {bool hardwareReady;} engine{initialized};
  alignas(8) uint8_t owner[0x1194]{};
@@ -157,7 +166,41 @@ static void checkObservationFastPaths() {
   assert(barReads==0 && clocks==0 && ready==0);
  }
 }
+// Replay the historical CI211 pair through the extracted handler selection
+// and admission guards at every ring index, including index wrap. This is a
+// CPU contract test; it does not reconstruct the native active/pending banks.
+static void checkIncidentPair() {
+ constexpr uint64_t previous=0x0004000500040001ULL;
+ constexpr uint64_t rejected=0x0004000000040000ULL;
+ for(uint32_t slot=0;slot<Capacity;++slot) {
+  IO io;State state;state.error=Error::None;
+  const uint32_t prior=(slot+Capacity-1)%Capacity;
+  state.head=(prior+Capacity-1)%Capacity;io.tail=slot;
+  for(auto &entry:io.slots)entry=Sentinel;
+  io.slots[prior]=previous;io.slots[slot]=rejected;
+  unsigned dispatched=0,admissions=0;
+  auto admit=[&](const Sample &sample) {
+   ++admissions;
+   const auto event=classify(sample.raw);
+   const unsigned handler=nativeHandler(event);
+   return ready(io,hardwareAdmit(true,handler,event,0),handler);
+  };
+  auto consume=[&](const Sample &sample) {
+   TEST_REQUIRE(sample.raw==previous && sample.index==prior);
+   TEST_REQUIRE(nativeHandler(classify(sample.raw))==1);
+   ++dispatched;return true;
+  };
+  TEST_REQUIRE(drain(state,io,admit,consume)==Error::Rejected);
+  TEST_REQUIRE(dispatched==1 && admissions==2 && io.writes==1);
+  TEST_REQUIRE(state.head==prior && io.slots[prior]==Sentinel && io.slots[slot]==rejected);
+  TEST_REQUIRE(!state.draining && !submissionAllowed(state));
+  const auto reads=io.tailReads;
+  TEST_REQUIRE(drain(state,io,admit,consume)==Error::Rejected);
+  TEST_REQUIRE(io.tailReads==reads && admissions==2 && dispatched==1 && io.writes==1);
+ }
+}
 int main(){
+ checkIncidentPair();
  checkObservationFastPaths();
  for(bool initialized:{false,true})for(unsigned handler=0;handler<=4;++handler)
  for(uint32_t flags:{0U,0x8000U,0x10000U,0x18000U}) {
@@ -192,11 +235,26 @@ int main(){
 '''.replace("#include <cstring>", "#include <cstring>\n#include <initializer_list>").replace("// NATIVE_GUARD", guard).replace("// NATIVE_READINESS", readiness)
 fixture = fixture.replace("// NATIVE_OBSERVATION_REGISTERS", execution_regs)
 fixture = fixture.replace("// NATIVE_OBSERVATIONS", observations)
+fixture = fixture.replace("assert(", "TEST_REQUIRE(")
+fixture = fixture.replace("// NATIVE_HANDLER", handler_selection)
 with tempfile.TemporaryDirectory(prefix="wex-csb-integrated-") as directory:
     out = Path(directory)
     cpp, exe = out / "test.cpp", out / "test"
-    cpp.write_text(fixture)
-    subprocess.run(["clang++", "-std=c++17", "-O1", "-g", "-fsanitize=address,undefined",
-                    "-I" + str(ROOT / "WhateverXe"), str(cpp), "-o", str(exe)], check=True)
-    subprocess.run([str(exe)], check=True)
+    def compile_fixture(text):
+        cpp.write_text(text)
+        subprocess.run(["clang++", "-std=c++17", "-O1", "-g", "-DNDEBUG", "-fsanitize=address,undefined",
+                        "-I" + str(ROOT / "WhateverXe"), "-I" + str(ROOT / "tests"),
+                        str(cpp), "-o", str(exe)], check=True, timeout=60)
+
+    compile_fixture(fixture)
+    subprocess.run([str(exe)], check=True, timeout=15)
+    # Prove that the incident contract rejects a changed default handler.
+    if handler_selection.count("default: break;") != 1:
+        raise RuntimeError("native handler mutation anchor changed")
+    mutant = handler_selection.replace("default: break;", "default: handler=0;break;", 1)
+    compile_fixture(fixture.replace(handler_selection, mutant, 1))
+    result = subprocess.run([str(exe)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, timeout=15)
+    if result.returncode != -signal.SIGABRT or "check failed:" not in result.stdout:
+        raise RuntimeError(f"unsafe default-handler mutant not rejected: {result.returncode}: {result.stdout}")
 print("PASS native CSB admission, error schema and one-shot observation fast paths (host-only)")

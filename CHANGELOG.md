@@ -2,6 +2,8 @@
 
 ## Enhanced v1.0.12 — unreleased
 
+- Extend the native CSB admission integration fixture to replay the CI211 historical pair at all twelve ring positions and reject an incorrect default handler, with release-active checks. Document the unresolved native ownership and recovery evidence requirements. No production kernel change.
+
 - Keep recovery fixture checks and semantic mutation verdicts active under C++ NDEBUG and Python optimization; bound subprocess duration and require explicit fixture rejection rather than accepting an arbitrary failure. No change to native recovery policy.
 
 - Keep failed CPU translation outputs unpublished in PPGTT chain diagnostics; preserve prior successful observations and mismatch reporting. Test all four failure levels without changing native mapping or recovery policy.
