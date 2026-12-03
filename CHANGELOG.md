@@ -2,6 +2,8 @@
 
 ## Enhanced v1.0.12 — unreleased
 
+- Keep recovery fixture checks and semantic mutation verdicts active under C++ NDEBUG and Python optimization; bound subprocess duration and require explicit fixture rejection rather than accepting an arbitrary failure. No change to native recovery policy.
+
 - Keep failed CPU translation outputs unpublished in PPGTT chain diagnostics; preserve prior successful observations and mismatch reporting. Test all four failure levels without changing native mapping or recovery policy.
 
 - Publish CPU virtual-memory diagnostic entries only after complete reads; keep successful observations, existing mapping policy and invalid status. Exercise partial reads at each level with release-active tests.

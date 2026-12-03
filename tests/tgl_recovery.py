@@ -1,5 +1,6 @@
 """Execute the real recovery wrapper and helper with exact-donor ABI spies."""
 from pathlib import Path
+import signal
 import subprocess
 import tempfile
 
@@ -36,16 +37,19 @@ with tempfile.TemporaryDirectory(prefix='xe-tgl-recovery-') as directory:
         text = header
         if name in mutations:
             old, new = mutations[name]
-            assert header.count(old)==1, old
+            if header.count(old)!=1:
+                raise RuntimeError(f"recovery mutation anchor changed: {name}")
             text = header.replace(old,new)
         (out/'kern_tgl_recovery.hpp').write_text(text)
         exe = out/'test'
-        subprocess.run(['clang++','-x','c++','-std=c++17','-O1','-g','-fsanitize=address,undefined',
-                        '-fno-omit-frame-pointer','-I'+str(out),str(root/'tests/tgl_recovery_fixture.inc'),'-o',str(exe)],check=True)
-        run=subprocess.run([str(exe)],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+        subprocess.run(['clang++','-x','c++','-std=c++17','-O1','-g','-DNDEBUG','-fsanitize=address,undefined',
+                        '-fno-omit-frame-pointer','-I'+str(out),str(root/'tests/tgl_recovery_fixture.inc'),'-o',str(exe)],check=True,timeout=60)
+        run=subprocess.run([str(exe)],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=15)
         if name in ('production','equivalent'):
-            assert run.returncode==0,run.stdout
+            if run.returncode!=0:
+                raise RuntimeError(f"{name} failed: {run.stdout}")
             print('PASS actual wrapper/helper:',name)
         else:
-            assert run.returncode!=0 and 'assert' in run.stdout.lower(),(name,run.stdout)
+            if run.returncode!=-signal.SIGABRT or 'check failed:' not in run.stdout:
+                raise RuntimeError(f"{name} not rejected by fixture: {run.returncode}: {run.stdout}")
             print('CAUGHT semantic mutant:',name)
