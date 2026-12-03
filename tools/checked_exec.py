@@ -86,20 +86,25 @@ def _darwin_group_exited(pgid):
     # Darwin can return EPERM for a group containing only unreaped zombies.
     # Inspect the complete process table rather than assuming all EPERM is benign.
     try:
-        snapshot = subprocess.run(
-            ['/bin/ps', '-ax', '-o', 'pgid=', '-o', 'stat='],
-            stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=3,
-            env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"})
-        for line in snapshot.stdout.splitlines():
+        # Use the same bounded, shell-free launch policy as other diagnostics.
+        # Cleanup of the inspection itself must never trigger another inspection.
+        # Keep the enclosing cancellation scope active during cleanup.
+        snapshot = _run(['/bin/ps', '-ax', '-o', 'pgid=', '-o', 'stat='],
+                        capture_output=True, check=True, timeout=3,
+                        cancel=lambda: 0, inspect_darwin=False)
+        lines = snapshot.stdout.splitlines()
+        if not lines:
+            return False
+        for line in lines:
             group, state = line.split()
             if int(group) == pgid and not state.startswith(b'Z'):
                 return False
         return True
-    except (OSError, SubprocessError, ValueError):
+    except (OSError, SubprocessError, ValueError, RuntimeError):
         return False
 
 
-def _terminate_group(proc, *, graceful=False, leader_exited=False):
+def _terminate_group(proc, *, graceful=False, leader_exited=False, inspect_darwin=True):
     term_sent = False
     try:
         if graceful:
@@ -115,7 +120,8 @@ def _terminate_group(proc, *, graceful=False, leader_exited=False):
     except PermissionError as error:
         # Do not generalize the Darwin zombie-group behavior to live groups,
         # an initial denied signal to an unobserved leader, or a reaped leader.
-        if (sys.platform != 'darwin' or error.errno != errno.EPERM or not (term_sent or leader_exited)
+        if (not inspect_darwin or sys.platform != 'darwin' or error.errno != errno.EPERM
+                or not (term_sent or leader_exited)
                 or proc.returncode is not None or not _darwin_group_exited(proc.pid)):
             raise
 
@@ -170,13 +176,13 @@ def _wait_for_exit(proc, remaining_time):
         time.sleep(min(seconds, 0.01))
 
 
-def _cleanup_failed_launch(proc, graceful, primary):
+def _cleanup_failed_launch(proc, graceful, primary, *, inspect_darwin=True):
     try:
         try:
             # An unexpected external reap invalidates the numeric identity.
             if isinstance(primary, ChildProcessError):
                 raise RuntimeError("child ownership lost; group cleanup not verified")
-            _terminate_group(proc, graceful=graceful)
+            _terminate_group(proc, graceful=graceful, inspect_darwin=inspect_darwin)
         finally:
             proc.wait(timeout=5)
     except (OSError, SubprocessError, RuntimeError) as cleanup:
@@ -185,14 +191,15 @@ def _cleanup_failed_launch(proc, graceful, primary):
 
 
 def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT, log=None,
-         cancel=None, graceful=False):
+         cancel=None, graceful=False, inspect_darwin=True):
     """Bound output and time; independently own each qualified process group."""
     with (cancellation_scope() if cancel is None else nullcontext(cancel)) as cancelled:
         return _run_checked(command, timeout, capture_output, check, limit, log,
-                            cancelled, graceful)
+                            cancelled, graceful, inspect_darwin)
 
 
-def _run_checked(command, timeout, capture_output, check, limit, log, cancelled, graceful):
+def _run_checked(command, timeout, capture_output, check, limit, log, cancelled, graceful,
+                 inspect_darwin):
     """Internal POSIX launch primitive; callers construct qualified argv.
 
     Cooperative scripts can unwind one nested checked launch on termination.
@@ -226,14 +233,14 @@ def _run_checked(command, timeout, capture_output, check, limit, log, cancelled,
         if signum:
             raise Cancelled(signum)
     except BaseException as primary:
-        _cleanup_failed_launch(proc, graceful, primary)
+        _cleanup_failed_launch(proc, graceful, primary, inspect_darwin=inspect_darwin)
         raise
     else:
         try:
             if observed:
                 # A failed parent may have closed its pipes. Clean the group
                 # while the unreaped leader still pins the numeric identity.
-                _terminate_group(proc, leader_exited=True)
+                _terminate_group(proc, leader_exited=True, inspect_darwin=inspect_darwin)
         finally:
             code = proc.wait(timeout=5)
         # Cancellation can also arrive during the final reap. Never signal

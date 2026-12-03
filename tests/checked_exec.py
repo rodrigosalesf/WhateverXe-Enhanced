@@ -134,20 +134,34 @@ class CheckedExec(unittest.TestCase):
             self.assertEqual(caught.exception.signum, signal.SIGTERM)
             launch.assert_not_called()
 
+    def check_exit_observation(self, command, expected):
+        # Exercise the real child through the qualified launch lifecycle.
+        # Observe the exit twice without reaping, then check the final status.
+        original = x._wait_for_exit
+        receipts = []
+
+        def observe(proc, remaining):
+            code = original(proc, remaining)
+            if tuple(proc.args) == tuple(command):
+                self.assertEqual(code, expected)
+                self.assertIsNone(proc.returncode)
+                again = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT)
+                self.assertEqual(again.si_pid, proc.pid)
+                self.assertEqual(again.si_status, abs(expected))
+                receipts.append(code)
+            return code
+
+        with patch.object(x, '_wait_for_exit', side_effect=observe):
+            result = x._run(command, timeout=5, capture_output=True, check=False)
+        self.assertEqual(receipts, [expected])
+        self.assertEqual(result.returncode, expected)
+
     def test_failed_exit_observed_without_reaping(self):
-        with subprocess.Popen([sys.executable, '-c', 'raise SystemExit(7)']) as proc:
-            self.assertEqual(x._wait_for_exit(proc, lambda: 5), 7)
-            self.assertIsNone(proc.returncode)
-            self.assertEqual(os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT).si_status, 7)
-            self.assertEqual(proc.wait(), 7)
+        self.check_exit_observation([sys.executable, '-c', 'raise SystemExit(7)'], 7)
 
     def test_signaled_exit_observed_without_reaping(self):
-        command = [sys.executable, '-c',
-                   'import os, signal; os.kill(os.getpid(), signal.SIGTERM)']
-        with subprocess.Popen(command) as proc:
-            self.assertEqual(x._wait_for_exit(proc, lambda: 5), -signal.SIGTERM)
-            self.assertIsNone(proc.returncode)
-            self.assertEqual(proc.wait(), -signal.SIGTERM)
+        self.check_exit_observation([sys.executable, '-c',
+            'import os, signal; os.kill(os.getpid(), signal.SIGTERM)'], -signal.SIGTERM)
 
     def test_cancel_at_exit_observation(self):
         requested = 0
@@ -220,10 +234,10 @@ class CheckedExec(unittest.TestCase):
     def test_darwin_graceful_cleanup_accepts_zombie_only_group(self):
         proc = SimpleNamespace(pid=42123, returncode=None)
         denied = PermissionError(errno.EPERM, 'Operation not permitted')
-        snapshot = subprocess.CompletedProcess([], 0, b'42123 Z\n42124 S\n', b'')
+        snapshot = SimpleNamespace(stdout=b'42123 Z\n42124 S\n')
         with patch.object(x.sys, 'platform', 'darwin'), patch.object(
                 x.os, 'killpg', side_effect=[None, denied]) as kill, patch.object(
-                x.time, 'sleep'), patch.object(x.subprocess, 'run', return_value=snapshot):
+                x.time, 'sleep'), patch.object(x, '_run', return_value=snapshot):
             x._terminate_group(proc, graceful=True)
         self.assertEqual([call.args for call in kill.call_args_list],
                          [(proc.pid, signal.SIGTERM), (proc.pid, signal.SIGKILL)])
@@ -231,18 +245,52 @@ class CheckedExec(unittest.TestCase):
     def test_darwin_graceful_cleanup_rejects_live_group(self):
         proc = SimpleNamespace(pid=42123, returncode=None)
         denied = PermissionError(errno.EPERM, 'Operation not permitted')
-        snapshot = subprocess.CompletedProcess([], 0, b'42123 Z\n42123 T\n', b'')
+        snapshot = SimpleNamespace(stdout=b'42123 Z\n42123 T\n')
         with patch.object(x.sys, 'platform', 'darwin'), patch.object(
                 x.os, 'killpg', side_effect=[None, denied]), patch.object(
-                x.time, 'sleep'), patch.object(x.subprocess, 'run', return_value=snapshot):
+                x.time, 'sleep'), patch.object(x, '_run', return_value=snapshot):
             with self.assertRaises(PermissionError):
                 x._terminate_group(proc, graceful=True)
+
+    def test_darwin_inspection_uses_fixed_bounded_operation(self):
+        with patch.object(x, '_run', return_value=SimpleNamespace(stdout=b'42123 Z\n')) as run:
+            self.assertTrue(x._darwin_group_exited(42123))
+        args, kwargs = run.call_args
+        self.assertEqual(args, (['/bin/ps', '-ax', '-o', 'pgid=', '-o', 'stat='],))
+        self.assertEqual(kwargs['timeout'], 3)
+        self.assertTrue(kwargs['capture_output'])
+        self.assertTrue(kwargs['check'])
+        self.assertFalse(kwargs['inspect_darwin'])
+        self.assertEqual(kwargs['cancel'](), 0)
+
+    def test_darwin_inspection_fails_closed_on_empty_or_malformed_output(self):
+        for raw in (b'', b'broken\n', b'not-a-pgid S\n', b'42123\n'):
+            with self.subTest(raw=raw), patch.object(
+                    x, '_run', return_value=SimpleNamespace(stdout=raw)):
+                self.assertFalse(x._darwin_group_exited(42123))
+
+    def test_darwin_inspection_fails_closed_on_launch_error(self):
+        for error in (OSError('inspection failed'), RuntimeError('waitid unavailable'),
+                      x.OutputLimitError('inspection output exceeds budget'),
+                      subprocess.TimeoutExpired('/bin/ps', 3)):
+            with self.subTest(error=error), patch.object(x, '_run', side_effect=error):
+                self.assertFalse(x._darwin_group_exited(42123))
+
+    def test_inspection_cleanup_cannot_recurse(self):
+        proc = SimpleNamespace(pid=42123, returncode=None)
+        denied = PermissionError(errno.EPERM, 'Operation not permitted')
+        with patch.object(x.sys, 'platform', 'darwin'), patch.object(
+                x.os, 'killpg', side_effect=denied), patch.object(
+                x, '_darwin_group_exited') as inspect:
+            with self.assertRaises(PermissionError):
+                x._terminate_group(proc, leader_exited=True, inspect_darwin=False)
+            inspect.assert_not_called()
 
     def test_cleanup_does_not_ignore_initial_permission_denial(self):
         proc = SimpleNamespace(pid=42123, returncode=None)
         denied = PermissionError(errno.EPERM, 'Operation not permitted')
         with patch.object(x.sys, 'platform', 'darwin'), patch.object(
-                x.os, 'killpg', side_effect=denied), patch.object(x.subprocess, 'run') as inspect:
+                x.os, 'killpg', side_effect=denied), patch.object(x, '_run') as inspect:
             with self.assertRaises(PermissionError):
                 x._terminate_group(proc, graceful=True)
             inspect.assert_not_called()
@@ -252,7 +300,7 @@ class CheckedExec(unittest.TestCase):
         denied = PermissionError(errno.EPERM, 'Operation not permitted')
         with patch.object(x.sys, 'platform', 'linux'), patch.object(
                 x.os, 'killpg', side_effect=[None, denied]), patch.object(
-                x.time, 'sleep'), patch.object(x.subprocess, 'run') as inspect:
+                x.time, 'sleep'), patch.object(x, '_run') as inspect:
             with self.assertRaises(PermissionError):
                 x._terminate_group(proc, graceful=True)
             inspect.assert_not_called()
