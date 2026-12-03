@@ -68,7 +68,6 @@ class RunnerContract(unittest.TestCase):
             self.assertNotEqual(job.steps[0][1][-1], base.steps[0][1][-1])
 
     def test_macos_host_requirements_are_explicit(self):
-        from unittest.mock import patch
         jobs = {j.name: j for j in runner.make_jobs(self.args(), ROOT, Path('unused'))}
         self.assertEqual({n for n,j in jobs.items() if 'macos' in j.requires},
                          set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter'.split()))
@@ -151,6 +150,26 @@ class RunnerContract(unittest.TestCase):
                if timeout_parent else 'raise SystemExit(9)\n'))
         return source, witness, ready, stop
 
+    @contextlib.contextmanager
+    def descendant_case(self, *, timeout_parent):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            source, witness, ready, stop = self.descendant_fixture(
+                root, timeout_parent=timeout_parent)
+            try:
+                yield root, source, witness, ready
+            finally:
+                stop.touch()
+                self.assertTrue(self.descendant_exited(witness), 'fixture cleanup failed')
+
+    def two_stage_job(self, root, name, source):
+        sentinel = root/'unexpected'
+        later = self.fixture(root, 'later.py',
+            f'from pathlib import Path\nPath({str(sentinel)!r}).touch()\n')
+        return runner.Job(name, 'cpu', [
+            ('script', [sys.executable, str(source)]),
+            ('script', [sys.executable, str(later)])]), sentinel
+
     def descendant_exited(self, witness, timeout=2):
         # In this fixture only child exit releases the lock. Zombies have
         # already closed their descriptors; stopped processes have not.
@@ -167,36 +186,23 @@ class RunnerContract(unittest.TestCase):
                     return True
 
     def test_stage_timeout_kills_descendants_and_stops_execution(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            sentinel = root/'unexpected'
-            source, witness, ready, stop = self.descendant_fixture(root, timeout_parent=True)
-            later = self.fixture(root, 'later.py',
-                f'from pathlib import Path\nPath({str(sentinel)!r}).touch()\n')
-            job = runner.Job('timeout', 'cpu', [
-                ('script', [sys.executable, str(source)]),
-                ('script', [sys.executable, str(later)])])
-            try:
-                with patch.object(runner, 'ROOT', root), patch.object(runner, 'STAGE_TIMEOUT_SECONDS', 3):
-                    _, result = runner.run_job(job, root)
-                self.assertEqual(result['status'], 'failed')
-                self.assertEqual(result['failed_stage'], 'script')
-                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 124}],
-                                 (root/'timeout/test.log').read_text())
-                self.assertFalse(sentinel.exists())
-                self.assertTrue(ready.is_file(), 'descendant never acquired its lock')
-                log = (root/'timeout/test.log').read_text()
-                self.assertIn('child started', log)
-                self.assertIn('stage timed out', log)
-                self.assertTrue(self.descendant_exited(witness), 'descendant still owns its lock')
-            finally:
-                stop.touch()
-                self.assertTrue(self.descendant_exited(witness), 'fixture cleanup failed')
+        with self.descendant_case(timeout_parent=True) as (root, source, witness, ready):
+            job, sentinel = self.two_stage_job(root, 'timeout', source)
+            with patch.object(runner, 'ROOT', root), patch.object(runner, 'STAGE_TIMEOUT_SECONDS', 3):
+                _, result = runner.run_job(job, root)
+            self.assertEqual(result['status'], 'failed')
+            self.assertEqual(result['failed_stage'], 'script')
+            log = (root/'timeout/test.log').read_text()
+            self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 124}], log)
+            self.assertFalse(sentinel.exists())
+            self.assertTrue(ready.is_file(), 'descendant never acquired its lock')
+            self.assertIn('child started', log)
+            self.assertIn('stage timed out', log)
+            self.assertTrue(self.descendant_exited(witness), 'descendant still owns its lock')
+
 
     def test_nested_launch_cancelled_on_stage_timeout(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            child, witness, ready, stop = self.descendant_fixture(root, timeout_parent=True)
+        with self.descendant_case(timeout_parent=True) as (root, child, witness, ready):
             source = self.fixture(root, 'nested.py',
                 'import sys\n'
                 f'sys.path.insert(0,{str(ROOT/"tools")!r})\n'
@@ -204,40 +210,27 @@ class RunnerContract(unittest.TestCase):
                 f'checked_exec._run([sys.executable,{str(child)!r}],'
                 'timeout=20,capture_output=True,check=True)\n')
             job = runner.Job('nested', 'cpu', [('script', [sys.executable, str(source)])])
-            try:
-                with patch.object(runner, 'ROOT', root), patch.object(runner, 'STAGE_TIMEOUT_SECONDS', 3):
-                    _, result = runner.run_job(job, root)
-                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 124}],
-                                 (root/'nested/test.log').read_text())
-                self.assertTrue(ready.is_file(), 'nested process never acquired its lock')
-                self.assertTrue(self.descendant_exited(witness), 'nested process survived stage timeout')
-            finally:
-                stop.touch()
-                self.assertTrue(self.descendant_exited(witness), 'nested fixture cleanup failed')
+            with patch.object(runner, 'ROOT', root), patch.object(runner, 'STAGE_TIMEOUT_SECONDS', 3):
+                _, result = runner.run_job(job, root)
+            self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 124}],
+                             (root/'nested/test.log').read_text())
+            self.assertTrue(ready.is_file(), 'nested process never acquired its lock')
+            self.assertTrue(self.descendant_exited(witness), 'nested process survived stage timeout')
+
 
     def test_cancelled_stage_stops_subsequent_execution(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            source, witness, ready, stop = self.descendant_fixture(root, timeout_parent=True)
-            sentinel = root/'unexpected'
-            later = self.fixture(root, 'later.py',
-                f'from pathlib import Path\nPath({str(sentinel)!r}).touch()\n')
-            job = runner.Job('cancelled', 'cpu', [
-                ('script', [sys.executable, str(source)]),
-                ('script', [sys.executable, str(later)])])
-            try:
-                with patch.object(runner, 'ROOT', root):
-                    _, result = runner.run_job(job, root,
-                        cancel=lambda: signal.SIGTERM if ready.is_file() else 0)
-                self.assertEqual(result['status'], 'failed')
-                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 143}],
-                                 (root/'cancelled/test.log').read_text())
-                self.assertFalse(sentinel.exists())
-                self.assertTrue(ready.is_file())
-                self.assertTrue(self.descendant_exited(witness))
-            finally:
-                stop.touch()
-                self.assertTrue(self.descendant_exited(witness), 'cancelled fixture cleanup failed')
+        with self.descendant_case(timeout_parent=True) as (root, source, witness, ready):
+            job, sentinel = self.two_stage_job(root, 'cancelled', source)
+            with patch.object(runner, 'ROOT', root):
+                _, result = runner.run_job(job, root,
+                    cancel=lambda: signal.SIGTERM if ready.is_file() else 0)
+            self.assertEqual(result['status'], 'failed')
+            self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 143}],
+                             (root/'cancelled/test.log').read_text())
+            self.assertFalse(sentinel.exists())
+            self.assertTrue(ready.is_file())
+            self.assertTrue(self.descendant_exited(witness))
+
 
     def test_execution_failure_is_distinguished(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -280,37 +273,27 @@ class RunnerContract(unittest.TestCase):
             self.assertEqual(result['status'], 'passed')
 
     def test_failed_parent_cleans_descendants_with_closed_pipes(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            source, witness, ready, stop = self.descendant_fixture(root, timeout_parent=False)
+        with self.descendant_case(timeout_parent=False) as (root, source, witness, ready):
             job = runner.Job('failed', 'cpu', [('script', [sys.executable, str(source)])])
-            try:
-                with patch.object(runner, 'ROOT', root):
-                    _, result = runner.run_job(job, root)
-                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 9}])
-                self.assertTrue(ready.is_file(), 'descendant never acquired its lock')
-                self.assertTrue(self.descendant_exited(witness), 'descendant still owns its lock')
-            finally:
-                stop.touch()
-                self.assertTrue(self.descendant_exited(witness), 'fixture cleanup failed')
+            with patch.object(runner, 'ROOT', root):
+                _, result = runner.run_job(job, root)
+            self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 9}])
+            self.assertTrue(ready.is_file(), 'descendant never acquired its lock')
+            self.assertTrue(self.descendant_exited(witness), 'descendant still owns its lock')
+
 
     def test_liveness_witness_detects_surviving_descendant(self):
         # Negative control: disable only the cleanup in this isolated job.
         # The child is alive with closed output pipes; its lock must prove it.
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            source, witness, ready, stop = self.descendant_fixture(root, timeout_parent=False)
+        with self.descendant_case(timeout_parent=False) as (root, source, witness, ready):
             job = runner.Job('surviving', 'cpu', [('script', [sys.executable, str(source)])])
-            try:
-                with patch.object(runner, 'ROOT', root), patch.object(
-                        runner.checked_exec, '_terminate_group'):
-                    _, result = runner.run_job(job, root)
-                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 9}])
-                self.assertTrue(ready.is_file(), 'descendant never acquired its lock')
-                self.assertFalse(self.descendant_exited(witness, timeout=0.1))
-            finally:
-                stop.touch()
-                self.assertTrue(self.descendant_exited(witness), 'fixture cleanup failed')
+            with patch.object(runner, 'ROOT', root), patch.object(
+                    runner.checked_exec, '_terminate_group'):
+                _, result = runner.run_job(job, root)
+            self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 9}])
+            self.assertTrue(ready.is_file(), 'descendant never acquired its lock')
+            self.assertFalse(self.descendant_exited(witness, timeout=0.1))
+
 
     def test_existing_output_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as tmp:

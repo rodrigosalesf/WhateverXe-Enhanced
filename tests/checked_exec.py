@@ -196,25 +196,20 @@ class CheckedExec(unittest.TestCase):
             cleanup.assert_not_called()
         self.assertEqual(caught.exception.signum, signal.SIGTERM)
 
-    def test_cleanup_failure_preserves_cancellation(self):
-        primary = x.Cancelled(signal.SIGTERM)
+    def check_cleanup_failure_preserves(self, primary):
         proc = SimpleNamespace(wait=lambda **kwargs: 0)
         denied = PermissionError(errno.EPERM, 'Operation not permitted')
         with patch.object(x, '_terminate_group', side_effect=denied):
-            with self.assertRaises(x.Cancelled) as caught:
+            with self.assertRaises(type(primary)) as caught:
                 x._cleanup_failed_launch(proc, False, primary)
         self.assertIs(caught.exception, primary)
         self.assertIs(caught.exception.__cause__, denied)
 
+    def test_cleanup_failure_preserves_cancellation(self):
+        self.check_cleanup_failure_preserves(x.Cancelled(signal.SIGTERM))
+
     def test_cleanup_failure_preserves_timeout(self):
-        primary = subprocess.TimeoutExpired(['/usr/bin/true'], 1)
-        proc = SimpleNamespace(wait=lambda **kwargs: 0)
-        denied = PermissionError(errno.EPERM, 'Operation not permitted')
-        with patch.object(x, '_terminate_group', side_effect=denied):
-            with self.assertRaises(subprocess.TimeoutExpired) as caught:
-                x._cleanup_failed_launch(proc, False, primary)
-        self.assertIs(caught.exception, primary)
-        self.assertIs(caught.exception.__cause__, denied)
+        self.check_cleanup_failure_preserves(subprocess.TimeoutExpired(['/usr/bin/true'], 1))
 
     def test_external_reap_does_not_signal_group(self):
         proc = SimpleNamespace(wait=lambda **kwargs: 0)
