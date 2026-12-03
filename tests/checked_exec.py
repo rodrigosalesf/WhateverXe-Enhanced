@@ -97,6 +97,43 @@ class CheckedExec(unittest.TestCase):
         self.assertEqual(result.stdout, b'a' * 131072)
         self.assertEqual(result.stderr, b'b' * 131072)
 
+    def test_combined_stream_limit(self):
+        command = [sys.executable, '-c',
+                   'import os; os.write(1, b"a" * 2048); os.write(2, b"b" * 2049)']
+        with self.assertRaises(x.OutputLimitError):
+            x._run(command, timeout=5, capture_output=True, check=True, limit=4096)
+
+    def test_stream_log_preserves_binary_output(self):
+        command = [sys.executable, '-c',
+                   'import os; os.write(1, b"a\\xff"); os.write(2, b"b\\xfe")']
+        with tempfile.TemporaryFile(mode='w+') as log:
+            result = x._run(command, timeout=5, capture_output=True, check=True, log=log)
+            log.flush()
+            log.buffer.seek(0)
+            self.assertIn(log.buffer.read(), (b'a\xffb\xfe', b'b\xfea\xff'))
+        self.assertEqual(result.stdout, b'a\xff')
+        self.assertEqual(result.stderr, b'b\xfe')
+
+    def test_cancellation_scope_restores_signal_handlers(self):
+        previous = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+        with self.assertRaisesRegex(RuntimeError, 'scope failure'):
+            with x.cancellation_scope() as cancelled:
+                self.assertEqual(cancelled(), 0)
+                handler = signal.getsignal(signal.SIGTERM)
+                handler(signal.SIGTERM, None)
+                signal.getsignal(signal.SIGINT)(signal.SIGINT, None)
+                self.assertEqual(cancelled(), signal.SIGTERM)
+                raise RuntimeError('scope failure')
+        self.assertEqual({sig: signal.getsignal(sig) for sig in previous}, previous)
+
+    def test_cancel_before_launch(self):
+        with patch.object(x.subprocess, 'Popen') as launch:
+            with self.assertRaises(x.Cancelled) as caught:
+                x._run([sys.executable, '-c', 'pass'], timeout=5, capture_output=True,
+                       check=True, cancel=lambda: signal.SIGTERM)
+            self.assertEqual(caught.exception.signum, signal.SIGTERM)
+            launch.assert_not_called()
+
     def test_timeout_when_descendant_holds_pipe(self):
         command = [sys.executable, '-c',
                    'import os,time; pid=os.fork(); time.sleep(30) if pid==0 else None']

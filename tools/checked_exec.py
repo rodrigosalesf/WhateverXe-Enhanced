@@ -130,6 +130,45 @@ def _remaining(deadline, command, timeout, cancelled):
     return seconds
 
 
+def _read_available(selector, key, buffers, remaining, log):
+    try:
+        data = os.read(key.fd, min(65536, remaining + 1))
+    except BlockingIOError:
+        return remaining
+    if not data:
+        selector.unregister(key.fileobj)
+        return remaining
+    if len(data) > remaining:
+        raise OutputLimitError("combined process output exceeds budget")
+    if log is not None:
+        log.buffer.write(data)
+        log.buffer.flush()
+    buffers[key.data].extend(data)
+    return remaining - len(data)
+
+
+def _capture_streams(proc, limit, log, remaining_time):
+    buffers = [bytearray(), bytearray()]
+    remaining = limit
+    with selectors.DefaultSelector() as selector:
+        for index, pipe in enumerate((proc.stdout, proc.stderr)):
+            os.set_blocking(pipe.fileno(), False)
+            selector.register(pipe, selectors.EVENT_READ, index)
+        while selector.get_map():
+            for key, _ in selector.select(min(remaining_time(), 0.1)):
+                remaining = _read_available(selector, key, buffers, remaining, log)
+    return buffers
+
+
+def _wait_for_exit(proc, remaining_time):
+    while True:
+        seconds = remaining_time()
+        try:
+            return proc.wait(timeout=min(seconds, 0.1))
+        except subprocess.TimeoutExpired:
+            continue
+
+
 def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT, log=None,
          cancel=None, graceful=False):
     """Bound output and time; independently own each qualified process group."""
@@ -154,42 +193,17 @@ def _run_checked(command, timeout, capture_output, check, limit, log, cancelled,
     deadline = time.monotonic() + _timeout(timeout)
     if type(limit) is not int or not 0 < limit <= MAX_OUTPUT:
         raise ValueError("invalid output limit")
-    buffers = [bytearray(), bytearray()]
-    remaining = limit
+    def remaining_time():
+        return _remaining(deadline, command, timeout, cancelled)
+
     # Do not inherit PATH, dynamic-loader, compiler/SDK, or Python injection variables.
     safe_env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"}
-    _remaining(deadline, command, timeout, cancelled)
+    remaining_time()
     proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, env=safe_env, shell=False, start_new_session=True)
     try:
-        with selectors.DefaultSelector() as selector:
-            for index, pipe in enumerate((proc.stdout, proc.stderr)):
-                os.set_blocking(pipe.fileno(), False)
-                selector.register(pipe, selectors.EVENT_READ, index)
-            while selector.get_map():
-                seconds = _remaining(deadline, command, timeout, cancelled)
-                for key, _ in selector.select(min(seconds, 0.1)):
-                    try:
-                        data = os.read(key.fd, min(65536, remaining + 1))
-                    except BlockingIOError:
-                        continue
-                    if not data:
-                        selector.unregister(key.fileobj)
-                        continue
-                    if len(data) > remaining:
-                        raise OutputLimitError("combined process output exceeds budget")
-                    if log is not None:
-                        log.buffer.write(data)
-                        log.buffer.flush()
-                    buffers[key.data].extend(data)
-                    remaining -= len(data)
-        while True:
-            seconds = _remaining(deadline, command, timeout, cancelled)
-            try:
-                code = proc.wait(timeout=min(seconds, 0.1))
-                break
-            except subprocess.TimeoutExpired:
-                continue
+        buffers = _capture_streams(proc, limit, log, remaining_time)
+        code = _wait_for_exit(proc, remaining_time)
         if code:
             # A failed parent may have closed both pipes before exiting.
             # Do not leave descendants in its dedicated process group.
