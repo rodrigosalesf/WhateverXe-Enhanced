@@ -190,7 +190,8 @@ int main() {
         assert(run(false,true)==base && v3>=v2 && v3-v2<=units(1));
     }
     // Efficient response: native demand is never reduced. Only optional
-    // steps are bounded by RPe, and invalid REC means native demand.
+    // step requires an explicit native boost, remains below RP0 and <= RPe.
+    // Ordinary demand and invalid REC preserve native demand.
     for(unsigned req=0;req<=25;++req)for(unsigned boost=0;boost<=25;++boost)
     for(unsigned rec=0;rec<256;++rec) {
         unsigned calls=0;
@@ -198,13 +199,19 @@ int main() {
         unsigned native=req>boost?req:boost;
         if(native<2)native=2;
         if(native>24)native=24;
-        const bool eligible=req>2 && req<=24 && (!boost || (boost>=2 && boost<=24)) && native+1<24;
+        const bool eligible=req>2 && req<=24 && boost>req && boost<=24 && native+1<24;
         unsigned expected=native;
-        if(eligible && rec>native && rec<24)expected=rec<native+2?rec:native+2;
+        if(eligible && rec>native && rec<24)++expected;
         assert(result==units(expected) && calls==unsigned(eligible));
     }
     const auto unavailable=E6RPS::encodeEfficient(3,4,acerCaps,[]{return UINT32_MAX;});
     assert(unavailable==units(4));
+    reads=0;
+    assert(E6RPS::encodeEfficient(3,0,acerCaps,[&]{++reads;return 0x600U;})==units(3));
+    assert(E6RPS::encodeEfficient(3,3,acerCaps,[&]{++reads;return 0x600U;})==units(3));
+    assert(!reads);
+    assert(E6RPS::encodeEfficient(3,4,acerCaps,[]{return 0x600U;})==units(5));
+    assert(E6RPS::encodeEfficient(3,4,acerCaps,[]{return 0x400U;})==units(4));
     // ST2 must preserve all existing arms unless ST1 itself is eligible.
     for(unsigned flags=0;flags<32;++flags)for(unsigned bits=0;bits<512;++bits) {
         const bool st1=flags&1,round=flags&2,reference=flags&4,d13=flags&8,trunc=flags&16;
