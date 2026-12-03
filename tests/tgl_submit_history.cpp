@@ -2,6 +2,7 @@
 #include <array>
 #include "test_check.hpp"
 #include <cstdio>
+#include <cstring>
 #include <vector>
 using namespace TGLSubmitHistory;
 int main() {
