@@ -19,3 +19,6 @@ Apple references:
 - https://developer.apple.com/documentation/videotoolbox/kvtdecompressionpropertykey_usinghardwareacceleratedvideodecoder
 - https://developer.apple.com/documentation/avfoundation/avassetreadertrackoutput/init(track:outputsettings:)
 - https://developer.apple.com/documentation/videotoolbox/vtdecompressionsessiondecodeframe(_:samplebuffer:flags:infoflagsout:outputhandler:)
+
+## Static analysis correction
+Codacy reported a Flawfinder CWE-120/CWE-20 warning at the portable fixture's scalar register accessor declaration. The fixture performs no POSIX byte-buffer read. Keep the production callable interface using a noncopyable fixture and a scalar RegisterReader adapter to the bounded loadRegister method. Unknown registers abort; mask indexing remains checked; production driver and all test cases are unchanged. See the documented lexical-analysis limitation: https://sourceforge.net/p/flawfinder/bugs/25/ . No rule suppression; Codacy and CI revalidation required.

@@ -17,11 +17,21 @@ struct FixtureIO {
     unsigned acknowledgements {};
     uint64_t clock {};
     uint64_t now() { clock+=100000;return clock; }
-    uint32_t read(uint32_t reg) {
+    uint32_t loadRegister(uint32_t reg) const {
         if(reg==Identity)return identity;
         for(unsigned i=0;i<mask.size();++i)if(reg==masks[i])return mask.at(i);
         std::abort();
     }
+    // The production template expects a callable member named read.
+    // This accessor returns one scalar, never a POSIX byte-buffer transfer.
+    struct RegisterReader {
+        const FixtureIO &owner;
+        uint32_t operator()(uint32_t reg) const {return owner.loadRegister(reg);}
+    };
+    RegisterReader read{*this};
+    FixtureIO()=default;
+    FixtureIO(const FixtureIO &)=delete;
+    FixtureIO &operator=(const FixtureIO &)=delete;
     void write(uint32_t reg,uint32_t value) {
         if(reg==Selector){selected=value;return;}
         if(reg==Identity){require(value==Valid);identity=0;++acknowledgements;return;}
