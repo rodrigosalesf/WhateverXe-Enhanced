@@ -2,6 +2,8 @@
 
 ## Enhanced v1.0.12 — unreleased
 
+- Consolidate scheduler and memory qualification: require the targeted regressions explicitly in automated host validation, extend only the benchmark job timeout from 10 to 20 minutes, and document the exact-source and physical qualification gates. No kernel behavior change.
+
 - Reduce CSB fatal formatter stack temporaries by selecting the published return suffix or immutable zero backing once. Keep acquire publication checks, diagnostics and the 2048-byte stack budget; add an extracted Darwin-target frame regression and runtime suffix checks.
 
 - Gate CSB return-field diagnostics on their own acquire-published handler-return marker in live/startup exporters and fatal formatting. Preserve all prefix fields and existing wire width, hide unpublished suffixes and add full-slot regression coverage. Native admission, dispatch and recovery unchanged.

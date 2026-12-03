@@ -173,6 +173,17 @@ jobs:
           --require wex_patch_preflight
           --require tgl_csb
           --require tgl_csb_integration
+          --require tgl_submit_history
+          --require tgl_vm
+          --require tgl_ppgtt
+          --require tgl_host_map_overlap
+          --require tgl_host_map_overlap_ndebug
+          --require tgl_context_cache
+          --require tgl_cps_extent
+          --require tgl_host_map_storage
+          --require tgl_recovery
+          --require fatal_log_storage
+          --require boot_stack_limits
           --require tgl_csb_guard_mutants
           --require tgl_load_observation
           --require e51_qualification
