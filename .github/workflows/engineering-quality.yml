@@ -239,8 +239,19 @@ jobs:
           test -s quality-results/pvs.log
           plog-converter -t sarif -o quality-results/pvs.sarif quality-results/pvs.log
           test -s quality-results/pvs.sarif
-          plog-converter -t errorfile -o quality-results/pvs.txt quality-results/pvs.log
+          # Preserve reviewed false alarms in a separate, unfiltered report.
+          plog-converter -t errorfile --keepFalseAlarms -o quality-results/pvs-all.txt quality-results/pvs.log
+          cat quality-results/pvs-all.txt
+          # Only the exact reviewed inline marks may be excluded; new findings
+          # must fail the job, rather than merely producing a green report.
+          findings_status=0
+          plog-converter -t errorfile -w -o quality-results/pvs.txt quality-results/pvs.log || findings_status=$?
           cat quality-results/pvs.txt
+          case "$findings_status" in
+            0) ;;
+            2) echo "::error::Unclassified PVS-Studio findings remain."; exit 1 ;;
+            *) exit "$findings_status" ;;
+          esac
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

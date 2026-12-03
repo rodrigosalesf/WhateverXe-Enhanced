@@ -207,6 +207,10 @@ constexpr uint32_t mmioOffset(uint32_t index) {
 	return index < 6 ? index * 8 : 0x50 + (index - 6) * 8;
 }
 
+// PVS V547/V560 marks below are restricted to reviewed callback-boundary
+// checks. Callbacks can latch a sticky error via the same serialized State;
+// keep the guards, including the defensive initial-fence overlap. The
+// tgl_csb_guard_mutants host test exercises these boundaries independently.
 // Caller holds the streamer's existing serialization and has quiesced the GPU.
 // IO resetPointers must use the masked register write and a posting read;
 // false denotes inaccessible MMIO. Flush
@@ -244,10 +248,10 @@ bool initialize(State &state, IO &io) {
 	if(state.error!=Error::NotInitialized)return false;
 	for (uint32_t i = 0; i < Capacity; ++i) {
 		io.writeEntry(i, Sentinel);
-		if(state.error!=Error::NotInitialized)return false;
+		if(state.error!=Error::NotInitialized)return false; //-V547
 	}
 	io.flushEntriesAndTail();
-	if(state.error!=Error::NotInitialized || !reset())return false;
+	if(state.error!=Error::NotInitialized || !reset())return false; //-V560
 	state.head = ResetIndex;
 	state.error = Error::None;
 	return true;
@@ -343,28 +347,28 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 	if (state.head >= Capacity)
 		return state.error = Error::InvalidPointer;
 	const uint32_t tail = io.readTail();
-	if (state.error != Error::None)
+	if (state.error != Error::None) //-V547
 		return state.error;
 	if (tail >= Capacity)
 		return state.error = Error::InvalidPointer;
 	if (state.head == tail)
 		return Error::None;
 	io.readFence();
-	if (state.error != Error::None)
+	if (state.error != Error::None) //-V547
 		return state.error;
 	while (state.head != tail) {
 		const uint32_t next = state.head + 1 == Capacity ? 0 : state.head + 1;
 		const auto sample = readSample(next, io, &state);
 		// A nested reset/drain during an IO operation latches the first
 		// failure. Never let admission or a later read error overwrite it.
-		if (state.error != Error::None)
+		if (state.error != Error::None) //-V547
 			return state.error;
 		if (sample.source == Source::Conflicting)
 			return state.error = Error::ConflictingSample;
 		if (sample.raw == Sentinel)
 			return state.error = Error::Unavailable;
 		const bool admitted = admit(sample);
-		if (state.error != Error::None)
+		if (state.error != Error::None) //-V547
 			return state.error;
 		if (!admitted)
 			return state.error = Error::Rejected;
@@ -373,20 +377,20 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 		// conflicting MMIO value. Keep the accepted HWSP fast path unchanged.
 		if (sample.source == Source::MMIO) {
 			io.readFence();
-			if (state.error != Error::None) return state.error;
+			if (state.error != Error::None) return state.error; //-V547
 			const auto late = io.readEntry(next);
-			if (state.error != Error::None) return state.error;
+			if (state.error != Error::None) return state.error; //-V547
 			if (late != Sentinel && late != sample.raw)
 				return state.error = Error::ConflictingSample;
 		}
 		// Poison BEFORE dispatch can submit more GPU work and cause slot reuse.
 		// The integration must preserve the submission-side write barrier.
 		io.writeEntry(next, Sentinel);
-		if (state.error != Error::None)
+		if (state.error != Error::None) //-V547
 			return state.error;
 		state.head = next;
 		const bool accepted = accept(sample);
-		if (state.error != Error::None)
+		if (state.error != Error::None) //-V547
 			return state.error;
 		if (!accepted)
 			return state.error = Error::Rejected;

@@ -6,9 +6,12 @@
 - Keep the test inventory exact, including required Debug and NDEBUG variants. Treat analyzer findings as blocking and preserve diagnostic reports.
 - Require GitHub macOS build, independent exact-source Linux validation and configured security/quality checks. Explicitly identify unavailable or skipped checks. Physical validation remains separate; CI cannot prove a defect-free driver.
 - Preserve callback-boundary state checks even when a static analyzer treats state as invariant across callbacks. Require an isolated host mutation regression for these checks; never equate a successful report-generation job with zero diagnostics.
+- PVS-Studio V547/V560 reviews must be limited to individual diagnosed lines, with a corresponding executable regression or explicit non-mutation invariant. Preserve a complete report including false-alarm markers and fail on unclassified diagnostics; do not disable rules or directories globally.
 - Keep existing driver, EFI, and hardware admission behavior unchanged.
 
 ## References
 - https://docs.python.org/3/library/plistlib.html
 - https://docs.python.org/3/library/subprocess.html
 - https://cppcheck.sourceforge.io/devinfo/doxyoutput/cmdlineparser_8cpp_source.html
+- https://pvs-studio.com/en/docs/manual/0017/
+- https://pvs-studio.com/en/docs/manual/0038/

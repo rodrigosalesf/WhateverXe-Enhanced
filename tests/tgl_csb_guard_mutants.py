@@ -42,6 +42,8 @@ MUTATIONS = (
 def main():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     original = (ROOT / "WhateverXe" / HEADER).read_text()
+    # Review markers do not participate in the semantic mutation anchors.
+    original = original.replace(" //-V547", "").replace(" //-V560", "")
     compiler = checked_exec.find_compiler()
     with tempfile.TemporaryDirectory(prefix="wex-csb-guard-") as directory:
         path = Path(directory).resolve()

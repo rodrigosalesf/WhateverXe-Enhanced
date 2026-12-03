@@ -392,8 +392,9 @@ int main(int argc, char **argv) {
 			TEST_REQUIRE(sample.source==Source::HWSP && sample.retries==0);
 			return handlerFor(classify(sample.raw))!=Handler::Invalid;
 		};
+		// Observe the actual head inside the callback, not its pre-drain value.
 		auto accept=[&](const Sample &sample) {
-			TEST_REQUIRE(sample.raw==prior && io.slots[10]==Sentinel && state.head==10);
+			TEST_REQUIRE(sample.raw==prior && io.slots[10]==Sentinel && state.head==10); //-V560
 			++dispatches; lastAccepted=sample.raw; ++consumed; return true;
 		};
 		TEST_REQUIRE(drain(state,io,admit,accept)==Error::Rejected);
@@ -656,7 +657,8 @@ int main(int argc, char **argv) {
 				++outerDispatches; reenter(); return callbackResult;
 			};
 			TEST_REQUIRE(drain(state, io, admit, accept) == Error::ReentrantDrain);
-			TEST_REQUIRE(!state.draining && outerAdmissions == 1 && innerDispatches == 0);
+			// An unchanged inner count is the explicit reentry invariant.
+			TEST_REQUIRE(!state.draining && outerAdmissions == 1 && innerDispatches == 0); //-V560
 			TEST_REQUIRE(outerDispatches == unsigned(!duringAdmission));
 			TEST_REQUIRE(state.head == (duringAdmission ? ResetIndex : 0));
 			TEST_REQUIRE(io.writes == unsigned(!duringAdmission));
@@ -757,7 +759,8 @@ int main(int argc, char **argv) {
         // Independent truth-table oracle: only same, ready, matching
         // generation and no error may retain the submission.
         TEST_REQUIRE(submissionStillOwned(same,ready,7,generation,state)==(flags==7U));
-        TEST_REQUIRE(state.draining && state.head==ResetIndex);
+        // These checks intentionally enforce non-mutation of the input.
+        TEST_REQUIRE(state.draining && state.head==ResetIndex); //-V560 //-V560
     }
     // Posting read never admits a rejected event or changes the state.
     for(unsigned flags=0;flags<8;++flags)for(unsigned engine=0;engine<6;++engine)
@@ -767,7 +770,8 @@ int main(int argc, char **argv) {
         state.draining=true;
         const bool expected=flags==7 && engine==0 && !error && head<Capacity && reg==0x23a0U;
         TEST_REQUIRE(postingReadEligible(flags&1,flags&2,engine,reg,state,flags&4)==expected);
-        TEST_REQUIRE(state.head==head && unsigned(state.error)==error && state.draining);
+        // The query must preserve the caller's state even in rejected cases.
+        TEST_REQUIRE(state.head==head && unsigned(state.error)==error && state.draining); //-V560 //-V560 //-V560
     }
     // The optional posting read must not access the ACK or pointer unless
     // the existing ownership gate remains true at the native submit boundary.
