@@ -3,32 +3,39 @@
 #include <array>
 #include "test_check.hpp"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 using namespace TGLSubmitHistory;
 static void checkScalarBounds() {
- uint64_t value=0,address=0;
- unsigned calls=0,width=0;
- auto copyBytes=[&](uint64_t p,void *out,unsigned n)->unsigned {
-  TEST_REQUIRE(out && n<=sizeof(uint64_t));
-  ++calls;address=p;width=n;
-  std::fill_n(static_cast<uint8_t *>(out),n,uint8_t{0xAB});
-  return n;
+ uint64_t value=0;
+ // Rejected requests must never invoke the reader, even once.
+ auto forbidden=[](uint64_t,void *,unsigned)->unsigned {
+  std::fputs("Unexpected scalar read for rejected input\n",stderr);
+  std::abort();
  };
  for(unsigned n:{0U,2U,3U,5U,6U,7U,9U,UINT32_MAX}) {
   value=UINT64_MAX;
-  TEST_REQUIRE(!readScalar(copyBytes,0x100,0,value,n));
-  TEST_REQUIRE(value==0 && calls==0);
+  TEST_REQUIRE(!readScalar(forbidden,0x100,0,value,n));
+  TEST_REQUIRE(value==0);
  }
  for(unsigned n:{1U,4U,8U}) {
-  const unsigned before=calls;
   value=UINT64_MAX;
-  TEST_REQUIRE(!readScalar(copyBytes,0,1,value,n) && value==0);
-  TEST_REQUIRE(!readScalar(copyBytes,UINT64_MAX-n+1,0,value,n));
-  TEST_REQUIRE(!readScalar(copyBytes,UINT64_MAX-3,4,value,n));
-  TEST_REQUIRE(value==0 && calls==before);
+  TEST_REQUIRE(!readScalar(forbidden,0,1,value,n) && value==0);
+  TEST_REQUIRE(!readScalar(forbidden,UINT64_MAX-n+1,0,value,n));
+  TEST_REQUIRE(!readScalar(forbidden,UINT64_MAX-3,4,value,n));
+  TEST_REQUIRE(value==0);
+  struct Receipt {uint64_t address;unsigned width;};
+  std::vector<Receipt> receipts;
+  auto copyBytes=[&](uint64_t p,void *out,unsigned requested)->unsigned {
+   TEST_REQUIRE(out && requested==n && requested<=sizeof(uint64_t));
+   receipts.push_back({p,requested});
+   std::fill_n(static_cast<uint8_t *>(out),requested,uint8_t{0xAB});
+   return requested;
+  };
   TEST_REQUIRE(readScalar(copyBytes,UINT64_MAX-4-n,4,value,n));
-  TEST_REQUIRE(calls==before+1 && address==UINT64_MAX-n && width==n);
+  TEST_REQUIRE(receipts.size()==1);
+  TEST_REQUIRE(receipts.front().address==UINT64_MAX-n && receipts.front().width==n);
   uint64_t expected=0;
   std::fill_n(reinterpret_cast<uint8_t *>(&expected),n,uint8_t{0xAB});
   TEST_REQUIRE(value==expected);
