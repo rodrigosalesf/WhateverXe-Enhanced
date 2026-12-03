@@ -81,7 +81,11 @@ Chain inspectChain(uint64_t table,uint64_t gpu,Read read,Physical physical) {
   q[1]=2;
   if (!get(r[0],0x18,r[2]) || !get(r[0],0x20,r[1])) return out;
   q[1]=3;
-  if (!r[2] || (r[2]&4095) || (r[1]&4095) || !physical(r[1],r[3])) return out;
+  if (!r[2] || (r[2]&4095) || (r[1]&4095)) return out;
+  // Publish a CPU translation only when the callback reports success.
+  uint64_t translated=0;
+  if(!physical(r[1],translated))return out;
+  r[3]=translated;
   if(r[2]!=r[3])q[6]|=1ULL<<i;
   q[1]=4;
   if(!get(r[1],r[6]*8,r[5]))return out;

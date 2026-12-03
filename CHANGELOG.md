@@ -2,6 +2,8 @@
 
 ## Enhanced v1.0.12 — unreleased
 
+- Keep failed CPU translation outputs unpublished in PPGTT chain diagnostics; preserve prior successful observations and mismatch reporting. Test all four failure levels without changing native mapping or recovery policy.
+
 - Publish CPU virtual-memory diagnostic entries only after complete reads; keep successful observations, existing mapping policy and invalid status. Exercise partial reads at each level with release-active tests.
 
 - Require complete scalar reads and nonwrapping address spans in PPGTT diagnostic walks, preserving successful root observations and native mapping behavior.

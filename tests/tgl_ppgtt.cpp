@@ -54,6 +54,30 @@ int main() {
  auto chain=inspectChain(table,gpu,lookup,translate);
  TEST_REQUIRE(chain.q[1]==0 && chain.q[2]==12 && chain.q[3]==4 && chain.q[6]==0);
  TEST_REQUIRE(chain.q[4]==phys[0] && chain.q[5]==good.physical);
+ // Failed translations must not publish a callback's discarded output.
+ for(unsigned fail=0;fail<4;++fail) {
+  unsigned calls=0;
+  auto failedTranslation=[&](uint64_t address,uint64_t &value) {
+   const unsigned level=calls++;
+   TEST_REQUIRE(level<=fail && address==pages[level]);
+   if(level==fail) {value=0xDEADBEEFULL;return false;}
+   return translate(address,value);
+  };
+  const auto result=inspectChain(table,gpu,lookup,failedTranslation);
+  TEST_REQUIRE(result.q[1]==3 && result.q[2]==3*fail+2 && result.q[3]==fail);
+  TEST_REQUIRE(result.q[4]==phys[0] && result.q[5]==0 && calls==fail+1);
+  TEST_REQUIRE(result.rows[fail][3]==0 && result.rows[fail][4]==0 && result.rows[fail][5]==0);
+  for(unsigned i=0;i<fail;++i)TEST_REQUIRE(result.rows[i][3]==phys[i]);
+ }
+ // A successful but different translation must still report a mismatch.
+ auto differentTranslation=[&](uint64_t address,uint64_t &value) {
+  if(!translate(address,value))return false;
+  if(address==pages[1])value+=4096;
+  return true;
+ };
+ const auto mismatch=inspectChain(table,gpu,lookup,differentTranslation);
+ TEST_REQUIRE(mismatch.q[1]==0 && mismatch.q[6]==(1ULL<<1));
+ TEST_REQUIRE(mismatch.rows[1][3]==phys[1]+4096);
  // A failed reader can modify its output. A failed field must remain unknown,
  // successful preceding fields and the exact read count must survive.
  for(unsigned fail=0;fail<softwareReads.size();++fail) {
