@@ -4,6 +4,7 @@ The checkout, OS toolchain and inherited CI environment remain trusted inputs.
 This is not a sandbox against code running as the same user.
 """
 from contextlib import contextmanager, nullcontext
+import errno
 import hashlib
 import math
 import os
@@ -81,17 +82,42 @@ def _timeout(value):
     return value
 
 
+def _darwin_group_exited(pgid):
+    # Darwin can return EPERM for a group containing only unreaped zombies.
+    # Inspect the complete process table rather than assuming all EPERM is benign.
+    try:
+        snapshot = subprocess.run(
+            ['/bin/ps', '-ax', '-o', 'pgid=', '-o', 'stat='],
+            stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=3,
+            env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"})
+        for line in snapshot.stdout.splitlines():
+            group, state = line.split()
+            if int(group) == pgid and not state.startswith(b'Z'):
+                return False
+        return True
+    except (OSError, SubprocessError, ValueError):
+        return False
+
+
 def _terminate_group(proc, *, graceful=False):
+    term_sent = False
     try:
         if graceful:
             # Give a registered Python script a bounded opportunity to unwind
             # its own qualified launch before forcibly terminating the stage.
             # Keep the leader unreaped during this grace interval.
             os.killpg(proc.pid, signal.SIGTERM)
+            term_sent = True
             time.sleep(2)
         os.killpg(proc.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
+    except PermissionError as error:
+        # Do not generalize the Darwin zombie-group behavior to live groups,
+        # an initial denied signal, or an already reaped process leader.
+        if (sys.platform != 'darwin' or error.errno != errno.EPERM or not term_sent
+                or proc.returncode is not None or not _darwin_group_exited(proc.pid)):
+            raise
 
 
 def _remaining(deadline, command, timeout, cancelled):

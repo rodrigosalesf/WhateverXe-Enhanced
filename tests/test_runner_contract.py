@@ -181,7 +181,8 @@ class RunnerContract(unittest.TestCase):
                     _, result = runner.run_job(job, root)
                 self.assertEqual(result['status'], 'failed')
                 self.assertEqual(result['failed_stage'], 'script')
-                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 124}])
+                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 124}],
+                                 (root/'timeout/test.log').read_text())
                 self.assertFalse(sentinel.exists())
                 self.assertTrue(ready.is_file(), 'descendant never acquired its lock')
                 log = (root/'timeout/test.log').read_text()
@@ -206,7 +207,8 @@ class RunnerContract(unittest.TestCase):
             try:
                 with patch.object(runner, 'ROOT', root), patch.object(runner, 'STAGE_TIMEOUT_SECONDS', 3):
                     _, result = runner.run_job(job, root)
-                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 124}])
+                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 124}],
+                                 (root/'nested/test.log').read_text())
                 self.assertTrue(ready.is_file(), 'nested process never acquired its lock')
                 self.assertTrue(self.descendant_exited(witness), 'nested process survived stage timeout')
             finally:
@@ -228,7 +230,8 @@ class RunnerContract(unittest.TestCase):
                     _, result = runner.run_job(job, root,
                         cancel=lambda: signal.SIGTERM if ready.is_file() else 0)
                 self.assertEqual(result['status'], 'failed')
-                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 143}])
+                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 143}],
+                                 (root/'cancelled/test.log').read_text())
                 self.assertFalse(sentinel.exists())
                 self.assertTrue(ready.is_file())
                 self.assertTrue(self.descendant_exited(witness))

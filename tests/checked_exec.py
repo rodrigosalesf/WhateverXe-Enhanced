@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Test operation allowlists, build isolation and failure-before-execution."""
+import errno
 import hashlib
 import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools'))
@@ -99,6 +102,46 @@ class CheckedExec(unittest.TestCase):
                    'import os,time; pid=os.fork(); time.sleep(30) if pid==0 else None']
         with self.assertRaises(subprocess.TimeoutExpired):
             x._run(command, timeout=0.25, capture_output=True, check=True)
+
+    def test_darwin_graceful_cleanup_accepts_zombie_only_group(self):
+        proc = SimpleNamespace(pid=42123, returncode=None)
+        denied = PermissionError(errno.EPERM, 'Operation not permitted')
+        snapshot = subprocess.CompletedProcess([], 0, b'42123 Z\n42124 S\n', b'')
+        with patch.object(x.sys, 'platform', 'darwin'), patch.object(
+                x.os, 'killpg', side_effect=[None, denied]) as kill, patch.object(
+                x.time, 'sleep'), patch.object(x.subprocess, 'run', return_value=snapshot):
+            x._terminate_group(proc, graceful=True)
+        self.assertEqual([call.args for call in kill.call_args_list],
+                         [(proc.pid, signal.SIGTERM), (proc.pid, signal.SIGKILL)])
+
+    def test_darwin_graceful_cleanup_rejects_live_group(self):
+        proc = SimpleNamespace(pid=42123, returncode=None)
+        denied = PermissionError(errno.EPERM, 'Operation not permitted')
+        snapshot = subprocess.CompletedProcess([], 0, b'42123 Z\n42123 T\n', b'')
+        with patch.object(x.sys, 'platform', 'darwin'), patch.object(
+                x.os, 'killpg', side_effect=[None, denied]), patch.object(
+                x.time, 'sleep'), patch.object(x.subprocess, 'run', return_value=snapshot):
+            with self.assertRaises(PermissionError):
+                x._terminate_group(proc, graceful=True)
+
+    def test_cleanup_does_not_ignore_initial_permission_denial(self):
+        proc = SimpleNamespace(pid=42123, returncode=None)
+        denied = PermissionError(errno.EPERM, 'Operation not permitted')
+        with patch.object(x.sys, 'platform', 'darwin'), patch.object(
+                x.os, 'killpg', side_effect=denied), patch.object(x.subprocess, 'run') as inspect:
+            with self.assertRaises(PermissionError):
+                x._terminate_group(proc, graceful=True)
+            inspect.assert_not_called()
+
+    def test_cleanup_does_not_ignore_linux_permission_denial(self):
+        proc = SimpleNamespace(pid=42123, returncode=None)
+        denied = PermissionError(errno.EPERM, 'Operation not permitted')
+        with patch.object(x.sys, 'platform', 'linux'), patch.object(
+                x.os, 'killpg', side_effect=[None, denied]), patch.object(
+                x.time, 'sleep'), patch.object(x.subprocess, 'run') as inspect:
+            with self.assertRaises(PermissionError):
+                x._terminate_group(proc, graceful=True)
+            inspect.assert_not_called()
 
     def test_exit_status_preserved(self):
         command = [sys.executable, '-c', 'import sys; print("error",file=sys.stderr);sys.exit(7)']
