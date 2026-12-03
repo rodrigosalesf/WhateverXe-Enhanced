@@ -2,6 +2,8 @@
 
 ## Enhanced v1.0.12 — unreleased
 
+- Reject short CPS allocations before either native address getter and invalid CPU backing before the GPU getter; retain single-release cleanup and published-buffer reuse. Verify retries and read-only reuse across 4/8 KiB in the actual extracted preparation fixture, and keep context-cache tests active under NDEBUG. Native allocation and retirement policy unchanged.
+
 - Compact CSB, wait and IRQ receipt backing by 744 KiB on x86_64, retaining all slots, live schema 4, startup property limits and existing release/acquire publication. Expand actual-publisher regressions; native allocation and recovery policy unchanged.
 
 - Fix CI503 macOS SDK byte-pointer compatibility in compact GGTT startup publication; retain the mutable record reference and tighten the host fixture to the SDK overloads. No change to storage or output schema.
