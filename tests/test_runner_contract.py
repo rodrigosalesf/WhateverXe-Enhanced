@@ -32,6 +32,10 @@ class RunnerContract(unittest.TestCase):
         scripts = {Path(c[1]).name for j in jobs for stage,c in j.steps if stage == 'script'}
         helpers = {'production_source.py','pmap_kernel_contract.py','compat_test_support.py','native_macho.py','tgl_recovery_adapter.py'}
         self.assertEqual({p.name for p in (ROOT/'tests').glob('*.py')},scripts|helpers)
+        gate = next(j for j in jobs if j.name == 'pvs_gate_test')
+        self.assertEqual(gate.kind, 'cpu')
+        self.assertEqual(gate.requires, ())
+        self.assertEqual(gate.steps, [('script', [sys.executable, str(ROOT/'tests/pvs_gate_test.py')])])
         native = next(j for j in jobs if j.name == 'tgl_gt2_urb_native')
         self.assertEqual(runner.missing_inputs(native,self.args()),['accelerator'])
         self.assertEqual(next(j for j in jobs if j.name == 'xelp_forcewake_irq').kind,'source-lint')

@@ -151,6 +151,7 @@ jobs:
           --require checked_exec
           --require plist_safe
           --require test_runner_contract
+          --require pvs_gate_test
           --require xelp_video_irq_host
           --require xelp_video_irq_host_ndebug
           --require e6_display_quality_ndebug
