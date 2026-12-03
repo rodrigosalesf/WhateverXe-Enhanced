@@ -190,6 +190,45 @@ class RepeatContract(unittest.TestCase):
                         probe.main()
                     self.assertEqual(stopped.exception.code, 2)
 
+    def test_stage_timings_are_independent_and_optional(self):
+        data = capture(100)
+        values = {"drawable_acquire_ms": 0.4, "command_setup_ms": 0.2,
+                  "post_setup_to_commit_ms": 0.3, "kernel_schedule_ms": 0.1,
+                  "completion_lock_wait_ms": 0.05}
+        for row in data["rows"]:
+            row.update(values)
+        report = probe.analyze(data)
+        for key, value in values.items():
+            self.assertEqual(report[key], {"samples": 90, "median": value, "p95": value, "p99": value})
+        legacy = probe.analyze(capture(200))
+        self.assertIsNone(legacy["kernel_schedule_ms"])
+        self.assertIsNone(probe.compare(legacy, report)["timing_delta_ms"]["kernel_schedule_ms"])
+        self.assertEqual(probe.compare(report, report)["timing_delta_ms"]["kernel_schedule_ms"]["p99"], 0)
+
+    def test_stage_timing_series_preserves_partial_evidence(self):
+        reference = [capture(n) for n in (100, 200, 300)]
+        candidate = [capture(n) for n in (400, 500, 600)]
+        for data in reference + candidate:
+            for row in data["rows"]:
+                row.update(kernel_schedule_ms=0.2, drawable_acquire_ms=0.5)
+        for data in candidate:
+            for row in data["rows"]:
+                row["kernel_schedule_ms"] = 0.1
+        del candidate[2]["rows"][0]["drawable_acquire_ms"]
+        series = probe.summarize_series(candidate)
+        self.assertIsNone(series["timing_ms"]["drawable_acquire_ms"])
+        pair = probe.compare_series(reference, candidate)
+        self.assertIsNone(pair["timing_delta_ms"]["drawable_acquire_ms"])
+        self.assertEqual(pair["timing_delta_ms"]["kernel_schedule_ms"]["median"],
+                         {"min": -0.1, "median": -0.1, "max": -0.1})
+
+    def test_stage_timing_rejects_invalid_values(self):
+        for value in (-1, True, "0.1", float("inf"), float("nan")):
+            data = capture(100)
+            data["rows"][0]["kernel_schedule_ms"] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                probe.analyze(data)
+
     def test_missing_presentation_rejected(self):
         a, b, c = [capture(n) for n in (100, 200, 300)]
         c["rows"][0]["presented_s"] = 0

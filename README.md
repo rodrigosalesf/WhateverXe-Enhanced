@@ -149,6 +149,8 @@ python3 tools/e6_ui_probe.py candidate1.json --repeat candidate2.json --repeat c
 
 Pairing follows argument order; keep queue cap, GPU/display identity and refresh identical. The tool reports ranges of candidate-minus-reference differences, retains unknown timing as unknown, and rejects reused capture starts or incomplete evidence. Use matched external conditions and check submission/admission tradeoffs; this does not certify performance or execute GPU work.
 
+Newly collected receipts additionally separate drawable acquisition (including clear setup), command-buffer/encoder creation, remaining host setup before commit, Metal-reported CPU driver scheduling, and completion receipt-lock wait. These are optional observations; old or partial receipts remain unknown for missing metrics. The Metal scheduling interval is not GPU queue residence, and stages can overlap. Keep the same probe build across arms; instrumentation has overhead. No new scheduler policy or driver optimization is inferred.
+
 ### Enhanced E3: Metal diagnostics
 
 The optional user-space probe distinguishes Metal device enumeration from a completed GPU compute workload with verified output. It does not change the kernel, OpenCore configuration or system files.

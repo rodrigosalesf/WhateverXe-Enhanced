@@ -16,6 +16,11 @@ final class Probe: NSObject, MTKViewDelegate {
     private var committedAt: [Int: Double] = [:]
     private var drawableWait: [Int: Double] = [:]
     private var completedAt: [Int: Double] = [:]
+    private var drawableAcquireMilliseconds: [Int: Double] = [:]
+    private var commandSetupMilliseconds: [Int: Double] = [:]
+    private var postSetupMilliseconds: [Int: Double] = [:]
+    private var kernelScheduleMilliseconds: [Int: Double] = [:]
+    private var completionLockMilliseconds: [Int: Double] = [:]
     private let maxInFlight: Int
     private let queue: MTLCommandQueue
     private let started: Double
@@ -92,8 +97,10 @@ final class Probe: NSObject, MTKViewDelegate {
         guard !saturated else { return }
         let acquireStarted = CACurrentMediaTime()
         view.clearColor = MTLClearColorMake(attempts % 2 == 0 ? 0.24 : 0.25, 0.25, 0.26, 1)
-        guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
-              let command = queue.makeCommandBuffer(),
+        guard let pass = view.currentRenderPassDescriptor,
+              let drawable = view.currentDrawable else { return }
+        let drawableAcquired = CACurrentMediaTime()
+        guard let command = queue.makeCommandBuffer(),
               let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return }
         let acquired = CACurrentMediaTime()
         encoder.endEncoding()
@@ -103,6 +110,8 @@ final class Probe: NSObject, MTKViewDelegate {
         outstanding += 1
         peakOutstanding = max(peakOutstanding, outstanding)
         drawableWait[index] = (acquired - acquireStarted) * 1000
+        drawableAcquireMilliseconds[index] = (drawableAcquired - acquireStarted) * 1000
+        commandSetupMilliseconds[index] = (acquired - drawableAcquired) * 1000
         lock.unlock()
         drawable.addPresentedHandler { [weak self] presented in
             guard let self = self else { return }
@@ -112,18 +121,33 @@ final class Probe: NSObject, MTKViewDelegate {
         }
         command.addCompletedHandler { [weak self] buffer in
             guard let self = self else { return }
+            let lockStarted = CACurrentMediaTime()
             self.lock.lock()
+            let recorded = CACurrentMediaTime()
             self.outstanding -= 1
-            self.completedAt[index] = CACurrentMediaTime()
-            if buffer.status != .completed { self.errors += 1 }
-            else if buffer.gpuStartTime > 0 && buffer.gpuEndTime >= buffer.gpuStartTime {
-                self.gpuMilliseconds[index] = (buffer.gpuEndTime - buffer.gpuStartTime) * 1000
+            self.completedAt[index] = recorded
+            self.completionLockMilliseconds[index] = (recorded - lockStarted) * 1000
+            if buffer.status != .completed {
+                self.errors += 1
+            } else {
+                let gpuStart = buffer.gpuStartTime
+                let gpuEnd = buffer.gpuEndTime
+                if gpuStart.isFinite && gpuEnd.isFinite && gpuStart > 0 && gpuEnd >= gpuStart {
+                    self.gpuMilliseconds[index] = (gpuEnd - gpuStart) * 1000
+                }
+                let kernelStart = buffer.kernelStartTime
+                let kernelEnd = buffer.kernelEndTime
+                if kernelStart.isFinite && kernelEnd.isFinite && kernelStart > 0 && kernelEnd >= kernelStart {
+                    self.kernelScheduleMilliseconds[index] = (kernelEnd - kernelStart) * 1000
+                }
             }
             self.lock.unlock()
         }
         command.present(drawable)
         lock.lock()
-        committedAt[index] = CACurrentMediaTime()
+        let committing = CACurrentMediaTime()
+        committedAt[index] = committing
+        postSetupMilliseconds[index] = (committing - acquired) * 1000
         lock.unlock()
         command.commit()
     }
@@ -144,6 +168,11 @@ final class Probe: NSObject, MTKViewDelegate {
             if let commit = committedAt[index] { row["commit_s"] = commit }
             if let wait = drawableWait[index] { row["prepare_ms"] = wait }
             if let done = completedAt[index] { row["completed_s"] = done }
+            if let value = drawableAcquireMilliseconds[index] { row["drawable_acquire_ms"] = value }
+            if let value = commandSetupMilliseconds[index] { row["command_setup_ms"] = value }
+            if let value = postSetupMilliseconds[index] { row["post_setup_to_commit_ms"] = value }
+            if let value = kernelScheduleMilliseconds[index] { row["kernel_schedule_ms"] = value }
+            if let value = completionLockMilliseconds[index] { row["completion_lock_wait_ms"] = value }
             return row
         }
         let errorCount = errors

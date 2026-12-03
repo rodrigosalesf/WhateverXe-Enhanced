@@ -9,6 +9,11 @@ import sys
 
 import frame_pacing_probe as pacing
 
+STAGE_TIMINGS = ("drawable_acquire_ms", "command_setup_ms", "post_setup_to_commit_ms",
+                 "kernel_schedule_ms", "completion_lock_wait_ms")
+TIMING_KEYS = ("gpu_ms", "prepare_ms", "commit_to_present_ms",
+               "commit_to_completion_callback_ms") + STAGE_TIMINGS
+
 
 def number(value):
     return type(value) in (int, float) and math.isfinite(value)
@@ -22,6 +27,19 @@ def summary(values):
     return {"samples": count, "median": round(statistics.median(ordered), 3),
             "p95": round(ordered[(95 * count + 99) // 100 - 1], 3),
             "p99": round(ordered[(99 * count + 99) // 100 - 1], 3)}
+
+
+def stage_timing_samples(rows):
+    """Keep unsupported or missing stage timings unknown, not zero."""
+    values = {key: [] for key in STAGE_TIMINGS}
+    for row in rows:
+        for key in STAGE_TIMINGS:
+            value = row.get(key)
+            if value is not None:
+                if not number(value) or value < 0:
+                    raise ValueError("invalid stage duration")
+                values[key].append(value)
+    return {key: summary(samples) for key, samples in values.items()}
 
 
 def analyze(data):
@@ -90,6 +108,7 @@ def analyze(data):
     report["prepare_ms"] = summary(prepare)
     report["commit_to_present_ms"] = summary(submit_to_present)
     report["commit_to_completion_callback_ms"] = summary(submit_to_complete)
+    report.update(stage_timing_samples(data["rows"]))
     identity = {key: data.get(key) for key in ("registry_id", "vendor", "product", "width", "height", "workload")}
     report["identity"] = identity
     queue = {key: data.get(key) for key in ("max_in_flight", "peak_in_flight", "pending_commands", "admission_skips")}
@@ -102,7 +121,9 @@ def analyze(data):
     report["queue"] = queue
     report["limitations"].append(
         "Simple clear workload; not whole-desktop FPS or third-party app launch. "
-        "Missing callbacks and zero presentations remain unresolved, not a drop count.")
+        "Missing callbacks and zero presentations remain unresolved, not a drop count. "
+        "Kernel scheduling is the Metal-reported CPU driver interval, not queue residence. "
+        "Stage timings are probe observations, may overlap and must not be added to infer total latency.")
     return report
 
 
@@ -120,7 +141,7 @@ def compare(reference, candidate):
     # Only compare a timing distribution when every submitted command has a
     # receipt in both arms. Partial timing is not a zero or an improvement.
     timing = {}
-    for key in ("gpu_ms", "prepare_ms", "commit_to_present_ms", "commit_to_completion_callback_ms"):
+    for key in TIMING_KEYS:
         a, b = reference.get(key), candidate.get(key)
         if (a is not None and b is not None and
                 a["samples"] == reference["submitted"] and b["samples"] == candidate["submitted"]):
@@ -170,7 +191,7 @@ def summarize_series(captures):
     reports = series_reports(captures)
     first = reports[0]
     timing = {}
-    for key in ("gpu_ms", "prepare_ms", "commit_to_present_ms", "commit_to_completion_callback_ms"):
+    for key in TIMING_KEYS:
         if all(r[key] is not None and r[key]["samples"] == r["submitted"] for r in reports):
             timing[key] = {p: across_runs([r[key][p] for r in reports]) for p in ("median", "p95", "p99")}
         else:
@@ -205,7 +226,7 @@ def compare_series(reference, candidate):
         raise ValueError("paired series requires the same queue cap")
     pairs = [compare(a, b) for a, b in zip(refs, candidates)]
     timing = {}
-    for key in ("gpu_ms", "prepare_ms", "commit_to_present_ms", "commit_to_completion_callback_ms"):
+    for key in TIMING_KEYS:
         values = [pair["timing_delta_ms"][key] for pair in pairs]
         timing[key] = ({p: across_runs([v[p] for v in values]) for p in ("median", "p95", "p99")}
                        if all(v is not None for v in values) else None)
