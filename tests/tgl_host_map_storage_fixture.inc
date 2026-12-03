@@ -11,10 +11,12 @@ using Bytes=std::vector<uint8_t>;
 struct OSSerialize {Bytes bytes;};
 static unsigned liveObjects=0;
 static size_t byteLimit=SIZE_MAX;
+struct Append {size_t offset;uintptr_t source;unsigned bytes;};
+static std::vector<Append> appends;
 struct OSData {
  Bytes bytes;
  static OSData *withCapacity(size_t size){auto p=new OSData;++liveObjects;p->bytes.reserve(size);return p;}
- bool appendBytes(const void *ptr,size_t n){if(n>byteLimit || bytes.size()>byteLimit-n)return false;auto p=static_cast<const uint8_t *>(ptr);bytes.insert(bytes.end(),p,p+n);return true;}
+ bool appendBytes(const void *ptr,unsigned int n){if(n>byteLimit || bytes.size()>byteLimit-n)return false;appends.push_back({bytes.size(),reinterpret_cast<uintptr_t>(ptr),n});if(!ptr){bytes.insert(bytes.end(),n,uint8_t{0});return true;}auto p=static_cast<const uint8_t *>(ptr);bytes.insert(bytes.end(),p,p+n);return true;}
  bool serialize(OSSerialize *s){s->bytes=bytes;return true;}
  void release(){--liveObjects;delete this;}
 };
@@ -70,8 +72,24 @@ int main(){
   TEST_REQUIRE(word(out.bytes,off)==i%3);
   for(unsigned j=0;j<16;++j)TEST_REQUIRE(word(out.bytes,off+8+j*8)==(i%3?uint64_t(i+1)*100+j:0));
  }
- // Both header and payload append failures in the compact map path propagate.
- for(size_t limit:{mapOffset,mapOffset+8}){byteLimit=limit;OSSerialize failed;TEST_REQUIRE(!tglIRQLiveSerialize(nullptr,nullptr,&failed));TEST_REQUIRE(!liveObjects && failed.bytes.empty());}
+ // The immutable groups append directly, or use OSData's zero-fill contract.
+ // No temporary record copy; all other groups retain their existing behavior.
+ auto checkDirect=[&](size_t offset,const auto &records){
+  for(unsigned i=0;i<arrsize(records);++i){
+   const auto &r=records[i];const size_t pos=offset+i*(8+sizeof(r.q))+8;
+   bool found=false;
+   for(const auto &a:appends)if(a.offset==pos){
+    TEST_REQUIRE(!found && a.bytes==sizeof(r.q));found=true;
+    TEST_REQUIRE(a.source==(r.ready?reinterpret_cast<uintptr_t>(r.q):uintptr_t{0}));
+   }
+   TEST_REQUIRE(found);
+  }
+ };
+ checkDirect(mapOffset,tglHost.map);
+ for(unsigned k=0;k<3;++k)checkDirect(submitOffset-3*32*(8+16*8)+k*32*(8+16*8),tglHost.irq[k]);
+ // Header, zero-fill and published-payload failures propagate and release.
+ constexpr size_t irqOffset=submitOffset-3*32*(8+16*8);
+ for(size_t limit:{mapOffset,mapOffset+8,mapOffset+136+8,irqOffset,irqOffset+8,irqOffset+136+8}){byteLimit=limit;OSSerialize failed;TEST_REQUIRE(!tglIRQLiveSerialize(nullptr,nullptr,&failed));TEST_REQUIRE(!liveObjects && failed.bytes.empty());}
  byteLimit=SIZE_MAX;
  tglHostPublish();auto &props=IORegistryEntry::getRegistryRoot()->properties;
  TEST_REQUIRE(props.at("TGLHostSubmit0").size()==1024);

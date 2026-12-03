@@ -2539,6 +2539,13 @@ bool tglIRQLiveCompactRecord(OSData *data,const TGLHostCompactRecord<Words> &r,b
  if (ready) memcpy(q,r.q,(paired && ready==1 ? Words/2 : Words)*sizeof(uint64_t));
  return data->appendBytes(&ready,sizeof(ready)) && data->appendBytes(q,sizeof(q));
 }
+// Map and completed host IRQ receipts publish their whole payload once.
+// OSData copies immediately and accepts nullptr for zero-filled bytes.
+// Keep the staged path for records with separate before/after publication.
+bool tglIRQLiveImmutableRecord(OSData *data,const TGLHostMapRecord &r) {
+ const uint64_t ready=__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE);
+ return data->appendBytes(&ready,sizeof(ready)) && data->appendBytes(ready?r.q:nullptr,sizeof(r.q));
+}
 bool tglIRQLiveSerialize(void *,void *,OSSerialize *serializer) {
  uint64_t header[16] {4};
  for (unsigned k=0;k<7;++k) header[1+k]=__atomic_load_n(&tglFBIRQCount[k],__ATOMIC_RELAXED);
@@ -2549,11 +2556,11 @@ bool tglIRQLiveSerialize(void *,void *,OSSerialize *serializer) {
  bool ok=data->appendBytes(header,sizeof(header));
  for (unsigned k=0;k<7 && ok;++k) for (unsigned i=0;i<16 && ok;++i) ok=tglIRQLiveCompactRecord(data,tglFBIRQ[k][i],true);
  for (unsigned i=0;i<arrsize(tglHost.load) && ok;++i) ok=tglIRQLiveRecord(data,tglHost.load[i],96,false,true);
- for (unsigned k=0;k<3 && ok;++k) for (unsigned i=0;i<32 && ok;++i) ok=tglIRQLiveCompactRecord(data,tglHost.irq[k][i]);
+ for (unsigned k=0;k<3 && ok;++k) for (unsigned i=0;i<32 && ok;++i) ok=tglIRQLiveImmutableRecord(data,tglHost.irq[k][i]);
  for (unsigned i=0;i<arrsize(tglHost.submit) && ok;++i) ok=tglIRQLiveRecord(data,tglHost.submit[i],128,true);
  for (unsigned i=0;i<arrsize(tglHost.wait) && ok;++i) ok=tglIRQLiveCompactRecord(data,tglHost.wait[i],true);
  for (unsigned i=0;i<arrsize(tglHost.csb) && ok;++i) ok=tglIRQLiveCompactRecord(data,tglHost.csb[i]);
- for (unsigned i=0;i<arrsize(tglHost.map) && ok;++i) ok=tglIRQLiveCompactRecord(data,tglHost.map[i]);
+ for (unsigned i=0;i<arrsize(tglHost.map) && ok;++i) ok=tglIRQLiveImmutableRecord(data,tglHost.map[i]);
  if (ok) ok=data->serialize(serializer);data->release();return ok;
 }
 const uint32_t tglHostRegs[] {0x2030,0x2034,0x2038,0x203C,0x2064,0x2068,
