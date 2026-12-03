@@ -1,5 +1,9 @@
 # Changelog
 
+## Enhanced v1.0.11 — unreleased
+
+- Analyze 3–10 matched presentation captures with `tools/e6_ui_probe.py --repeat`; report per-run ranges and reject incomplete or incompatible evidence. Offline analysis only; no driver change or performance claim.
+
 ## Enhanced E6 — unreleased
 
 - Integrated candidate: retained precision/rounding receipt parity, RPe capture, metadata-only default, revalidate CSB submit generation/sticky state, private adversarial test fixtures. Original CSB root cause and red shutdown logo remain unresolved. See docs/E6-INTEGRATED-CANDIDATE.md.

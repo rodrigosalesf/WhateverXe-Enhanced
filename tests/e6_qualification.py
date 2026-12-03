@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Host qualification guard and matched-arm tests."""
+import contextlib
 import copy
+import io
+import signal
 import plistlib
 from unittest.mock import patch
 from pathlib import Path
@@ -116,6 +119,43 @@ class Qualification(unittest.TestCase):
             self.assertEqual([call.args[0] for call in swift.call_args_list], ["e6_color_profile"])
             self.assertEqual(report["benchmark_status"], "not-run")
             self.assertTrue((out/"report.json").is_file())
+
+    def test_cancelled_registry_query_stops_collection(self):
+        with patch.object(q, "successful", side_effect=q.checked_exec.Cancelled(signal.SIGINT)) as query:
+            with self.assertRaises(q.checked_exec.Cancelled):
+                q.snapshot_keys(["first", "later"])
+            self.assertEqual(query.call_count, 1)
+
+    def test_cancelled_collect_stops_before_later_stages(self):
+        u = "C80E8A00-8DA0-3A61-AB8E-B42897E4D96D"
+        for phase, expected_calls in (("display", 0), ("os_build", 0), ("profile", 1), ("benchmark", 2)):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as directory:
+                out = Path(directory)/"receipt"
+                cancel = q.checked_exec.Cancelled(signal.SIGTERM)
+                ok = {"exit_code": 0, "report": {}}
+                answers = [f"60 org.b00t0x.WhateverXe (0.8.6) {u}".encode(), b"",
+                           cancel if phase == "os_build" else b"25G342"]
+                with patch.object(q, "successful", side_effect=answers), patch.object(
+                        q, "snapshot", return_value={}, side_effect=cancel if phase == "display" else None
+                ), patch.object(q, "swift", side_effect=[
+                        cancel if phase == "profile" else ok,
+                        cancel if phase == "benchmark" else ok]) as swift, patch.object(q.probe, "pattern") as pattern:
+                    with self.assertRaises(q.checked_exec.Cancelled):
+                        q.collect(u, "e6-off", out, run_offscreen=True)
+                    self.assertEqual(swift.call_count, expected_calls)
+                    pattern.assert_not_called()
+                    self.assertFalse((out/"report.json").exists())
+
+    def test_cli_preserves_cancellation_exit_status(self):
+        u = "C80E8A00-8DA0-3A61-AB8E-B42897E4D96D"
+        argv = ["e6_qualification.py", "collect", "--expected-uuid", u,
+                "--arm", "e6-off", "--out", "unused"]
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(signum=signum), patch.object(sys, "argv", argv), patch.object(
+                    q, "collect", side_effect=q.checked_exec.Cancelled(signum)
+            ), contextlib.redirect_stderr(io.StringIO()) as stderr:
+                self.assertEqual(q.main(), 128 + signum)
+                self.assertIn("cancelled", stderr.getvalue())
 
     def test_merge_receipts(self):
         base = {"panels": [], "gamma_receipts": [], "scanout_receipts": [],

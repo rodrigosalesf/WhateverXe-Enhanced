@@ -10,6 +10,8 @@
 - PVS-Studio V547/V560 reviews must be limited to individual diagnosed lines, with a corresponding executable regression or explicit non-mutation invariant. Preserve a complete report including false-alarm markers and fail on unclassified diagnostics; do not disable rules or directories globally.
 - Compare the complete PVS report and source annotations with a reviewed, versioned baseline using path, severity, rule, message and surrounding source context. Reject new or stale entries, duplicate baseline JSON keys, nonlocal suppression directives in audited C/C++ sources and unrecognized report formats; do not regenerate the baseline automatically. The baseline lists the eight previously reviewed scheduler diagnostics; the test refactor must independently pass licensed analysis.
 - Restrict licensed PVS runs to the repository owner, explicit branches and the existing opt-in variable; never execute the licensed job on pull requests. Actor checks are defense in depth only: repository administrators must separately protect workflow modification and migrate the PVS credentials to a restricted GitHub environment. Until those controls are independently verified, credential isolation is not certified. License expiry remains a separate operational requirement.
+- Stop qualification immediately on cooperative cancellation; propagate cancellation through recoverable query handlers and report signal-derived exit status at the CLI boundary. Do not publish a completed report or start later stages after cancellation.
+- Require Python 3.13+ for qualified macOS diagnostics and host tests; Linux requires POSIX waitid/WNOWAIT. Keep physical qualification and licensed analysis prerequisites explicit.
 - Keep existing driver, EFI, and hardware admission behavior unchanged.
 
 ## References
@@ -19,14 +21,7 @@
 - https://pvs-studio.com/en/docs/manual/0017/
 - https://pvs-studio.com/en/docs/manual/0038/
 
-## Physical reference — CI #470 (2026-12-03)
 
-Source `03e5e3160b04aaf883d904b83e6f7cc9837df487`, RELEASE UUID `DC2402C9-EEDF-3880-AABF-0B9EA29E19B8`, Acer Aspire A515-57, Intel 8086:46a3, macOS 25G342. The tester reports improved fluidity, responsiveness and system speed, and excellent visual effects, display quality and colors. Prior telemetry recorded 37,568 consumed CSB12 events across the four active engines, with no recorded retries or fallbacks in those engines during the capture. This is a qualitative physical reference and a bounded telemetry observation, not a controlled performance benchmark or endurance result. The tester reports resolving the energy problem separately from WhateverXe; the exact remediation and post-fix power data were not supplied. Do not attribute a battery-life gain to the driver.
+## Qualification scope
 
-Keep this tested driver behavior unchanged while closing host-only review findings. The next performance cycle should first establish repeatable frame-pacing and latency measurements against this reference, then investigate demonstrated bottlenecks. No Metal 3 capability claims or experimental backend activation.
-
-## Final review follow-up
-
-The PVS gate rejects direct single-line disabling pragmas in audited C/C++ files, including whitespace variants; the fixture baseline is independent of the collector. This is not an exhaustive C/C++ preprocessor or PVS configuration audit. Host-only follow-up observes exit with POSIX waitid/WNOWAIT, performs failed-parent group cleanup before reaping, checks cancellation at exit observation and final reap, and preserves timeout/cancellation status with explicit cleanup-error diagnostics. The qualified launch path requires Python 3.13+ on macOS (waitid availability); Linux requires the POSIX waitid flags. This assumes exclusive child reaping by the launcher, not arbitrary external reapers. CI validation is required on both operating systems. Administrative environment/branch protection for licensed analysis remains unverified. No driver changes in this follow-up.
-
-The tester also reports working sleep/resume through HibernationFixup; retain sleep/resume as regression coverage, not a separate driver development milestone.
+Use configuration-matched physical validation separately from host checks. Preserve the previously tested driver behavior while reviewing host-only changes. Measure repeatable frame pacing and latency before making performance claims; retain sleep/resume as regression coverage. No Metal 3 capability claims or experimental backend activation.

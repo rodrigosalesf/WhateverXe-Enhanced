@@ -131,6 +131,16 @@ python3 tools/test.py
 
 Output is under `build/`. AppleIntelTGLCompat is built here and distributed through Graphics. Optional exact-donor tests accept `--donor` and `--accelerator` paths.
 
+### Enhanced v1.0.11: repeated presentation analysis (unreleased)
+
+Analyze 3–10 previously collected, matched windowed presentation JSON captures (one positional path and 2–9 `--repeat` paths):
+
+```sh
+python3 tools/e6_ui_probe.py capture1.json --repeat capture2.json --repeat capture3.json
+```
+
+This offline command does not submit GPU work. Match hardware, OS, kext UUID, display mode, ICC, power, thermal and workload conditions externally. The summary reports per-run distributions, not pooled percentiles, desktop FPS or a certified performance gain. `--repeat` and `--reference` are mutually exclusive.
+
 ### Enhanced E3: Metal diagnostics
 
 The optional user-space probe distinguishes Metal device enumeration from a completed GPU compute workload with verified output. It does not change the kernel, OpenCore configuration or system files.

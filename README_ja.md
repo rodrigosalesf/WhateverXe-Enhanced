@@ -118,7 +118,7 @@ MIPI DSI対応は**試験的**で、検証したGPD MicroPC 2・CHUWI MiniBook X
 
 ## ビルドとテスト
 
-macOS、Xcode Command Line Tools、Python 3.9以上、MacKernelSDK、Lilu 1.7.2の開発用ヘッダー／ライブラリが必要です。`MacKernelSDK/`と`Lilu.kext/`をリポジトリ直下に置くか、`--sdk`・`--lilu`で指定します。
+macOS、Xcode Command Line Tools、Python 3.9以上（macOSでの検証済み診断起動およびホストテストには Python 3.13以上）、MacKernelSDK、Lilu 1.7.2の開発用ヘッダー／ライブラリが必要です。`MacKernelSDK/`と`Lilu.kext/`をリポジトリ直下に置くか、`--sdk`・`--lilu`で指定します。
 
 ```sh
 python3 tools/build.py --release
@@ -126,6 +126,16 @@ python3 tools/test.py
 ```
 
 出力先は`build/`です。AppleIntelTGLCompatもここでビルドし、Graphicsで配布します。任意の実ドライバー再生試験には`--donor`・`--accelerator`で対応する原本を指定します。
+
+### Enhanced v1.0.11: 繰り返しプレゼンテーション解析（未リリース）
+
+事前に取得した同一条件のウィンドウ表示 JSON キャプチャを3～10個指定します（位置引数1個と `--repeat` 2～9個）。
+
+```sh
+python3 tools/e6_ui_probe.py capture1.json --repeat capture2.json --repeat capture3.json
+```
+
+このオフライン解析は GPU に処理を送信しません。ハードウェア、OS、kext UUID、表示モード、ICC、電源、温度、負荷の条件は別途そろえてください。結果は各測定の統計分布であり、統合パーセンタイル、デスクトップ FPS、性能向上の認証ではありません。`--repeat` と `--reference` は同時に使用できません。
 
 ## ライセンスとクレジット
 

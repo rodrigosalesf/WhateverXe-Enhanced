@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Host-only checks for the integrated E6 responsiveness receipt."""
+import contextlib
 import copy
+import io
 import json
 from pathlib import Path
 import sys
 import tempfile
-import subprocess
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import e6_ui_probe as probe
@@ -161,14 +163,27 @@ class RepeatContract(unittest.TestCase):
             paths = [Path(d)/f"{i}.json" for i in range(3)]
             for i, path in enumerate(paths):
                 path.write_text(json.dumps(capture(100 * (i+1))))
-            cmd = [sys.executable, probe.__file__, str(paths[0]), "--repeat", str(paths[1])]
-            short = subprocess.run(cmd, capture_output=True, timeout=10)
-            self.assertEqual(short.returncode, 2)
-            result = subprocess.run(cmd + ["--repeat", str(paths[2])], capture_output=True, timeout=10)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(json.loads(result.stdout)["run_count"], 3)
-            mixed = subprocess.run(cmd + ["--reference", str(paths[2])], capture_output=True, timeout=10)
-            self.assertEqual(mixed.returncode, 2)
+            # Exercise the real argparse/main boundary without launching a
+            # subprocess from fixture-derived filesystem paths.
+            args = [probe.__file__, str(paths[0]), "--repeat", str(paths[1])]
+            with patch.object(sys, "argv", args), contextlib.redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit) as stopped:
+                    probe.main()
+                self.assertEqual(stopped.exception.code, 2)
+                self.assertIn("Invalid or incomplete", stderr.getvalue())
+
+            with patch.object(sys, "argv", args + ["--repeat", str(paths[2])]), contextlib.redirect_stdout(
+                    io.StringIO()) as stdout:
+                self.assertEqual(probe.main(), 0)
+                self.assertEqual(json.loads(stdout.getvalue())["run_count"], 3)
+
+            with patch.object(sys, "argv", args + ["--reference", str(paths[2])]), contextlib.redirect_stderr(
+                    io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit) as stopped:
+                    probe.main()
+                self.assertEqual(stopped.exception.code, 2)
+                self.assertIn("not allowed with argument", stderr.getvalue())
+
 
 
 if __name__ == "__main__":
