@@ -12,7 +12,8 @@ REPORT = re.compile(r"(.+?):(\d+):\d+: (error|warning|note): (V\d+) (.+)")
 VENDOR_HELP = ("pvs-studio.com/en/docs/warnings/:1:1: error: Help: "
                "The documentation for all analyzer warnings is available here: "
                "https://pvs-studio.com/en/docs/warnings/.")
-MARK = re.compile(r"//\s*-V\d+\b")
+MARK = re.compile(r"//\s*-[Vv](\d+)\b")
+NONLOCAL_MARK = re.compile(r"//\s*-[Vv]\s*:")
 EXTENSIONS = {".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".hh", ".hxx", ".inl", ".mm"}
 
 
@@ -31,10 +32,8 @@ def source_path(root, name):
     return path
 
 
-def collect(root, report):
-    root = root.resolve()
-    findings = []
-    marks = []
+def collect_findings(root, report):
+    findings = Counter()
     for raw in report.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line or line == VENDOR_HELP:
@@ -45,27 +44,50 @@ def collect(root, report):
         name, number, severity, rule, message = match.groups()
         path = source_path(root, name)
         lines = path.read_text(encoding="utf-8").splitlines()
-        findings.append((path.relative_to(root).as_posix(), severity, rule,
-                         message, context(lines, int(number))))
+        entry = (path.relative_to(root).as_posix(), severity, rule,
+                 message, context(lines, int(number)))
+        findings[entry] += 1
+    return findings
+
+
+def collect_source_marks(root, path):
+    relative = path.relative_to(root).as_posix()
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for number, line in enumerate(lines, 1):
+        if NONLOCAL_MARK.search(line):
+            raise ValueError(f"nonlocal PVS suppression: {relative}:{number}")
+        for match in MARK.finditer(line):
+            yield relative, "V" + match.group(1), context(lines, number)
+
+
+def collect_marks(root):
+    marks = Counter()
     for directory in ("WhateverXe", "tests"):
         folder = root / directory
         if not folder.is_dir():
             raise ValueError(f"missing audited directory: {directory}")
         for path in sorted(folder.rglob("*")):
-            if path.suffix not in EXTENSIONS or not path.is_file():
-                continue
-            path = source_path(root, path)
-            lines = path.read_text(encoding="utf-8").splitlines()
-            for number, line in enumerate(lines, 1):
-                for match in MARK.finditer(line):
-                    rule = match.group().split("-")[-1]
-                    marks.append((path.relative_to(root).as_posix(),
-                                  rule, context(lines, number)))
-    return {"findings": Counter(findings), "marks": Counter(marks)}
+            if path.suffix in EXTENSIONS and path.is_file():
+                marks.update(collect_source_marks(root, source_path(root, path)))
+    return marks
+
+
+def collect(root, report):
+    root = root.resolve()
+    return {"findings": collect_findings(root, report), "marks": collect_marks(root)}
+
+
+def unique_baseline_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate baseline key: {key}")
+        result[key] = value
+    return result
 
 
 def read_baseline(path):
-    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_baseline_object)
     if not isinstance(raw, dict) or set(raw) != {"findings", "marks"}:
         raise ValueError("invalid baseline keys")
     result = {}

@@ -77,6 +77,26 @@ class GateContract(unittest.TestCase):
         (self.root / "tests" / "b.cpp").write_text("int n; //-V547\n", encoding="utf-8")
         self.assertEqual(self.result(), 1)
 
+    def test_duplicate_baseline_keys(self):
+        baseline = self.baseline.read_text(encoding="utf-8")
+        self.baseline.write_text('{"findings": [], ' + baseline[1:], encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "duplicate baseline key"):
+            self.result()
+
+    def test_reject_global_suppression_directives(self):
+        for directive in ("//-V::547", "// -V:bad:547", "//-V::547:1,2,3",
+                          "//-v::547", "//-V::547::{message}"):
+            with self.subTest(directive=directive):
+                (self.root / "tests" / "b.cpp").write_text(
+                    "int n;\n" + directive + "\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "nonlocal PVS suppression"):
+                    self.result()
+
+    def test_lowercase_inline_mark_is_counted(self):
+        (self.root / "tests" / "b.cpp").write_text(
+            "int n; //-v547\n", encoding="utf-8")
+        self.assertEqual(self.result(), 1)
+
     def test_malformed_report(self):
         self.report.write_text(self.line.replace(":1: error:", ": error:"), encoding="utf-8")
         with self.assertRaises(ValueError):
