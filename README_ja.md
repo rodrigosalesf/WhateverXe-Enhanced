@@ -118,7 +118,7 @@ MIPI DSI対応は**試験的**で、検証したGPD MicroPC 2・CHUWI MiniBook X
 
 ## ビルドとテスト
 
-macOS、Xcode Command Line Tools、Python 3.9以上、MacKernelSDK、Lilu 1.7.2の開発用ヘッダー／ライブラリが必要です。`MacKernelSDK/`と`Lilu.kext/`をリポジトリ直下に置くか、`--sdk`・`--lilu`で指定します。
+macOS、Xcode Command Line Tools、Python 3.9以上（macOSでの検証済み診断起動およびホストテストには Python 3.13以上）、MacKernelSDK、Lilu 1.7.2の開発用ヘッダー／ライブラリが必要です。`MacKernelSDK/`と`Lilu.kext/`をリポジトリ直下に置くか、`--sdk`・`--lilu`で指定します。
 
 ```sh
 python3 tools/build.py --release

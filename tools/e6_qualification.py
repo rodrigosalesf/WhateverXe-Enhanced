@@ -83,6 +83,8 @@ def snapshot_keys(keys):
                 missing.append(key)
                 continue
             pieces.append(probe.analyze(raw))
+        except checked_exec.Cancelled:
+            raise
         except (ValueError, OSError, checked_exec.SubprocessError) as exc:
             errors.append({"key": key, "kind": type(exc).__name__})
     # Preserve usable evidence, but never treat a malformed response as a
@@ -166,6 +168,8 @@ def collect(expected, arm, output, *, run_offscreen=False):
                         ("os_build", lambda: successful(["/usr/bin/sw_vers", "-buildVersion"]).decode().strip())):
         try:
             report[key] = action()
+        except checked_exec.Cancelled:
+            raise
         except (ValueError, OSError, checked_exec.SubprocessError) as exc:
             report["errors"].append({"stage": key, "kind": type(exc).__name__})
     for error in report.get("display", {}).get("query_errors", []):
@@ -186,6 +190,8 @@ def collect(expected, arm, output, *, run_offscreen=False):
                 report[key] = swift(name, temp)
                 if report[key]["exit_code"]:
                     report["errors"].append({"stage": key, "kind": "nonzero-exit"})
+            except checked_exec.Cancelled:
+                raise
             except (ValueError, OSError, checked_exec.SubprocessError) as exc:
                 report["errors"].append({"stage": key, "kind": type(exc).__name__})
     (output/"ramp.png").write_bytes(probe.pattern(1920, 1080))
@@ -278,6 +284,9 @@ def main():
         report = compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()))
         print(json.dumps(report, indent=2, allow_nan=False))
         return 0 if report["status"] == "matched-offscreen-comparison" else 1
+    except checked_exec.Cancelled as exc:
+        print(f"E6 qualification cancelled by signal {exc.signum}", file=sys.stderr)
+        return 128 + exc.signum
     except (ValueError, OSError, checked_exec.SubprocessError, KeyError, TypeError) as exc:
         print(f"E6 qualification stopped: {type(exc).__name__}", file=sys.stderr)
         return 2
