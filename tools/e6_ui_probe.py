@@ -135,21 +135,96 @@ def compare(reference, candidate):
             "limitations": "One pair cannot establish gain; match OS, UUID, ICC, power, thermal and workload conditions externally. Fewer submissions may trade throughput for latency."}
 
 
-def load(path):
-    if path.stat().st_size > 256 * 1024:
+def across_runs(values):
+    """Describe run-level values; never concatenate timestamp epochs."""
+    return {"min": min(values), "median": round(statistics.median(values), 6),
+            "max": max(values)}
+
+
+def summarize_series(captures):
+    if not 3 <= len(captures) <= 10:
+        raise ValueError("series requires 3 to 10 captures")
+    reports = []
+    starts = set()
+    for capture in captures:
+        report = analyze(capture)
+        if capture["started_s"] in starts:
+            raise ValueError("duplicate capture start")
+        starts.add(capture["started_s"])
+        identity = report["identity"]
+        if (not isinstance(identity["registry_id"], str)
+                or not identity["registry_id"].isdigit()
+                or not 0 < int(identity["registry_id"]) < 2**64
+                or any(type(identity[k]) is not int or not 0 < identity[k] < 2**32
+                       for k in ("vendor", "product", "width", "height"))):
+            raise ValueError("invalid capture identity")
+        # Reuse the pair qualification checks, including the first capture.
+        compare(reports[0] if reports else report, report)
+        if reports and report["queue"]["max_in_flight"] != reports[0]["queue"]["max_in_flight"]:
+            raise ValueError("incompatible queue cap")
+        reports.append(report)
+    first = reports[0]
+    timing = {}
+    for key in ("gpu_ms", "prepare_ms", "commit_to_present_ms", "commit_to_completion_callback_ms"):
+        if all(r[key] is not None and r[key]["samples"] == r["submitted"] for r in reports):
+            timing[key] = {p: across_runs([r[key][p] for r in reports]) for p in ("median", "p95", "p99")}
+        else:
+            timing[key] = None
+    return {
+        "status": "repeat-observation-not-qualification", "run_count": len(reports),
+        "identity": first["identity"], "refresh": first["refresh"],
+        "mode_refresh_hz": first["mode_refresh_hz"], "max_in_flight": first["queue"]["max_in_flight"],
+        "interval_ms": {p: across_runs([r["interval_ms"][p] for r in reports])
+                        for p in ("median", "p95", "p99", "max")},
+        "timing_ms": timing,
+        **{key: across_runs([r[key] for r in reports]) for key in
+           ("first_present_ms", "long_gap_fraction", "observed_event_rate_hz", "submitted", "presented")},
+        "admission_skips": across_runs([r["queue"]["admission_skips"] for r in reports]),
+        "limitations": "Ranges describe per-run statistics, not pooled percentiles or confidence intervals. "
+                       "Distinct caller-provided starts do not authenticate independent runs. "
+                       "Match OS, kext UUID, ICC, power, thermal and load conditions externally. "
+                       "No performance gain or desktop FPS is inferred.",
+    }
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate capture key")
+        result[key] = value
+    return result
+
+
+def read_capture(path):
+    with path.open("rb") as stream:
+        data = stream.read(256 * 1024 + 1)
+    if len(data) > 256 * 1024:
         raise ValueError("capture too large")
-    return analyze(json.loads(path.read_text()))
+    return json.loads(data, object_pairs_hook=unique_object)
+
+
+def load(path):
+    return analyze(read_capture(path))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
-    parser.add_argument("--reference", type=Path)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--reference", type=Path)
+    group.add_argument("--repeat", type=Path, action="append", help="additional matched capture (2 to 9)")
     args = parser.parse_args()
     try:
-        report = load(args.capture)
-        if args.reference:
-            report = compare(load(args.reference), report)
+        if args.repeat:
+            paths = [args.capture, *args.repeat]
+            if not 3 <= len(paths) <= 10:
+                raise ValueError("series requires 3 to 10 captures")
+            report = summarize_series([read_capture(path) for path in paths])
+        else:
+            report = load(args.capture)
+            if args.reference:
+                report = compare(load(args.reference), report)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
         parser.exit(2, "Invalid or incomplete bounded presentation capture.\n")
     print(json.dumps(report, indent=2, sort_keys=True))

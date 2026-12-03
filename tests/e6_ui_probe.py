@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Host-only checks for the integrated E6 responsiveness receipt."""
 import copy
+import json
 from pathlib import Path
 import sys
+import tempfile
+import subprocess
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -98,6 +101,74 @@ class ProbeTests(unittest.TestCase):
         data["refresh"] = {"numerator": 0, "denominator": 0}
         with self.assertRaises(ValueError):
             probe.analyze(data)
+
+
+def capture(start, gap=1/60, gpu=1.0):
+    rows = []
+    for i in range(90):
+        stamp = start + 0.1 + i * gap
+        rows.append(dict(index=i, presented_s=stamp, commit_s=stamp-0.01,
+                         completed_s=stamp-0.005, prepare_ms=0.2, gpu_ms=gpu))
+    return dict(schema=1, workload="windowed-clear-v1", attempts=90, submitted=90,
+                started_s=start, queue_ready_s=start+0.01, same_display=True,
+                command_errors=0, refresh_hz=60, refresh=dict(numerator=60, denominator=1),
+                registry_id="123", vendor=3502, product=5621, width=1920, height=1080,
+                max_in_flight=0, peak_in_flight=2, pending_commands=0, admission_skips=0,
+                rows=rows)
+
+
+class RepeatContract(unittest.TestCase):
+    def test_repeat_summary(self):
+        r = probe.summarize_series([capture(100, gpu=1), capture(200, gpu=3), capture(300, gpu=2)])
+        self.assertEqual(r["run_count"], 3)
+        self.assertEqual(r["timing_ms"]["gpu_ms"]["median"], {"min": 1.0, "median": 2.0, "max": 3.0})
+        self.assertEqual(r["submitted"], {"min": 90, "median": 90, "max": 90})
+        self.assertEqual(r["status"], "repeat-observation-not-qualification")
+
+    def test_reject_invalid_series(self):
+        a, b, c = [capture(n) for n in (100, 200, 300)]
+        for bad in ([a, b], [a, b, copy.deepcopy(a)], [a, b, {**c, "max_in_flight": 2}],
+                    [a, b, {**c, "width": 1280}], [a, b, {**c, "pending_commands": 1}],
+                    [a, b, {**c, "registry_id": ""}]):
+            with self.subTest(count=len(bad)), self.assertRaises(ValueError):
+                probe.summarize_series(bad)
+
+    def test_missing_metric_not_zero(self):
+        a, b, c = [capture(n) for n in (100, 200, 300)]
+        del c["rows"][0]["gpu_ms"]
+        r = probe.summarize_series([a, b, c])
+        self.assertIsNone(r["timing_ms"]["gpu_ms"])
+        self.assertEqual(r["timing_ms"]["prepare_ms"]["p95"]["median"], 0.2)
+
+    def test_missing_presentation_rejected(self):
+        a, b, c = [capture(n) for n in (100, 200, 300)]
+        c["rows"][0]["presented_s"] = 0
+        with self.assertRaises(ValueError):
+            probe.summarize_series([a, b, c])
+
+    def test_bounded_input_and_duplicate_keys(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)/"input.json"
+            p.write_text('{"schema":1,'+json.dumps(capture(100))[1:])
+            with self.assertRaises(ValueError):
+                probe.load(p)
+            p.write_bytes(b" "*(256*1024+1))
+            with self.assertRaises(ValueError):
+                probe.load(p)
+
+    def test_repeat_cli(self):
+        with tempfile.TemporaryDirectory() as d:
+            paths = [Path(d)/f"{i}.json" for i in range(3)]
+            for i, path in enumerate(paths):
+                path.write_text(json.dumps(capture(100 * (i+1))))
+            cmd = [sys.executable, probe.__file__, str(paths[0]), "--repeat", str(paths[1])]
+            short = subprocess.run(cmd, capture_output=True, timeout=10)
+            self.assertEqual(short.returncode, 2)
+            result = subprocess.run(cmd + ["--repeat", str(paths[2])], capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)["run_count"], 3)
+            mixed = subprocess.run(cmd + ["--reference", str(paths[2])], capture_output=True, timeout=10)
+            self.assertEqual(mixed.returncode, 2)
 
 
 if __name__ == "__main__":
