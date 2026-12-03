@@ -210,6 +210,9 @@ jobs:
           sudo curl --fail --silent --show-error --location https://wcdn.pvs-studio.com/etc/viva64.list -o /etc/apt/sources.list.d/viva64.list
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends pvs-studio g++
+          dpkg-query -W pvs-studio
+      - name: PVS baseline contract
+        run: python3 tests/pvs_gate_test.py
       - name: Activate and analyze focused units
         env:
           PVS_USER: ${{ secrets.PVS_STUDIO_USER }}
@@ -242,6 +245,7 @@ jobs:
           # Preserve reviewed false alarms in a separate, unfiltered report.
           plog-converter -t errorfile --keepFalseAlarms -o quality-results/pvs-all.txt quality-results/pvs.log
           cat quality-results/pvs-all.txt
+          python3 tools/pvs_gate.py --root . --all quality-results/pvs-all.txt --baseline tests/pvs-baseline.json
           # Only the exact reviewed inline marks may be excluded; new findings
           # must fail the job, rather than merely producing a green report.
           findings_status=0

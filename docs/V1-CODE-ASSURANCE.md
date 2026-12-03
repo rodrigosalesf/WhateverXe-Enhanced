@@ -7,6 +7,7 @@
 - Require GitHub macOS build, independent exact-source Linux validation and configured security/quality checks. Explicitly identify unavailable or skipped checks. Physical validation remains separate; CI cannot prove a defect-free driver.
 - Preserve callback-boundary state checks even when a static analyzer treats state as invariant across callbacks. Require an isolated host mutation regression for these checks; never equate a successful report-generation job with zero diagnostics.
 - PVS-Studio V547/V560 reviews must be limited to individual diagnosed lines, with a corresponding executable regression or explicit non-mutation invariant. Preserve a complete report including false-alarm markers and fail on unclassified diagnostics; do not disable rules or directories globally.
+- Compare the complete PVS report and source annotations with a reviewed, versioned baseline using path, severity, rule, message and surrounding source context. Reject new or stale entries and unrecognized report formats; do not regenerate the baseline automatically. The baseline lists the eight previously reviewed scheduler diagnostics; the test refactor must independently pass licensed analysis.
 - Keep existing driver, EFI, and hardware admission behavior unchanged.
 
 ## References

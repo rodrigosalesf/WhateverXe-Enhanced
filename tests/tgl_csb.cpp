@@ -52,6 +52,19 @@ struct Consumer {
 	}
 };
 
+// Compare all fields, not padding or the object representation.
+static bool sameState(const State &a, const State &b) {
+	return a.head==b.head && a.error==b.error &&
+		a.draining==b.draining && a.initializing==b.initializing;
+}
+
+// Preserve the observed counter and show actual/expected on failure.
+static bool countIs(const char *what, unsigned actual, unsigned expected) {
+	if (actual != expected)
+		std::fprintf(stderr, "count mismatch: %s actual=%u expected=%u\n", what, actual, expected);
+	return actual == expected;
+}
+
 static void fresh(State &state, IO &io) {
 	TEST_REQUIRE(initialize(state, io));
 	TEST_REQUIRE(state.head == 11 && state.error == Error::None && io.tail == 11);
@@ -392,12 +405,15 @@ int main(int argc, char **argv) {
 			TEST_REQUIRE(sample.source==Source::HWSP && sample.retries==0);
 			return handlerFor(classify(sample.raw))!=Handler::Invalid;
 		};
-		// Observe the actual head inside the callback, not its pre-drain value.
+		// Capture the head at the callback boundary; assert after the drain.
+		uint32_t headAtDispatch=UINT32_MAX;
 		auto accept=[&](const Sample &sample) {
-			TEST_REQUIRE(sample.raw==prior && io.slots[10]==Sentinel && state.head==10); //-V560
+			TEST_REQUIRE(sample.raw==prior && io.slots[10]==Sentinel);
+			headAtDispatch=state.head;
 			++dispatches; lastAccepted=sample.raw; ++consumed; return true;
 		};
 		TEST_REQUIRE(drain(state,io,admit,accept)==Error::Rejected);
+		TEST_REQUIRE(headAtDispatch==10);
 		TEST_REQUIRE(lastAccepted==prior && consumed==807887 && state.head==10);
 		TEST_REQUIRE(admissions==2 && dispatches==1 && io.writes==1 && io.mmioReads==0);
 		TEST_REQUIRE(io.slots[11]==rejected && !submissionAllowed(state));
@@ -666,7 +682,7 @@ int main(int argc, char **argv) {
 			};
 			TEST_REQUIRE(drain(state, io, admit, accept) == Error::ReentrantDrain);
 			// An unchanged inner count is the explicit reentry invariant.
-			TEST_REQUIRE(!state.draining && outerAdmissions == 1 && innerDispatches == 0); //-V560
+			TEST_REQUIRE(!state.draining && outerAdmissions == 1 && countIs("innerDispatches", innerDispatches, 0));
 			TEST_REQUIRE(outerDispatches == unsigned(!duringAdmission));
 			TEST_REQUIRE(state.head == (duringAdmission ? ResetIndex : 0));
 			TEST_REQUIRE(io.writes == unsigned(!duringAdmission));
@@ -764,11 +780,12 @@ int main(int argc, char **argv) {
         const unsigned generation=(flags&4U)!=0?7U:8U;
         State state; state.error=(flags&8U)!=0?Error::Rejected:Error::None;
         state.draining=true;
+        const State before=state;
         // Independent truth-table oracle: only same, ready, matching
         // generation and no error may retain the submission.
         TEST_REQUIRE(submissionStillOwned(same,ready,7,generation,state)==(flags==7U));
         // These checks intentionally enforce non-mutation of the input.
-        TEST_REQUIRE(state.draining && state.head==ResetIndex); //-V560 //-V560
+        TEST_REQUIRE(sameState(before,state));
     }
     // Posting read never admits a rejected event or changes the state.
     for(unsigned flags=0;flags<8;++flags)for(unsigned engine=0;engine<6;++engine)
@@ -776,10 +793,11 @@ int main(int argc, char **argv) {
     for(unsigned head=0;head<=Capacity;++head)for(auto reg:{0x23a0U,0x23a4U,0U,UINT32_MAX}) {
         State state;state.head=head;state.error=static_cast<Error>(error);
         state.draining=true;
+        const State before=state;
         const bool expected=flags==7 && engine==0 && !error && head<Capacity && reg==0x23a0U;
         TEST_REQUIRE(postingReadEligible(flags&1,flags&2,engine,reg,state,flags&4)==expected);
         // The query must preserve the caller's state even in rejected cases.
-        TEST_REQUIRE(state.head==head && unsigned(state.error)==error && state.draining); //-V560 //-V560 //-V560
+        TEST_REQUIRE(sameState(before,state));
     }
     // The optional posting read must not access the ACK or pointer unless
     // the existing ownership gate remains true at the native submit boundary.
