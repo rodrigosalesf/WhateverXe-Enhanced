@@ -213,9 +213,13 @@ def run_job(job, output, allowed_inputs=(), *, cancel=None):
                     compiled = rc == 0
             except checked_exec.Cancelled as error:
                 log.write(str(error)+'\n')
+                if error.__cause__ is not None:
+                    log.write(f"cleanup not verified: {error.__cause__}\n")
                 rc = 128 + error.signum
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as error:
                 log.write(f"stage timed out after {STAGE_TIMEOUT_SECONDS} seconds\n")
+                if error.__cause__ is not None:
+                    log.write(f"cleanup not verified: {error.__cause__}\n")
                 rc = 124
             except (ValueError, RuntimeError, checked_exec.OutputLimitError) as error:
                 log.write(str(error)+'\n');rc = 125

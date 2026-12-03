@@ -122,7 +122,7 @@ System sleep/wake support is **experimental**. Tested configurations are MiniBoo
 
 ## Build and test
 
-Requires macOS, Xcode command-line tools, Python 3.9+, MacKernelSDK and Lilu 1.7.2 development headers/library. Place `MacKernelSDK/` and `Lilu.kext/` in the repository root, or pass `--sdk` and `--lilu`.
+Requires macOS, Xcode command-line tools, Python 3.9+ (Python 3.13+ for qualified diagnostic launches and host tests on macOS), MacKernelSDK and Lilu 1.7.2 development headers/library. Place `MacKernelSDK/` and `Lilu.kext/` in the repository root, or pass `--sdk` and `--lilu`.
 
 ```sh
 python3 tools/build.py --release

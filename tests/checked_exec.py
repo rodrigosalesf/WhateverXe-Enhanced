@@ -134,6 +134,83 @@ class CheckedExec(unittest.TestCase):
             self.assertEqual(caught.exception.signum, signal.SIGTERM)
             launch.assert_not_called()
 
+    def test_failed_exit_observed_without_reaping(self):
+        with subprocess.Popen([sys.executable, '-c', 'raise SystemExit(7)']) as proc:
+            self.assertEqual(x._wait_for_exit(proc, lambda: 5), 7)
+            self.assertIsNone(proc.returncode)
+            self.assertEqual(os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT).si_status, 7)
+            self.assertEqual(proc.wait(), 7)
+
+    def test_signaled_exit_observed_without_reaping(self):
+        command = [sys.executable, '-c',
+                   'import os, signal; os.kill(os.getpid(), signal.SIGTERM)']
+        with subprocess.Popen(command) as proc:
+            self.assertEqual(x._wait_for_exit(proc, lambda: 5), -signal.SIGTERM)
+            self.assertIsNone(proc.returncode)
+            self.assertEqual(proc.wait(), -signal.SIGTERM)
+
+    def test_cancel_at_exit_observation(self):
+        requested = 0
+        wait = x._wait_for_exit
+
+        def observe(proc, remaining):
+            nonlocal requested
+            code = wait(proc, remaining)
+            requested = signal.SIGINT
+            return code
+
+        with patch.object(x, '_wait_for_exit', side_effect=observe):
+            with self.assertRaises(x.Cancelled) as caught:
+                x._run([sys.executable, '-c', 'pass'], timeout=5, capture_output=True,
+                       check=True, cancel=lambda: requested)
+        self.assertEqual(caught.exception.signum, signal.SIGINT)
+
+    def test_cancel_during_reap_never_signals_reaped_group(self):
+        requested = 0
+        wait = subprocess.Popen.wait
+
+        def reap(proc, *args, **kwargs):
+            nonlocal requested
+            code = wait(proc, *args, **kwargs)
+            requested = signal.SIGTERM
+            return code
+
+        with patch.object(subprocess.Popen, 'wait', reap), patch.object(x, '_terminate_group') as cleanup:
+            with self.assertRaises(x.Cancelled) as caught:
+                x._run([sys.executable, '-c', 'pass'], timeout=5, capture_output=True,
+                       check=True, cancel=lambda: requested)
+            cleanup.assert_not_called()
+        self.assertEqual(caught.exception.signum, signal.SIGTERM)
+
+    def test_cleanup_failure_preserves_cancellation(self):
+        primary = x.Cancelled(signal.SIGTERM)
+        proc = SimpleNamespace(wait=lambda **kwargs: 0)
+        denied = PermissionError(errno.EPERM, 'Operation not permitted')
+        with patch.object(x, '_terminate_group', side_effect=denied):
+            with self.assertRaises(x.Cancelled) as caught:
+                x._cleanup_failed_launch(proc, False, primary)
+        self.assertIs(caught.exception, primary)
+        self.assertIs(caught.exception.__cause__, denied)
+
+    def test_cleanup_failure_preserves_timeout(self):
+        primary = subprocess.TimeoutExpired(['/usr/bin/true'], 1)
+        proc = SimpleNamespace(wait=lambda **kwargs: 0)
+        denied = PermissionError(errno.EPERM, 'Operation not permitted')
+        with patch.object(x, '_terminate_group', side_effect=denied):
+            with self.assertRaises(subprocess.TimeoutExpired) as caught:
+                x._cleanup_failed_launch(proc, False, primary)
+        self.assertIs(caught.exception, primary)
+        self.assertIs(caught.exception.__cause__, denied)
+
+    def test_external_reap_does_not_signal_group(self):
+        proc = SimpleNamespace(wait=lambda **kwargs: 0)
+        primary = ChildProcessError('already reaped')
+        with patch.object(x, '_terminate_group') as cleanup:
+            with self.assertRaises(ChildProcessError) as caught:
+                x._cleanup_failed_launch(proc, False, primary)
+            cleanup.assert_not_called()
+        self.assertIn('ownership lost', str(caught.exception.__cause__))
+
     def test_timeout_when_descendant_holds_pipe(self):
         command = [sys.executable, '-c',
                    'import os,time; pid=os.fork(); time.sleep(30) if pid==0 else None']

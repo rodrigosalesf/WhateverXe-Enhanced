@@ -99,7 +99,7 @@ def _darwin_group_exited(pgid):
         return False
 
 
-def _terminate_group(proc, *, graceful=False):
+def _terminate_group(proc, *, graceful=False, leader_exited=False):
     term_sent = False
     try:
         if graceful:
@@ -114,8 +114,8 @@ def _terminate_group(proc, *, graceful=False):
         pass
     except PermissionError as error:
         # Do not generalize the Darwin zombie-group behavior to live groups,
-        # an initial denied signal, or an already reaped process leader.
-        if (sys.platform != 'darwin' or error.errno != errno.EPERM or not term_sent
+        # an initial denied signal to an unobserved leader, or a reaped leader.
+        if (sys.platform != 'darwin' or error.errno != errno.EPERM or not (term_sent or leader_exited)
                 or proc.returncode is not None or not _darwin_group_exited(proc.pid)):
             raise
 
@@ -161,12 +161,27 @@ def _capture_streams(proc, limit, log, remaining_time):
 
 
 def _wait_for_exit(proc, remaining_time):
+    # Observe exit without freeing the PID that identifies our process group.
     while True:
         seconds = remaining_time()
+        status = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        if status is not None and status.si_pid == proc.pid:
+            return status.si_status if status.si_code == os.CLD_EXITED else -status.si_status
+        time.sleep(min(seconds, 0.01))
+
+
+def _cleanup_failed_launch(proc, graceful, primary):
+    try:
         try:
-            return proc.wait(timeout=min(seconds, 0.1))
-        except subprocess.TimeoutExpired:
-            continue
+            # An unexpected external reap invalidates the numeric identity.
+            if isinstance(primary, ChildProcessError):
+                raise RuntimeError("child ownership lost; group cleanup not verified")
+            _terminate_group(proc, graceful=graceful)
+        finally:
+            proc.wait(timeout=5)
+    except (OSError, SubprocessError, RuntimeError) as cleanup:
+        # Preserve the primary cancellation/timeout and expose cleanup failure.
+        raise primary from cleanup
 
 
 def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT, log=None,
@@ -190,6 +205,9 @@ def _run_checked(command, timeout, capture_output, check, limit, log, cancelled,
             not os.path.isabs(command[0])):
         raise ValueError("expected absolute executable and literal string argv")
     command = tuple(command)
+    if not all(hasattr(os, name) for name in
+               ("waitid", "P_PID", "WEXITED", "WNOHANG", "WNOWAIT", "CLD_EXITED")):
+        raise RuntimeError("qualified launches require POSIX waitid/WNOWAIT (Python 3.13+ on macOS)")
     deadline = time.monotonic() + _timeout(timeout)
     if type(limit) is not int or not 0 < limit <= MAX_OUTPUT:
         raise ValueError("invalid output limit")
@@ -203,17 +221,26 @@ def _run_checked(command, timeout, capture_output, check, limit, log, cancelled,
                             stderr=subprocess.PIPE, env=safe_env, shell=False, start_new_session=True)
     try:
         buffers = _capture_streams(proc, limit, log, remaining_time)
-        code = _wait_for_exit(proc, remaining_time)
-        if code:
-            # A failed parent may have closed both pipes before exiting.
-            # Do not leave descendants in its dedicated process group.
-            _terminate_group(proc)
-    except BaseException:
-        try:
-            _terminate_group(proc, graceful=graceful)
-        finally:
-            proc.wait(timeout=5)
+        observed = _wait_for_exit(proc, remaining_time)
+        signum = cancelled()
+        if signum:
+            raise Cancelled(signum)
+    except BaseException as primary:
+        _cleanup_failed_launch(proc, graceful, primary)
         raise
+    else:
+        try:
+            if observed:
+                # A failed parent may have closed its pipes. Clean the group
+                # while the unreaped leader still pins the numeric identity.
+                _terminate_group(proc, leader_exited=True)
+        finally:
+            code = proc.wait(timeout=5)
+        # Cancellation can also arrive during the final reap. Never signal
+        # the numeric group after the leader has been reaped.
+        signum = cancelled()
+        if signum:
+            raise Cancelled(signum)
     finally:
         proc.stdout.close()
         proc.stderr.close()
