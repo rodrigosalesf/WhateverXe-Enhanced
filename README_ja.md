@@ -137,6 +137,14 @@ python3 tools/e6_ui_probe.py capture1.json --repeat capture2.json --repeat captu
 
 このオフライン解析は GPU に処理を送信しません。ハードウェア、OS、kext UUID、表示モード、ICC、電源、温度、負荷の条件は別途そろえてください。結果は各測定の統計分布であり、統合パーセンタイル、デスクトップ FPS、性能向上の認証ではありません。`--repeat` と `--reference` は同時に使用できません。
 
+A/B 比較では候補側の3～10個のキャプチャと、同数の基準側キャプチャを順番に指定します。
+
+```sh
+python3 tools/e6_ui_probe.py candidate1.json --repeat candidate2.json --repeat candidate3.json --reference-repeat baseline1.json --reference-repeat baseline2.json --reference-repeat baseline3.json
+```
+
+引数の順番で対応付けます。キュー上限、GPU/ディスプレイ識別情報、リフレッシュレートを一致させてください。候補値から基準値を引いた差の範囲を報告し、不明なタイミングは不明のままとします。開始時刻の重複や不完全な記録を拒否します。外部条件と送信数・受付スキップの差も確認してください。GPU 処理や性能向上の認証は行いません。
+
 ## ライセンスとクレジット
 
 WhateverXeはWhateverGreenの著作権表示とBSD-3-Clauseライセンスを継承しています。[LICENSE.txt](LICENSE.txt)を参照してください。LiluとMacKernelSDKは別の依存コンポーネントです。

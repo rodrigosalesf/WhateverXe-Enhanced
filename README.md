@@ -141,6 +141,14 @@ python3 tools/e6_ui_probe.py capture1.json --repeat capture2.json --repeat captu
 
 This offline command does not submit GPU work. Match hardware, OS, kext UUID, display mode, ICC, power, thermal and workload conditions externally. The summary reports per-run distributions, not pooled percentiles, desktop FPS or a certified performance gain. `--repeat` and `--reference` are mutually exclusive.
 
+For matched A/B runs, supply 3–10 candidate captures and the same number of ordered reference captures:
+
+```sh
+python3 tools/e6_ui_probe.py candidate1.json --repeat candidate2.json --repeat candidate3.json --reference-repeat baseline1.json --reference-repeat baseline2.json --reference-repeat baseline3.json
+```
+
+Pairing follows argument order; keep queue cap, GPU/display identity and refresh identical. The tool reports ranges of candidate-minus-reference differences, retains unknown timing as unknown, and rejects reused capture starts or incomplete evidence. Use matched external conditions and check submission/admission tradeoffs; this does not certify performance or execute GPU work.
+
 ### Enhanced E3: Metal diagnostics
 
 The optional user-space probe distinguishes Metal device enumeration from a completed GPU compute workload with verified output. It does not change the kernel, OpenCore configuration or system files.

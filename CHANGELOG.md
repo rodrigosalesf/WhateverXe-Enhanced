@@ -3,6 +3,7 @@
 ## Enhanced v1.0.11 — unreleased
 
 - Analyze 3–10 matched presentation captures with `tools/e6_ui_probe.py --repeat`; report per-run ranges and reject incomplete or incompatible evidence. Offline analysis only; no driver change or performance claim.
+- Compare 3–10 ordered A/B pairs with `--repeat` and `--reference-repeat`, reporting per-pair latency, pacing and admission differences without pooling receipts or certifying gains.
 
 ## Enhanced E6 — unreleased
 

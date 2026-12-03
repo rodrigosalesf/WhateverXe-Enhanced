@@ -141,7 +141,7 @@ def across_runs(values):
             "max": max(values)}
 
 
-def summarize_series(captures):
+def series_reports(captures):
     if not 3 <= len(captures) <= 10:
         raise ValueError("series requires 3 to 10 captures")
     reports = []
@@ -163,6 +163,11 @@ def summarize_series(captures):
         if reports and report["queue"]["max_in_flight"] != reports[0]["queue"]["max_in_flight"]:
             raise ValueError("incompatible queue cap")
         reports.append(report)
+    return reports
+
+
+def summarize_series(captures):
+    reports = series_reports(captures)
     first = reports[0]
     timing = {}
     for key in ("gpu_ms", "prepare_ms", "commit_to_present_ms", "commit_to_completion_callback_ms"):
@@ -184,6 +189,48 @@ def summarize_series(captures):
                        "Distinct caller-provided starts do not authenticate independent runs. "
                        "Match OS, kext UUID, ICC, power, thermal and load conditions externally. "
                        "No performance gain or desktop FPS is inferred.",
+    }
+
+
+def compare_series(reference, candidate):
+    """Summarize explicitly ordered, configuration-matched A/B pairs."""
+    if len(reference) != len(candidate) or not 3 <= len(reference) <= 10:
+        raise ValueError("paired series requires 3 to 10 captures per arm")
+    refs, candidates = series_reports(reference), series_reports(candidate)
+    # These receipts have no authenticated boot/run identifier. Reject identical
+    # start values across the arms too; distinct starts still prove no provenance.
+    if len({c["started_s"] for c in (*reference, *candidate)}) != 2 * len(reference):
+        raise ValueError("capture start reused across arms")
+    if refs[0]["queue"]["max_in_flight"] != candidates[0]["queue"]["max_in_flight"]:
+        raise ValueError("paired series requires the same queue cap")
+    pairs = [compare(a, b) for a, b in zip(refs, candidates)]
+    timing = {}
+    for key in ("gpu_ms", "prepare_ms", "commit_to_present_ms", "commit_to_completion_callback_ms"):
+        values = [pair["timing_delta_ms"][key] for pair in pairs]
+        timing[key] = ({p: across_runs([v[p] for v in values]) for p in ("median", "p95", "p99")}
+                       if all(v is not None for v in values) else None)
+    intervals = {p: across_runs([pair["frame_pacing"]["candidate_minus_reference"][p+"_interval_ms"]
+                                for pair in pairs]) for p in ("median", "p95", "p99")}
+    return {
+        "status": "paired-repeat-observation-not-qualification",
+        "pair_count": len(pairs),
+        "identity": refs[0]["identity"], "refresh": refs[0]["refresh"],
+        "mode_refresh_hz": refs[0]["mode_refresh_hz"],
+        "max_in_flight": refs[0]["queue"]["max_in_flight"],
+        "interval_delta_ms": intervals, "timing_delta_ms": timing,
+        "long_gap_fraction_delta": across_runs([
+            pair["frame_pacing"]["candidate_minus_reference"]["long_gap_fraction"] for pair in pairs]),
+        "first_present_delta_ms": across_runs([pair["first_present_delta_ms"] for pair in pairs]),
+        "submitted_delta": across_runs([pair["submitted_delta"] for pair in pairs]),
+        "admission_skips_delta": across_runs([b["queue"]["admission_skips"] - a["queue"]["admission_skips"]
+                                             for a, b in zip(refs, candidates)]),
+        "event_rate_delta_hz": across_runs([round(b["observed_event_rate_hz"] - a["observed_event_rate_hz"], 6)
+                                           for a, b in zip(refs, candidates)]),
+        "limitations": "Candidate minus reference, paired in supplied order; negative latency is lower. "
+                       "Ranges are per-pair differences, not confidence intervals or pooled percentiles. "
+                       "Match OS, kext UUID per arm, ICC, power, thermal and load externally. "
+                       "Distinct starts do not authenticate independent runs. "
+                       "Check submission and admission tradeoffs; no desktop FPS or gain certification.",
     }
 
 
@@ -214,13 +261,23 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--reference", type=Path)
     group.add_argument("--repeat", type=Path, action="append", help="additional matched capture (2 to 9)")
+    parser.add_argument("--reference-repeat", type=Path, action="append",
+                        help="ordered reference captures (3 to 10, requires --repeat)")
     args = parser.parse_args()
     try:
+        if args.reference_repeat and not args.repeat:
+            raise ValueError("reference series requires candidate series")
         if args.repeat:
             paths = [args.capture, *args.repeat]
             if not 3 <= len(paths) <= 10:
                 raise ValueError("series requires 3 to 10 captures")
-            report = summarize_series([read_capture(path) for path in paths])
+            if args.reference_repeat:
+                if len(args.reference_repeat) != len(paths):
+                    raise ValueError("paired series count mismatch")
+                report = compare_series([read_capture(path) for path in args.reference_repeat],
+                                        [read_capture(path) for path in paths])
+            else:
+                report = summarize_series([read_capture(path) for path in paths])
         else:
             report = load(args.capture)
             if args.reference:

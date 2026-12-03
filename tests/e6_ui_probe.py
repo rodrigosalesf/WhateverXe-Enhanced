@@ -142,6 +142,54 @@ class RepeatContract(unittest.TestCase):
         self.assertIsNone(r["timing_ms"]["gpu_ms"])
         self.assertEqual(r["timing_ms"]["prepare_ms"]["p95"]["median"], 0.2)
 
+    def test_paired_series_reports_paired_deltas(self):
+        reference = [capture(100, gpu=1), capture(200, gpu=3), capture(300, gpu=2)]
+        candidate = [capture(400, gpu=2), capture(500, gpu=2), capture(600, gpu=2)]
+        result = probe.compare_series(reference, candidate)
+        self.assertEqual(result["pair_count"], 3)
+        self.assertEqual(result["timing_delta_ms"]["gpu_ms"]["median"],
+                         {"min": -1.0, "median": 0.0, "max": 1.0})
+        self.assertEqual(result["interval_delta_ms"]["p99"],
+                         {"min": 0.0, "median": 0.0, "max": 0.0})
+        self.assertEqual(result["status"], "paired-repeat-observation-not-qualification")
+        self.assertEqual(result["submitted_delta"], {"min": 0, "median": 0, "max": 0})
+
+    def test_paired_series_rejects_incompatible_or_reused_captures(self):
+        a, b, c = [capture(n) for n in (100, 200, 300)]
+        d, e, f = [capture(n) for n in (400, 500, 600)]
+        for bad in ([d, e], [d, e, copy.deepcopy(a)],
+                    [{**d, "max_in_flight": 2}, {**e, "max_in_flight": 2},
+                     {**f, "max_in_flight": 2}],
+                    [{**d, "width": 1280}, {**e, "width": 1280}, {**f, "width": 1280}],
+                    [d, e, {**f, "pending_commands": 1}]):
+            with self.subTest(count=len(bad)), self.assertRaises(ValueError):
+                probe.compare_series([a, b, c], bad)
+
+    def test_paired_series_missing_timing_stays_unknown(self):
+        reference = [capture(n) for n in (100, 200, 300)]
+        candidate = [capture(n) for n in (400, 500, 600)]
+        del candidate[2]["rows"][0]["gpu_ms"]
+        result = probe.compare_series(reference, candidate)
+        self.assertIsNone(result["timing_delta_ms"]["gpu_ms"])
+        self.assertEqual(result["timing_delta_ms"]["prepare_ms"]["p95"]["median"], 0)
+
+    def test_paired_series_cli(self):
+        with tempfile.TemporaryDirectory() as directory:
+            paths = [Path(directory)/f"{i}.json" for i in range(6)]
+            for i, path in enumerate(paths):
+                path.write_text(json.dumps(capture(100 * (i+1))))
+            args = [probe.__file__, str(paths[3]), "--repeat", str(paths[4]),
+                    "--repeat", str(paths[5])]
+            refs = [arg for path in paths[:3] for arg in ("--reference-repeat", str(path))]
+            with patch.object(sys, "argv", args + refs), contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(probe.main(), 0)
+                self.assertEqual(json.loads(out.getvalue())["pair_count"], 3)
+            for bad in (args + refs[:-2], [probe.__file__, str(paths[3]), *refs]):
+                with patch.object(sys, "argv", bad), contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as stopped:
+                        probe.main()
+                    self.assertEqual(stopped.exception.code, 2)
+
     def test_missing_presentation_rejected(self):
         a, b, c = [capture(n) for n in (100, 200, 300)]
         c["rows"][0]["presented_s"] = 0
