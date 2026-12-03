@@ -137,7 +137,7 @@ class MemoryTests(unittest.TestCase):
         report = probe.collect_registry_series(
             17, 1, run_capture=run, sleep=sleep, monotonic_ns=lambda: elapsed,
             utc_now=lambda: "2026-01-01T00:00:00+00:00")
-        self.assertEqual(timeouts, [15, 2])
+        self.assertEqual(timeouts, [15, 1])
         self.assertEqual([x["elapsed_ns"] for x in report["samples"]],
                          [15_000_000_000, 17_000_000_000])
         self.assertTrue(all(x["capture_status"] == "capture-failed"
@@ -377,6 +377,59 @@ class MemoryTests(unittest.TestCase):
             self.assertNotIn(b"SECRET", r.stderr)
             path.write_bytes(b" " * (probe.MAX_INPUT + 1))
             self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+
+
+class RetentionTests(unittest.TestCase):
+    def test_collection_minimum_quiet_interval(self):
+        elapsed = 0
+        starts = []
+        durations = iter((3, 0, 2, 0, 0, 0, 0, 0, 0, 0))
+
+        def sleep(seconds):
+            nonlocal elapsed
+            elapsed += round(seconds * 1_000_000_000)
+
+        def run(command, **kwargs):
+            starts.append(elapsed)
+            sleep(next(durations))
+            return subprocess.CompletedProcess(command, 0, '"gartUsedBytes"=100')
+
+        result = probe.collect_registry_series(
+            10, 1, run_capture=run, sleep=sleep, monotonic_ns=lambda: elapsed,
+            utc_now=lambda: '2026-01-01T00:00:00+00:00')
+        self.assertEqual(starts, [0, 4_000_000_000, 5_000_000_000, 8_000_000_000, 9_000_000_000])
+        self.assertEqual(result['collection']['minimum_quiet_seconds'], 1)
+        self.assertEqual(result['collection']['samples_collected'], 5)
+
+    def test_retention_segments_do_not_bridge_invalid_samples(self):
+        key = 'gartUsedBytes'
+        texts = [f'"{key}"=100', f'"{key}"=140', f'"{key}"=120', None,
+                 f'"{key}"=80', f'"{key}"=80\n"{key}"=80', f'"{key}"=90',
+                 f'"{key}"={1 << 63}', f'"{key}"=100', f'"{key}"=oops',
+                 f'"{key}"=110', f'"{key}"=90', '"gartFreeBytes"=900',
+                 f'"{key}"={2**64-1}', f'"{key}"=0']
+        report = probe.analyze_registry_series([
+            {'elapsed_ns': i * 1_000_000_000,
+             'captured_at_utc': '2026-01-01T00:00:00+00:00', 'registry_text': text}
+            for i, text in enumerate(texts)])
+        result = report['counter_segments'][key]
+        self.assertEqual(result['valid_samples'], 9)
+        self.assertEqual(result['unusable_samples'], 6)
+        self.assertEqual([s['samples'] for s in result['segments']], [3, 1, 1, 1, 2, 1])
+        self.assertEqual(result['segments'][0], {
+            'first_elapsed_ns': 0, 'last_elapsed_ns': 2_000_000_000,
+            'samples': 3, 'first_bytes': 100, 'last_bytes': 120,
+            'minimum_bytes': 100, 'peak_bytes': 140, 'change_bytes': 20})
+        self.assertEqual([s['change_bytes'] for s in result['segments']], [20, None, None, None, -20, None])
+        self.assertEqual(report['counter_segments']['gartFreeBytes']['valid_samples'], 1)
+        self.assertEqual(result['segments'][-1]['first_bytes'], 0)
+
+    def test_summary_of_missing_counter_has_no_inferred_zero(self):
+        report = probe.analyze_registry_series([
+            {'elapsed_ns': 0, 'captured_at_utc': '2026-01-01T00:00:00+00:00',
+             'registry_text': '"inUseSysMemoryBytes"=100'}])
+        self.assertEqual(report['counter_segments']['gartUsedBytes'], {
+            'valid_samples': 0, 'unusable_samples': 1, 'segments': []})
 
 
 if __name__ == "__main__":

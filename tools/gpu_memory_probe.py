@@ -122,7 +122,7 @@ def analyze(snapshot):
 # be aliases of the same accelerator; never add their values together.
 COUNTER_KEYS = ("inUseSysMemoryBytes", "inUseVidMemoryBytes",
                 "orphanedReusableSysMemoryBytes", "orphanedNonReusableSysMemoryBytes",
-                "agpTextureCreationBytes")
+                "agpTextureCreationBytes", "gartUsedBytes", "gartFreeBytes")
 COUNTER_PATTERN = re.compile(
     r'"(' + "|".join(COUNTER_KEYS) + r')"\s*=\s*([^\s,}]+)'
 )
@@ -199,6 +199,41 @@ def analyze_registry_text(snapshot):
             ]}
 
 
+def counter_segments(samples):
+    """Summarize adjacent usable text observations, never bridging invalid samples."""
+    result = {}
+    for key in COUNTER_KEYS:
+        segments = []
+        active = None
+        valid_samples = 0
+        for sample in samples:
+            counters = sample["counters"]
+            row = counters[key] if counters is not None else None
+            values = row["distinct_values"] if row is not None else []
+            if (row is None or row["invalid_tokens"] or len(values) != 1 or
+                    values[0]["occurrences"] != 1 or values[0]["status"] != "unsigned-observed"):
+                active = None
+                continue
+            value = int(values[0]["raw_decimal"])
+            elapsed = sample["elapsed_ns"]
+            valid_samples += 1
+            if active is None:
+                active = {"first_elapsed_ns": elapsed, "last_elapsed_ns": elapsed,
+                          "samples": 1, "first_bytes": value, "last_bytes": value,
+                          "minimum_bytes": value, "peak_bytes": value, "change_bytes": None}
+                segments.append(active)
+            else:
+                active["last_elapsed_ns"] = elapsed
+                active["samples"] += 1
+                active["last_bytes"] = value
+                active["minimum_bytes"] = min(active["minimum_bytes"], value)
+                active["peak_bytes"] = max(active["peak_bytes"], value)
+                active["change_bytes"] = value - active["first_bytes"]
+        result[key] = {"valid_samples": valid_samples, "unusable_samples": len(samples) - valid_samples,
+                       "segments": segments}
+    return result
+
+
 def analyze_registry_series(samples):
     """Analyze ordered, timestamped raw captures without inferring device identity."""
     if isinstance(samples, (str, bytes, dict)) or not hasattr(samples, "__iter__"):
@@ -263,6 +298,7 @@ def analyze_registry_series(samples):
     if not report_samples:
         raise ValueError("empty registry series")
     return {"schema": "wex-memory-registry-series-v1", "samples": report_samples,
+            "counter_segments": counter_segments(report_samples),
             "limitations": [
                 "Only exact counter values and capture timing are retained; raw IORegistry text is discarded.",
                 "A delta is reported only between adjacent captures with exactly one valid occurrence per capture.",
@@ -270,6 +306,8 @@ def analyze_registry_series(samples):
                 "The collector does not prove accelerator identity, allocation ownership, residency or causation.",
                 "High-bit and all-ones values are suspicious observations, not proof of underflow.",
                 "A failed or missing capture is a gap, never a zero-valued sample.",
+                "Segments summarize adjacent usable observations, not continuous residency or a leak verdict.",
+                "GART used/free counters describe observed address-space accounting, not physical RAM or fragmentation.",
                 "No driver, kernel, allocation policy or system configuration is changed."
             ]}
 
@@ -277,7 +315,7 @@ def analyze_registry_series(samples):
 def collect_registry_series(duration_seconds, interval_seconds, run_capture=subprocess.run,
                             sleep=time.sleep, monotonic_ns=time.monotonic_ns,
                             utc_now=lambda: datetime.now(timezone.utc).isoformat(timespec="milliseconds")):
-    """Capture read-only ioreg snapshots on an absolute monotonic schedule."""
+    """Capture read-only snapshots with a minimum quiet interval after each capture."""
     if (type(duration_seconds) is not int or not 2 <= duration_seconds <= 3600 or
             type(interval_seconds) is not int or not 1 <= interval_seconds <= 300):
         raise ValueError("invalid collection bounds")
@@ -290,14 +328,15 @@ def collect_registry_series(duration_seconds, interval_seconds, run_capture=subp
     deadline = start + duration_seconds * 1_000_000_000
 
     def captures():
-        for index in range(sample_count):
-            target = start + index * interval_ns
+        target = start
+        for _ in range(sample_count):
             now = monotonic_ns()
-            if now >= deadline:
+            if now >= deadline or target >= deadline:
                 break
-            if target > now:
+            while now < target:
                 sleep((target - now) / 1_000_000_000)
-            remaining_ns = deadline - monotonic_ns()
+                now = monotonic_ns()
+            remaining_ns = deadline - now
             if remaining_ns <= 0:
                 break
             text = None
@@ -310,13 +349,19 @@ def collect_registry_series(duration_seconds, interval_seconds, run_capture=subp
             except (OSError, subprocess.SubprocessError, UnicodeError):
                 pass
             finished = monotonic_ns()
+            # Never catch up by launching consecutive expensive registry reads.
+            target = finished + interval_ns
             # Spawn/cleanup overhead may outlast the subprocess timeout.
             # Keep the true timestamp, but do not accept late observations.
             if finished > deadline:
                 text = None
             yield {"elapsed_ns": finished - start,
                    "captured_at_utc": utc_now(), "registry_text": text}
-    return analyze_registry_series(captures())
+    report = analyze_registry_series(captures())
+    report["collection"] = {"requested_duration_seconds": duration_seconds,
+                            "minimum_quiet_seconds": interval_seconds,
+                            "samples_collected": len(report["samples"])}
+    return report
 
 
 def main():
@@ -327,7 +372,7 @@ def main():
     parser.add_argument("--collect-duration", type=int,
                         help="collect read-only IORegistry samples for this many seconds")
     parser.add_argument("--interval", type=int, default=5,
-                        help="seconds between samples when using --collect-duration (default: 5)")
+                        help="minimum quiet seconds after each capture (default: 5)")
     parser.add_argument("--output", help="write the filtered time-series JSON to this path")
     args = parser.parse_args()
     try:

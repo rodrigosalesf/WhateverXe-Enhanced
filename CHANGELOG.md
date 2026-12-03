@@ -2,6 +2,8 @@
 
 ## Enhanced v1.0.12 — unreleased
 
+- Prevent catch-up bursts in the read-only memory collector by requiring a quiet interval after each capture; retain GART used/free observations and gap-aware counter segments to investigate progressive slowdown. Document a matched early/late ordinary-use evidence protocol. No kernel or native allocation policy change.
+
 - Reject short CPS allocations before either native address getter and invalid CPU backing before the GPU getter; retain single-release cleanup and published-buffer reuse. Verify retries and read-only reuse across 4/8 KiB in the actual extracted preparation fixture, and keep context-cache tests active under NDEBUG. Native allocation and retirement policy unchanged.
 
 - Compact CSB, wait and IRQ receipt backing by 744 KiB on x86_64, retaining all slots, live schema 4, startup property limits and existing release/acquire publication. Expand actual-publisher regressions; native allocation and recovery policy unchanged.
