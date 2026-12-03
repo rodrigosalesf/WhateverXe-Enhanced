@@ -32,8 +32,15 @@ int main() {
         TEST_REQUIRE(plan==(expected ? ((before&~Display13DitherMask)|0x10U) : before));
         TEST_REQUIRE(display13Matches(before,plan)==(expected && (before&DitherMask)==Spatial6));
     }
-    TEST_REQUIRE(!display13Matches(UINT32_MAX,0x50));
-    TEST_REQUIRE(!display13Matches(0x50,0x40));
+    // Exercise exact readback/plan pairs, including a positive control.
+    struct MatchCase { uint32_t readback, plan; bool expected; };
+    const MatchCase cases[] = {
+        {UINT32_MAX, 0x50U, false},
+        {0x50U, 0x40U, false},
+        {0x50U, 0x50U, true}
+    };
+    for (const auto &item : cases)
+        TEST_REQUIRE(display13Matches(item.readback,item.plan)==item.expected);
     // Both plan and readback must be SDR RGB spatial-6. Preserve unrelated
     // flags; invalid words or YUV on either side may not retain the mode.
     for (uint32_t invalid : {UINT32_MAX,0x08000050U,0x850U,0x54U,0x40U}) {

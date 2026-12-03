@@ -138,8 +138,11 @@ static void eventTests() {
 	const unsigned idle = 0x7FF;
 	auto check = [](unsigned away, unsigned to, bool newQueue, unsigned detail,
 	                Kind expected, unsigned awayCounter = 0, unsigned toCounter = 0) {
-		const uint64_t raw = (static_cast<uint64_t>(away << 15 | awayCounter << 26 | detail) << 32)
-			| to << 15 | toCounter << 26 | static_cast<unsigned>(newQueue);
+		TEST_REQUIRE(away <= 0x7FFU && to <= 0x7FFU);
+		TEST_REQUIRE(awayCounter <= 63U && toCounter <= 63U && detail <= 15U);
+		const uint64_t raw = (uint64_t{away} << 47) | (uint64_t{awayCounter} << 58)
+			| (uint64_t{detail} << 32) | (uint64_t{to} << 15)
+			| (uint64_t{toCounter} << 26) | uint64_t{newQueue};
 		const auto event = classify(raw);
 		TEST_REQUIRE(event.raw == raw && event.kind == expected);
 		TEST_REQUIRE(event.away.id == away && event.to.id == to);
@@ -179,6 +182,8 @@ static void eventTests() {
 	check(2, 2, true, 0, Kind::NewQueueComplete, 0, 1);
 	check(2, 2, false, 0, Kind::ElementComplete, 0, 1);
 	check(2, 2, true, 0, Kind::NewQueueComplete, 63, 0);
+	check(0x7FE, 0x7FE, true, 15, Kind::LiteRestore, 63, 63);
+	check(0x7FE, 0x7FF, true, 5, Kind::PreemptToIdle, 63, 63);
 	// Captured r82 event3: keep an explicit invalid classification. No bypass.
 	TEST_REQUIRE(classify(0x0001000000010000ULL).kind == Kind::Invalid);
 	for (unsigned detail = 6; detail <= 15; ++detail) {

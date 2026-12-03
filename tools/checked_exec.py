@@ -99,6 +99,13 @@ def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT, log=None)
         if seconds <= 0:
             raise subprocess.TimeoutExpired(command, timeout)
         code = proc.wait(timeout=seconds)
+        if code:
+            # A failed parent may have closed both pipes before exiting.
+            # Do not leave descendants in its dedicated process group.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
     except BaseException:
         try:
             os.killpg(proc.pid, signal.SIGKILL)

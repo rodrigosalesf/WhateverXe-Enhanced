@@ -162,6 +162,7 @@ class RunnerContract(unittest.TestCase):
                 ('script', ['/bin/sh', str(source)]),
                 ('script', [sys.executable, '-c', 'pass']),
                 ('script', [sys.executable, str(source), '--unexpected']),
+                ('script', [sys.executable, str(source), str(root/'unauthorized-input')]),
                 ('script', [sys.executable, str(root/'outside.py')]),
                 ('execute', [str(root/'bad-4/test')]),
                 ('compile', ['clang++', '-o', str(root/'unqualified')]),
@@ -172,6 +173,36 @@ class RunnerContract(unittest.TestCase):
                     self.assertEqual(result['status'], 'failed')
                     self.assertEqual(result['stages'][0]['returncode'], 125)
             launch.assert_not_called()
+
+    def test_explicit_input_is_admitted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            source = self.fixture(root, 'valid.py', 'import sys\nfrom pathlib import Path\nraise SystemExit(Path(sys.argv[1]).read_text() != "approved")\n')
+            data = root/'input'
+            data.write_text('approved')
+            job = runner.Job('allowed', 'cpu', [('script', [sys.executable, str(source), str(data)])])
+            with patch.object(runner, 'ROOT', root):
+                _, result = runner.run_job(job, root, frozenset({str(data)}))
+            self.assertEqual(result['status'], 'passed')
+
+    def test_failed_parent_cleans_descendants_with_closed_pipes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            marker = root/'descendant-survived'
+            source = self.fixture(root, 'failed.py',
+                'import os,time\nfrom pathlib import Path\n'
+                'if os.fork() == 0:\n'
+                '    os.close(1)\n    os.close(2)\n'
+                '    time.sleep(2)\n'
+                f'    Path({str(marker)!r}).touch()\n'
+                '    os._exit(0)\n'
+                'raise SystemExit(9)\n')
+            job = runner.Job('failed', 'cpu', [('script', [sys.executable, str(source)])])
+            with patch.object(runner, 'ROOT', root):
+                _, result = runner.run_job(job, root)
+            self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 9}])
+            time.sleep(2.5)
+            self.assertFalse(marker.exists())
 
     def test_existing_output_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as tmp:

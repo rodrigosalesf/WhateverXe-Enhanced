@@ -53,6 +53,22 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends clang-tidy cppcheck
+      - name: Verify analyzer failure gates
+        run: |
+          set -euo pipefail
+          mkdir -p quality-results
+          fixture=$(mktemp -d)
+          trap 'rm -rf -- "$fixture"' EXIT
+          printf '%s\n' 'int clone(bool b) { if (b) { return 1; } else { return 1; } }' > "$fixture/clone.cpp"
+          printf '%s\n' 'int invalid() { int *p = nullptr; return *p; }' > "$fixture/null.cpp"
+          tidy_status=0
+          clang-tidy "$fixture/clone.cpp" --checks='-*,bugprone-branch-clone' --warnings-as-errors='*' -- -std=c++17 >quality-results/gate-tidy.txt 2>&1 || tidy_status=$?
+          test "$tidy_status" -ne 0
+          grep -F 'bugprone-branch-clone' quality-results/gate-tidy.txt
+          cpp_status=0
+          cppcheck --error-exitcode=1 --enable=warning,performance,portability --std=c++17 --xml --xml-version=2 "$fixture/null.cpp" 2>quality-results/gate-cppcheck.xml || cpp_status=$?
+          test "$cpp_status" -eq 1
+          grep -F 'id="nullPointer"' quality-results/gate-cppcheck.xml
       - name: Clang-Tidy (all selected units)
         run: |
           set -euo pipefail
@@ -61,7 +77,7 @@ jobs:
           units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp tests/xelp_video_irq_host.cpp)
           rc=0
           for unit in "${units[@]}"; do
-            clang-tidy "$unit" --checks='clang-analyzer-*,bugprone-*,performance-*' -- -std=c++17 -IWhateverXe 2>&1 | tee "quality-results/$(basename "$unit").tidy.txt" || rc=1
+            clang-tidy "$unit" --checks='clang-analyzer-*,bugprone-*,performance-*' --warnings-as-errors='*' -- -std=c++17 -IWhateverXe 2>&1 | tee "quality-results/$(basename "$unit").tidy.txt" || rc=1
           done
           exit "$rc"
       - name: Cppcheck (independent of Clang-Tidy outcome)
