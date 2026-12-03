@@ -239,6 +239,23 @@ class ProbeTests(unittest.TestCase):
             [], [], {"gpu": "observed", "hda": "invalid-response"})
         self.assertEqual(unavailable["status"], "incomplete")
 
+    def test_c_string_hda_gfx_matches_string_without_exposing_token(self):
+        fixture_label = "fixture-display-route"
+        raw = fixture_label.encode("ascii") + b"\x00"
+        gpu = probe.hda_gfx_value({"hda-gfx": raw})
+        audio = probe.hda_gfx_value({"hda-gfx": fixture_label})
+        self.assertEqual(gpu, audio)
+        self.assertEqual(probe.hda_gfx_value_category({"hda-gfx": raw}),
+                         "ascii-c-string-data")
+        result = probe.hda_gfx_association([gpu], [audio],
+                                           {"gpu": "observed", "audio": "observed"})
+        self.assertEqual(result["status"], "shared-value-observed")
+        self.assertNotIn(fixture_label, json.dumps(result))
+        self.assertNotEqual(gpu, probe.hda_gfx_value({"hda-gfx": b"other\x00"}))
+        for opaque in (b"\x00", b"abc\x00\x00", b"a\x00bc", b"\xff\x00"):
+            self.assertEqual(probe.hda_gfx_value({"hda-gfx": opaque}), opaque)
+        self.assertIsNone(probe.hda_gfx_value({"hda-gfx": b"x"*128 + b"\x00"}))
+
     def test_binary_hda_gfx_values_compare_without_emitting_bytes(self):
         secret = bytes((0x00, 0xff, 0x17))
         token = probe.hda_gfx_value({"hda-gfx": secret})
