@@ -1,7 +1,7 @@
 name: E6 engineering quality
 on:
   push:
-    branches: [e6/advanced-display-quality, main, enhanced-e5]
+    branches: [e6/advanced-display-quality, main, enhanced-e5, v1/code-assurance]
   pull_request:
   workflow_dispatch:
 
@@ -174,7 +174,13 @@ jobs:
 
   pvs-studio:
     name: PVS-Studio (licensed opt-in host analysis)
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'rodrigosalesf/WhateverXe-Enhanced' && github.ref == 'refs/heads/e6/advanced-display-quality' && vars.WEX_ENABLE_PVS == 'true'
+    # License-bearing jobs run only on explicit trusted branch pushes or manual runs.
+    # Never expose the license to a pull_request event.
+    if: >-
+      github.repository == 'rodrigosalesf/WhateverXe-Enhanced' &&
+      vars.WEX_ENABLE_PVS == 'true' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/e6/advanced-display-quality') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/v1/code-assurance'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
