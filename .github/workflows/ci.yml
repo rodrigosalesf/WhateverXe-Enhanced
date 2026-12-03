@@ -194,6 +194,7 @@ jobs:
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_color_benchmark.swift -o build/diagnostics/e6_color_benchmark
           build/diagnostics/e6_color_benchmark --self-test
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_ui_probe.swift -o build/diagnostics/e6_ui_probe
+          build/diagnostics/e6_ui_probe --self-test
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/video_decode_probe.swift -o build/diagnostics/video_decode_probe
           build/diagnostics/video_decode_probe --self-test
           for n in 0 601 invalid; do

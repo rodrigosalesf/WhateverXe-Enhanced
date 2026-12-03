@@ -5,22 +5,74 @@ import CoreVideo
 import QuartzCore
 import CoreGraphics
 
+private let frameLimit = 90
+
+private struct FrameReceipt {
+    var presented: Double?
+    var gpu: Double?
+    var committed: Double?
+    var prepared: Double?
+    var completed: Double?
+    var drawableAcquire: Double?
+    var commandSetup: Double?
+    var postSetup: Double?
+    var kernelSchedule: Double?
+    var completionLock: Double?
+
+    func row(index: Int) -> [String: Any] {
+        var result: [String: Any] = ["index": index]
+        result["presented_s"] = presented
+        result["gpu_ms"] = gpu
+        result["commit_s"] = committed
+        result["prepare_ms"] = prepared
+        result["completed_s"] = completed
+        result["drawable_acquire_ms"] = drawableAcquire
+        result["command_setup_ms"] = commandSetup
+        result["post_setup_to_commit_ms"] = postSetup
+        result["kernel_schedule_ms"] = kernelSchedule
+        result["completion_lock_wait_ms"] = completionLock
+        return result
+    }
+}
+
+func testReceipts() -> Bool {
+    var receipts = Array(repeating: FrameReceipt(), count: frameLimit)
+    receipts[0].presented = 0
+    receipts[0].gpu = 1.25
+    receipts[0].committed = 10
+    receipts[0].prepared = 0.5
+    receipts[0].completed = 11
+    receipts[0].drawableAcquire = 0.2
+    receipts[0].commandSetup = 0.3
+    receipts[0].postSetup = 0.4
+    receipts[0].kernelSchedule = 0.1
+    receipts[0].completionLock = 0.05
+    receipts[frameLimit-1].presented = 42
+    let snapshot = receipts
+    receipts[0].presented = 99
+    let row = snapshot[0].row(index: 0)
+    let sparse = snapshot[1].row(index: 1)
+    let last = snapshot[frameLimit-1].row(index: frameLimit-1)
+    let expected: [String: Double] = ["presented_s": 0, "gpu_ms": 1.25,
+        "commit_s": 10, "prepare_ms": 0.5, "completed_s": 11,
+        "drawable_acquire_ms": 0.2, "command_setup_ms": 0.3,
+        "post_setup_to_commit_ms": 0.4, "kernel_schedule_ms": 0.1,
+        "completion_lock_wait_ms": 0.05]
+    return row.count == expected.count + 1 && row["index"] as? Int == 0 &&
+        expected.allSatisfy { row[$0.key] as? Double == $0.value } &&
+        sparse.count == 1 && sparse["index"] as? Int == 1 &&
+        last.count == 2 && last["index"] as? Int == frameLimit-1 &&
+        last["presented_s"] as? Double == 42 && receipts[0].presented == 99
+}
+
 final class Probe: NSObject, MTKViewDelegate {
     private let lock = NSLock()
-    private var presentations: [Int: Double] = [:]
-    private var gpuMilliseconds: [Int: Double] = [:]
+    // Allocate all frame slots once. All receipt mutations use the existing lock.
+    private var receipts = Array(repeating: FrameReceipt(), count: frameLimit)
     private var errors = 0
     private var outstanding = 0
     private var peakOutstanding = 0
     private var admissionSkips = 0
-    private var committedAt: [Int: Double] = [:]
-    private var drawableWait: [Int: Double] = [:]
-    private var completedAt: [Int: Double] = [:]
-    private var drawableAcquireMilliseconds: [Int: Double] = [:]
-    private var commandSetupMilliseconds: [Int: Double] = [:]
-    private var postSetupMilliseconds: [Int: Double] = [:]
-    private var kernelScheduleMilliseconds: [Int: Double] = [:]
-    private var completionLockMilliseconds: [Int: Double] = [:]
     private let maxInFlight: Int
     private let queue: MTLCommandQueue
     private let started: Double
@@ -29,7 +81,6 @@ final class Probe: NSObject, MTKViewDelegate {
     private var attempts = 0
     private var submitted = 0
     private var stopped = false
-    private let limit = 90
     private var window: NSWindow?
     private var display: CGDirectDisplayID = 0
     private var refreshNumerator: Int32 = 0
@@ -85,9 +136,9 @@ final class Probe: NSObject, MTKViewDelegate {
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
-        guard !stopped else { return }
+        guard !stopped, attempts < frameLimit else { return }
         attempts += 1
-        defer { if attempts >= limit { stop(view) } }
+        defer { if attempts >= frameLimit { stop(view) } }
         // Never block the UI thread waiting on a GPU fence. Cap only this probe's
         // submitted command buffers; this is not the compositor's swap-chain depth.
         lock.lock()
@@ -109,14 +160,14 @@ final class Probe: NSObject, MTKViewDelegate {
         lock.lock()
         outstanding += 1
         peakOutstanding = max(peakOutstanding, outstanding)
-        drawableWait[index] = (acquired - acquireStarted) * 1000
-        drawableAcquireMilliseconds[index] = (drawableAcquired - acquireStarted) * 1000
-        commandSetupMilliseconds[index] = (acquired - drawableAcquired) * 1000
+        receipts[index].prepared = (acquired - acquireStarted) * 1000
+        receipts[index].drawableAcquire = (drawableAcquired - acquireStarted) * 1000
+        receipts[index].commandSetup = (acquired - drawableAcquired) * 1000
         lock.unlock()
         drawable.addPresentedHandler { [weak self] presented in
             guard let self = self else { return }
             self.lock.lock()
-            self.presentations[index] = presented.presentedTime
+            self.receipts[index].presented = presented.presentedTime
             self.lock.unlock()
         }
         command.addCompletedHandler { [weak self] buffer in
@@ -125,20 +176,20 @@ final class Probe: NSObject, MTKViewDelegate {
             self.lock.lock()
             let recorded = CACurrentMediaTime()
             self.outstanding -= 1
-            self.completedAt[index] = recorded
-            self.completionLockMilliseconds[index] = (recorded - lockStarted) * 1000
+            self.receipts[index].completed = recorded
+            self.receipts[index].completionLock = (recorded - lockStarted) * 1000
             if buffer.status != .completed {
                 self.errors += 1
             } else {
                 let gpuStart = buffer.gpuStartTime
                 let gpuEnd = buffer.gpuEndTime
                 if gpuStart.isFinite && gpuEnd.isFinite && gpuStart > 0 && gpuEnd >= gpuStart {
-                    self.gpuMilliseconds[index] = (gpuEnd - gpuStart) * 1000
+                    self.receipts[index].gpu = (gpuEnd - gpuStart) * 1000
                 }
                 let kernelStart = buffer.kernelStartTime
                 let kernelEnd = buffer.kernelEndTime
                 if kernelStart.isFinite && kernelEnd.isFinite && kernelStart > 0 && kernelEnd >= kernelStart {
-                    self.kernelScheduleMilliseconds[index] = (kernelEnd - kernelStart) * 1000
+                    self.receipts[index].kernelSchedule = (kernelEnd - kernelStart) * 1000
                 }
             }
             self.lock.unlock()
@@ -146,8 +197,8 @@ final class Probe: NSObject, MTKViewDelegate {
         command.present(drawable)
         lock.lock()
         let committing = CACurrentMediaTime()
-        committedAt[index] = committing
-        postSetupMilliseconds[index] = (committing - acquired) * 1000
+        receipts[index].committed = committing
+        receipts[index].postSetup = (committing - acquired) * 1000
         lock.unlock()
         command.commit()
     }
@@ -161,24 +212,16 @@ final class Probe: NSObject, MTKViewDelegate {
 
     private func finish() {
         lock.lock()
-        let rows = (0..<submitted).map { index -> [String: Any] in
-            var row: [String: Any] = ["index": index]
-            if let stamp = presentations[index] { row["presented_s"] = stamp }
-            if let gpu = gpuMilliseconds[index] { row["gpu_ms"] = gpu }
-            if let commit = committedAt[index] { row["commit_s"] = commit }
-            if let wait = drawableWait[index] { row["prepare_ms"] = wait }
-            if let done = completedAt[index] { row["completed_s"] = done }
-            if let value = drawableAcquireMilliseconds[index] { row["drawable_acquire_ms"] = value }
-            if let value = commandSetupMilliseconds[index] { row["command_setup_ms"] = value }
-            if let value = postSetupMilliseconds[index] { row["post_setup_to_commit_ms"] = value }
-            if let value = kernelScheduleMilliseconds[index] { row["kernel_schedule_ms"] = value }
-            if let value = completionLockMilliseconds[index] { row["completion_lock_wait_ms"] = value }
-            return row
-        }
+        // Copy-on-write snapshot: capture counters and frame values together.
+        // Late callbacks may mutate the live array but not the exported value.
+        let snapshot = receipts
         let errorCount = errors
         let peak = peakOutstanding
         let pending = outstanding
+        let count = submitted
         lock.unlock()
+        // Dictionary creation and boxing happen after the receipt lock is released.
+        let rows = (0..<count).map { snapshot[$0].row(index: $0) }
         let sameDisplay = window?.screen.flatMap {
             ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
         } == display
@@ -204,6 +247,9 @@ final class Probe: NSObject, MTKViewDelegate {
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
+if args == ["--self-test"] {
+    exit(testReceipts() ? 0 : 1)
+}
 let cap: Int
 if args == ["--run"] { cap = 0 }
 else if args.count == 3 && args[0] == "--run" && args[1] == "--max-in-flight",

@@ -5,6 +5,7 @@
 - Analyze 3–10 matched presentation captures with `tools/e6_ui_probe.py --repeat`; report per-run ranges and reject incomplete or incompatible evidence. Offline analysis only; no driver change or performance claim.
 - Compare 3–10 ordered A/B pairs with `--repeat` and `--reference-repeat`, reporting per-pair latency, pacing and admission differences without pooling receipts or certifying gains.
 - Separate drawable acquisition, command setup, precommit setup, Metal CPU scheduling interval and completion-lock wait in the bounded presentation probe. Optional timings remain unknown unless complete across comparisons; use the same probe build in both arms. No driver policy change.
+- Preallocate 90 value-type frame receipts in the presentation probe instead of ten growing dictionaries. Snapshot under the existing lock and format JSON outside it; retain optional fields, zero values, callback ordering and the existing command admission policy. Add a GPU-free Swift receipt self-test to CI. No claim of desktop or driver performance gains.
 
 ## Enhanced E6 — unreleased
 
