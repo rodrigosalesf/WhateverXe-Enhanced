@@ -58,9 +58,15 @@ def main():
             checked_exec._regular(executable, executable=True)
             result = checked_exec._run([str(executable)], timeout=10,
                                        capture_output=True, check=False)
-            if name == "baseline":
+            # The initial fence guard overlaps readSample's entry check
+            # in this serialized model. Report equivalence explicitly;
+            # do not count that variant as a killed mutant.
+            if name in ("baseline", "initial-fence"):
                 if result.returncode != 0:
-                    raise RuntimeError(f"baseline failed: {result.stderr!r}")
+                    raise RuntimeError(f"{name} failed: {result.stderr!r}")
+                if name == "initial-fence":
+                    print("EQUIVALENT in this fixture: initial-fence", flush=True)
+                    continue
             elif result.returncode != -signal.SIGABRT or b"check failed:" not in result.stderr:
                 raise RuntimeError(f"guard mutant {name} not rejected by fixture: {result.stderr!r}")
             print(f"PASS {name}", flush=True)
