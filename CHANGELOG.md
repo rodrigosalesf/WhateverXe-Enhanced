@@ -10,6 +10,8 @@
 
 - Derive pending ring-page mask directly in bounded submit diagnostics, visiting only selected pages in original ascending order, including wrap and empty cases. Preserve copy attempts, partial-copy evidence, native validation and submission ordering; no live scheduler policy change.
 
+- Skip one-shot Alder Lake-N execution/fault observations whose image-lifetime slots are already reserved or published before the existing BAR/ACK lookup. Keep native admission, CAS ownership, release publication, fresh-slot ACK checks and forcewake unchanged. Bypass queue-trace finish on an empty reservation mask. Host regressions exercise extracted native collector code; no measured GPU or Alder Lake-P desktop gain.
+
 ## Enhanced E6 — unreleased
 
 - Integrated candidate: retained precision/rounding receipt parity, RPe capture, metadata-only default, revalidate CSB submit generation/sticky state, private adversarial test fixtures. Original CSB root cause and red shutdown logo remain unresolved. See docs/E6-INTEGRATED-CANDIDATE.md.

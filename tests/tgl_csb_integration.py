@@ -58,6 +58,17 @@ assert capture < ownership_guard_offset < submit.index("tglCSBForceWake[0](rende
 assert submit.index("requireSubmitOwnership();", ownership_guard_offset) < submit.index("if(tglSameTailRestoreEnabled")
 assert post < submit.rindex("requireSubmitOwnership();") < native
 assert "TGLCSB::submissionStillOwned(" in submit
+finish_trace = submit.index("if(queueTraceMask)adlnQueueTraceSubmitFinish(queueTraceMask,renderWakeOwner);")
+assert native < finish_trace < submit.index("if(executionSlot!=UINT32_MAX)", native)
+
+def native_function(signature):
+    start = source.index(signature)
+    return source[start:source.index("\n}", start)+2]
+
+regs_start = source.index("static const uint32_t tglExecutionRegs[]")
+execution_regs = source[regs_start:source.index(";", regs_start)+1]
+observations = "\n".join(native_function(signature) for signature in (
+    "static void tglExecutionSample(", "static void tglFaultSample("))
 
 # The admission C++ fragment and ownership check offset are distinct.
 # Do not pass a source offset to the C++ fixture substitution.
@@ -93,7 +104,61 @@ bool ready(IO &io,bool admitted,unsigned handler) {
 // NATIVE_GUARD
  return admitted;
 }
+// Exercise the actual execution/fault collectors using a CPU-only BAR fixture.
+// The simulated competing claim happens after the new early load but before CAS.
+template<class T, size_t N> constexpr size_t arrsize(const T (&)[N]) {return N;}
+static uint8_t owned[0x1194]{};
+static uint32_t mmio[0x130048/4]{};
+static struct {uint8_t *owner=owned;} tglHost;
+static struct {uint64_t q[64];uint32_t ready;} tglExecution[10];
+static struct {uint64_t q[24];uint32_t ready;} tglFault[5];
+// NATIVE_OBSERVATION_REGISTERS
+static uint64_t tglExecutionStart=123;
+static bool adlnKernelContextEntered=false,barAvailable=true;
+static unsigned barReads,clocks;
+static uint32_t *competingClaim=nullptr;
+static volatile uint8_t *tglHostBase() {
+ ++barReads;
+ if(competingClaim)__atomic_store_n(competingClaim,2U,__ATOMIC_RELEASE);
+ return barAvailable?reinterpret_cast<volatile uint8_t *>(mmio):nullptr;
+}
+static void tglHostClock(uint64_t *q) {*q=++clocks;}
+static void *current_thread() {return owned;}
+static bool checkKernelArgument(const char *) {return false;}
+// NATIVE_OBSERVATIONS
+static void checkObservationFastPaths() {
+ for(unsigned kind:{0U,1U}) {
+  auto run=[&](unsigned slot=0,uint8_t *owner=owned,unsigned client=1) {
+   if(kind==0)tglExecutionSample(slot,owner,1,client,456,7,789);
+   else tglFaultSample(slot,owner,client);
+  };
+  auto &ready=kind==0?tglExecution[0].ready:tglFault[0].ready;
+  auto q=kind==0?tglExecution[0].q:tglFault[0].q;
+  const auto ackRegister=(kind==0?0xD84U:0x130044U)/4;
+  for(uint32_t state:{1U,2U}) {
+   __atomic_store_n(&ready,state,__ATOMIC_RELAXED);
+   q[0]=0xA5;mmio[ackRegister]=2;barReads=clocks=0;
+   run();assert(barReads==0 && clocks==0 && ready==state && q[0]==0xA5);
+  }
+  ready=0;barReads=clocks=0;mmio[ackRegister]=0;
+  run();assert(barReads==1 && clocks==0 && ready==0 && q[0]==0xA5);
+  barReads=clocks=0;barAvailable=false;
+  run();assert(barReads==1 && clocks==0 && ready==0 && q[0]==0xA5);
+  barAvailable=true;mmio[ackRegister]=2;barReads=clocks=0;
+  competingClaim=&ready;run();competingClaim=nullptr;
+  assert(barReads==1 && clocks==0 && ready==2 && q[0]==0xA5);
+  ready=0;barReads=clocks=0;
+  run();assert(barReads==1 && clocks==2 && ready==1 && q[0]==(kind==0?6U:3U));
+  assert(q[kind==0?9:4]==2);
+  run();assert(barReads==1 && clocks==2 && ready==1);
+  ready=0;barReads=clocks=0;
+  run(10);run(0,owned,16);run(0,nullptr);owned[0x1191]=0x10;run();owned[0x1191]=0;
+  if(kind==0)tglExecutionSample(0,owned,0,1,456,7,789);
+  assert(barReads==0 && clocks==0 && ready==0);
+ }
+}
 int main(){
+ checkObservationFastPaths();
  for(bool initialized:{false,true})for(unsigned handler=0;handler<=4;++handler)
  for(uint32_t flags:{0U,0x8000U,0x10000U,0x18000U}) {
   const auto ordinary=classify(0x03FF800000008001ULL);
@@ -125,6 +190,8 @@ int main(){
  }
 }
 '''.replace("#include <cstring>", "#include <cstring>\n#include <initializer_list>").replace("// NATIVE_GUARD", guard).replace("// NATIVE_READINESS", readiness)
+fixture = fixture.replace("// NATIVE_OBSERVATION_REGISTERS", execution_regs)
+fixture = fixture.replace("// NATIVE_OBSERVATIONS", observations)
 with tempfile.TemporaryDirectory(prefix="wex-csb-integrated-") as directory:
     out = Path(directory)
     cpp, exe = out / "test.cpp", out / "test"
@@ -132,4 +199,4 @@ with tempfile.TemporaryDirectory(prefix="wex-csb-integrated-") as directory:
     subprocess.run(["clang++", "-std=c++17", "-O1", "-g", "-fsanitize=address,undefined",
                     "-I" + str(ROOT / "WhateverXe"), str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
-print("PASS native CSB admission wiring and error schema (host-only)")
+print("PASS native CSB admission, error schema and one-shot observation fast paths (host-only)")

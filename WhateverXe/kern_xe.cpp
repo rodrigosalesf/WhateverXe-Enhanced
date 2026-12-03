@@ -2567,10 +2567,14 @@ static void tglExecutionSample(unsigned slot,uint8_t *owner,unsigned domains,uns
  uint64_t streamer,uint32_t submit,uint64_t descriptor,bool kernelWaitReturn=false) {
  if(slot>=arrsize(tglExecution) || owner!=tglHost.owner || !(domains&1) || client>15 ||
   (owner[0x1191]&0x10))return;
+ auto &r=tglExecution[slot];
+ // Image-lifetime slot: 0 -> 2 -> 1, never recycled. Avoid an ACK read
+ // when no new capture is possible; the CAS below still arbitrates writers.
+ if(__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE))return;
  auto b=tglHostBase();if(!b)return;
  const auto ack=*reinterpret_cast<volatile uint32_t *>(b+0xD84);
  if(!(ack&(1U<<client)))return;
- auto &r=tglExecution[slot];uint32_t empty=0;
+ uint32_t empty=0;
  if(!__atomic_compare_exchange_n(&r.ready,&empty,2U,false,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED))return;
  auto q=r.q;q[0]=6;tglHostClock(q+1);q[2]=slot;q[3]=streamer;q[4]=submit;
  q[5]=descriptor;q[6]=__atomic_load_n(&tglExecutionStart,__ATOMIC_ACQUIRE);
@@ -2594,10 +2598,14 @@ struct TGLFaultRecord { uint64_t q[24];uint32_t ready; };
 static TGLFaultRecord tglFault[5];
 static void tglFaultSample(unsigned slot,uint8_t *owner,unsigned client) {
  if(slot>=arrsize(tglFault) || owner!=tglHost.owner || client>15 || (owner[0x1191]&0x10))return;
+ auto &r=tglFault[slot];
+ // Image-lifetime slot: 0 -> 2 -> 1, never recycled. Avoid an ACK read
+ // when no new capture is possible; the CAS below still arbitrates writers.
+ if(__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE))return;
  auto b=tglHostBase();if(!b)return;
  const auto ack=*reinterpret_cast<volatile uint32_t *>(b+0x130044);
  if(!(ack&(1U<<client)))return;
- auto &r=tglFault[slot];uint32_t empty=0;
+ uint32_t empty=0;
  if(!__atomic_compare_exchange_n(&r.ready,&empty,2U,false,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED))return;
  auto q=r.q;q[0]=3;tglHostClock(q+1);q[2]=slot;q[3]=client;q[4]=ack;
  q[5]=__atomic_load_n(&tglExecutionStart,__ATOMIC_ACQUIRE);
@@ -17358,7 +17366,8 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
  requireSubmitOwnership();
  FunctionCast(wrapTGLHostSubmit,callbackXE->orgTGLHostSubmit)(streamer,flags);
  if(renderWakeOwner)tglSubmitHistoryRecord(renderWakeOwner,streamer,n,1);
- adlnQueueTraceSubmitFinish(queueTraceMask,renderWakeOwner);
+ // No trace reservation means no completion work (including the eight-slot scan).
+ if(queueTraceMask)adlnQueueTraceSubmitFinish(queueTraceMask,renderWakeOwner);
  if(executionSlot!=UINT32_MAX) {
   tglExecutionSample(executionSlot+1,renderWakeOwner,1,1,reinterpret_cast<uintptr_t>(streamer),
    n,tglHost.submit[n].q[5]?tglHost.submit[n].q[5]:tglHost.submit[n].q[6]);
