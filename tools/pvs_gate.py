@@ -8,6 +8,10 @@ import re
 import sys
 
 REPORT = re.compile(r"(.+?):(\d+):\d+: (error|warning|note): (V\d+) (.+)")
+# Exact informational footer emitted by plog-converter; never skip other Help lines.
+VENDOR_HELP = ("pvs-studio.com/en/docs/warnings/:1:1: error: Help: "
+               "The documentation for all analyzer warnings is available here: "
+               "https://pvs-studio.com/en/docs/warnings/.")
 MARK = re.compile(r"//\s*-V\d+\b")
 EXTENSIONS = {".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".hh", ".hxx", ".inl", ".mm"}
 
@@ -32,9 +36,10 @@ def collect(root, report):
     findings = []
     marks = []
     for raw in report.read_text(encoding="utf-8").splitlines():
-        if not raw.strip():
+        line = raw.strip()
+        if not line or line == VENDOR_HELP:
             continue
-        match = REPORT.fullmatch(raw.strip())
+        match = REPORT.fullmatch(line)
         if not match:
             raise ValueError(f"unrecognized report line: {raw}")
         name, number, severity, rule, message = match.groups()

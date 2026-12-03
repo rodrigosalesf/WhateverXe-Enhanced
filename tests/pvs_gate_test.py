@@ -82,6 +82,27 @@ class GateContract(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.result()
 
+    def test_vendor_help_footer(self):
+        footer = ("pvs-studio.com/en/docs/warnings/:1:1: error: Help: "
+                  "The documentation for all analyzer warnings is available here: "
+                  "https://pvs-studio.com/en/docs/warnings/.")
+        self.report.write_text(self.line + "\n" + footer + "\n", encoding="utf-8")
+        self.assertEqual(self.result(), 0)
+
+    def test_unknown_help_message(self):
+        self.report.write_text(self.line + "\n" +
+                               "pvs-studio.com/en/docs/warnings/:1:1: error: Help: Analysis failed.\n",
+                               encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.result()
+
+    def test_vendor_help_does_not_hide_missing_findings(self):
+        footer = ("pvs-studio.com/en/docs/warnings/:1:1: error: Help: "
+                  "The documentation for all analyzer warnings is available here: "
+                  "https://pvs-studio.com/en/docs/warnings/.")
+        self.report.write_text(footer + "\n", encoding="utf-8")
+        self.assertEqual(self.result(), 1)
+
     def test_missing_audit_directory(self):
         (self.root / "tests").rmdir()
         with self.assertRaises(ValueError):
