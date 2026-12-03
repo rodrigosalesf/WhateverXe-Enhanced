@@ -233,7 +233,7 @@ jobs:
           root = Path.cwd()
           paths = ["tests/tgl_csb.cpp", "tests/xelp_queue_memory.cpp", "tests/e6_display_quality.cpp",
                    "tests/xelp_flight_recorder.cpp", "tests/tgl_submit_capture.cpp",
-                   "tests/tgl_submit_history.cpp", "tests/tgl_host_map_overlap.cpp", "tests/tgl_ppgtt.cpp"]
+                   "tests/tgl_submit_history.cpp", "tests/tgl_host_map_overlap.cpp", "tests/tgl_ppgtt.cpp", "tests/tgl_vm.cpp"]
           entries = [{"directory": str(root), "file": str(root / p), "arguments": ["g++", "-std=c++17", "-I" + str(root / "WhateverXe"), "-c", str(root / p)]} for p in paths]
           Path("compile_commands.json").write_text(json.dumps(entries))
           PY

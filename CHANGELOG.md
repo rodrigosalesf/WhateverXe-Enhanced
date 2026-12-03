@@ -2,6 +2,8 @@
 
 ## Enhanced v1.0.12 — unreleased
 
+- Publish CPU virtual-memory diagnostic entries only after complete reads; keep successful observations, existing mapping policy and invalid status. Exercise partial reads at each level with release-active tests.
+
 - Require complete scalar reads and nonwrapping address spans in PPGTT diagnostic walks, preserving successful root observations and native mapping behavior.
 
 - Clear incomplete scalar fields in submit-history diagnostic receipts while preserving invalid status, error accounting and pointer guards. Keep the wire format and native scheduler behavior unchanged.
