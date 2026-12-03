@@ -3,6 +3,7 @@
 The checkout, OS toolchain and inherited CI environment remain trusted inputs.
 This is not a sandbox against code running as the same user.
 """
+from contextlib import contextmanager, nullcontext
 import hashlib
 import math
 import os
@@ -12,6 +13,7 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -27,6 +29,37 @@ DONOR_HASHES = frozenset((
 
 class OutputLimitError(SubprocessError):
     """The combined stdout/stderr budget was exceeded."""
+
+
+class Cancelled(SubprocessError):
+    """A cooperative termination request interrupted a qualified launch."""
+
+    def __init__(self, signum):
+        self.signum = signum
+        super().__init__(f"execution cancelled by signal {signum}")
+
+
+@contextmanager
+def cancellation_scope():
+    """Capture normal interruption in the main thread; restore handlers on exit."""
+    requested = 0
+
+    def receive(signum, _frame):
+        nonlocal requested
+        requested = requested or signum
+
+    if threading.current_thread() is not threading.main_thread():
+        yield lambda: 0
+        return
+    signals = (signal.SIGINT, signal.SIGTERM)
+    previous = {sig: signal.getsignal(sig) for sig in signals}
+    try:
+        for sig in signals:
+            signal.signal(sig, receive)
+        yield lambda: requested
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
 
 
 PROBES = frozenset(("e6_color_profile", "e6_color_benchmark"))
@@ -48,19 +81,42 @@ def _timeout(value):
     return value
 
 
-def _terminate_group(proc):
+def _terminate_group(proc, *, graceful=False):
     try:
+        if graceful:
+            # Give a registered Python script a bounded opportunity to unwind
+            # its own qualified launch before forcibly terminating the stage.
+            # Keep the leader unreaped during this grace interval.
+            os.killpg(proc.pid, signal.SIGTERM)
+            time.sleep(2)
         os.killpg(proc.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
 
 
-def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT, log=None):
+def _remaining(deadline, command, timeout, cancelled):
+    signum = cancelled()
+    if signum:
+        raise Cancelled(signum)
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        raise subprocess.TimeoutExpired(command, timeout)
+    return seconds
+
+
+def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT, log=None,
+         cancel=None, graceful=False):
+    """Bound output and time; independently own each qualified process group."""
+    with (cancellation_scope() if cancel is None else nullcontext(cancel)) as cancelled:
+        return _run_checked(command, timeout, capture_output, check, limit, log,
+                            cancelled, graceful)
+
+
+def _run_checked(command, timeout, capture_output, check, limit, log, cancelled, graceful):
     """Internal POSIX launch primitive; callers construct qualified argv.
 
-    Bound both pipes together, including when the caller wants console output.
-    A separate session lets failure cleanup reach descendants in that group;
-    this does not contain processes that intentionally create new sessions.
+    Cooperative scripts can unwind one nested checked launch on termination.
+    Deliberately detached or uncooperative sessions are not contained.
     """
     # Reject accidental PATH lookup and non-argv launch at the final sink.
     # This is defense in depth; the callers still own operation authorization.
@@ -76,6 +132,7 @@ def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT, log=None)
     remaining = limit
     # Do not inherit PATH, dynamic-loader, compiler/SDK, or Python injection variables.
     safe_env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"}
+    _remaining(deadline, command, timeout, cancelled)
     proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, env=safe_env, shell=False, start_new_session=True)
     try:
@@ -84,10 +141,8 @@ def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT, log=None)
                 os.set_blocking(pipe.fileno(), False)
                 selector.register(pipe, selectors.EVENT_READ, index)
             while selector.get_map():
-                seconds = deadline - time.monotonic()
-                if seconds <= 0:
-                    raise subprocess.TimeoutExpired(command, timeout)
-                for key, _ in selector.select(seconds):
+                seconds = _remaining(deadline, command, timeout, cancelled)
+                for key, _ in selector.select(min(seconds, 0.1)):
                     try:
                         data = os.read(key.fd, min(65536, remaining + 1))
                     except BlockingIOError:
@@ -102,17 +157,20 @@ def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT, log=None)
                         log.buffer.flush()
                     buffers[key.data].extend(data)
                     remaining -= len(data)
-        seconds = deadline - time.monotonic()
-        if seconds <= 0:
-            raise subprocess.TimeoutExpired(command, timeout)
-        code = proc.wait(timeout=seconds)
+        while True:
+            seconds = _remaining(deadline, command, timeout, cancelled)
+            try:
+                code = proc.wait(timeout=min(seconds, 0.1))
+                break
+            except subprocess.TimeoutExpired:
+                continue
         if code:
             # A failed parent may have closed both pipes before exiting.
             # Do not leave descendants in its dedicated process group.
             _terminate_group(proc)
     except BaseException:
         try:
-            _terminate_group(proc)
+            _terminate_group(proc, graceful=graceful)
         finally:
             proc.wait(timeout=5)
         raise

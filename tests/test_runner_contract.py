@@ -6,6 +6,7 @@ import fcntl
 import io
 import json
 from pathlib import Path
+import signal
 import sys
 import tempfile
 import time
@@ -146,7 +147,8 @@ class RunnerContract(unittest.TestCase):
             'if os.read(reader,1)!=b"1": raise SystemExit(8)\n'
             'os.close(reader)\n'
             'print("child started", flush=True)\n'
-            + ('time.sleep(30)\n' if timeout_parent else 'raise SystemExit(9)\n'))
+            + (f'while not Path({str(stop)!r}).exists(): time.sleep(0.05)\n'
+               if timeout_parent else 'raise SystemExit(9)\n'))
         return source, witness, ready, stop
 
     def descendant_exited(self, witness, timeout=2):
@@ -189,6 +191,50 @@ class RunnerContract(unittest.TestCase):
             finally:
                 stop.touch()
                 self.assertTrue(self.descendant_exited(witness), 'fixture cleanup failed')
+
+    def test_nested_launch_cancelled_on_stage_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            child, witness, ready, stop = self.descendant_fixture(root, timeout_parent=True)
+            source = self.fixture(root, 'nested.py',
+                'import sys\n'
+                f'sys.path.insert(0,{str(ROOT/"tools")!r})\n'
+                'import checked_exec\n'
+                f'checked_exec._run([sys.executable,{str(child)!r}],'
+                'timeout=20,capture_output=True,check=True)\n')
+            job = runner.Job('nested', 'cpu', [('script', [sys.executable, str(source)])])
+            try:
+                with patch.object(runner, 'ROOT', root), patch.object(runner, 'STAGE_TIMEOUT_SECONDS', 3):
+                    _, result = runner.run_job(job, root)
+                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 124}])
+                self.assertTrue(ready.is_file(), 'nested process never acquired its lock')
+                self.assertTrue(self.descendant_exited(witness), 'nested process survived stage timeout')
+            finally:
+                stop.touch()
+                self.assertTrue(self.descendant_exited(witness), 'nested fixture cleanup failed')
+
+    def test_cancelled_stage_stops_subsequent_execution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            source, witness, ready, stop = self.descendant_fixture(root, timeout_parent=True)
+            sentinel = root/'unexpected'
+            later = self.fixture(root, 'later.py',
+                f'from pathlib import Path\nPath({str(sentinel)!r}).touch()\n')
+            job = runner.Job('cancelled', 'cpu', [
+                ('script', [sys.executable, str(source)]),
+                ('script', [sys.executable, str(later)])])
+            try:
+                with patch.object(runner, 'ROOT', root):
+                    _, result = runner.run_job(job, root,
+                        cancel=lambda: signal.SIGTERM if ready.is_file() else 0)
+                self.assertEqual(result['status'], 'failed')
+                self.assertEqual(result['stages'], [{'stage': 'script', 'returncode': 143}])
+                self.assertFalse(sentinel.exists())
+                self.assertTrue(ready.is_file())
+                self.assertTrue(self.descendant_exited(witness))
+            finally:
+                stop.touch()
+                self.assertTrue(self.descendant_exited(witness), 'cancelled fixture cleanup failed')
 
     def test_execution_failure_is_distinguished(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -193,7 +193,7 @@ def _replay_arguments_allowed(script, arguments, directory, allowed_inputs):
     return all(arg in REPLAY_FLAGS or arg in permitted for arg in arguments)
 
 
-def run_job(job, output, allowed_inputs=()):
+def run_job(job, output, allowed_inputs=(), *, cancel=None):
     if not re.fullmatch(r'[A-Za-z0-9_-]+', job.name):
         raise ValueError("invalid test job name")
     directory = output.resolve()/job.name
@@ -207,9 +207,13 @@ def run_job(job, output, allowed_inputs=()):
             try:
                 argv = _stage_argv(stage, command, directory, compiled, allowed_inputs)
                 rc = checked_exec._run(argv, timeout=STAGE_TIMEOUT_SECONDS,
-                                       capture_output=True, check=False, log=log).returncode
+                                       capture_output=True, check=False, log=log,
+                                       cancel=cancel, graceful=(stage == 'script')).returncode
                 if stage == 'compile':
                     compiled = rc == 0
+            except checked_exec.Cancelled as error:
+                log.write(str(error)+'\n')
+                rc = 128 + error.signum
             except subprocess.TimeoutExpired:
                 log.write(f"stage timed out after {STAGE_TIMEOUT_SECONDS} seconds\n")
                 rc = 124
@@ -288,8 +292,10 @@ def main(argv=None):
                'outer_source','linux_tables','pcode_donor')]
     allowed_inputs = frozenset(str(path) for path in
                                [*inputs, *args.kernels.values(), *args.host] if path is not None)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        results.update(pool.map(lambda job:run_job(job,output,allowed_inputs),runnable))
+    with checked_exec.cancellation_scope() as cancelled:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            results.update(pool.map(lambda job:run_job(job,output,allowed_inputs,cancel=cancelled),runnable))
+        interruption = cancelled()
     failed = [name for name,result in results.items() if result['status']=='failed']
     skipped = {name:result['missing'] for name,result in results.items() if result['status']=='skipped'}
     summary = {'passed':sum(r['status']=='passed' for r in results.values()),'failed':failed,
@@ -299,7 +305,7 @@ def main(argv=None):
     report = {'schema':2,'summary':summary,'jobs':dict(sorted(results.items()))}
     (output/'results.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(dict(summary,output=str(output)),indent=2))
-    return int(bool(failed or required_skips))
+    return 128 + interruption if interruption else int(bool(failed or required_skips))
 
 
 if __name__ == '__main__':
