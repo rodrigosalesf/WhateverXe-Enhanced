@@ -52,7 +52,8 @@ void capture(Record &r,uint64_t ctx,uint64_t owner,Read read,Copy copy) {
      !get(ctx,0x7C,q[ContextID]) || !get(ctx,0x89,q[Descriptor]) ||
      !get(ctx,0x58,q[Task]) || !get(ctx,0x98,q[LRCBuffer]) ||
      !get(ctx,0xB0,q[Ring])) return;
- q[ContextID]&=UINT32_MAX;
+ // The native context ID occupies the low dword of the widened read.
+ q[ContextID]=static_cast<uint32_t>(q[ContextID]);
  q[Status]=2;
  if (!get(q[LRCBuffer],0x38,q[LRCCPU]) || !get(q[LRCBuffer],0x20,q[LRCSize]) ||
      !get(q[LRCBuffer],0,q[LRCClass]) ||
@@ -61,7 +62,9 @@ void capture(Record &r,uint64_t ctx,uint64_t owner,Read read,Copy copy) {
      !get(q[Ring],0x80,q[RingBuffer]) ||
      !get(q[RingBuffer],0x38,q[RingCPU]) ||
      !get(q[Ring],0x8C,q[RingLength]) || !get(q[Ring],0x40,q[Engine])) return;
- q[RingLength]&=UINT32_MAX;q[Engine]&=255;
+ // Native ring length and engine fields occupy a dword and byte respectively.
+ q[RingLength]=static_cast<uint32_t>(q[RingLength]);
+ q[Engine]=static_cast<uint8_t>(q[Engine]);
  q[Status]=3;
  if (q[Engine] || q[LRCSize]<8192 || q[LRCSize]>sizeof(r.lrc) || (q[LRCSize]&4095) ||
      !kernelRange(q[LRCCPU],q[LRCSize]) ||

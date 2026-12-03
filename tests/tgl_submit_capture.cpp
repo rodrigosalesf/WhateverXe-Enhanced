@@ -64,6 +64,20 @@ int main() {
  run();assert(!r.q[Status] && r.q[Stable] && copies==20 && r.q[ContextID]==4);
  assert(r.q[LRCCopied]==81920 && r.q[LRCPages]==0xfffff);
  assert(r.q[RingCopied]==4096 && r.q[RequestedPages]==1 && r.q[CopiedPages]==1);
+ // Native scalar fields occupy only the low dword/byte of each read.
+ // Adjacent high bytes must not alter the published scalar or admission.
+ mem[ctx+0x7C]=0xABCDEF12FFFFFFFFULL;
+ mem[ring+0x8C]=0xDEADBEEF00008000ULL;
+ mem[ring+0x40]=0x123456789ABCDE00ULL;
+ run();
+ TEST_REQUIRE(r.q[Stable] && r.q[Status]==0 && copies==20);
+ TEST_REQUIRE(r.q[ContextID]==UINT32_MAX && r.q[RingLength]==32768 && r.q[Engine]==0);
+ TEST_REQUIRE(r.q[RequestedPages]==1 && r.q[CopiedPages]==1);
+ mem[ring+0x40]=0x123456789ABCDE01ULL;run();
+ TEST_REQUIRE(r.q[Status]==3 && !r.q[Stable] && !copies && r.q[Engine]==1);
+ mem[ring+0x40]=0;mem[ring+0x8C]=0xDEADBEEF00003000ULL;run();
+ TEST_REQUIRE(r.q[Status]==3 && !r.q[Stable] && !copies && r.q[RingLength]==12288);
+ mem[ctx+0x7C]=4;mem[ring+0x8C]=32768;
  head=32760;tail=8;run();assert(!r.q[Status] && copies==21 && r.q[CopiedPages]==129);
  TEST_REQUIRE((ringCopies==std::vector<uint64_t>{0,28672}));
  head=8192;tail=8192;run();

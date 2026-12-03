@@ -4,7 +4,8 @@
 
 - Extend the owner-only PVS push allowlist to frame-pacing and scheduler-memory-integrity, with additional submit capture/history and startup GGTT host units. Preserve the exact baseline, opt-in and credential guards; add candidate CodeRabbit base configuration. No kernel behavior change.
 
-- Begin scheduler and memory integrity contract audit on the physically observed CI #486 source. Record limited qualification, correct prior unsupported standalone-test claims, and defer reverse display handoff until the last functional package. Documentation only; no scheduler, memory, display or recovery behavior change.
+- Define scheduler and memory integrity requirements using CI #486 as the development baseline; defer reverse display handoff until the last functional package.
+- Make native submit-capture scalar widths explicit with unsigned conversions and regression cases for adjacent high bytes. Preserve field encoding, admission, copy ordering and ownership checks; clarify the binding development baseline and public quality requirements.
 
 ## Enhanced v1.0.11 — unreleased
 
