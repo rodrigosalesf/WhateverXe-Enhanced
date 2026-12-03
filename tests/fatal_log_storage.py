@@ -54,3 +54,27 @@ with tempfile.TemporaryDirectory(prefix='wex-fatal-storage-') as tmp:
  p=Path(tmp);(p/'test.cpp').write_text(code)
  subprocess.run(['clang++','-std=c++17','-O1','-fsanitize=address,undefined','-pthread','-I'+str(root/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)
+
+# Compile the actual terminal formatter without linking a donor or kernel.
+# The ABI-shaped fixture is a regression screen; the full macOS SDK build
+# and all-TU stack gate remain authoritative.
+start = source.index('static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *failedStreamer,unsigned failedEngine) {')
+end = source.index('\n}', start) + 2
+with tempfile.TemporaryDirectory(prefix='wex-csb-fatal-stack-') as directory:
+    out = Path(directory)
+    (out / 'fatal.inc').write_text(source[start:end] + '\n')
+    fixture = root / 'tests/tgl_csb_fatal_stack_fixture.inc'
+    command = ['clang++', '-std=c++17', '-I' + str(out), '-I' + str(root / 'tests'), '-x', 'c++', str(fixture)]
+    obj = out / 'fatal.o'
+    subprocess.run(command + ['-target', 'x86_64-apple-macos10.15', '-O0', '-fstack-usage',
+                              '-fno-exceptions', '-fno-rtti', '-c', '-o', str(obj)], check=True, timeout=60)
+    symbol = '_ZL15tglHostCSBFatalPKcPKjPvj'
+    rows = [line.split('\t') for line in obj.with_suffix('.su').read_text().splitlines()
+            if line.split('\t')[0].rsplit(':', 1)[-1] == symbol]
+    if len(rows) != 1 or rows[0][2] != 'static' or int(rows[0][1]) > 2048:
+        raise RuntimeError(f'CSB fatal fixture exceeds 2048-byte frame budget: {rows}')
+    print(f'PASS CSB fatal x86_64 Darwin fixture frame: {rows[0][1]} bytes (not SDK build)')
+    for flags in (['-O0'], ['-O2', '-DNDEBUG'], ['-O1', '-DNDEBUG', '-fsanitize=address,undefined']):
+        exe = out / 'fatal_test'
+        subprocess.run(command + ['-DWEX_FATAL_RUNTIME', *flags, '-o', str(exe)], check=True, timeout=60)
+        subprocess.run([str(exe)], check=True, timeout=15)

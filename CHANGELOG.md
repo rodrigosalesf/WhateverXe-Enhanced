@@ -2,6 +2,8 @@
 
 ## Enhanced v1.0.12 — unreleased
 
+- Reduce CSB fatal formatter stack temporaries by selecting the published return suffix or immutable zero backing once. Keep acquire publication checks, diagnostics and the 2048-byte stack budget; add an extracted Darwin-target frame regression and runtime suffix checks.
+
 - Gate CSB return-field diagnostics on their own acquire-published handler-return marker in live/startup exporters and fatal formatting. Preserve all prefix fields and existing wire width, hide unpublished suffixes and add full-slot regression coverage. Native admission, dispatch and recovery unchanged.
 
 - Avoid intermediate GGTT map and completed host IRQ receipt copies in live diagnostics using OSData's documented immediate copy/zero-fill contract. Preserve live schema, staged partial histories, failure propagation and GPU synchronization policy; extend extracted publisher tests.

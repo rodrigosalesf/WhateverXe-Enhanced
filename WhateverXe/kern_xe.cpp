@@ -17155,11 +17155,13 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
   if (!streamer || q[2]!=streamer) continue;
   // Return marker is not a GPU completion or retirement receipt.
   const auto done=__atomic_load_n(&q[51],__ATOMIC_ACQUIRE);
+  static constexpr uint64_t absent[6] {};
+  const auto post=done?q+45:absent;
   const int count=snprintf(trail+used,sizeof(trail)-used,
    " #%u t=%llu s=%llx e=%llu i=%llu a=%llu ids=%llx,%llx,%llx,%llx mode=%llu tail=%llx/%llx raw=%llx:%llx/%llx:%llx out=%llx:%llx src=%llu retry=%llu kind=%llu done=%llu handler=%llu post=%llx,%llx,%llx,%llx",
    i-1,q[0],q[2],q[3],q[4],q[5],q[21],q[22],q[23],q[24],q[10],q[12],q[17],
    q[14],q[13],q[16],q[15],q[19],q[18],q[29],q[30],q[31],
-   done,done?q[45]:0,done?q[47]:0,done?q[48]:0,done?q[49]:0,done?q[50]:0);
+   done,post[0],post[2],post[3],post[4],post[5]);
   if (count<0 || static_cast<size_t>(count)>=sizeof(trail)-used) break;
   used+=count;++kept;
  }
