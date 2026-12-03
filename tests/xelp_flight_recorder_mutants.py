@@ -25,6 +25,8 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         (root / TEST.name).write_text(test)
+        # The real fixture uses always-on checks, including under NDEBUG.
+        (root / 'test_check.hpp').write_bytes((TEST.parent / 'test_check.hpp').read_bytes())
         for original, changed, expected in mutations:
             if source.count(original) != 1:
                 raise RuntimeError("mutation site changed; review contract")
