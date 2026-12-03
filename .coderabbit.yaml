@@ -1,0 +1,10 @@
+# Automatic reviews on the explicitly staged development bases.
+reviews:
+  profile: assertive
+  auto_review:
+    enabled: true
+    base_branches:
+      - 'e6/optimization'
+      - 'v1/code-assurance'
+      - 'v1/frame-pacing'
+      - 'v1/scheduler-memory-integrity'

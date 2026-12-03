@@ -28,3 +28,7 @@ Keep PR #50 and #51 stacked and reviewable; no merge, stable tag or release here
 v1.0.12 scheduler/memory; v1.0.13 display and color continuity (exclude shutdown logo); v1.0.14 Reverse Display Handoff as the last functional work package; v1.0.15 integrated qualification; final stable release. The proposed shutdown package first maps the actual notification/native framebuffer ownership timeline and compares qualified pre-login and pre-shutdown color state, then considers selective restoration through the native driver before power loss. Never restore stale scanout addresses, blanket register snapshots, or write after loss of access. Measure timing rather than promise a one-frame transition. No shutdown implementation in this package.
 
 This initial commit is a source audit and plan, not a runtime fix. Remaining work requires actual reproduction and native evidence.
+
+## Tool coverage follow-up
+
+Expand licensed host analysis to submit capture, submit history and host mapping on explicitly approved owner-push refs. Keep all existing analyzer gates and baseline unchanged. Add the staged CodeRabbit base configuration and request review; confirm actual execution. OpenSSF remains a repository-default-branch audit. Run exact-source independent GitLab QA. No runtime changes in this infrastructure batch.
