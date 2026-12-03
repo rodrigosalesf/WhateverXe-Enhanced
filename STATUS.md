@@ -45,6 +45,6 @@ CI241 cf3b0d4 RELEASE DAE3D296-6ED5-316A-BF26-241E71CA517C, Tahoe 25G342, Acer 4
 ## E6 integrated candidate (2026-12-01)
 Prior CI317/318 and engineering51/52 passed; GitLab32 15/15 on 3f7b5b5. [Integrated experimental candidate](docs/E6-INTEGRATED-CANDIDATE.md) has new changes and pending CI; no stable release.
 
-## Current development reference — CI #486
+## Current development
 
-[PR #50](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/50) and [PR #51](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/51) remain open. Exact PR51 source 4c030384eca27280a9d578270c8a8cc67bee64c5 passed [CI #486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/47136043943), engineering #234 and pinned GitLab #141. Short physical qualification is not certification of controlled speedup or prolonged stability. Red shutdown logo persists. [v1.0.12 plan](docs/V1-SCHEDULER-MEMORY-INTEGRITY.md) defines the next work and revised sequence; prior sections are historical.
+[PR #50](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/50) and [PR #51](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/51) remain open. Short physical qualification is not certification of controlled speedup or prolonged stability. Red shutdown logo persists. [v1.0.12 plan](docs/V1-SCHEDULER-MEMORY-INTEGRITY.md) defines the next work and revised sequence; prior sections are historical.

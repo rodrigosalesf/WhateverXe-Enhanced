@@ -1,34 +1,34 @@
 #include "kern_tgl_submit_history.hpp"
 #include <array>
-#include <cassert>
+#include "test_check.hpp"
 #include <cstdio>
 #include <vector>
 using namespace TGLSubmitHistory;
 int main() {
  History<8,2> h{};Record r{},out{};
  for(unsigned i=0;i<19;++i) {r.q[3]=i;h.append(r);}
- assert(h.attempts==19 && !h.drops);
+ TEST_REQUIRE(h.attempts==19 && !h.drops);
  for(unsigned i=0;i<8;++i) {
   const auto seq=h.copy(h.recent[i],out);
-  assert(seq>=12 && seq<=19 && seq-1==out.q[3] && (seq-1)%8==i);
+  TEST_REQUIRE(seq>=12 && seq<=19 && seq-1==out.q[3] && (seq-1)%8==i);
  }
- for(unsigned i=0;i<2;++i)assert(h.copy(h.early[i],out)==i+1 && out.q[3]==i);
- h.recent[3].busy=1;h.append(r);assert(h.drops==1);
- assert(!h.copy(h.recent[3],out));h.recent[3].busy=0;
- h.freeze(123);h.append(r);assert(h.attempts==20 && h.frozenAt==123);
- assert(!h.put(h.recent[0],100,r));assert(h.copy(h.recent[0],out)==17);
+ for(unsigned i=0;i<2;++i)TEST_REQUIRE(h.copy(h.early[i],out)==i+1 && out.q[3]==i);
+ h.recent[3].busy=1;h.append(r);TEST_REQUIRE(h.drops==1);
+ TEST_REQUIRE(!h.copy(h.recent[3],out));h.recent[3].busy=0;
+ h.freeze(123);h.append(r);TEST_REQUIRE(h.attempts==20 && h.frozenAt==123);
+ TEST_REQUIRE(!h.put(h.recent[0],100,r));TEST_REQUIRE(h.copy(h.recent[0],out)==17);
 
  // Model a writer delayed across a ring wrap: the newer receipt must win.
  History<8,2> delayed{};Record older{},latest{};
  older.q[3]=0;latest.q[3]=8;
- assert(delayed.put(delayed.recent[0],9,latest));
- assert(!delayed.put(delayed.recent[0],1,older));
- assert(delayed.copy(delayed.recent[0],out)==9 && out.q[3]==8);
- assert(!delayed.put(delayed.recent[0],9,older));
- assert(!delayed.put(delayed.recent[1],0,older));
- assert(delayed.copy(delayed.recent[0],out)==9 && out.q[3]==8);
- assert(delayed.put(delayed.recent[0],17,older));
- assert(delayed.copy(delayed.recent[0],out)==17 && out.q[3]==0);
+ TEST_REQUIRE(delayed.put(delayed.recent[0],9,latest));
+ TEST_REQUIRE(!delayed.put(delayed.recent[0],1,older));
+ TEST_REQUIRE(delayed.copy(delayed.recent[0],out)==9 && out.q[3]==8);
+ TEST_REQUIRE(!delayed.put(delayed.recent[0],9,older));
+ TEST_REQUIRE(!delayed.put(delayed.recent[1],0,older));
+ TEST_REQUIRE(delayed.copy(delayed.recent[0],out)==9 && out.q[3]==8);
+ TEST_REQUIRE(delayed.put(delayed.recent[0],17,older));
+ TEST_REQUIRE(delayed.copy(delayed.recent[0],out)==17 && out.q[3]==0);
 
  // Exact donor-shaped memory, including both banks and a shared active item.
  std::vector<uint8_t> memory(0x30000);
@@ -48,11 +48,33 @@ int main() {
  put(stamps+64,768,4);put(ring+0x8a0,769,4);
  for(unsigned bank=0;bank<2;++bank) {
   r={};r.q[5]=owner;r.q[6]=streamer;put(streamer+0x50,bank,4);
-  contextSlots(r,read);assert(!r.q[9] && !r.q[10] && r.q[8]==bank);
-  assert(r.slots[0][5]==0xffff0446 && r.slots[0][6]==768 && r.slots[0][7]==769);
-  assert(!memcmp(r.slots[0],r.slots[2],sizeof(r.slots[0])) && !r.slots[1][0]);
+  contextSlots(r,read);TEST_REQUIRE(!r.q[9] && !r.q[10] && r.q[8]==bank);
+  TEST_REQUIRE(r.slots[0][5]==0xffff0446 && r.slots[0][6]==768 && r.slots[0][7]==769);
+  TEST_REQUIRE(!memcmp(r.slots[0],r.slots[2],sizeof(r.slots[0])) && !r.slots[1][0]);
  }
- auto reject=[&](){r={};r.q[5]=owner;r.q[6]=streamer;contextSlots(r,read);assert(r.q[9]);};
+ // A short no-fault read may have already written a prefix. Reject that
+ // field without publishing the incomplete value or following its pointer.
+ put(streamer+0x40,0);
+ const uint64_t partialTargets[]{streamer+0x50,streamer+0x30,item};
+ for(const auto target:partialTargets) {
+  const unsigned width=target==streamer+0x50?4:8;
+  for(unsigned count=1;count<width;++count) {
+   r={};r.q[5]=owner;r.q[6]=streamer;
+   unsigned followed=0;
+   contextSlots(r,[&](uint64_t p,void *out,unsigned n)->unsigned {
+    if(p==ctx+0x50)++followed;
+    if(p==target) {std::memset(out,0xAB,count);return count;}
+    return read(p,out,n);
+   });
+   TEST_REQUIRE(r.q[9]==(target==streamer+0x50?1:3));
+   TEST_REQUIRE(r.q[10]==(target==item?2:1) && followed==0);
+   const auto value=target==streamer+0x50?r.q[8]:
+    (target==streamer+0x30?r.slots[0][0]:r.slots[0][1]);
+   TEST_REQUIRE(value==0);
+  }
+ }
+ put(streamer+0x40,item);
+ auto reject=[&](){r={};r.q[5]=owner;r.q[6]=streamer;contextSlots(r,read);TEST_REQUIRE(r.q[9]);};
  put(image+0x12d8,0x2080,4);reject();put(image+0x12d8,0x2084,4);
  put(buffer+0x20,4096);reject();put(buffer+0x20,81920);
  put(ring+0x38,64,4);reject();put(ring+0x38,1,4);
