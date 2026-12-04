@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Consolidated, read-only physical E6 collection and matched-arm comparison."""
 import argparse
+from datetime import datetime, timezone
+import hashlib
+import os
 import json
 from pathlib import Path
 import re
@@ -98,6 +101,86 @@ def snapshot_keys(keys):
     display["empty_queries"] = missing
     display["query_errors"] = errors
     return display
+
+
+CHECKPOINT_KEYS = (probe.RESOURCE_RECENT_KEY, probe.ZERO_SCANOUT_RECENT_KEY, *probe.LIFECYCLE_KEYS)
+
+
+def checkpoint_identity(expected):
+    actual = loaded_uuid(successful(["/usr/bin/kmutil", "showloaded"], 5).decode())
+    session = successful(["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"], 5).decode().strip().upper()
+    if actual != expected or UUID.fullmatch(session) is None:
+        raise ValueError("invalid or unexpected loaded/boot identity")
+    return actual, hashlib.sha256(session.encode("ascii")).hexdigest()
+
+
+def write_checkpoint(output, report):
+    # A new private directory is required; never replace an earlier capture.
+    # The temporary file is not the published receipt until fully written.
+    output.mkdir(mode=0o700, parents=False, exist_ok=False)
+    temporary = output / ".checkpoint.tmp"
+    try:
+        with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                               os.O_NOFOLLOW, 0o600), "w", encoding="utf-8") as stream:
+            json.dump(report, stream, indent=2, allow_nan=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        temporary.rename(output / "checkpoint.json")
+        for path in (output, output.parent):
+            descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def shutdown_checkpoint(expected, output):
+    expected = expected.upper()
+    if UUID.fullmatch(expected) is None:
+        raise ValueError("invalid expected UUID")
+    started = datetime.now(timezone.utc).isoformat()
+    identity = checkpoint_identity(expected)
+    flags = successful(["/usr/sbin/sysctl", "-n", "kern.bootargs"], 5).decode().split()
+    if "-wex-display13-trace" not in flags:
+        raise ValueError("trace flag is required")
+    build = successful(["/usr/bin/sw_vers", "-buildVersion"], 5).decode().strip()
+    if re.fullmatch(r"[0-9]{2}[A-Z][0-9]+[a-z]?", build) is None:
+        raise ValueError("invalid OS build")
+    evidence = {}
+    errors = []
+    for key in CHECKPOINT_KEYS:
+        try:
+            raw = successful(["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-k", key], 5)
+            rows = unique_rows(row for row in probe.analyze(raw)["lifecycle_receipts"]
+                               if row["property"] == key) if raw.strip() else []
+            if len(rows) != 1:
+                evidence[key] = {"status": "missing" if not rows else "ambiguous"}
+            else:
+                evidence[key] = rows[0]
+        except checked_exec.Cancelled:
+            raise
+        except (ValueError, OSError, checked_exec.SubprocessError) as exc:
+            evidence[key] = {"status": "query-error"}
+            errors.append({"key": key, "kind": type(exc).__name__})
+    if checkpoint_identity(expected) != identity:
+        raise ValueError("boot session changed during capture")
+    complete = (not errors and
+                evidence[probe.RESOURCE_RECENT_KEY]["status"] == "historical-resource-window" and
+                evidence[probe.ZERO_SCANOUT_RECENT_KEY]["status"] == "historical-zero-scanout-window" and
+                all(evidence[key].get("ready") is True for key in probe.LIFECYCLE_KEYS[:2]))
+    report = {"schema": 1, "status": "checkpoint-captured" if complete else "partial-checkpoint",
+              "uuid": identity[0], "boot_session_sha256": identity[1], "os_build": build,
+              "flags": [flag for flag in FLAGS if flag in flags],
+              "started_utc": started, "finished_utc": datetime.now(timezone.utc).isoformat(),
+              "evidence": evidence, "errors": errors,
+              "limitation": "User-space checkpoint only; separate queries are not atomic. "
+                            "Missing/empty evidence is inconclusive. Does not capture events after export, "
+                            "certify the shutdown frame, or guarantee survival of abrupt power loss."}
+    write_checkpoint(output, report)
+    return report
 
 
 def valid_observation_identity(row):
@@ -350,6 +433,9 @@ def main():
     run.add_argument("--out", type=Path, required=True)
     run.add_argument("--run-offscreen", action="store_true",
                      help="explicit GPU workload; only after scheduler safety qualification")
+    checkpoint = sub.add_parser("shutdown-checkpoint")
+    checkpoint.add_argument("--expected-uuid", required=True)
+    checkpoint.add_argument("--out", type=Path, required=True)
     diff = sub.add_parser("compare")
     diff.add_argument("before", type=Path)
     diff.add_argument("after", type=Path)
@@ -359,6 +445,10 @@ def main():
             report = collect(args.expected_uuid, args.arm, args.out, run_offscreen=args.run_offscreen)
             print(f"Report: {args.out/'report.json'}")
             return 1 if report["errors"] else 0
+        if args.action == "shutdown-checkpoint":
+            report = shutdown_checkpoint(args.expected_uuid, args.out)
+            print(f"Checkpoint: {args.out/'checkpoint.json'}")
+            return 0 if report["status"] == "checkpoint-captured" else 1
         report = compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()))
         print(json.dumps(report, indent=2, allow_nan=False))
         return 0 if report["status"] == "matched-offscreen-comparison" else 1
