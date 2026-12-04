@@ -76,6 +76,11 @@ cache replacement, failed base reads and reset. It checks the proposed
 PIPE_MISC word and its software receipt. Separately, `display13_boot_handoff`
 exercises the retained-mode decision with modeled register reads and writes.
 Neither fixture measures the physical dither pattern.
+The offline `e6_display_probe` reference-panel classifier requires the exact
+CMN manufacturer word, including a clear reserved high bit, as the kernel
+does. All 256 input-byte encodings and the checksum-valid reserved-bit alias
+are covered. Advertised depth remains distinct from physical depth and FRC;
+no additional panel is admitted to the runtime spatial policy.
 
 The `e6_visual_model` CPU test independently enumerates the ideal rounded
 mean-code ramp for 8/10/16-bit source inputs and 1/4/16 equal-weight samples.

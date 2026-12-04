@@ -110,6 +110,32 @@ class DisplayTests(unittest.TestCase):
                 self.assertEqual(probe.decode(key, struct.pack("<6I", 1, 0, 0, plan, live, 1-match))["status"],
                                  "unsupported-layout")
 
+    def test_reference_panel_manufacturer_reserved_bit(self):
+        raw = bytearray(edid(1))
+        raw[8:12] = bytes.fromhex("0daef515")
+        raw[54:72] = b"\x00\x00\x00\xfe\x00N156HGA-EA3\x0a\x20"
+        raw[127] = (-sum(raw[:127])) % 256
+        self.assertTrue(probe.panel(bytes(raw))["reference_panel"])
+        self.assertEqual(probe.panel(bytes(raw))["manufacturer"], "CMN")
+        raw[8] |= 0x80
+        raw[127] = (-sum(raw[:127])) % 256
+        report = probe.panel(bytes(raw))
+        self.assertFalse(report["reference_panel"])
+        self.assertIsNone(report["manufacturer"])
+        self.assertEqual(report["advertised_bpc"], 6)
+        self.assertIsNone(report["physical_bpc"])
+        self.assertIsNone(report["frc"])
+
+    def test_reference_panel_input_encodings(self):
+        raw = bytearray(edid(1))
+        raw[8:12] = bytes.fromhex("0daef515")
+        raw[54:72] = b"\x00\x00\x00\xfe\x00N156HGA-EA3\x0a\x20"
+        for value in range(256):
+            raw[20] = value
+            raw[127] = (-sum(raw[:127])) % 256
+            report = probe.panel(bytes(raw))
+            self.assertEqual(report.get("reference_panel", False), value == 0x95)
+
     def test_reference_panel_exact_descriptor(self):
         raw = bytearray(edid(1))
         raw[8:12] = bytes.fromhex("0daef515")
