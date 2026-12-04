@@ -106,16 +106,24 @@ anchor per pipe so that root scanout records can be captured even when
 gamma/EDID receipts are absent. Host tests exercise those three allowlisted
 queries, sibling sample decoding, and invalid-key rejection. No new polling,
 register reads, kernel hooks, persistent state or automatic shutdown in the
-user-space collector. The optional existing Display13 trace also samples at
-most four explicit primary transitions to surface zero per pipe after the
-native packet flush. The WM fixture covers nonzero aligned prior intent,
-invalid/cursor/foreign intents, trace disabled and exhausted count, all three
-pipe banks, unreadable surface words and power-off refusal. The observation
-reads only powered plane control/stride/size and zero/nonzero surface flags;
-it logs no addresses and performs no MMIO writes. A zero address does not
+user-space collector. The optional Display13 trace keeps the first four
+zero-surface transition log messages per pipe and an on-demand eight-event
+rolling window across qualified pipes (`WEXScanoutZeroRecent`). It observes
+only explicit primary transitions from known aligned nonzero intent to zero
+after native packet flush, including qualifying events after the legacy log
+budget. The WM fixture covers nonzero aligned prior intent, invalid/cursor/
+foreign intents, trace disabled, legacy budget, all three pipe banks,
+unreadable surface words, power-off refusal, and history wrap. Each qualified
+event reads only the existing powered plane control/stride/size and
+zero/nonzero surface flags, with no MMIO writes, addresses or frame pixels in
+the new record. The existing display owner lock serializes writers; a
+bounded atomic snapshot rejects overlap without acquiring the owner lock.
+The collector allowlists the exact property and validates chronological
+sequence, slot identity, schema, and word ranges. A zero address does not
 establish firmware ownership, and the queued path may miss direct writes.
-The post-flush sample can precede the actual live latch; missing shutdown
-logs are inconclusive. Normal operation without the trace flag is unchanged.
+The post-flush sample can precede the actual live latch; the rolling window
+does not survive reboot and missing shutdown evidence is inconclusive.
+Normal operation without the trace flag is unchanged.
 The host decoder separates programmed and live zero words, exposes dimensions
 only for enabled planes with valid size words, summarizes per-pipe historical
 sample coverage, and refuses counts when decoded identities conflict. It
