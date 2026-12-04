@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import gpu_memory_probe as probe
@@ -392,7 +393,8 @@ class RetentionTests(unittest.TestCase):
         def run(command, **kwargs):
             starts.append(elapsed)
             sleep(next(durations))
-            return subprocess.CompletedProcess(command, 0, '"gartUsedBytes"=100')
+            self.assertEqual(command, ["/usr/sbin/ioreg", "-r", "-c", "IOAccelerator", "-d", "1", "-l", "-w0"])
+            return SimpleNamespace(stdout='"gartUsedBytes"=100')
 
         result = probe.collect_registry_series(
             10, 1, run_capture=run, sleep=sleep, monotonic_ns=lambda: elapsed,

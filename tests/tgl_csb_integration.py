@@ -3,12 +3,13 @@
 from pathlib import Path
 import re
 import signal
-import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+from checked_exec import compile_host_fixture, run_host_fixture
+
 from gpu_telemetry_probe import CSB_ERRORS
 
 source = (ROOT / "WhateverXe/kern_xe.cpp").read_text()
@@ -239,22 +240,22 @@ fixture = fixture.replace("assert(", "TEST_REQUIRE(")
 fixture = fixture.replace("// NATIVE_HANDLER", handler_selection)
 with tempfile.TemporaryDirectory(prefix="wex-csb-integrated-") as directory:
     out = Path(directory)
-    cpp, exe = out / "test.cpp", out / "test"
+    cpp = out / "test.cpp"
     def compile_fixture(text):
         cpp.write_text(text)
-        subprocess.run(["clang++", "-std=c++17", "-O1", "-g", "-DNDEBUG", "-fsanitize=address,undefined",
+        compile_host_fixture(out, ["-std=c++17", "-O1", "-g", "-DNDEBUG", "-fsanitize=address,undefined",
                         "-I" + str(ROOT / "WhateverXe"), "-I" + str(ROOT / "tests"),
-                        str(cpp), "-o", str(exe)], check=True, timeout=60)
+                        str(cpp)])
 
     compile_fixture(fixture)
-    subprocess.run([str(exe)], check=True, timeout=15)
+    run_host_fixture(out)
     # Prove that the incident contract rejects a changed default handler.
     if handler_selection.count("default: break;") != 1:
         raise RuntimeError("native handler mutation anchor changed")
     mutant = handler_selection.replace("default: break;", "default: handler=0;break;", 1)
     compile_fixture(fixture.replace(handler_selection, mutant, 1))
-    result = subprocess.run([str(exe)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, timeout=15)
-    if result.returncode != -signal.SIGABRT or "check failed:" not in result.stdout:
-        raise RuntimeError(f"unsafe default-handler mutant not rejected: {result.returncode}: {result.stdout}")
+    result = run_host_fixture(out, capture=True)
+    output = (result.stdout + result.stderr).decode(errors="replace")
+    if result.returncode != -signal.SIGABRT or "check failed:" not in output:
+        raise RuntimeError(f"unsafe default-handler mutant not rejected: {result.returncode}: {output}")
 print("PASS native CSB admission, error schema and one-shot observation fast paths (host-only)")

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Extract the actual GGTT observation storage and both publishers for host replay."""
 from pathlib import Path
-import subprocess
+import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "tools"))
+from checked_exec import compile_host_fixture, run_host_fixture
+
 source = (root / 'WhateverXe/kern_xe.cpp').read_text()
 start = source.index('struct TGLHostRecord {')
 end = source.index('} tglHost;', start) + len('} tglHost;')
@@ -26,10 +29,8 @@ with tempfile.TemporaryDirectory(prefix='wex-ggtt-storage-') as directory:
     (out / 'publishers.inc').write_text(publishers + '\n')
     for flags in (['-O0'], ['-O2', '-DNDEBUG'],
                   ['-O1', '-DNDEBUG', '-g', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']):
-        exe = out / 'test'
-        subprocess.run(['clang++', '-std=c++17', *flags, '-I' + str(out),
+        compile_host_fixture(out, ['-std=c++17', *flags, '-I' + str(out),
                         '-I' + str(root / 'tests'), '-x', 'c++',
-                        str(root / 'tests/tgl_host_map_storage_fixture.inc'), '-o', str(exe)],
-                       check=True, timeout=60)
-        subprocess.run([str(exe)], check=True, timeout=15)
+                        str(root / 'tests/tgl_host_map_storage_fixture.inc')])
+        run_host_fixture(out)
 print('PASS compact GGTT history, unchanged live and startup publication (host-only)')
