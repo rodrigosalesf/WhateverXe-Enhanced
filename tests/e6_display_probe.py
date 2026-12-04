@@ -279,6 +279,37 @@ class DisplayTests(unittest.TestCase):
         words[45] = 3
         self.assertEqual(probe.scanout_receipt("N97FBColorScanoutPipe0Sample1", pack())["status"], "unsupported-layout")
 
+    def test_scanout_plane_layout(self):
+        source = (Path(__file__).resolve().parents[1] / "WhateverXe/kern_xe.cpp").read_text()
+        start = source.index("static constexpr uint32_t regs[] {0x70180,0x701CC")
+        import re
+        registers = re.findall(r"0x[0-9A-Fa-f]+", source[start:source.index("};", start)])
+        for index, reg in ((4, "0x70180"), (6, "0x70188"), (8, "0x7019C")):
+            self.assertEqual(registers[index-4], reg)
+        words = [0] * 64
+        words[0], words[1] = 4, 1
+        key = "N97FBColorScanoutPipe0Sample1"
+
+        def read():
+            return probe.scanout_receipt(key, struct.pack("<64Q", *words))
+
+        for tiling in range(8):
+            for order in (0, 1):
+                words[4] = 0x84000000 | tiling << 10 | order << 20
+                words[6], words[8] = 120, 0
+                report = read()
+                self.assertEqual(report["plane_tiling_code"], tiling)
+                self.assertIs(report["plane_rgb_order_bit"], bool(order))
+                self.assertEqual(report["plane_stride_raw"], 120)
+                self.assertIs(report["plane_surface_word_zero"], True)
+        words[8] = 0x12345000
+        self.assertIs(read()["plane_surface_word_zero"], False)
+        self.assertNotIn("plane_surface_raw", read())
+        for bad in (0xffffffff, 2**32):
+            words[6], words[8] = bad, bad
+            self.assertIsNone(read()["plane_stride_raw"])
+            self.assertIsNone(read()["plane_surface_word_zero"])
+
     def test_scanout_property_identity(self):
         for pipe in range(3):
             for sample in (1, 32):

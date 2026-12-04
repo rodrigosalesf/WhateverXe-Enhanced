@@ -203,6 +203,41 @@ class Qualification(unittest.TestCase):
         self.assertEqual(merged["observations"]["WEXE6Display13Observed"], [row])
         self.assertEqual(len(merged["gamma_receipts"]), 1)
 
+    def test_scanout_anchors_reach_decoder(self):
+        anchors = [f"N97FBColorScanoutPipe{pipe}Sample1" for pipe in range(3)]
+        empty = plistlib.dumps([])
+        seen = []
+
+        def registry(args):
+            self.assertEqual(args[:-1], ["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-k"])
+            key = args[-1]
+            seen.append(key)
+            if key not in anchors:
+                return empty
+            pipe = anchors.index(key)
+            node = {}
+            for sample in (1, 32):
+                words = [0] * 64
+                words[0], words[1], words[45] = 4, sample, pipe
+                node[f"N97FBColorScanoutPipe{pipe}Sample{sample}"] = struct.pack("<64Q", *words)
+            return plistlib.dumps([node])
+
+        with patch.object(q, "successful", side_effect=registry):
+            display = q.snapshot()
+        self.assertEqual([key for key in seen if "ColorScanout" in key], anchors)
+        self.assertEqual(display["query_errors"], [])
+        self.assertEqual({(row["pipe"], row["sample"]) for row in display["scanout_receipts"]},
+                         {(pipe, sample) for pipe in range(3) for sample in (1, 32)})
+        with patch.object(q.checked_exec, "_run") as run:
+            for key in anchors:
+                q.cmd(["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-k", key])
+            self.assertEqual(run.call_count, 3)
+            for key in ("N97FBColorScanoutPipe3Sample1", "N97FBColorScanoutPipe0Sample2",
+                        "N97FBColorScanoutPipe0Sample1;whoami"):
+                with self.assertRaises(ValueError):
+                    q.cmd(["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-k", key])
+            self.assertEqual(run.call_count, 3)
+
     def test_snapshot_preserves_good_queries(self):
         raw = plistlib.dumps([{"WEXE6Display13Observed": bytes.fromhex(
             "010000000000000000000000500180015001800101000000")}])

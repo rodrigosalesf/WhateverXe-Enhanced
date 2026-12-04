@@ -203,13 +203,18 @@ def scanout_receipt(key, data):
     return {"status": "conditional-scanout-sample", "sample": r[1], "pipe": r[45],
             "ddi": r[46] if r[46] < 7 else None,
             "plane_enabled": bool(plane & (1 << 31)),
+            "plane_tiling_code": (plane >> 10) & 7,
+            "plane_rgb_order_bit": bool(plane & (1 << 20)),
+            "plane_stride_raw": r[6] if r[6] < 0xffffffff else None,
+            "plane_surface_word_zero": (r[8] == 0) if r[8] < 0xffffffff else None,
             "plane_format": fmt.get((plane >> 23) & 31, "other-or-unknown"),
             "pipe_output_bpc": {0: 8, 1: 10, 2: 6, 4: 12}.get((misc >> 5) & 7),
             "stream_bpc": {0: 8, 1: 10, 2: 6, 3: 12}.get((link >> 20) & 7)
                 if link & (1 << 31) else None,
             "gamma_mode_raw": gamma_mode, "dither": dither(misc),
             "csc": csc_receipt(r),
-            "limitation": "Plane format is not WindowServer internal precision; historical sample."}
+            "limitation": "Historical sample; plane format is not WindowServer internal precision; "
+                          "a zero surface word does not establish firmware ownership."}
 
 
 def analyze(raw):

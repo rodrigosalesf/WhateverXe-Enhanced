@@ -70,7 +70,9 @@ def snapshot():
     keys += tuple(f"N97FB{kind}Pipe{pipe}{suffix}" for pipe in range(3)
                   for kind, suffix in (("PreGamma", "UploadLast"),
                                        ("GammaUpload", "DataLast")))
-    return snapshot_keys(keys)
+    # Gamma/EDID records may be absent even when the root has scanout trace.
+    # Query only the three fixed first-sample anchors, never 96 separate keys.
+    return snapshot_keys((*keys, *checked_exec.SCANOUT_ANCHORS))
 
 
 def snapshot_keys(keys):

@@ -96,6 +96,16 @@ unreadable or over-width words per group without discarding independent
 valid groups. Pipe CSC offsets are not captured and must not be inferred
 from output CSC. Enabled bits are historical register observations, not
 proof of a latched transform or neutral color. No MMIO access was added.
+The same historical trace now exposes the raw tiling code, RGB order bit,
+stride word and whether the captured surface word was zero, without exporting
+the surface address. Layout bit positions follow Linux i915's
+`skl_universal_plane_regs.h` (PLANE_CTL_TILED_MASK and PLANE_CTL_ORDER_RGBX).
+A zero word alone does not identify firmware ownership or imply a layout
+mismatch. The existing qualification collector queries one fixed first-sample
+anchor per pipe so that root scanout records can be captured even when
+gamma/EDID receipts are absent. Host tests exercise those three allowlisted
+queries, sibling sample decoding, and invalid-key rejection. No new polling,
+register reads, kernel hooks, persistent state or automatic shutdown.
 Require `display13_shutdown`
 in GitHub and GitLab host gates. That fixture covers TC cleanup and native
 shutdown ordering, not the electrical panel, final gamma state or logo color.
