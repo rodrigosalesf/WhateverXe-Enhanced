@@ -293,6 +293,55 @@ class DisplayTests(unittest.TestCase):
                         self.assertEqual(report["scanout_receipts"][0]["status"],
                                          "conditional-scanout-sample" if key == good else "unsupported-layout")
 
+    def test_csc_scanout_evidence(self):
+        # Bind every exposed word to the production register list. The
+        # output post-offset words are deliberately captured out of order.
+        source = (Path(__file__).resolve().parents[1] / "WhateverXe/kern_xe.cpp").read_text()
+        start = source.index("static constexpr uint32_t regs[] {0x70180,0x701CC")
+        import re
+        registers = re.findall(r"0x[0-9A-Fa-f]+", source[start:source.index("};", start)])
+        groups = {"pipe_coefficients_raw": (range(15, 21), range(0x49010, 0x49028, 4)),
+                  "output_coefficients_raw": (range(21, 27), range(0x49050, 0x49068, 4)),
+                  "output_pre_offsets_raw": ((31, 32, 33), range(0x49068, 0x49074, 4)),
+                  "output_post_offsets_raw": ((36, 34, 35), range(0x49074, 0x49080, 4))}
+        self.assertEqual(int(registers[14-4], 16), 0x49028)
+        for indices, addresses in groups.values():
+            self.assertEqual([int(registers[i-4], 16) for i in indices], list(addresses))
+        for pipe in range(3):
+            words = list(range(64))
+            words[0], words[1], words[45], words[46] = 4, 1, pipe, 0
+            key = f"N97FBColorScanoutPipe{pipe}Sample1"
+
+            def read():
+                report = probe.analyze(plistlib.dumps([{key: struct.pack("<64Q", *words)}]))
+                return report["scanout_receipts"][0]["csc"]
+
+            for mode in (0, 1 << 31, 1 << 30, 3 << 30):
+                words[14] = mode
+                csc = read()
+                self.assertEqual(csc["mode_raw"], mode)
+                self.assertEqual(csc["pipe_enabled"], bool(mode & (1 << 31)))
+                self.assertEqual(csc["output_enabled"], bool(mode & (1 << 30)))
+                self.assertEqual(csc["pipe_offsets_status"], "not-captured")
+                for field, (indices, _) in groups.items():
+                    self.assertEqual(csc[field], list(indices))
+            for field, (indices, _) in groups.items():
+                for i in indices:
+                    for bad in (0xffffffff, 2**32):
+                        with self.subTest(pipe=pipe, field=field, index=i, bad=bad):
+                            words[i] = bad
+                            csc = read()
+                            self.assertIsNone(csc[field])
+                            for peer in groups.keys() - {field}:
+                                self.assertIsNotNone(csc[peer])
+                            words[i] = i
+            for bad in (0xffffffff, 2**32):
+                words[14] = bad
+                csc = read()
+                for field in ("mode_raw", "pipe_enabled", "output_enabled"):
+                    self.assertIsNone(csc[field])
+                self.assertEqual(csc["pipe_coefficients_raw"], list(range(15, 21)))
+
     def test_quantization_model(self):
         result = probe.quantization_model()
         self.assertEqual(result["status"], "simulation-only")

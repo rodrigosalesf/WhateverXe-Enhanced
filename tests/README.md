@@ -88,7 +88,15 @@ Neither fixture measures the physical dither pattern.
 For shutdown-color investigation, bind each decoded scanout sample to both
 pipe and sample number in its producer property name; a valid record copied
 under a different name is not valid evidence. The bounded trace describes
-historical flips, not the final shutdown frame. Require `display13_shutdown`
+historical flips, not the final shutdown frame. Decode existing CSC mode
+bits, separate pipe/output coefficients and output offsets as raw words
+using the i915 register layout. Bind every word to the producer's register
+array; reorder captured output post-offsets into HI/ME/LO order. Reject
+unreadable or over-width words per group without discarding independent
+valid groups. Pipe CSC offsets are not captured and must not be inferred
+from output CSC. Enabled bits are historical register observations, not
+proof of a latched transform or neutral color. No MMIO access was added.
+Require `display13_shutdown`
 in GitHub and GitLab host gates. That fixture covers TC cleanup and native
 shutdown ordering, not the electrical panel, final gamma state or logo color.
 The dual-output route fixture also exercises both Combo A/B assignments of

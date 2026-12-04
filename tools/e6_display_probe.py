@@ -172,6 +172,22 @@ def gamma_receipt(key, data):
             "endpoint_limitation": "Historical software slots; zero may mean unwritten or zero. No readback."}
 
 
+def csc_receipt(r):
+    def captured(indices):
+        words = [r[i] for i in indices]
+        return words if all(word < 0xffffffff for word in words) else None
+
+    mode = captured((14,))
+    return {"mode_raw": mode[0] if mode is not None else None,
+            "pipe_enabled": bool(mode[0] & (1 << 31)) if mode is not None else None,
+            "output_enabled": bool(mode[0] & (1 << 30)) if mode is not None else None,
+            "pipe_coefficients_raw": captured(range(15, 21)),
+            "output_coefficients_raw": captured(range(21, 27)),
+            "output_pre_offsets_raw": captured((31, 32, 33)),
+            "output_post_offsets_raw": captured((36, 34, 35)),
+            "pipe_offsets_status": "not-captured"}
+
+
 def scanout_receipt(key, data):
     """Decode existing bounded Display13 trace; never read indexed LUT ports."""
     if not isinstance(data, bytes) or len(data) != 512:
@@ -192,6 +208,7 @@ def scanout_receipt(key, data):
             "stream_bpc": {0: 8, 1: 10, 2: 6, 3: 12}.get((link >> 20) & 7)
                 if link & (1 << 31) else None,
             "gamma_mode_raw": gamma_mode, "dither": dither(misc),
+            "csc": csc_receipt(r),
             "limitation": "Plane format is not WindowServer internal precision; historical sample."}
 
 
