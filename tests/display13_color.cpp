@@ -1,9 +1,55 @@
 #include "kern_display13_color.hpp"
+#include "test_check.hpp"
+#include <array>
 #include <assert.h>
 #include <stdio.h>
 #include <vector>
 #include <cstring>
 #include <random>
+// Bound the residual in integer units of the ideal rational value.
+// 1023 is odd, so rounding the normalized endpoint has no half-way ties.
+static void checkEndpointPrecision() {
+    int64_t previous = -1;
+    for (uint32_t input = 0; input <= 1023; ++input) {
+        const int64_t output = Display13Color::gamma10MaxToU16(input);
+        const int64_t residual = output * 1023 - int64_t(input) * 65536;
+        TEST_REQUIRE(residual >= -511 && residual <= 511);
+        TEST_REQUIRE(output > previous);
+        previous = output;
+    }
+    TEST_REQUIRE(Display13Color::gamma10MaxToU16(0) == 0);
+    TEST_REQUIRE(Display13Color::gamma10MaxToU16(1023) == 65536);
+    for (uint32_t invalid : {1024U, 65536U, UINT32_MAX})
+        TEST_REQUIRE(Display13Color::gamma10MaxToU16(invalid) == UINT32_MAX);
+}
+
+static void checkSubdivision(const std::array<uint32_t, 35> &knots) {
+    Display13Color::PreGammaStream stream;
+    std::vector<uint32_t> output;
+    for (auto knot : knots)
+        TEST_REQUIRE(stream.push(knot, [&](uint32_t sample) { output.push_back(sample); }));
+    TEST_REQUIRE(stream.complete() && output.size() == 131);
+    for (unsigned segment = 0; segment < 32; ++segment) {
+        const int64_t start = knots[segment];
+        const int64_t slope = int64_t(knots[segment + 1]) - start;
+        const size_t offset = segment * 4;
+        TEST_REQUIRE(output[offset] == knots[segment]);
+        for (unsigned step = 1; step <= 4; ++step) {
+            const int64_t sample = output[offset + step];
+            const int64_t delta = sample - output[offset + step - 1];
+            // Quarter-code units: nearest integer, exact halves round upward.
+            const int64_t residual = 4 * (sample - start) - step * slope;
+            TEST_REQUIRE(residual >= -1 && residual <= 2);
+            if (slope >= 0)
+                TEST_REQUIRE(delta >= 0);
+            if (slope <= 0)
+                TEST_REQUIRE(delta <= 0);
+        }
+    }
+    TEST_REQUIRE(output[128] == knots[32]);
+    TEST_REQUIRE(output[129] == knots[33] && output[130] == knots[34]);
+}
+
 int main() {
  // Same owner claim/retirement primitives as the synchronous wrapper.
  uintptr_t owner=0;
@@ -109,9 +155,20 @@ int main() {
  assert(!gammaEndpointEligible(0,true,true,1,1024,1024,1,0,0));
  assert(!gammaEndpointEligible(0,true,true,1,1024,1023,0,1,0));
  assert(!gammaEndpointEligible(0,true,true,1,1024,1024,0,0,1));
- assert(Display13Color::gamma10MaxToU16(0)==0 && Display13Color::gamma10MaxToU16(1023)==65536);
- assert(Display13Color::gamma10MaxToU16(512)==32800 && Display13Color::gamma10MaxToU16(1024)==UINT32_MAX);
- for(unsigned i=1;i<=1023;++i)assert(Display13Color::gamma10MaxToU16(i)>Display13Color::gamma10MaxToU16(i-1));
+ checkEndpointPrecision();
+ // Each adjacent pair covers one directed segment, including plateaus,
+ // all quarter-code fractions, 3.16 boundaries and full-width extremes.
+ constexpr uint32_t levels[] = {0, 1, 2, 3, 65535, 65536, 0x7ffff, UINT32_MAX};
+ for (auto low : levels) {
+     for (auto high : levels) {
+         std::array<uint32_t, 35> knots {};
+         for (unsigned i = 0; i < 33; ++i)
+             knots[i] = i % 2 == 0 ? low : high;
+         knots[33] = 0x34567;
+         knots[34] = 0x72345;
+         checkSubdivision(knots);
+     }
+ }
  Display13Color::PreGammaStream stream;std::vector<uint32_t> out;
  for(unsigned i=0;i<33;++i)assert(stream.push(i*2048,[&](uint32_t v){out.push_back(v);}));
  assert(stream.push(3*65536,[&](uint32_t v){out.push_back(v);}));

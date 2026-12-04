@@ -54,6 +54,16 @@ Checks cover source changes, receiver lane loss, native forced modesets,
 HDR, DSC, VSC, refresh changes and retirement at the next mode or stop.
 The physical takeover and subsequent scanout require a separate hardware run.
 
+The `display13_color` CPU fixture checks every 10-bit endpoint against the
+normalized 16-fractional-bit value. It measures interpolation error at each
+quarter interval of the 33 uniform knots, including half-way rounding,
+rising, falling and constant segments, and preserves both extended knots.
+These checks cover arithmetic before upload. The Metal benchmark measures
+offscreen texture formats. The display probe reports plane format, pipe
+output and stream depth from conditional samples. An upload receipt records
+software writes. LUT contents, optical panel response and FRC require
+separate evidence.
+
 ## Enhanced experimental checks
 
 `sleepable_delay` extracts the three real thread-context delay methods from
