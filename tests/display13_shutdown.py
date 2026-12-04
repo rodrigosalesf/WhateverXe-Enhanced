@@ -71,6 +71,68 @@ with tempfile.TemporaryDirectory(prefix='wex-shutdown-') as tmp:
  p=Path(tmp);(p/'test.cpp').write_text(code)
  subprocess.run(['clang++','-std=c++17','-O1','-fsanitize=address,undefined',str(p/'test.cpp'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)
+# Exercise the actual priority callback, separately from native hwShutdown.
+black_body=re.search(r'IOReturn XE::display13ShutdownBlackNotice\(.*?\n\}',s,re.S)[0]
+black_code=r"""
+#include <cstdint>
+#include <cstddef>
+#include <cassert>
+#include <cstring>
+using IOReturn=int;using UInt32=uint32_t;using vm_size_t=size_t;
+constexpr IOReturn kIOReturnSuccess=0;
+constexpr UInt32 kIOMessageSystemWillPowerOff=1;
+struct IOService{};
+struct Lock{bool held=false,available=true;};
+bool IOLockTryLock(Lock*l){if(l->held||!l->available)return false;l->held=true;return true;}
+void IOLockUnlock(Lock*l){assert(l->held);l->held=false;}
+struct IOWorkLoop{bool held=false,available=true;};
+bool inGate(const IOWorkLoop*g){return g->held;}
+bool tryGate(IOWorkLoop*g){if(!g->available)return false;g->held=true;return true;}
+void openGate(IOWorkLoop*g){assert(g->held);g->held=false;}
+namespace Display13FBMemory{template<class T>T field(void*p,unsigned off){T v;memcpy(&v,(char*)p+off,sizeof(v));return v;}}
+struct Display13FBPanelIO{void*map;};
+struct {Lock*panelLock,*lock;void*controller;IOWorkLoop*workLoop;struct{bool begun=true,bootAdopted=true;int state=0;}bridge;
+ bool engineEnabled=true,restorePending=false;int panel=0;void*map=nullptr;}display13FBPower;
+bool qualified=true,powered=true;unsigned reads=0,calls=0,writes=0;
+namespace Display13Power{enum class Domain{PW1};unsigned bit(Domain){return 1;}
+ bool held(Display13FBPanelIO&,int,unsigned){++reads;assert(display13FBPower.lock->held);return powered;}}
+namespace Display13Panel{bool shutdownBlack(Display13FBPanelIO&,int,bool committed,bool owned){
+ ++calls;assert(committed&&display13FBPower.panelLock->held&&display13FBPower.lock->held&&display13FBPower.workLoop->held);
+ if(owned)++writes;return owned;}}
+#define SYSLOG(...) do {} while(0)
+struct XE{uintptr_t adlnWorkLoopInGate=(uintptr_t)inGate,adlnWorkLoopTryClose=(uintptr_t)tryGate,adlnWorkLoopOpen=(uintptr_t)openGate;
+ static bool display13PanelTarget(void*){return qualified;}
+ static IOReturn display13ShutdownBlackNotice(void*,void*,UInt32,IOService*,void*,vm_size_t);};
+XE*callbackXE;
+FUNCTIONS
+int main(int argc,char**argv){
+ assert(argc==2);unsigned test=unsigned(argv[1][0]-'0');
+ XE self;callbackXE=&self;Lock panel,owner;IOWorkLoop gate;char controller[0xe10]{};
+ auto ptr=&gate;memcpy(controller+0xe00,&ptr,sizeof(ptr));auto &c=display13FBPower;
+ c.panelLock=&panel;c.lock=&owner;c.controller=controller;c.workLoop=&gate;
+ if(test==1)panel.available=false;
+ if(test==2)owner.available=false;
+ if(test==3)gate.available=false;
+ if(test==4)qualified=false;
+ if(test==5)powered=false;
+ if(test==6)c.restorePending=true;
+ if(test==7)gate.held=true;
+ if(test==8)c.engineEnabled=false;
+ for(UInt32 other:{0U,2U,3U,4U})assert(!XE::display13ShutdownBlackNotice(&self,nullptr,other,nullptr,nullptr,0));
+ assert(!XE::display13ShutdownBlackNotice(nullptr,nullptr,1,nullptr,nullptr,0));
+ assert(!reads&&!calls&&!writes);
+ assert(!XE::display13ShutdownBlackNotice(&self,nullptr,1,nullptr,nullptr,0));
+ assert(!XE::display13ShutdownBlackNotice(&self,nullptr,1,nullptr,nullptr,0));
+ assert(!panel.held&&!owner.held&&gate.held==(test==7));
+ assert(calls==unsigned(test==0||test==5||test==7));
+ assert(reads==calls&&writes==unsigned(test==0||test==7));
+}
+""".replace('FUNCTIONS',black_body).replace('#include <cstring>', '#include <cstring>\n#include <initializer_list>')
+with tempfile.TemporaryDirectory(prefix='wex-shutdown-black-') as tmp:
+ p=Path(tmp);(p/'test.cpp').write_text(black_code)
+ subprocess.run(['clang++','-std=c++17','-O1','-fsanitize=address,undefined',str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ for case in range(9):
+  subprocess.run([str(p/'test'),str(case)],check=True)
 override=re.search(r'void XE::wrapAlderLakeNPowerOverride\(.*?\n\}',s,re.S)[0]
 assert override.index('display13ShutdownPowerCaller')<override.index('adlnTraceShutdownPhase(2,0)')<override.index('finishDisplay13TCShutdown')<override.index('stopDisplay13Engine')
 if len(sys.argv)>1:
