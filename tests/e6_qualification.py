@@ -246,6 +246,27 @@ class Qualification(unittest.TestCase):
                 q.cmd(["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-k", key])
             self.assertEqual(run.call_count, 6)
 
+    def test_recent_resource_window_anchor(self):
+        key = "WEXBootResourceRecent"
+        seen = []
+        payload = plistlib.dumps([{key: struct.pack("<114Q", 1, 0, *([0] * 112))}])
+
+        def registry(args):
+            seen.append(args[-1])
+            return payload if args[-1] == key else plistlib.dumps([])
+
+        with patch.object(q, "successful", side_effect=registry):
+            display = q.snapshot()
+        self.assertEqual(seen.count(key), 1)
+        self.assertEqual(display["query_errors"], [])
+        self.assertEqual(display["lifecycle_receipts"][0]["status"], "historical-resource-window")
+        with patch.object(q.checked_exec, "_run") as run:
+            prefix = ["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-k"]
+            q.cmd(prefix + [key])
+            with self.assertRaises(ValueError):
+                q.cmd(prefix + [key + "1"])
+            self.assertEqual(run.call_count, 1)
+
     def test_resource_trace_anchor_reaches_decoder(self):
         anchor = "WEXBootResourceTrace1"
         seen = []
