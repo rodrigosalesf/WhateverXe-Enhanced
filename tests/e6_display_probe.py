@@ -310,6 +310,66 @@ class DisplayTests(unittest.TestCase):
             self.assertIsNone(read()["plane_stride_raw"])
             self.assertIsNone(read()["plane_surface_word_zero"])
 
+    def test_shutdown_layout_and_lifecycle_receipts(self):
+        words = [0] * 64
+        words[0], words[1], words[45] = 4, 1, 0
+        words[4], words[6], words[7] = 0x94001008, 0x3c, 0x0437077f
+        words[8], words[9] = 0x12345000, 0
+        key = "N97FBColorScanoutPipe0Sample1"
+        report = probe.scanout_receipt(key, struct.pack("<64Q", *words))
+        self.assertEqual((report["plane_width"], report["plane_height"]), (1920, 1080))
+        self.assertIs(report["plane_surface_word_zero"], False)
+        self.assertIs(report["plane_live_surface_word_zero"], True)
+        for bad in (0xffffffff, 2**32):
+            words[7], words[9] = bad, bad
+            report = probe.scanout_receipt(key, struct.pack("<64Q", *words))
+            self.assertIsNone(report["plane_width"])
+            self.assertIsNone(report["plane_height"])
+            self.assertIsNone(report["plane_live_surface_word_zero"])
+        words[7] = 0x0437277f
+        report = probe.scanout_receipt(key, struct.pack("<64Q", *words))
+        self.assertIsNone(report["plane_width"])
+        words[4], words[7] = 0, 0x0437077f
+        report = probe.scanout_receipt(key, struct.pack("<64Q", *words))
+        self.assertIsNone(report["plane_width"])
+
+        boot = "WEXBootResourceDecision"
+        decision = struct.pack("<5I", 1, 0x12345000, 3, 1, 1)
+        report = probe.lifecycle_receipt(boot, decision)
+        self.assertEqual(report["status"], "conditional-boot-decision")
+        self.assertIs(report["surface_word_zero"], False)
+        self.assertIs(report["converted"], True)
+        self.assertNotIn("surface_raw", report)
+        for invalid in ((0, 0, 3, 1, 1), (1, 0, 3, 0, 1), (1, 0, 3, 2, 0)):
+            self.assertEqual(probe.lifecycle_receipt(boot, struct.pack("<5I", *invalid))["status"],
+                             "unsupported-layout")
+        self.assertEqual(probe.lifecycle_receipt(boot, b"")["status"], "unsupported-layout")
+        self.assertIs(probe.lifecycle_receipt("WEXBootResourceHookReady", True)["ready"], True)
+        self.assertEqual(probe.lifecycle_receipt("WEXBootResourceHookReady", 1)["status"],
+                         "unsupported-layout")
+
+    def test_scanout_history_distinguishes_missing_and_conflicting_samples(self):
+        def sample(index, surface, live):
+            words = [0] * 64
+            words[0], words[1], words[45] = 4, index, 0
+            words[4], words[6], words[7] = 0x94001008, 60, 0x0437077f
+            words[8], words[9] = surface, live
+            return {"property": f"N97FBColorScanoutPipe0Sample{index}",
+                    **probe.scanout_receipt(f"N97FBColorScanoutPipe0Sample{index}",
+                                           struct.pack("<64Q", *words))}
+        first, third = sample(1, 0, 0), sample(3, 4096, 0)
+        history = probe.scanout_history([third, first, first])[0]
+        self.assertEqual(history["sample_indices"], [1, 3])
+        self.assertEqual(history["missing_indices"], [2])
+        self.assertEqual(history["programmed_zero_count"], 1)
+        self.assertEqual(history["live_zero_count"], 2)
+        self.assertEqual(history["status"], "historical-only")
+        conflict = sample(3, 0, 0)
+        history = probe.scanout_history([first, third, conflict])[0]
+        self.assertEqual(history["status"], "ambiguous")
+        self.assertEqual(history["conflicting_indices"], [3])
+        self.assertIsNone(history["programmed_zero_count"])
+
     def test_scanout_property_identity(self):
         for pipe in range(3):
             for sample in (1, 32):

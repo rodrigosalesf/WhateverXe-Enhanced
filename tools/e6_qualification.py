@@ -51,8 +51,9 @@ def merge_snapshots(pieces):
     if not pieces:
         raise ValueError("missing registry evidence")
     first = pieces[0]
-    for key in ("panels", "gamma_receipts", "scanout_receipts"):
+    for key in ("panels", "gamma_receipts", "scanout_receipts", "lifecycle_receipts"):
         first[key] = unique_rows(row for piece in pieces for row in piece[key])
+    first["scanout_history"] = probe.scanout_history(first["scanout_receipts"])
     for key in probe.PROPERTIES:
         first["observations"][key] = unique_rows(
             row for piece in pieces for row in piece["observations"][key])
@@ -72,7 +73,7 @@ def snapshot():
                                        ("GammaUpload", "DataLast")))
     # Gamma/EDID records may be absent even when the root has scanout trace.
     # Query only the three fixed first-sample anchors, never 96 separate keys.
-    return snapshot_keys((*keys, *checked_exec.SCANOUT_ANCHORS))
+    return snapshot_keys((*keys, *checked_exec.SCANOUT_ANCHORS, *probe.LIFECYCLE_KEYS))
 
 
 def snapshot_keys(keys):

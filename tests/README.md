@@ -116,6 +116,12 @@ it logs no addresses and performs no MMIO writes. A zero address does not
 establish firmware ownership, and the queued path may miss direct writes.
 The post-flush sample can precede the actual live latch; missing shutdown
 logs are inconclusive. Normal operation without the trace flag is unchanged.
+The host decoder separates programmed and live zero words, exposes dimensions
+only for enabled planes with valid size words, summarizes per-pipe historical
+sample coverage, and refuses counts when decoded identities conflict. It
+collects the two existing hook-installation receipts and the boot-resource
+decision without exporting surface addresses. Missing decisions are not proof
+of rejection; no persistent shutdown trace or firmware ownership is inferred.
 Require `display13_shutdown`
 in GitHub and GitLab host gates. That fixture covers TC cleanup and native
 shutdown ordering, not the electrical panel, final gamma state or logo color.

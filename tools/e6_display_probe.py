@@ -14,6 +14,8 @@ ROUNDING_OBSERVED = "WEXE6RoundingObserved"
 PROPERTIES = ("TGLPanelDepthLast", "TGLRetainedDepthLast", "WEXE6SpatialPlan",
               "WEXE6Display13Observed", "WEXE6RoundingPlan", ROUNDING_OBSERVED,
               "WEXE6ExperimentPlan", "WEXE6ExperimentObserved")
+LIFECYCLE_KEYS = ("WEXBootResourceHookReady", "WEXDisplay13ShutdownReady",
+                  "WEXBootResourceDecision")
 MASK = 0xfc
 SPATIAL6 = 0x50
 
@@ -200,6 +202,8 @@ def scanout_receipt(key, data):
     fmt = {4: "RGB10A2-family", 8: "RGB8-family", 12: "RGB16-float-family"}
     if any(word > 0xffffffff or word == 0xffffffff for word in (plane, gamma_mode, misc, link)):
         return {"status": "unavailable"}
+    size = r[7]
+    dimensions_known = bool(plane & (1 << 31)) and size < 0xffffffff and not size & 0xe000e000
     return {"status": "conditional-scanout-sample", "sample": r[1], "pipe": r[45],
             "ddi": r[46] if r[46] < 7 else None,
             "plane_enabled": bool(plane & (1 << 31)),
@@ -207,6 +211,9 @@ def scanout_receipt(key, data):
             "plane_rgb_order_bit": bool(plane & (1 << 20)),
             "plane_stride_raw": r[6] if r[6] < 0xffffffff else None,
             "plane_surface_word_zero": (r[8] == 0) if r[8] < 0xffffffff else None,
+            "plane_live_surface_word_zero": (r[9] == 0) if r[9] < 0xffffffff else None,
+            "plane_width": (size & 8191) + 1 if dimensions_known else None,
+            "plane_height": ((size >> 16) & 8191) + 1 if dimensions_known else None,
             "plane_format": fmt.get((plane >> 23) & 31, "other-or-unknown"),
             "pipe_output_bpc": {0: 8, 1: 10, 2: 6, 4: 12}.get((misc >> 5) & 7),
             "stream_bpc": {0: 8, 1: 10, 2: 6, 3: 12}.get((link >> 20) & 7)
@@ -215,6 +222,47 @@ def scanout_receipt(key, data):
             "csc": csc_receipt(r),
             "limitation": "Historical sample; plane format is not WindowServer internal precision; "
                           "a zero surface word does not establish firmware ownership."}
+
+
+def lifecycle_receipt(key, data):
+    if key in LIFECYCLE_KEYS[:2] and type(data) is bool:
+        return {"status": "hook-installation-receipt", "ready": data}
+    if key == LIFECYCLE_KEYS[2] and isinstance(data, bytes) and len(data) == 20:
+        seen, surface, tile, admitted, converted = struct.unpack("<5I", data)
+        if seen == 1 and admitted in (0, 1) and converted in (0, 1) and converted <= admitted:
+            return {"status": "conditional-boot-decision", "surface_word_zero":
+                    (surface == 0) if surface < 0xffffffff else None,
+                    "original_tile": tile if tile < 0xffffffff else None,
+                    "admitted": bool(admitted), "converted": bool(converted)}
+    return {"status": "unsupported-layout"}
+
+
+def scanout_history(rows):
+    """Summarize decoded historical identities, never infer a shutdown frame."""
+    histories = []
+    for pipe in range(3):
+        samples = {}
+        conflicts = set()
+        for row in rows:
+            if row.get("status") != "conditional-scanout-sample" or row.get("pipe") != pipe:
+                continue
+            index = row["sample"]
+            if index in samples and samples[index] != row:
+                conflicts.add(index)
+            samples[index] = row
+        if not samples:
+            continue
+        indices = sorted(samples)
+        result = {"pipe": pipe, "status": "ambiguous" if conflicts else "historical-only",
+                  "sample_indices": indices, "missing_indices": sorted(set(range(1, indices[-1]+1)) - samples.keys()),
+                  "conflicting_indices": sorted(conflicts), "sample_limit_reached": indices[-1] == 32}
+        for field, name in (("plane_surface_word_zero", "programmed"), ("plane_live_surface_word_zero", "live")):
+            result[name + "_zero_count"] = None if conflicts else sum(
+                row.get(field) is True for row in samples.values())
+            result[name + "_unknown_count"] = None if conflicts else sum(
+                row.get(field) is None for row in samples.values())
+        histories.append(result)
+    return histories
 
 
 def analyze(raw):
@@ -227,6 +275,7 @@ def analyze(raw):
     panels = []
     gamma = []
     scanout = []
+    lifecycle = []
     stack = list(roots)
     seen = 0
     while stack:
@@ -238,6 +287,8 @@ def analyze(raw):
             if key in node:
                 found[key].append(decode(key, node[key]))
         for key, value in node.items():
+            if key in LIFECYCLE_KEYS:
+                lifecycle.append({"property": key, **lifecycle_receipt(key, value)})
             if any(key == f"N97FBColorScanoutPipe{p}Sample{n}" for p in range(3)
                    for n in range(1, 33)):
                 scanout.append({"property": key, **scanout_receipt(key, value)})
@@ -251,7 +302,8 @@ def analyze(raw):
             raise ValueError("invalid children")
         stack.extend(children)
     return {"schema": 3, "panels": panels, "observations": found, "gamma_receipts": gamma,
-            "scanout_receipts": scanout,
+            "scanout_receipts": scanout, "scanout_history": scanout_history(scanout),
+            "lifecycle_receipts": lifecycle,
             "limitations": ["EDID describes advertised link depth, not native panel depth or FRC.",
                             "Records are conditional and may be stale; no atomic live hardware claim.",
                             "Plan-only is not proof of native consumption; absent records are unknown.",

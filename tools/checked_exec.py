@@ -72,7 +72,8 @@ IOREG_KEYS = frozenset(("TGLPanelDepthLast", "TGLRetainedDepthLast",
                        "WEXE6RoundingObserved", "WEXE6ExperimentPlan", "WEXE6ExperimentObserved",
                        "IODisplayEDID", "TGLWEGPort0DDCBase", "TGLWEGPort1DDCBase")) | frozenset(
     f"N97FB{kind}Pipe{pipe}{suffix}" for pipe in range(3)
-    for kind, suffix in (("PreGamma", "UploadLast"), ("GammaUpload", "DataLast"))) | frozenset(SCANOUT_ANCHORS)
+    for kind, suffix in (("PreGamma", "UploadLast"), ("GammaUpload", "DataLast"))) | frozenset(SCANOUT_ANCHORS) | frozenset((
+        "WEXBootResourceHookReady", "WEXDisplay13ShutdownReady", "WEXBootResourceDecision"))
 SYSTEM_COMMANDS = frozenset((('/usr/bin/kmutil', 'showloaded'),
                              ('/usr/sbin/sysctl', '-n', 'kern.bootargs'),
                              ('/usr/bin/sw_vers', '-buildVersion')))

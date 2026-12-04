@@ -191,7 +191,7 @@ class Qualification(unittest.TestCase):
                 self.assertIn("cancelled", stderr.getvalue())
 
     def test_merge_receipts(self):
-        base = {"panels": [], "gamma_receipts": [], "scanout_receipts": [],
+        base = {"panels": [], "gamma_receipts": [], "scanout_receipts": [], "lifecycle_receipts": [],
                 "observations": {key: [] for key in q.probe.PROPERTIES}}
         second = copy.deepcopy(base)
         third = copy.deepcopy(base)
@@ -212,6 +212,8 @@ class Qualification(unittest.TestCase):
             self.assertEqual(args[:-1], ["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-k"])
             key = args[-1]
             seen.append(key)
+            if key in q.probe.LIFECYCLE_KEYS:
+                return plistlib.dumps([{key: True}]) if key != "WEXBootResourceDecision" else empty
             if key not in anchors:
                 return empty
             pipe = anchors.index(key)
@@ -226,6 +228,9 @@ class Qualification(unittest.TestCase):
             display = q.snapshot()
         self.assertEqual([key for key in seen if "ColorScanout" in key], anchors)
         self.assertEqual(display["query_errors"], [])
+        self.assertEqual([key for key in seen if key in q.probe.LIFECYCLE_KEYS], list(q.probe.LIFECYCLE_KEYS))
+        self.assertEqual(len(display["lifecycle_receipts"]), 2)
+        self.assertEqual(len(display["scanout_history"]), 3)
         self.assertEqual({(row["pipe"], row["sample"]) for row in display["scanout_receipts"]},
                          {(pipe, sample) for pipe in range(3) for sample in (1, 32)})
         with patch.object(q.checked_exec, "_run") as run:
@@ -237,6 +242,9 @@ class Qualification(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     q.cmd(["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-k", key])
             self.assertEqual(run.call_count, 3)
+            for key in q.probe.LIFECYCLE_KEYS:
+                q.cmd(["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-k", key])
+            self.assertEqual(run.call_count, 6)
 
     def test_snapshot_preserves_good_queries(self):
         raw = plistlib.dumps([{"WEXE6Display13Observed": bytes.fromhex(
