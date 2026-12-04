@@ -348,6 +348,39 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(probe.lifecycle_receipt("WEXBootResourceHookReady", 1)["status"],
                          "unsupported-layout")
 
+    def test_boot_resource_trace_receipt(self):
+        key = "WEXBootResourceTrace1"
+        words = [1, 1, 1, 3, 0, 1920, 1080, 7680, 4, 0xc0, 7680, 1, 1, 1]
+
+        def read(name=key):
+            return probe.lifecycle_receipt(name, struct.pack("<14Q", *words))
+
+        receipt = read()
+        self.assertEqual(receipt["status"], "conditional-resource-recreation")
+        self.assertEqual((receipt["tile_before"], receipt["tile_after"]), (3, 0))
+        self.assertEqual((receipt["width"], receipt["height"], receipt["pitch"]), (1920, 1080, 7680))
+        self.assertTrue(receipt["converted"])
+        self.assertTrue(receipt["backing_equal"])
+        self.assertEqual(read("WEXBootResourceTrace2")["status"], "unsupported-layout")
+        for index, invalid in ((0, 2), (1, 9), (2, 0), (3, 2**32), (4, 3),
+                               (5, 65536), (6, 65536), (8, 256), (9, 2**32),
+                               (10, 2**32), (11, 0), (12, 0), (13, 2)):
+            previous = words[index]
+            words[index] = invalid
+            self.assertEqual(read()["status"], "unsupported-layout", index)
+            words[index] = previous
+        self.assertEqual(probe.lifecycle_receipt(key, bytes(111))["status"], "unsupported-layout")
+        words[1:5] = [8, 0, 3, 3]
+        words[12:14] = [0, 0]
+        self.assertFalse(read("WEXBootResourceTrace8")["converted"])
+        report = probe.analyze(plistlib.dumps([{
+            "WEXBootResourceHookReady": True,
+            "WEXBootResourceTrace8": struct.pack("<14Q", *words),
+            "WEXBootResourceTrace9": struct.pack("<14Q", *words),
+        }]))
+        self.assertEqual({row["property"] for row in report["lifecycle_receipts"]},
+                         {"WEXBootResourceHookReady", "WEXBootResourceTrace8"})
+
     def test_scanout_history_distinguishes_missing_and_conflicting_samples(self):
         def sample(index, surface, live):
             words = [0] * 64
