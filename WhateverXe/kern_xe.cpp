@@ -9010,7 +9010,7 @@ bool XE::wrapDisplay13FramebufferStart(IOService *that,IOService *provider) {
   s->tglObservationController=that;
   // Register only after the exact native controller has been adopted.
   if(s->xeProfile.identity==0x46A38086U && !s->xeProfile.overridden() &&
-     XELP::kernelOS(s->version)==XELP::OS::Tahoe && s->adlnOutputWiring.panel &&
+     XELP::kernelOS(version)==XELP::OS::Tahoe && s->adlnOutputWiring.panel &&
      s->display13PanelPowerReady && s->display13PanelPWMReady &&
      checkKernelArgument("-wex-shutdown-black")) {
    if(!s->display13ShutdownBlackNotifier)
