@@ -179,6 +179,8 @@ jobs:
           --require tgl_ppgtt
           --require tgl_host_map_overlap
           --require tgl_host_map_overlap_ndebug
+          --require tgl_hang_detail
+          --require tgl_hang_detail_ndebug
           --require tgl_hang_ggtt
           --require tgl_hang_ggtt_ndebug
           --require tgl_hang_pending

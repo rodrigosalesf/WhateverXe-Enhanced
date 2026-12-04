@@ -615,6 +615,14 @@ its own configured workflow actually executes.
 
 ## Maintaining test contracts
 
+`tgl_hang_pending` checks the enclosing context, stamp base/index, write index,
+owner and retirement counter after copying candidate bytes. A stable individual
+entry must not override a failed enclosing guard; short cache reads must not
+follow a pointer, overreported payload counts are rejected, and a missing final
+read is not success. `tgl_hang_detail` rejects each nonzero enclosing guard
+before dependent reads or physical walks. Both normal and NDEBUG modes are
+required. These are CPU observations, not completion fences or lifetime pins.
+
 `tgl_ppgtt` exercises the production software walk and chain comparison with
 owned synthetic page tables. Require exact read order, complete scalar spans,
 zero on failed scalar reads, preserved successfully read roots, and unchanged

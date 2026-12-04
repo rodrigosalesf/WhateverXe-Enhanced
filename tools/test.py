@@ -86,7 +86,7 @@ def make_jobs(args, root, output):
             ('compile', ['clang++','-std=c++17','-O1','-g','-fsanitize=address,undefined',
                          '-fno-omit-frame-pointer','-I'+str(root/'WhateverXe'),str(source),'-o',str(exe)]),
             ('execute', [str(exe)])]))
-        if source.stem in {"tgl_csb", "tgl_hang_ggtt", "tgl_hang_pending", "tgl_host_map_overlap", "xelp_queue_memory", "xelp_queue_trace", "xelp_video_irq_host", "e6_display_quality", "xelp_flight_recorder"}:
+        if source.stem in {"tgl_csb", "tgl_hang_detail", "tgl_hang_ggtt", "tgl_hang_pending", "tgl_host_map_overlap", "xelp_queue_memory", "xelp_queue_trace", "xelp_video_irq_host", "e6_display_quality", "xelp_flight_recorder"}:
             release_exe = output/(name+"_ndebug")/"test"
             jobs.append(Job(name+"_ndebug", 'cpu', [
                 ('compile', ['clang++','-std=c++17','-O1','-g','-DNDEBUG',

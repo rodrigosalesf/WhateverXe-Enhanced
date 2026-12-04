@@ -56,7 +56,7 @@ class RunnerContract(unittest.TestCase):
                             if not p.stem.endswith('_fixture')}
         self.assertEqual(len(normal), len(expected_sources))
         self.assertEqual({j.steps[0][1][-3] for j in normal}, expected_sources)
-        variants = {'tgl_csb', 'tgl_hang_ggtt', 'tgl_hang_pending', 'tgl_host_map_overlap', 'xelp_queue_memory', 'xelp_queue_trace', 'xelp_video_irq_host', 'e6_display_quality', 'xelp_flight_recorder'}
+        variants = {'tgl_csb', 'tgl_hang_detail', 'tgl_hang_ggtt', 'tgl_hang_pending', 'tgl_host_map_overlap', 'xelp_queue_memory', 'xelp_queue_trace', 'xelp_video_irq_host', 'e6_display_quality', 'xelp_flight_recorder'}
         self.assertEqual(len(release), len(variants))
         self.assertEqual({Path(j.steps[0][1][-3]).stem for j in release}, variants)
         for job in release:
