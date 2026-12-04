@@ -348,6 +348,26 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(probe.lifecycle_receipt("WEXBootResourceHookReady", 1)["status"],
                          "unsupported-layout")
 
+    def test_recent_boot_resource_history(self):
+        key = "WEXBootResourceRecent"
+        slots = [0] * 112
+        for sequence in range(5, 13):
+            offset = (sequence - 1) % 8 * 14
+            slots[offset:offset + 14] = [1, sequence, 0, 3, 3, 1920, 1080, 7680,
+                                         4, 0xc0, 7680, 1, 0, 0]
+        raw = struct.pack("<114Q", 1, 12, *slots)
+        report = probe.analyze(plistlib.dumps([{key: raw}]))
+        receipt = report["lifecycle_receipts"][0]
+        self.assertEqual(receipt["status"], "historical-resource-window")
+        self.assertEqual(receipt["total"], 12)
+        self.assertEqual([row["sample"] for row in receipt["records"]], list(range(5, 13)))
+        self.assertEqual(probe.lifecycle_receipt(key, raw[:-1])["status"], "unsupported-layout")
+        slots[1] = 99
+        bad = struct.pack("<114Q", 1, 12, *slots)
+        self.assertEqual(probe.lifecycle_receipt(key, bad)["status"], "unsupported-layout")
+        empty = struct.pack("<114Q", 1, 0, *([0] * 112))
+        self.assertEqual(probe.lifecycle_receipt(key, empty)["records"], [])
+
     def test_boot_resource_trace_receipt(self):
         key = "WEXBootResourceTrace1"
         words = [1, 1, 1, 3, 0, 1920, 1080, 7680, 4, 0xc0, 7680, 1, 1, 1]
