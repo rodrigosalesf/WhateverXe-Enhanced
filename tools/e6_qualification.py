@@ -75,7 +75,8 @@ def snapshot():
     # Query only the three fixed first-sample anchors, never 96 separate keys.
     # Resource recreation receipts share a root; one anchor retrieves all eight.
     return snapshot_keys((*keys, *checked_exec.SCANOUT_ANCHORS,
-                          checked_exec.RESOURCE_TRACE_ANCHOR, probe.RESOURCE_RECENT_KEY, *probe.LIFECYCLE_KEYS))
+                          checked_exec.RESOURCE_TRACE_ANCHOR, probe.RESOURCE_RECENT_KEY,
+                          probe.ZERO_SCANOUT_RECENT_KEY, *probe.LIFECYCLE_KEYS))
 
 
 def snapshot_keys(keys):
