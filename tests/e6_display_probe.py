@@ -348,6 +348,37 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(probe.lifecycle_receipt("WEXBootResourceHookReady", 1)["status"],
                          "unsupported-layout")
 
+    def test_recent_zero_scanout_history(self):
+        key = "WEXScanoutZeroRecent"
+        slots = [0] * 64
+        for seq in range(5, 13):
+            offset = (seq - 1) % 8 * 8
+            slots[offset:offset + 8] = [1, seq, seq % 3, 0x84001000, 15, 0x0437077F, 1, 0]
+        raw = struct.pack("<66Q", 1, 12, *slots)
+        result = probe.analyze(plistlib.dumps([{key: raw}]))["lifecycle_receipts"][0]
+        self.assertEqual(result["status"], "historical-zero-scanout-window")
+        self.assertEqual(result["total"], 12)
+        self.assertEqual(result["overwritten"], 4)
+        self.assertEqual([row["sample"] for row in result["records"]], list(range(5, 13)))
+        self.assertIs(result["records"][0]["plane_surface_word_zero"], True)
+        self.assertIs(result["records"][0]["plane_live_surface_word_zero"], False)
+        self.assertEqual(result["records"][0]["plane_tiling_code"], 4)
+        self.assertEqual(result["records"][0]["plane_width"], 1920)
+        self.assertEqual(result["records"][0]["plane_height"], 1080)
+        empty = struct.pack("<66Q", 1, 0, *([0] * 64))
+        self.assertEqual(probe.lifecycle_receipt(key, empty)["records"], [])
+        self.assertEqual(probe.lifecycle_receipt(key, raw[:-1])["status"], "unsupported-layout")
+        for index, invalid in ((0, 2), (1, 99), (2, 3), (3, 2**32), (6, 3), (7, 3)):
+            malformed = list(slots)
+            malformed[index] = invalid
+            bad = struct.pack("<66Q", 1, 12, *malformed)
+            self.assertEqual(probe.lifecycle_receipt(key, bad)["status"], "unsupported-layout")
+        slots[6:8] = [2, 2]
+        unknown = probe.lifecycle_receipt(key, struct.pack("<66Q", 1, 12, *slots))
+        row = next(row for row in unknown["records"] if row["sample"] == 9)
+        self.assertIsNone(row["plane_surface_word_zero"])
+        self.assertIsNone(row["plane_live_surface_word_zero"])
+
     def test_recent_boot_resource_history(self):
         key = "WEXBootResourceRecent"
         slots = [0] * 112
