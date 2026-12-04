@@ -2,6 +2,8 @@
 #include "kern_sleepable_delay.hpp"
 #include <mach/clock.h>
 #include <IOKit/IOMessage.h>
+#include <IOKit/IONotifier.h>
+#include <IOKit/pwr_mgt/RootDomain.h>
 #include <IOKit/IOTimerEventSource.h>
 #include <IOKit/IOWorkLoop.h>
 #include <IOKit/graphics/IOGraphicsTypes.h>
@@ -4105,7 +4107,12 @@ void XE::selectProfile(const XELP::Profile &profile) {
     }
 }
 
-void XE::deinit() {}
+void XE::deinit() {
+ if(display13ShutdownBlackNotifier) {
+  display13ShutdownBlackNotifier->remove();
+  display13ShutdownBlackNotifier=nullptr;
+ }
+}
 
 Display13OutputWiring XE::display13BoardWiring(IOService *provider) {
     auto property=provider->getProperty("xelp-hdmi-wiring");
@@ -9001,6 +9008,15 @@ bool XE::wrapDisplay13FramebufferStart(IOService *that,IOService *provider) {
 		display13FBPower.latency.status==Display13WM::Status::Complete;
 	if(accepted) {
   s->tglObservationController=that;
+  // Register only after the exact native controller has been adopted.
+  if(s->xeProfile.identity==0x46A38086U && !s->xeProfile.overridden() &&
+     XELP::kernelOS(s->version)==XELP::OS::Tahoe && s->adlnOutputWiring.panel &&
+     s->display13PanelPowerReady && s->display13PanelPWMReady &&
+     checkKernelArgument("-wex-shutdown-black")) {
+   if(!s->display13ShutdownBlackNotifier)
+    s->display13ShutdownBlackNotifier=registerPrioritySleepWakeInterest(display13ShutdownBlackNotice,s,nullptr);
+   IORegistryEntry::getRegistryRoot()->setProperty("WEXShutdownBlackReady",s->display13ShutdownBlackNotifier!=nullptr);
+  }
   uint64_t shared[] {1,Display13FBMemory::field<uint32_t>(that,0xDF8),Display13FBMemory::field<uint64_t>(that,0xDC0),
    Display13FBMemory::field<uint32_t>(that,0xDC8),Display13FBMemory::field<uint64_t>(that,0xC50),
    Display13FBMemory::field<uint32_t>(that,0xDCC),Display13FBMemory::field<uint32_t>(that,0xDD8),
@@ -14686,6 +14702,36 @@ bool XE::display13PanelTarget(void *controller) {
   Display13FBMemory::field<void *>(controller,0xC40)==c.access &&
   !Display13FBMemory::field<uint8_t>(controller,0x918) && !Display13FBMemory::field<void *>(controller,0xD0) &&
   Display13Power::objectAssociations(c.power,0x80,controller,0x1C20);
+}
+// Priority power-off notification is distinct from restart and sleep. It
+// may arrive late; never wait for access or interfere with native teardown.
+// All mappings and the controller are retained by the existing owner.
+IOReturn XE::display13ShutdownBlackNotice(void *target,void *,UInt32 type,IOService *,void *,vm_size_t) {
+ if(type!=kIOMessageSystemWillPowerOff || target!=callbackXE)return kIOReturnSuccess;
+ static unsigned attempted;
+ unsigned expected=0;
+ if(!__atomic_compare_exchange_n(&attempted,&expected,1,false,__ATOMIC_RELAXED,__ATOMIC_RELAXED))
+  return kIOReturnSuccess;
+ auto s=callbackXE;auto &c=display13FBPower;
+ if(!c.panelLock || !c.lock || !IOLockTryLock(c.panelLock))return kIOReturnSuccess;
+ if(!IOLockTryLock(c.lock)){IOLockUnlock(c.panelLock);return kIOReturnSuccess;}
+ auto gate=c.workLoop;bool acquired=false,ok=false;
+ const bool bound=c.controller && gate && c.bridge.begun && c.bridge.bootAdopted &&
+  c.engineEnabled && !c.restorePending && display13PanelTarget(c.controller) &&
+  Display13FBMemory::field<IOWorkLoop *>(c.controller,0xE00)==gate &&
+  s->adlnWorkLoopInGate && s->adlnWorkLoopTryClose && s->adlnWorkLoopOpen;
+ bool gated=bound && reinterpret_cast<bool (*)(const IOWorkLoop *)>(s->adlnWorkLoopInGate)(gate);
+ if(bound && !gated)
+  gated=acquired=reinterpret_cast<bool (*)(IOWorkLoop *)>(s->adlnWorkLoopTryClose)(gate);
+ if(gated) {
+  Display13FBPanelIO io{c.map};
+  const bool owned=Display13Power::held(io,c.bridge.state,Display13Power::bit(Display13Power::Domain::PW1));
+  ok=Display13Panel::shutdownBlack(io,c.panel,true,owned);
+ }
+ IOLockUnlock(c.lock);IOLockUnlock(c.panelLock);
+ if(acquired)reinterpret_cast<void (*)(IOWorkLoop *)>(s->adlnWorkLoopOpen)(gate);
+ SYSLOG("igfx","WEX shutdown black PWM readback=%u",unsigned(ok));
+ return kIOReturnSuccess;
 }
 bool XE::display13PanelHealthy() {
  auto &c=display13FBPower;if(!c.lock)return false;IOLockLock(c.lock);
