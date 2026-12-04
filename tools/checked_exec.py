@@ -316,6 +316,22 @@ def find_compiler():
     return str(path)
 
 
+def compile_host_fixture(directory, arguments, *, object_only=False):
+    """Compile trusted repository fixture arguments into a private output."""
+    path = _private(directory)
+    output = path / ('test.o' if object_only else 'test')
+    # Modes and semantic mutants rebuild in the same private directory.
+    output.unlink(missing_ok=True)
+    command = [find_compiler(), *arguments, '-o', str(output)]
+    _run(command, timeout=60, capture_output=False, check=True)
+    return _regular(output, executable=not object_only)
+
+
+def run_host_fixture(directory, *, capture=False):
+    binary = _regular(_private(directory) / 'test', executable=True)
+    return _run([str(binary)], timeout=15, capture_output=capture, check=not capture)
+
+
 def _stage_donor(path, donor):
     # Open once, without following final symlinks or blocking on a FIFO.
     # Authenticate exactly the bytes that will be replayed, not a pathname.

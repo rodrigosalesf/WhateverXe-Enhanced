@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Exercise the production fatal-log storage under simultaneous/reentrant claims."""
 from pathlib import Path
-import subprocess,tempfile
+import sys
+import tempfile
 root=Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "tools"))
+from checked_exec import compile_host_fixture, run_host_fixture
+
 source=(root/'WhateverXe/kern_xe.cpp').read_text()
 a=source.index('struct TGLFatalLogStorage {')
 b=source.index('static TGLFatalLogStorage tglFatalLogStorage;',a)
@@ -52,8 +56,8 @@ int main() {
 '''
 with tempfile.TemporaryDirectory(prefix='wex-fatal-storage-') as tmp:
  p=Path(tmp);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-O1','-fsanitize=address,undefined','-pthread','-I'+str(root/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True)
+ compile_host_fixture(p, ['-std=c++17','-O1','-fsanitize=address,undefined','-pthread','-I'+str(root/'WhateverXe'),str(p/'test.cpp')])
+ run_host_fixture(p)
 
 # Compile the actual terminal formatter without linking a donor or kernel.
 # The ABI-shaped fixture is a regression screen; the full macOS SDK build
@@ -64,10 +68,9 @@ with tempfile.TemporaryDirectory(prefix='wex-csb-fatal-stack-') as directory:
     out = Path(directory)
     (out / 'fatal.inc').write_text(source[start:end] + '\n')
     fixture = root / 'tests/tgl_csb_fatal_stack_fixture.inc'
-    command = ['clang++', '-std=c++17', '-I' + str(out), '-I' + str(root / 'tests'), '-x', 'c++', str(fixture)]
-    obj = out / 'fatal.o'
-    subprocess.run(command + ['-target', 'x86_64-apple-macos10.15', '-O0', '-fstack-usage',
-                              '-fno-exceptions', '-fno-rtti', '-c', '-o', str(obj)], check=True, timeout=60)
+    command = ['-std=c++17', '-I' + str(out), '-I' + str(root / 'tests'), '-x', 'c++', str(fixture)]
+    obj = compile_host_fixture(out, command + ['-target', 'x86_64-apple-macos10.15', '-O0', '-fstack-usage',
+                              '-fno-exceptions', '-fno-rtti', '-c'], object_only=True)
     symbol = '_ZL15tglHostCSBFatalPKcPKjPvj'
     rows = [line.split('\t') for line in obj.with_suffix('.su').read_text().splitlines()
             if line.split('\t')[0].rsplit(':', 1)[-1] == symbol]
@@ -75,6 +78,5 @@ with tempfile.TemporaryDirectory(prefix='wex-csb-fatal-stack-') as directory:
         raise RuntimeError(f'CSB fatal fixture exceeds 2048-byte frame budget: {rows}')
     print(f'PASS CSB fatal x86_64 Darwin fixture frame: {rows[0][1]} bytes (not SDK build)')
     for flags in (['-O0'], ['-O2', '-DNDEBUG'], ['-O1', '-DNDEBUG', '-fsanitize=address,undefined']):
-        exe = out / 'fatal_test'
-        subprocess.run(command + ['-DWEX_FATAL_RUNTIME', *flags, '-o', str(exe)], check=True, timeout=60)
-        subprocess.run([str(exe)], check=True, timeout=15)
+        compile_host_fixture(out, command + ['-DWEX_FATAL_RUNTIME', *flags])
+        run_host_fixture(out)

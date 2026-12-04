@@ -1,10 +1,13 @@
 """Execute the real recovery wrapper and helper with exact-donor ABI spies."""
 from pathlib import Path
 import signal
-import subprocess
+import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "tools"))
+from checked_exec import compile_host_fixture, run_host_fixture
+
 source = (root / 'WhateverXe/kern_xe.cpp').read_text()
 start = source.index('void XE::wrapTGLRecovery(void *channel) {')
 end = source.index('{', start) + 1
@@ -41,15 +44,15 @@ with tempfile.TemporaryDirectory(prefix='xe-tgl-recovery-') as directory:
                 raise RuntimeError(f"recovery mutation anchor changed: {name}")
             text = header.replace(old,new)
         (out/'kern_tgl_recovery.hpp').write_text(text)
-        exe = out/'test'
-        subprocess.run(['clang++','-x','c++','-std=c++17','-O1','-g','-DNDEBUG','-fsanitize=address,undefined',
-                        '-fno-omit-frame-pointer','-I'+str(out),str(root/'tests/tgl_recovery_fixture.inc'),'-o',str(exe)],check=True,timeout=60)
-        run=subprocess.run([str(exe)],text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=15)
+        compile_host_fixture(out, ['-x','c++','-std=c++17','-O1','-g','-DNDEBUG','-fsanitize=address,undefined',
+                        '-fno-omit-frame-pointer','-I'+str(out),str(root/'tests/tgl_recovery_fixture.inc')])
+        run=run_host_fixture(out, capture=True)
+        output = (run.stdout + run.stderr).decode(errors="replace")
         if name in ('production','equivalent'):
             if run.returncode!=0:
-                raise RuntimeError(f"{name} failed: {run.stdout}")
+                raise RuntimeError(f"{name} failed: {output}")
             print('PASS actual wrapper/helper:',name)
         else:
-            if run.returncode!=-signal.SIGABRT or 'check failed:' not in run.stdout:
-                raise RuntimeError(f"{name} not rejected by fixture: {run.returncode}: {run.stdout}")
+            if run.returncode!=-signal.SIGABRT or 'check failed:' not in output:
+                raise RuntimeError(f"{name} not rejected by fixture: {run.returncode}: {output}")
             print('CAUGHT semantic mutant:',name)
