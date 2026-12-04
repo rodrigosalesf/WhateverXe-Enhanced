@@ -22,8 +22,9 @@ struct Bridge{bool begun=true;struct{bool suspended=false,faulted=false;}state;u
 struct {Lock*lock;void*controller;IOWorkLoop*workLoop;bool tcSupported=true;Bridge bridge;Port*tcObject[4]{};unsigned tcBusy[4]{};bool tcSignalReady[4]{};}display13FBPower;
 namespace Display13FBMemory{template<class T>T field(void*p,unsigned off){T v;memcpy(&v,(char*)p+off,sizeof(v));return v;}}
 uint32_t published[8]{};struct IORegistryEntry{static IORegistryEntry*getRegistryRoot(){static IORegistryEntry r;return &r;}void setProperty(const char*,const void*p,size_t n){assert(n==sizeof(published));memcpy(published,p,n);}};
-std::vector<unsigned> events;unsigned modeCalls=0,nativeCalls=0;uint32_t nativeResult=0,modeResult=0;bool shutdownSuspends=false,changeNativeGate=false,faultAfterMode=false;
+std::vector<unsigned> events,phases;unsigned modeCalls=0,nativeCalls=0;uint32_t nativeResult=0,modeResult=0;bool shutdownSuspends=false,changeNativeGate=false,faultAfterMode=false;
 #define FunctionCast(fn,p) reinterpret_cast<decltype(&fn)>(p)
+void adlnTraceShutdownPhase(unsigned phase,uint32_t result){assert(phase==1||phase==3);assert(result==(phase==3?nativeResult:0));phases.push_back(phase);if(phase==1)assert(nativeCalls==0||events.size()>0);else assert(nativeCalls>0);}
 struct XE{bool display13FBTCHooksReady=true;uintptr_t orgDisplay13Shutdown;
  uintptr_t adlnWorkLoopInGate=(uintptr_t)inGate,adlnWorkLoopTryClose=(uintptr_t)tryGate,adlnWorkLoopOpen=(uintptr_t)openGate;
  static void finishDisplay13TCShutdown(void*);static uint32_t wrapDisplay13Shutdown(void*,void*);
@@ -38,7 +39,7 @@ int main(){
   display13FBPower={};auto &c=display13FBPower;c.lock=&lock;c.controller=controller;c.workLoop=&gate;c.tcSupported=true;c.bridge.begun=true;
   Port idle{1},active{0};c.tcObject[0]=&active;c.tcObject[1]=&idle;c.tcSignalReady[0]=true;c.bridge.ddi[3]=1;
   XE x;callbackXE=&x;x.orgDisplay13Shutdown=(uintptr_t)nativeShutdown;
-  modeCalls=nativeCalls=0;modeResult=nativeResult=0;events.clear();shutdownSuspends=false;changeNativeGate=false;faultAfterMode=false;
+  modeCalls=nativeCalls=0;modeResult=nativeResult=0;events.clear();phases.clear();shutdownSuspends=false;changeNativeGate=false;faultAfterMode=false;
   Port next{2};
   if(test==12){c.tcObject[2]=&next;changeNativeGate=true;}
   if(test==13)c.controller=nullptr;
@@ -56,6 +57,7 @@ int main(){
   if(test==10)shutdownSuspends=true;
   assert(XE::wrapDisplay13Shutdown(test==11||test==13?nullptr:controller,nullptr)==nativeResult);
   assert(nativeCalls==1 && events.front()==2 && events.size()==1+modeCalls);
+  assert((phases==std::vector<unsigned>{1,3}));
   const bool attempted=test==0||test==8||test==9||test==10||test==12||test==15;
   assert(modeCalls==unsigned(attempted));assert(!lock.held && gate.held==(test==9));assert(idle.refs==1&&active.refs==1);
   assert(c.tcObject[0]==&active && c.bridge.ddi[3]==1);
@@ -70,7 +72,7 @@ with tempfile.TemporaryDirectory(prefix='wex-shutdown-') as tmp:
  subprocess.run(['clang++','-std=c++17','-O1','-fsanitize=address,undefined',str(p/'test.cpp'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)
 override=re.search(r'void XE::wrapAlderLakeNPowerOverride\(.*?\n\}',s,re.S)[0]
-assert override.index('display13ShutdownPowerCaller')<override.index('finishDisplay13TCShutdown')<override.index('stopDisplay13Engine')
+assert override.index('display13ShutdownPowerCaller')<override.index('adlnTraceShutdownPhase(2,0)')<override.index('finishDisplay13TCShutdown')<override.index('stopDisplay13Engine')
 if len(sys.argv)>1:
  b=Path(sys.argv[1]).read_bytes()
  install=re.search(r'bool XE::processDisplay13Shutdown\(.*?\n\}',s,re.S)[0]
