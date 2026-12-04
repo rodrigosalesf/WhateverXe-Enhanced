@@ -291,6 +291,27 @@ inline TriggerSurfaces triggerSurfaces(const TriggerPacket *packets,uint32_t cou
     }
     r.valid=true;return r;
 }
+// Opt-in diagnostic only: an explicit final primary intent to address zero
+// after a known aligned nonzero surface is an observation trigger, not a
+// firmware-ownership certificate. The caller serializes the per-pipe count.
+constexpr bool zeroSurfaceTrace(bool enabled,unsigned count,uint32_t previous,const TriggerSurfaces &intent) {
+    return enabled && count<4 && previous && previous!=UINT32_MAX && !(previous&4095) &&
+        intent.valid && (intent.changed&1) && !intent.primary;
+}
+struct ZeroSurfaceLayout {
+    bool sampled {};
+    uint32_t control {UINT32_MAX},stride {UINT32_MAX},size {UINT32_MAX};
+    uint32_t programmedZero {2},liveZero {2}; // 2 means unreadable.
+};
+constexpr uint32_t zeroWord(uint32_t value) {return value==UINT32_MAX ? 2U : value==0 ? 1U : 0U;}
+template<class IO> ZeroSurfaceLayout zeroSurfaceLayout(IO &io,unsigned pipe) {
+    ZeroSurfaceLayout r;
+    if(pipe>=3 || !Display13FBIRQ::powered(io.read(0x45404),pipe))return r;
+    const uint32_t bank=pipe*0x1000;
+    r.control=io.read(0x70180+bank);r.stride=io.read(0x70188+bank);r.size=io.read(0x70190+bank);
+    r.programmedZero=zeroWord(io.read(0x7019C+bank));r.liveZero=zeroWord(io.read(0x701AC+bank));
+    r.sampled=true;return r;
+}
 // These linear RGB/cursor WM and PIPE_WM_LINETIME equations do not consume
 // CDCLK. An unchanged hardware-verified plan is valid at another clock when
 // every consumer still fits its bandwidth. A clock request alone is no proof.

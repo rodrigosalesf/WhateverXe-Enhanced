@@ -10538,6 +10538,31 @@ void XE::display13WMArmUpdate(IOService *fb) {
 		char key[64];snprintf(key,sizeof(key),"N97FBColorScanoutPipe%uSample%u",pipe,static_cast<unsigned>(color[1]));
 		IORegistryEntry::getRegistryRoot()->setProperty(key,color,sizeof(color));
 	}
+    // The first-32 trace cannot describe a late return to surface zero.
+    // Observe a bounded, explicitly queued transition only in trace mode;
+    // preserve the actual native flush, mutex ordering and power ownership.
+    static unsigned zeroSurfaceSamples[3] {};
+    if(display13TraceEnabled && mutex && c.lock && pipe<3 && trigger[1] &&
+       Display13WM::zeroSurfaceTrace(true,0,static_cast<uint32_t>(trigger[4]),intent)) {
+        Display13WM::ZeroSurfaceLayout layout;unsigned sample=0;
+        IOLockLock(c.lock);
+        if(Display13WM::zeroSurfaceTrace(true,zeroSurfaceSamples[pipe],
+               static_cast<uint32_t>(trigger[4]),intent) &&
+           c.engineEnabled && c.map && c.access && !c.memoryFaulted && !c.clockFaulted &&
+           !c.bridge.state.suspended && !c.bridge.state.faulted && !c.pipe[pipe].destroyingPath &&
+           Display13FBMemory::boundPipe(c.pipe,fb)==pipe && !c.pipe[pipe].wmSurface[0] &&
+           display13FBAssociations(c.controller,0x1C20,fb,fb->getMetaClass()->getClassSize(),
+                                   display13FBExpectedOwner(c.controller)) && adlnWriterMappingBound()) {
+            Display13FBDBUFIO io {c.map};
+            layout=Display13WM::zeroSurfaceLayout(io,pipe);
+            if(layout.sampled)sample=++zeroSurfaceSamples[pipe];
+        }
+        IOLockUnlock(c.lock);
+        // No raw addresses, pixel data, persistent polling or register writes.
+        // This log can be lost during power-off; never infer absence from it.
+        if(sample)SYSLOG("igfx","WEX zero-surface transition pipe=%u sample=%u ctl=%08x stride=%08x size=%08x programmedZero=%u liveZero=%u",
+            pipe,sample,layout.control,layout.stride,layout.size,layout.programmedZero,layout.liveZero);
+    }
 	if(!owner) {if(mutex)IORecursiveLockUnlock(mutex);return;}
 	uint64_t record[16] {};IOLockLock(c.lock);
 	Display13WM::Latch result;Display13DBUF::Status retired=Display13DBUF::Status::Unavailable;

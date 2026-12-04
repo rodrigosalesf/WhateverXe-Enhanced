@@ -147,6 +147,45 @@ int main() {
     assert(!triggerSurfaces(bad,1,0,0).valid);
     const TriggerPacket allOnes[] {{0x70084,UINT32_MAX,20}};
     assert(!triggerSurfaces(allOnes,1,0,0).valid);
+    // A zero address is not proof of firmware ownership. Only a real
+    // primary transition from a known nonzero surface is a trace candidate.
+    for(unsigned pipe=0;pipe<3;++pipe) {
+        const uint32_t bank=pipe*0x1000;
+        const TriggerPacket zero[] {{0x7019C+bank,0,19}};
+        const auto toZero=triggerSurfaces(zero,1,0x40401000,0,pipe);
+        assert(zeroSurfaceTrace(true,0,0x40401000,toZero));
+        assert(zeroSurfaceTrace(true,3,0x40401000,toZero));
+        assert(!zeroSurfaceTrace(true,4,0x40401000,toZero));
+        assert(!zeroSurfaceTrace(false,0,0x40401000,toZero));
+        assert(!zeroSurfaceTrace(true,0,0,toZero));
+        assert(!zeroSurfaceTrace(true,0,UINT32_MAX,toZero));
+        assert(!zeroSurfaceTrace(true,0,0x40401001,toZero));
+        assert(!zeroSurfaceTrace(true,0,0x40401000,TriggerSurfaces{}));
+        assert(!zeroSurfaceTrace(true,0,0x40401000,ordinary));
+        assert(!zeroSurfaceTrace(true,0,0x40401000,cursorOnly));
+        const TriggerPacket peer[] {{0x7019C+((pipe+1)%3)*0x1000,0,19}};
+        assert(!zeroSurfaceTrace(true,0,0x40401000,triggerSurfaces(peer,1,0x40401000,0,pipe)));
+        DisplayIO io(false,pipe);
+        io.regs[0x45404]=0xFC0F;
+        io.regs[0x70180+bank]=0x84001000;
+        io.regs[0x70188+bank]=15;
+        io.regs[0x70190+bank]=0x0437077F;
+        io.regs[0x7019C+bank]=0;
+        io.regs[0x701AC+bank]=0x40401000;
+        auto observed=zeroSurfaceLayout(io,pipe);
+        assert(observed.sampled && observed.control==0x84001000 && observed.stride==15 &&
+               observed.size==0x0437077F && observed.programmedZero==1 && observed.liveZero==0);
+        assert((io.reads==std::vector<uint32_t>{0x45404,0x70180+bank,0x70188+bank,
+               0x70190+bank,0x7019C+bank,0x701AC+bank}));
+        assert(io.writes.empty());
+        io.regs[0x7019C+bank]=UINT32_MAX;io.regs[0x701AC+bank]=0;
+        observed=zeroSurfaceLayout(io,pipe);
+        assert(observed.sampled && observed.programmedZero==2 && observed.liveZero==1);
+        io.reads.clear();io.regs[0x45404]=UINT32_MAX;
+        assert(!zeroSurfaceLayout(io,pipe).sampled);
+        assert((io.reads==std::vector<uint32_t>{0x45404}) && io.writes.empty());
+        io.reads.clear();assert(!zeroSurfaceLayout(io,3).sampled && io.reads.empty());
+    }
     assert(writerMapping(0x100000,0x100000,0x4010000000ULL,0x1000000,0x4010000000ULL,0x1000000));
     assert(!writerMapping(0x200000,0x100000,0x4010000000ULL,0x1000000,0x4010000000ULL,0x1000000));
     assert(!writerMapping(0x100000,0x100000,0x4010000000ULL,0x1000000,0x4020000000ULL,0x1000000));

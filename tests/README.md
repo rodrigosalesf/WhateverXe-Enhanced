@@ -105,7 +105,17 @@ mismatch. The existing qualification collector queries one fixed first-sample
 anchor per pipe so that root scanout records can be captured even when
 gamma/EDID receipts are absent. Host tests exercise those three allowlisted
 queries, sibling sample decoding, and invalid-key rejection. No new polling,
-register reads, kernel hooks, persistent state or automatic shutdown.
+register reads, kernel hooks, persistent state or automatic shutdown in the
+user-space collector. The optional existing Display13 trace also samples at
+most four explicit primary transitions to surface zero per pipe after the
+native packet flush. The WM fixture covers nonzero aligned prior intent,
+invalid/cursor/foreign intents, trace disabled and exhausted count, all three
+pipe banks, unreadable surface words and power-off refusal. The observation
+reads only powered plane control/stride/size and zero/nonzero surface flags;
+it logs no addresses and performs no MMIO writes. A zero address does not
+establish firmware ownership, and the queued path may miss direct writes.
+The post-flush sample can precede the actual live latch; missing shutdown
+logs are inconclusive. Normal operation without the trace flag is unchanged.
 Require `display13_shutdown`
 in GitHub and GitLab host gates. That fixture covers TC cleanup and native
 shutdown ordering, not the electrical panel, final gamma state or logo color.
