@@ -553,6 +553,9 @@ private:
  bool display13PanelPWMReady {},display13PanelPowerReady {},display13PanelProbeReady {};
  mach_vm_address_t orgDisplay13PanelPower {};
  void processDisplay13Panel(KernelPatcher &,size_t,mach_vm_address_t,size_t);
+ // Retained for the resident plugin lifetime; removed on deinit.
+ IONotifier *display13ShutdownBlackNotifier {};
+ static IOReturn display13ShutdownBlackNotice(void *,void *,UInt32,IOService *,void *,vm_size_t);
  static bool display13PanelTarget(void *controller);
  static bool display13PanelHealthy();
  static bool display13PanelPowerReference(bool acquire);
