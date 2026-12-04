@@ -103,6 +103,14 @@ and consistency of bias, RMS error, peak error, distinct red codes and red
 reversals. Differences in all five metrics remain visible, including valid
 nonzero reversals. Missing metrics cannot be treated as zero. This qualifies
 the comparison logic, not Liquid Glass or WindowServer composition.
+The `e6_ui_probe` pair and repeat comparisons share a bounded decimal GPU
+registry identity and positive integer display identity contract. Invalid
+identities cannot qualify even when equal. Pair and series deltas expose
+queue-ready latency, presented event rate, submitted work and admission skips
+alongside stage latencies; reduced submission volume is not evidence of a
+speedup. The existing offline frequency decoder has no shared timestamp with
+presentation receipts. These comparisons cannot establish RPS causality,
+frequency transition time, energy use or desktop performance.
 
 ## Enhanced experimental checks
 

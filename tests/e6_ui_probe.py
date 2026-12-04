@@ -135,6 +135,40 @@ class RepeatContract(unittest.TestCase):
             with self.subTest(count=len(bad)), self.assertRaises(ValueError):
                 probe.summarize_series(bad)
 
+    def test_pair_and_series_reject_equal_invalid_identity(self):
+        for key, value in (("registry_id", ""), ("registry_id", "0"), ("registry_id", "\u00b2"),
+                           ("registry_id", "\u0661\u0662"), ("registry_id", str(2**64)),
+                           ("registry_id", "9" * 100), ("vendor", True), ("product", 0),
+                           ("width", -1), ("height", 2**32)):
+            with self.subTest(key=key, value=value):
+                data = capture(100)
+                data[key] = value
+                report = probe.analyze(data)
+                with self.assertRaises(ValueError):
+                    probe.compare(report, report)
+                with self.assertRaises(ValueError):
+                    probe.summarize_series([data, capture(200), capture(300)])
+        data = capture(100)
+        data["registry_id"] = str(2**64 - 1)
+        report = probe.analyze(data)
+        self.assertEqual(probe.compare(report, report)["submitted_delta"], 0)
+
+    def test_pair_and_series_report_admission_tradeoffs(self):
+        reference = [capture(n) for n in (100, 200, 300)]
+        candidate = [capture(n, gap=1/59) for n in (400, 500, 600)]
+        for data in candidate:
+            data.update(queue_ready_s=data["started_s"] + 0.008, submitted=88, admission_skips=2)
+            data["rows"] = data["rows"][:88]
+        pair = probe.compare(probe.analyze(reference[0]), probe.analyze(candidate[0]))
+        self.assertEqual(pair["queue_ready_delta_ms"], -2)
+        self.assertEqual(pair["submitted_delta"], -2)
+        self.assertEqual(pair["admission_skips_delta"], 2)
+        self.assertAlmostEqual(pair["event_rate_delta_hz"], -1, places=4)
+        series = probe.compare_series(reference, candidate)
+        for key in ("queue_ready_delta_ms", "submitted_delta", "admission_skips_delta"):
+            self.assertEqual(series[key], {"min": pair[key], "median": pair[key], "max": pair[key]})
+        self.assertAlmostEqual(series["event_rate_delta_hz"]["median"], -1, places=4)
+
     def test_missing_metric_not_zero(self):
         a, b, c = [capture(n) for n in (100, 200, 300)]
         del c["rows"][0]["gpu_ms"]

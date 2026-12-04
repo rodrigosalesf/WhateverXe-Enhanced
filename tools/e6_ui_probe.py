@@ -127,13 +127,22 @@ def analyze(data):
     return report
 
 
+def valid_identity(identity):
+    registry = identity.get("registry_id")
+    return (isinstance(registry, str) and 1 <= len(registry) <= 20 and
+            registry.isascii() and registry.isdecimal() and 0 < int(registry) < 2**64 and
+            all(type(identity.get(key)) is int and 0 < identity[key] < 2**32
+                for key in ("vendor", "product", "width", "height")) and
+            identity.get("workload") == "windowed-clear-v1")
+
+
 def compare(reference, candidate):
     """Compare one pair only; never certify an improvement from incomplete captures."""
     for report in (reference, candidate):
         if (report["presented"] < 60 or report["missing_or_zero_presentation"]
                 or report["attempts"] != 90 or report["mode_refresh_consistent"] is not True
                 or report["queue"]["pending_commands"] != 0
-                or any(v is None for v in report["identity"].values())):
+                or not valid_identity(report["identity"])):
             raise ValueError("incomplete comparison evidence")
     if (reference["identity"] != candidate["identity"] or reference["refresh"] != candidate["refresh"]
             or reference["mode_refresh_hz"] != candidate["mode_refresh_hz"]):
@@ -152,7 +161,10 @@ def compare(reference, candidate):
             "timing_delta_ms": timing,
             "frame_pacing": pacing.compare(reference, candidate),
             "first_present_delta_ms": round(candidate["first_present_ms"] - reference["first_present_ms"], 3),
+            "queue_ready_delta_ms": round(candidate["queue_ready_ms"] - reference["queue_ready_ms"], 3),
             "submitted_delta": candidate["submitted"] - reference["submitted"],
+            "admission_skips_delta": candidate["queue"]["admission_skips"] - reference["queue"]["admission_skips"],
+            "event_rate_delta_hz": round(candidate["observed_event_rate_hz"] - reference["observed_event_rate_hz"], 6),
             "limitations": "One pair cannot establish gain; match OS, UUID, ICC, power, thermal and workload conditions externally. Fewer submissions may trade throughput for latency."}
 
 
@@ -172,14 +184,7 @@ def series_reports(captures):
         if capture["started_s"] in starts:
             raise ValueError("duplicate capture start")
         starts.add(capture["started_s"])
-        identity = report["identity"]
-        if (not isinstance(identity["registry_id"], str)
-                or not identity["registry_id"].isdigit()
-                or not 0 < int(identity["registry_id"]) < 2**64
-                or any(type(identity[k]) is not int or not 0 < identity[k] < 2**32
-                       for k in ("vendor", "product", "width", "height"))):
-            raise ValueError("invalid capture identity")
-        # Reuse the pair qualification checks, including the first capture.
+        # Reuse the pair qualification and identity checks, including the first capture.
         compare(reports[0] if reports else report, report)
         if reports and report["queue"]["max_in_flight"] != reports[0]["queue"]["max_in_flight"]:
             raise ValueError("incompatible queue cap")
@@ -242,11 +247,10 @@ def compare_series(reference, candidate):
         "long_gap_fraction_delta": across_runs([
             pair["frame_pacing"]["candidate_minus_reference"]["long_gap_fraction"] for pair in pairs]),
         "first_present_delta_ms": across_runs([pair["first_present_delta_ms"] for pair in pairs]),
+        "queue_ready_delta_ms": across_runs([pair["queue_ready_delta_ms"] for pair in pairs]),
         "submitted_delta": across_runs([pair["submitted_delta"] for pair in pairs]),
-        "admission_skips_delta": across_runs([b["queue"]["admission_skips"] - a["queue"]["admission_skips"]
-                                             for a, b in zip(refs, candidates)]),
-        "event_rate_delta_hz": across_runs([round(b["observed_event_rate_hz"] - a["observed_event_rate_hz"], 6)
-                                           for a, b in zip(refs, candidates)]),
+        "admission_skips_delta": across_runs([pair["admission_skips_delta"] for pair in pairs]),
+        "event_rate_delta_hz": across_runs([pair["event_rate_delta_hz"] for pair in pairs]),
         "limitations": "Candidate minus reference, paired in supplied order; negative latency is lower. "
                        "Ranges are per-pair differences, not confidence intervals or pooled percentiles. "
                        "Match OS, kext UUID per arm, ICC, power, thermal and load externally. "
