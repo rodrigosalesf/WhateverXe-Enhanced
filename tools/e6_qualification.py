@@ -4,6 +4,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import os
+import struct
 import json
 from pathlib import Path
 import re
@@ -181,6 +182,89 @@ def shutdown_checkpoint(expected, output):
                             "certify the shutdown frame, or guarantee survival of abrupt power loss."}
     write_checkpoint(output, report)
     return report
+
+
+SHUTDOWN_MARKER = re.compile(
+    r"WEX shutdown phase v1 marker=([0-9]{1,2}) phase=([123]) result=([0-9a-fA-F]{8}) "
+    r"cached=([012]) seq=([0-9]{1,19}) pipe=([0-3]) ctl=([0-9a-fA-F]{8}) "
+    r"stride=([0-9a-fA-F]{8}) size=([0-9a-fA-F]{8}) programmedZero=([012]) liveZero=([012])\s*\Z")
+
+
+def decode_shutdown_marker(message):
+    match = SHUTDOWN_MARKER.search(message) if isinstance(message, str) and len(message) <= 4096 else None
+    if match is None:
+        return None
+    fields = match.groups()
+    marker, phase, result, cached, seq, pipe, control, stride, size, programmed, live = (
+        int(value, 16 if index in (2, 6, 7, 8) else 10) for index, value in enumerate(fields))
+    if not 1 <= marker <= 24 or (phase != 3 and result != 0):
+        return None
+    sample = None
+    if cached == 1:
+        if not 1 <= seq <= 2**63 - 1 or pipe >= 3:
+            return None
+        sample = probe.zero_scanout_receipt(
+            seq, struct.pack("<8Q", 1, seq, pipe, control, stride, size, programmed, live))
+        if sample["status"] == "unsupported-layout":
+            return None
+    elif (seq, pipe, control, stride, size, programmed, live) != (0, 3, 0xffffffff, 0xffffffff, 0xffffffff, 2, 2):
+        return None
+    return {"marker": marker, "phase": {1: "native-entry", 2: "before-power-override", 3: "native-return"}[phase],
+            "native_result": result if phase == 3 else None,
+            "cache_status": {0: "empty", 1: "observed", 2: "overlap"}[cached],
+            "cached_scanout": sample}
+
+
+def recover_shutdown_markers(checkpoint, logs):
+    if not isinstance(checkpoint, dict) or type(checkpoint.get("schema")) is not int or checkpoint["schema"] != 1:
+        raise ValueError("invalid checkpoint schema")
+    digest, uuid, flags = (checkpoint.get(key) for key in ("boot_session_sha256", "uuid", "flags"))
+    if (not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None or
+            not isinstance(uuid, str) or UUID.fullmatch(uuid) is None or
+            not isinstance(flags, list) or "-wex-display13-trace" not in flags or
+            checkpoint.get("status") not in ("checkpoint-captured", "partial-checkpoint") or
+            not isinstance(logs, list) or len(logs) > 4096):
+        raise ValueError("invalid checkpoint or log export")
+    records, conflicts = {}, set()
+    rejected = foreign = 0
+    for event in logs:
+        if not isinstance(event, dict):
+            rejected += 1
+            continue
+        message = event.get("eventMessage")
+        if not isinstance(message, str) or "WEX shutdown phase v1 " not in message:
+            continue
+        session = event.get("bootUUID")
+        if (not isinstance(session, str) or UUID.fullmatch(session) is None or
+                hashlib.sha256(session.upper().encode("ascii")).hexdigest() != digest):
+            foreign += 1
+            continue
+        process = event.get("processImagePath")
+        row = decode_shutdown_marker(message)
+        if not isinstance(process, str) or Path(process).name != "kernel" or row is None:
+            rejected += 1
+            continue
+        marker = row["marker"]
+        if marker in records and records[marker] != row:
+            conflicts.add(marker)
+        records[marker] = row
+    return {"schema": 1, "status": ("ambiguous-markers" if conflicts else
+                                    "matched-phase-markers" if records else "no-matched-markers"),
+            "checkpoint_uuid": uuid, "boot_session_sha256": digest,
+            "markers": [records[n] for n in sorted(records) if n not in conflicts],
+            "conflicting_markers": sorted(conflicts), "rejected": rejected,
+            "foreign_or_unknown_boot": foreign,
+            "limitation": "Boot-matched exported log markers are not authenticated live samples. "
+                          "Cached observations may precede shutdown. Admission sequence is not call pairing. "
+                          "Absent markers may have been lost; power-off versus restart is not established."}
+
+
+def read_shutdown_json(path):
+    with path.open("rb") as stream:
+        raw = stream.read(4 * 1024 * 1024 + 1)
+    if len(raw) > 4 * 1024 * 1024:
+        raise ValueError("shutdown evidence exceeds input budget")
+    return json.loads(raw)
 
 
 def valid_observation_identity(row):
@@ -436,6 +520,9 @@ def main():
     checkpoint = sub.add_parser("shutdown-checkpoint")
     checkpoint.add_argument("--expected-uuid", required=True)
     checkpoint.add_argument("--out", type=Path, required=True)
+    recovery = sub.add_parser("shutdown-log")
+    recovery.add_argument("--checkpoint", type=Path, required=True)
+    recovery.add_argument("--log-json", type=Path, required=True)
     diff = sub.add_parser("compare")
     diff.add_argument("before", type=Path)
     diff.add_argument("after", type=Path)
@@ -449,6 +536,10 @@ def main():
             report = shutdown_checkpoint(args.expected_uuid, args.out)
             print(f"Checkpoint: {args.out/'checkpoint.json'}")
             return 0 if report["status"] == "checkpoint-captured" else 1
+        if args.action == "shutdown-log":
+            report = recover_shutdown_markers(read_shutdown_json(args.checkpoint), read_shutdown_json(args.log_json))
+            print(json.dumps(report, indent=2, allow_nan=False))
+            return 0 if report["status"] == "matched-phase-markers" else 1
         report = compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()))
         print(json.dumps(report, indent=2, allow_nan=False))
         return 0 if report["status"] == "matched-offscreen-comparison" else 1
