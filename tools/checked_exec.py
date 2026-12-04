@@ -77,6 +77,7 @@ IOREG_KEYS = frozenset(("TGLPanelDepthLast", "TGLRetainedDepthLast",
         "WEXBootResourceHookReady", "WEXDisplay13ShutdownReady", "WEXBootResourceDecision"))
 SYSTEM_COMMANDS = frozenset((('/usr/bin/kmutil', 'showloaded'),
                              ('/usr/sbin/sysctl', '-n', 'kern.bootargs'),
+                             ('/usr/sbin/sysctl', '-n', 'kern.bootsessionuuid'),
                              ('/usr/bin/sw_vers', '-buildVersion')))
 
 
