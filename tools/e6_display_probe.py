@@ -127,23 +127,39 @@ def decode(key, data):
 def gamma_receipt(key, data):
     pre = key.startswith("N97FBPreGamma")
     count = 64 if pre else 128
-    if not isinstance(data, bytes) or len(data) != count*8:
+    if not isinstance(data, bytes) or len(data) != count * 8:
         return {"status": "unsupported-layout"}
-    r = struct.unpack("<" + "Q"*count, data)
+    r = struct.unpack("<" + "Q" * count, data)
+    pipe = r[17] if pre else r[3]
+    expected_key = (f"N97FBPreGammaPipe{pipe}UploadLast" if pre else
+                    f"N97FBGammaUploadPipe{pipe}DataLast")
+    if r[0] != 2 or pipe >= 3 or key != expected_key:
+        return {"status": "unsupported-layout"}
     if pre:
-        if r[0] != 2 or r[17] >= 3:
+        if any(r[i] not in (0, 1) for i in (3, 4, 11)):
             return {"status": "unsupported-layout"}
-        return {"status": "conditional-upload-receipt", "pipe": r[17],
+        return {"status": "conditional-upload-receipt", "pipe": pipe,
                 "inputs": r[8], "outputs": r[9], "failures": r[10],
-                "complete": bool(r[11]) and r[8:11] == (35, 131, 0)}
-    if r[0] != 2 or r[3] >= 3:
+                "complete": r[3:5] == (1, 1) and r[8:12] == (35, 131, 0, 1)}
+    if r[19] not in (0, 1) or r[24] not in (0, 1):
         return {"status": "unsupported-layout"}
-    return {"status": "conditional-upload-receipt", "pipe": r[3],
-            "data_writes": r[22], "nested": r[23], "table_ready": bool(r[24]),
+    ready = r[24] == 1
+    maxima = zeros = descents = None
+    if ready:
+        if r[19] != 1 or not r[20]:
+            return {"status": "unsupported-layout"}
+        maxima = list(r[80:89:3])
+        zeros = list(r[81:89:3])
+        descents = list(r[82:89:3])
+        if (any(v > 65535 for v in maxima) or any(v > 1024 for v in zeros) or
+                any(v > 1023 for v in descents)):
+            return {"status": "unsupported-layout"}
+    return {"status": "conditional-upload-receipt", "pipe": pipe,
+            "data_writes": r[22], "nested": r[23], "table_ready": ready,
             "complete_table_receipt": (r[19:21] == (1, 1) and r[22:27] == (1024, 0, 1, 0, 0)),
             "mismatches": r[25], "overflow": r[26], "max_writes": r[105],
-            "max_failure": r[106], "channel_maxima": list(r[80:89:3]),
-            "channel_zero_counts": list(r[81:89:3]), "channel_descents": list(r[82:89:3])}
+            "max_failure": r[106], "channel_maxima": maxima,
+            "channel_zero_counts": zeros, "channel_descents": descents}
 
 
 def scanout_receipt(data):

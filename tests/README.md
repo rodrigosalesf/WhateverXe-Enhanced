@@ -63,6 +63,11 @@ offscreen texture formats. The display probe reports plane format, pipe
 output and stream depth from conditional samples. An upload receipt records
 software writes. LUT contents, optical panel response and FRC require
 separate evidence.
+The `e6_display_probe` gamma fixtures bind each upload property to its pipe,
+require pre-gamma association and slot ownership for a complete receipt, and
+reject invalid flag encodings and out-of-range post-gamma statistics. Missing
+post-gamma table capture yields null channel statistics, not a zero LUT.
+A complete data-table receipt is not endpoint or physical readback proof.
 
 On Display13, `tgl_panel_depth_route` feeds synthetic base EDIDs through the
 production port cache and spatial plan producer. It checks the selected

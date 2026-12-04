@@ -126,12 +126,69 @@ class DisplayTests(unittest.TestCase):
 
     def test_gamma_receipt(self):
         r = [0]*64
-        r[0], r[8], r[9], r[11] = 2, 35, 131, 1
+        r[0], r[3], r[4], r[8], r[9], r[11] = 2, 1, 1, 35, 131, 1
         key = "N97FBPreGammaPipe0UploadLast"
         report = probe.analyze(plistlib.dumps([{key: struct.pack("<64Q", *r)}]))
         self.assertTrue(report["gamma_receipts"][0]["complete"])
         r[10] = 1
         self.assertFalse(probe.gamma_receipt(key, struct.pack("<64Q", *r))["complete"])
+
+    def test_gamma_receipt_pipe_and_ownership(self):
+        for pipe in range(3):
+            key = f"N97FBPreGammaPipe{pipe}UploadLast"
+            r = [0] * 64
+            r[0], r[3], r[4], r[8], r[9], r[11], r[17] = 2, 1, 1, 35, 131, 1, pipe
+            self.assertTrue(probe.gamma_receipt(key, struct.pack("<64Q", *r))["complete"])
+            for peer in range(3):
+                if peer != pipe:
+                    self.assertEqual(probe.gamma_receipt(
+                        f"N97FBPreGammaPipe{peer}UploadLast", struct.pack("<64Q", *r)
+                    )["status"], "unsupported-layout")
+            for index in (3, 4):
+                r[index] = 0
+                self.assertFalse(probe.gamma_receipt(key, struct.pack("<64Q", *r))["complete"])
+                r[index] = 1
+            r[11] = 2
+            self.assertEqual(probe.gamma_receipt(key, struct.pack("<64Q", *r))["status"],
+                             "unsupported-layout")
+
+    def test_post_gamma_receipt_statistics(self):
+        for pipe in range(3):
+            key = f"N97FBGammaUploadPipe{pipe}DataLast"
+            r = [0] * 128
+            r[0], r[3], r[19], r[20], r[22], r[24] = 2, pipe, 1, 1, 1024, 1
+            r[80:89] = [1023, 1, 0, 2047, 2, 3, 65535, 0, 1]
+            report = probe.gamma_receipt(key, struct.pack("<128Q", *r))
+            self.assertTrue(report["complete_table_receipt"])
+            self.assertEqual(report["channel_maxima"], [1023, 2047, 65535])
+            self.assertEqual(report["channel_zero_counts"], [1, 2, 0])
+            self.assertEqual(report["channel_descents"], [0, 3, 1])
+            for peer in range(3):
+                if peer != pipe:
+                    self.assertEqual(probe.gamma_receipt(
+                        f"N97FBGammaUploadPipe{peer}DataLast", struct.pack("<128Q", *r)
+                    )["status"], "unsupported-layout")
+            for index, invalid in ((19, 2), (24, 2), (80, 65536), (81, 1025), (82, 1024)):
+                old = r[index]
+                r[index] = invalid
+                self.assertEqual(probe.gamma_receipt(key, struct.pack("<128Q", *r))["status"],
+                                 "unsupported-layout")
+                r[index] = old
+            r[24] = 0
+            report = probe.gamma_receipt(key, struct.pack("<128Q", *r))
+            self.assertFalse(report["complete_table_receipt"])
+            for field in ("channel_maxima", "channel_zero_counts", "channel_descents"):
+                self.assertIsNone(report[field])
+            r[24], r[80:89] = 1, [0, 1024, 0] * 3
+            report = probe.gamma_receipt(key, struct.pack("<128Q", *r))
+            self.assertEqual(report["channel_maxima"], [0, 0, 0])
+            self.assertEqual(report["channel_zero_counts"], [1024, 1024, 1024])
+            for index, invalid in ((20, 2), (22, 1023), (23, 1), (25, 1), (26, 1)):
+                old = r[index]
+                r[index] = invalid
+                self.assertFalse(probe.gamma_receipt(key, struct.pack("<128Q", *r))[
+                    "complete_table_receipt"])
+                r[index] = old
 
     def test_scanout_receipt(self):
         # Bind the decoder layout to the production register producer.
