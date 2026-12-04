@@ -27,7 +27,9 @@ static std::vector<std::vector<uint64_t>> resourceTrace;
 #define SYSLOG(...) ((void)0)
 struct IORegistryEntry {static IORegistryEntry*getRegistryRoot(){static IORegistryEntry r;return &r;}
  template<class... T>void setProperty(T...){}
- void setProperty(const char *key,uint64_t *words,size_t bytes){
+ // Match the mutable stack key exactly; the variadic fallback otherwise wins
+ // overload resolution and silently discards the production trace receipt.
+ void setProperty(char *key,uint64_t *words,size_t bytes){
   if(strncmp(key,"WEXBootResourceTrace",20))return;
   assert(!locked && bytes==14*sizeof(uint64_t));
   resourceTrace.emplace_back(words,words+14);
