@@ -68,6 +68,15 @@ require pre-gamma association and slot ownership for a complete receipt, and
 reject invalid flag encodings and out-of-range post-gamma statistics. Missing
 post-gamma table capture yields null channel statistics, not a zero LUT.
 A complete data-table receipt is not endpoint or physical readback proof.
+The decoder exposes the captured final table sample for each RGB channel and
+the six historical endpoint slots before/after software conversion (EXT then
+EXT2 in producer channel order). No endpoint event means null slots, not a
+zero-valued transfer. When events exist, zero slots remain ambiguous: the
+producer has no per-channel write mask and writes may repeat. The decoder
+rejects captured samples greater than their channel maximum, values beyond
+the original 32-bit endpoint width, and failure counts exceeding attempts.
+This preserves valid unequal channel curves; no inference of neutral white,
+last-frame state, or physical gamma readback is made.
 
 On Display13, `tgl_panel_depth_route` feeds synthetic base EDIDs through the
 production port cache and spatial plan producer. It checks the selected

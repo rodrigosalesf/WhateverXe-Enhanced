@@ -145,22 +145,31 @@ def gamma_receipt(key, data):
     if r[19] not in (0, 1) or r[24] not in (0, 1):
         return {"status": "unsupported-layout"}
     ready = r[24] == 1
-    maxima = zeros = descents = None
+    maxima = zeros = descents = last_samples = None
+    if (r[105] > 0xffffffff or r[106] > r[105] or
+            any(v > 0xffffffff for v in r[107:119])):
+        return {"status": "unsupported-layout"}
     if ready:
         if r[19] != 1 or not r[20]:
             return {"status": "unsupported-layout"}
         maxima = list(r[80:89:3])
         zeros = list(r[81:89:3])
         descents = list(r[82:89:3])
+        last_samples = list(r[47:80:16])
         if (any(v > 65535 for v in maxima) or any(v > 1024 for v in zeros) or
-                any(v > 1023 for v in descents)):
+                any(v > 1023 for v in descents) or
+                any(value > maxima[ch] for ch in range(3) for value in r[32+16*ch:48+16*ch])):
             return {"status": "unsupported-layout"}
     return {"status": "conditional-upload-receipt", "pipe": pipe,
             "data_writes": r[22], "nested": r[23], "table_ready": ready,
             "complete_table_receipt": (r[19:21] == (1, 1) and r[22:27] == (1024, 0, 1, 0, 0)),
             "mismatches": r[25], "overflow": r[26], "max_writes": r[105],
             "max_failure": r[106], "channel_maxima": maxima,
-            "channel_zero_counts": zeros, "channel_descents": descents}
+            "channel_zero_counts": zeros, "channel_descents": descents,
+            "channel_last_samples": last_samples,
+            "endpoint_original_slots": list(r[107:113]) if r[105] else None,
+            "endpoint_actual_slots": list(r[113:119]) if r[105] else None,
+            "endpoint_limitation": "Historical software slots; zero may mean unwritten or zero. No readback."}
 
 
 def scanout_receipt(key, data):

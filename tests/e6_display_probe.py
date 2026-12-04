@@ -216,6 +216,43 @@ class DisplayTests(unittest.TestCase):
                     "complete_table_receipt"])
                 r[index] = old
 
+    def test_post_gamma_endpoint_evidence(self):
+        for pipe in range(3):
+            key = f"N97FBGammaUploadPipe{pipe}DataLast"
+            r = [0] * 128
+            r[0], r[3], r[19], r[20], r[22], r[24] = 2, pipe, 1, 1, 1024, 1
+            r[47], r[63], r[79] = 1023, 512, 0
+            r[80:89] = [1023, 1, 0, 512, 1, 0, 0, 1024, 0]
+
+            def read():
+                return probe.gamma_receipt(key, struct.pack("<128Q", *r))
+
+            self.assertEqual(read()["channel_last_samples"], [1023, 512, 0])
+            self.assertIsNone(read()["endpoint_original_slots"])
+            r[105:107] = [1, 0]
+            r[107], r[113] = 1023, 65536
+            self.assertEqual(read()["endpoint_original_slots"], [1023, 0, 0, 0, 0, 0])
+            self.assertEqual(read()["endpoint_actual_slots"], [65536, 0, 0, 0, 0, 0])
+            r[24] = 0
+            r[105] = 0
+            self.assertIsNone(read()["channel_last_samples"])
+            self.assertIsNone(read()["endpoint_actual_slots"])
+
+    def test_post_gamma_endpoint_malformed(self):
+        key = "N97FBGammaUploadPipe0DataLast"
+        r = [0] * 128
+        r[0], r[19], r[20], r[22], r[24] = 2, 1, 1, 1024, 1
+        r[80:89] = [1023, 1, 0] * 3
+        r[105] = 1
+        for index, bad in ((47, 1024), (63, 65536), (106, 2), (105, 2**32),
+                           (107, 2**32), (113, 2**32)):
+            with self.subTest(index=index):
+                previous = r[index]
+                r[index] = bad
+                self.assertEqual(probe.gamma_receipt(key, struct.pack("<128Q", *r))["status"],
+                                 "unsupported-layout")
+                r[index] = previous
+
     def test_scanout_receipt(self):
         # Bind the decoder layout to the production register producer.
         source = (Path(__file__).resolve().parents[1] / "WhateverXe/kern_xe.cpp").read_text()
