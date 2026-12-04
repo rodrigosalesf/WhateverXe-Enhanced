@@ -72,6 +72,14 @@ PIPE_MISC word and its software receipt. Separately, `display13_boot_handoff`
 exercises the retained-mode decision with modeled register reads and writes.
 Neither fixture measures the physical dither pattern.
 
+The `e6_visual_model` CPU test independently enumerates the ideal rounded
+mean-code ramp for 8/10/16-bit source inputs and 1/4/16 equal-weight samples.
+It checks flat transitions, longest run (input codes), descents, maximum
+positive mean-code step in units of 1/sample of a six-bit code, and RMS
+linear-light error in the upper eighth of the encoded ramp. These are model
+metrics, not measured LUT plateaus, visible bands or hardware dither support.
+Existing shadow and full-range error checks remain mandatory.
+
 The `e6_qualification` host test passes synthetic registry property lists
 through the display probe and the ST1/ST2 qualification decision. A plan
 alone has no observed match. Conflicting pipe identities are ambiguous.

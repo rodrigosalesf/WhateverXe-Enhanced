@@ -117,6 +117,7 @@ jobs:
           build/quality-venv/bin/ruff check tests/xelp_flight_recorder_mutants.py
           build/quality-venv/bin/ruff check tools/q6_checkpoint.py tools/e51_qualification.py tests/e51_qualification.py
           build/quality-venv/bin/ruff check tools/e6_display_probe.py tests/e6_display_probe.py
+          build/quality-venv/bin/ruff check tools/e6_visual_model.py tests/e6_visual_model.py
           build/quality-venv/bin/ruff check tools/e6_qualification.py tests/e6_qualification.py
           build/quality-venv/bin/ruff check tools/e6_ui_probe.py tests/e6_ui_probe.py
           python3 tools/q6_checkpoint.py self-test

@@ -27,8 +27,11 @@ def model():
     for bits in (8, 10, 16):
         source_max = (1 << bits) - 1
         for samples in (1, 4, 16):
-            total = dark_total = amplitude = 0.0
-            dark_count = 0
+            total = dark_total = highlight_total = amplitude = 0.0
+            dark_count = highlight_count = 0
+            flat = descending = max_step = 0
+            run = longest = 1
+            previous = None
             codes = set()
             for code in range(source_max + 1):
                 lo, hi, high = distribution(code, source_max, 63, samples)
@@ -39,18 +42,36 @@ def model():
                 if code * 8 <= source_max:
                     dark_total += error * error
                     dark_count += 1
+                if code * 8 >= source_max * 7:
+                    highlight_total += error * error
+                    highlight_count += 1
                 if 0 < high < samples:
                     amplitude = max(amplitude, high_l - low_l)
-                codes.add(lo * samples + (hi-lo)*high)
+                mean = lo * samples + (hi - lo) * high
+                codes.add(mean)
+                if previous is not None:
+                    step = mean - previous
+                    flat += int(step == 0)
+                    descending += int(step < 0)
+                    max_step = max(max_step, step)
+                    run = run + 1 if step == 0 else 1
+                    longest = max(longest, run)
+                previous = mean
             rows.append({"source_bits": bits, "samples": samples,
                          "mean_code_levels": len(codes),
                          "linear_light_rmse": math.sqrt(total / (source_max + 1)),
                          "dark_linear_light_rmse": math.sqrt(dark_total / dark_count),
+                         "highlight_linear_light_rmse": math.sqrt(highlight_total / highlight_count),
+                         "flat_transitions": flat, "longest_flat_run": longest,
+                         "descending_transitions": descending,
+                         "max_mean_code_step_units": max_step,
+                         "mean_code_step_denominator": samples,
                          "max_sample_luminance_span": amplitude})
     return {"schema": 1, "status": "simulation-only", "target_bits": 6,
             "transfer": "ideal-gamma-2.2", "rows": rows,
             "limitations": ["Equal-weight spatial or temporal samples only; no real pixel pattern, response time or flicker threshold.",
                             "Average luminance is not a measurement of physical panel or GPU support.",
+                            "Flat runs and steps refer to ideal mean codes, not visible bands or actual LUT entries.",
                             "No display, ICC, GPU or power policy changes."]}
 
 
