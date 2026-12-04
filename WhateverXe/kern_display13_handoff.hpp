@@ -10,8 +10,9 @@ using Display13FBMemory::field;
 // serialization must not acquire that lock (registry/owner lock inversion).
 // All shared words are atomic; a single bounded read rejects concurrent
 // publication rather than spinning or returning a mixed-generation snapshot.
-struct ResourceHistory {
-    static constexpr unsigned Capacity=8, Words=14, SnapshotWords=2+Capacity*Words;
+template<unsigned RecordWords> struct RecentHistory {
+    static_assert(RecordWords>=2 && RecordWords<=64,"bounded observation schema");
+    static constexpr unsigned Capacity=8, Words=RecordWords, SnapshotWords=2+Capacity*Words;
 private:
     uint64_t generation {}, slots[Capacity][Words] {};
 public:
@@ -36,6 +37,7 @@ public:
         return before==__atomic_load_n(&generation,__ATOMIC_SEQ_CST);
     }
 };
+using ResourceHistory=RecentHistory<14>;
 // A full native modeset copies the request even if the old hardware is
 // unreadable. Derive the RGB notification from the request before consulting
 // live registers. VSC and non-RGB color signaling belong to their own modeset.
