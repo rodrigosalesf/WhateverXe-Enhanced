@@ -314,6 +314,28 @@ static bool adlnRecentZeroScanoutSerialize(void *,void *,OSSerialize *serializer
     auto data=OSData::withBytes(snapshot,sizeof(snapshot));if(!data)return false;
     const bool ok=data->serialize(serializer);data->release();return ok;
 }
+// These markers describe the qualified native shutdown call boundaries, not
+// the visible frame. Only cached history is consulted: the power banks may
+// already be inaccessible. No new MMIO, owner lock, registry write or retry.
+static unsigned adlnShutdownMarkerCount;
+static void adlnTraceShutdownPhase(unsigned phase,uint32_t result) {
+    if(!display13TraceEnabled)return;
+    unsigned count=__atomic_load_n(&adlnShutdownMarkerCount,__ATOMIC_RELAXED);
+    if(count>=24 || !__atomic_compare_exchange_n(&adlnShutdownMarkerCount,&count,count+1,
+        false,__ATOMIC_RELAXED,__ATOMIC_RELAXED))return;
+    uint64_t last[8] {};
+    const auto status=adlnRecentZeroScanout.latest(last);
+    const bool observed=status==Display13Handoff::LatestStatus::Observed;
+    SYSLOG("igfx","WEX shutdown phase v1 marker=%u phase=%u result=%08x cached=%u seq=%llu pipe=%u ctl=%08x stride=%08x size=%08x programmedZero=%u liveZero=%u",
+        count+1,phase,result,static_cast<unsigned>(status),
+        static_cast<unsigned long long>(observed ? last[1] : 0),
+        observed ? static_cast<unsigned>(last[2]) : 3U,
+        observed ? static_cast<unsigned>(last[3]) : UINT32_MAX,
+        observed ? static_cast<unsigned>(last[4]) : UINT32_MAX,
+        observed ? static_cast<unsigned>(last[5]) : UINT32_MAX,
+        observed ? static_cast<unsigned>(last[6]) : 2U,
+        observed ? static_cast<unsigned>(last[7]) : 2U);
+}
 static bool display13Offline;
 static XELPMemory::Layout xelpMemory;
 static uint16_t xelpMemoryGGC;
@@ -10867,8 +10889,10 @@ void XE::wrapAlderLakeNPowerOverride(void *power,bool enable) {
 	// Return idle TC PHY ownership while its access lease is still usable.
 	// Ordinary display/system sleep override calls keep their existing policy.
 	if(!enable && callbackXE->display13ShutdownPowerCaller &&
-	   reinterpret_cast<uintptr_t>(__builtin_return_address(0))==callbackXE->display13ShutdownPowerCaller)
+	   reinterpret_cast<uintptr_t>(__builtin_return_address(0))==callbackXE->display13ShutdownPowerCaller) {
+        adlnTraceShutdownPhase(2,0);
 		finishDisplay13TCShutdown(c.controller);
+    }
 	// override(true) is only reached by the donor's simulator backend; our
 	// physical object has simulator=0. Do not force unrelated DDI/AUX domains.
 	if(!enable)stopDisplay13Engine(power,true);
@@ -13340,7 +13364,9 @@ void XE::finishDisplay13TCShutdown(void *controller) {
 }
 
 uint32_t XE::wrapDisplay13Shutdown(void *controller,void *fb) {
+ adlnTraceShutdownPhase(1,0);
  const auto result=FunctionCast(wrapDisplay13Shutdown,callbackXE->orgDisplay13Shutdown)(controller,fb);
+ adlnTraceShutdownPhase(3,result);
  // hwShutdown is called by the donor only for system power-off/restart.
  // A disconnected sink's hotplug path already does this; a connected sink
  // still needs mode0 after its scanout/link stop, even while another FB lives.
