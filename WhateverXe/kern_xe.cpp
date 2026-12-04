@@ -307,6 +307,13 @@ static bool xelpDisplay13Device(IOPCIDevice *pci) {
 // Detailed read-only display evidence is opt-in; control and first-fault
 // receipts remain active in the ordinary AlderLakeN profile.
 static bool display13TraceEnabled;
+static Display13Handoff::RecentHistory<8> adlnRecentZeroScanout;
+static bool adlnRecentZeroScanoutSerialize(void *,void *,OSSerialize *serializer) {
+    uint64_t snapshot[decltype(adlnRecentZeroScanout)::SnapshotWords] {};
+    if(!adlnRecentZeroScanout.snapshot(snapshot))return false;
+    auto data=OSData::withBytes(snapshot,sizeof(snapshot));if(!data)return false;
+    const bool ok=data->serialize(serializer);data->release();return ok;
+}
 static bool display13Offline;
 static XELPMemory::Layout xelpMemory;
 static uint16_t xelpMemoryGGC;
@@ -6239,6 +6246,9 @@ bool XE::processDisplay13FramebufferWMBackend(KernelPatcher &patcher,size_t inde
 		{entries[13].symbol,wrapAlderLakeNPipeWMSetup} // Complete CPU replacement; no donor trampoline.
 	};
 	const bool ready=patcher.routeMultiple(index,routes,arrsize(routes),address,size);
+    if(ready && display13TraceEnabled)if(auto recent=OSSerializer::forTarget(nullptr,adlnRecentZeroScanoutSerialize)) {
+        IORegistryEntry::getRegistryRoot()->setProperty("WEXScanoutZeroRecent",recent);recent->release();
+    }
 	patcher.clearError();return ready;
 }
 
@@ -10539,15 +10549,14 @@ void XE::display13WMArmUpdate(IOService *fb) {
 		IORegistryEntry::getRegistryRoot()->setProperty(key,color,sizeof(color));
 	}
     // The first-32 trace cannot describe a late return to surface zero.
-    // Observe a bounded, explicitly queued transition only in trace mode;
+    // Keep the latest explicitly queued transitions in a bounded window;
     // preserve the actual native flush, mutex ordering and power ownership.
     static unsigned zeroSurfaceSamples[3] {};
     if(display13TraceEnabled && mutex && c.lock && pipe<3 && trigger[1] &&
-       Display13WM::zeroSurfaceTrace(true,0,static_cast<uint32_t>(trigger[4]),intent)) {
+       Display13WM::zeroSurfaceTransition(true,static_cast<uint32_t>(trigger[4]),intent)) {
         Display13WM::ZeroSurfaceLayout layout;unsigned sample=0;
         IOLockLock(c.lock);
-        if(Display13WM::zeroSurfaceTrace(true,zeroSurfaceSamples[pipe],
-               static_cast<uint32_t>(trigger[4]),intent) &&
+        if(Display13WM::zeroSurfaceTransition(true,static_cast<uint32_t>(trigger[4]),intent) &&
            c.engineEnabled && c.map && c.access && !c.memoryFaulted && !c.clockFaulted &&
            !c.bridge.state.suspended && !c.bridge.state.faulted && !c.pipe[pipe].destroyingPath &&
            Display13FBMemory::boundPipe(c.pipe,fb)==pipe && !c.pipe[pipe].wmSurface[0] &&
@@ -10555,7 +10564,11 @@ void XE::display13WMArmUpdate(IOService *fb) {
                                    display13FBExpectedOwner(c.controller)) && adlnWriterMappingBound()) {
             Display13FBDBUFIO io {c.map};
             layout=Display13WM::zeroSurfaceLayout(io,pipe);
-            if(layout.sampled)sample=++zeroSurfaceSamples[pipe];
+            uint64_t receipt[8] {};
+            if(Display13WM::zeroSurfaceReceipt(layout,pipe,receipt)) {
+                adlnRecentZeroScanout.append(receipt);
+                if(zeroSurfaceSamples[pipe]<4)sample=++zeroSurfaceSamples[pipe];
+            }
         }
         IOLockUnlock(c.lock);
         // No raw addresses, pixel data, persistent polling or register writes.
