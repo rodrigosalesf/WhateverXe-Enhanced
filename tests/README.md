@@ -97,6 +97,12 @@ SHA-256 digests. Equal invalid metadata is not a matched mode. Reordered
 displays, equivalent numeric refresh and digest case preserve the comparison;
 changed topology, mode or ICC rejects it. These checks do not establish visual
 continuity during boot, login or mode transitions.
+The existing offscreen RGB/alpha-blend comparison checks the benchmark schema,
+4096-by-4 workload, all three formats and four patterns, and the bounds
+and consistency of bias, RMS error, peak error, distinct red codes and red
+reversals. Differences in all five metrics remain visible, including valid
+nonzero reversals. Missing metrics cannot be treated as zero. This qualifies
+the comparison logic, not Liquid Glass or WindowServer composition.
 
 ## Enhanced experimental checks
 

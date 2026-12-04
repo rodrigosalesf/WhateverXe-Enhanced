@@ -21,9 +21,11 @@ def fixture():
                    pixel_width=1920, pixel_height=1080, refresh_hz=60, icc_sha256="a" * 64)
     return {"uuid":"test", "os_build":"25G342","errors":[],
             "profile":{"exit_code":0,"report":{"displays":[profile]}},
-            "benchmark":{"exit_code":0,"report":{"device":"Intel test","results":[
+            "benchmark":{"exit_code":0,"report":{"schema":1,"status":"offscreen-only",
+                "width":4096,"height":4,"device":"Intel test","results":[
                 {"format":f,"status":"measured-offscreen","rows":[
-                    {"pattern":p,"rmse":0.01,"distinct_red":256}
+                    {"pattern":p,"rmse":0.01,"distinct_red":256,
+                     "bias":0.001,"max_error":0.02,"red_reversals":0}
                     for p in ("gray","dark-gray","mixed-rgb","alpha-blend")]}
                 for f in ("rgba8Unorm","rgb10a2Unorm","rgba16Float")]}}}
 
@@ -261,6 +263,38 @@ class Qualification(unittest.TestCase):
             self.assertEqual(q.compare(a, changed)["status"], "incomparable")
         other.pop()
         self.assertEqual(q.compare(a, b)["status"], "incomparable")
+
+    def test_compare_alpha_metrics(self):
+        a, b = fixture(), fixture()
+        row = b["benchmark"]["report"]["results"][0]["rows"][3]
+        row.update(bias=-0.002, max_error=0.03, red_reversals=2)
+        result = q.compare(a, b)
+        self.assertEqual(result["status"], "matched-offscreen-comparison")
+        delta = next(row for row in result["differences"]
+                     if row["format"] == "rgba8Unorm" and row["pattern"] == "alpha-blend")
+        self.assertAlmostEqual(delta["bias_delta"], -0.003)
+        self.assertAlmostEqual(delta["max_error_delta"], 0.01)
+        self.assertEqual(delta["red_reversals_delta"], 2)
+
+    def test_compare_rejects_invalid_blend_evidence(self):
+        a = fixture()
+        for key, value in (("bias", float("nan")), ("bias", 0.02), ("bias", True),
+                           ("max_error", 0.005), ("max_error", 1.01),
+                           ("red_reversals", -1), ("red_reversals", 4096),
+                           ("red_reversals", True)):
+            with self.subTest(key=key, value=value):
+                b = copy.deepcopy(a)
+                b["benchmark"]["report"]["results"][0]["rows"][3][key] = value
+                self.assertEqual(q.compare(a, b)["status"], "incomparable")
+        for key in ("bias", "max_error", "red_reversals"):
+            b = copy.deepcopy(a)
+            del b["benchmark"]["report"]["results"][0]["rows"][3][key]
+            self.assertEqual(q.compare(a, b)["status"], "incomparable")
+        for key, value in (("schema", 2), ("width", 2048), ("height", 8),
+                           ("status", "unavailable")):
+            b = copy.deepcopy(a)
+            b["benchmark"]["report"][key] = value
+            self.assertEqual(q.compare(b, b)["status"], "incomparable")
 
     def test_compare_rejects_invalid_metrics(self):
         a = fixture()

@@ -2,7 +2,6 @@
 """Consolidated, read-only physical E6 collection and matched-arm comparison."""
 import argparse
 import json
-import math
 from pathlib import Path
 import re
 import checked_exec
@@ -241,36 +240,63 @@ def compare(before, after):
     expected = {(f, p) for f in ("rgba8Unorm", "rgb10a2Unorm", "rgba16Float")
                 for p in ("gray", "dark-gray", "mixed-rgb", "alpha-blend")}
 
-    def metrics(report):
-        benchmark = report.get("benchmark", {})
-        if benchmark.get("exit_code") != 0:
+    def benchmark_payload(report):
+        benchmark = report.get("benchmark")
+        if (not isinstance(benchmark, dict) or type(benchmark.get("exit_code")) is not int or
+                benchmark["exit_code"] != 0):
+            return {}
+        payload = benchmark.get("report")
+        if (not isinstance(payload, dict) or type(payload.get("schema")) is not int or
+                payload["schema"] != 1 or payload.get("status") != "offscreen-only" or
+                payload.get("width") != 4096 or payload.get("height") != 4):
+            return {}
+        return payload
+
+    def metrics(payload):
+        results = payload.get("results")
+        if not isinstance(results, list) or len(results) != 3:
             return {}
         rows = {}
-        for item in benchmark.get("report", {}).get("results", []):
-            if item.get("status") != "measured-offscreen":
+        for item in results:
+            if not isinstance(item, dict) or item.get("status") != "measured-offscreen":
                 return {}
-            for row in item.get("rows", []):
-                key = (item.get("format"), row.get("pattern"))
+            fmt, entries = item.get("format"), item.get("rows")
+            if not isinstance(fmt, str) or not isinstance(entries, list) or len(entries) != 4:
+                return {}
+            for row in entries:
+                if not isinstance(row, dict) or not isinstance(row.get("pattern"), str):
+                    return {}
+                key = (fmt, row["pattern"])
                 rmse, codes = row.get("rmse"), row.get("distinct_red")
+                bias, peak = row.get("bias"), row.get("max_error")
+                reversals = row.get("red_reversals")
+                # All are normalized RGB errors. Allow only rounding slack
+                # in the inequalities |mean error| <= RMS <= peak error.
                 if (key not in expected or key in rows or
-                        type(rmse) not in (float, int) or not math.isfinite(rmse) or
-                        not 0 <= rmse <= 1 or type(codes) is not int or
-                        not 1 <= codes <= 4096):
+                        type(rmse) not in (float, int) or not 0 <= rmse <= 1 or
+                        type(bias) not in (float, int) or not -1 <= bias <= 1 or
+                        type(peak) not in (float, int) or not 0 <= peak <= 1 or
+                        abs(bias) > rmse + 1e-12 or rmse > peak + 1e-12 or
+                        type(codes) is not int or not 1 <= codes <= 4096 or
+                        type(reversals) is not int or not 0 <= reversals < 4096):
                     return {}
                 rows[key] = row
         return rows
-    gpu_a = before.get("benchmark", {}).get("report", {}).get("device")
-    gpu_b = after.get("benchmark", {}).get("report", {}).get("device")
-    if not gpu_a or gpu_a != gpu_b:
+
+    payload_a, payload_b = benchmark_payload(before), benchmark_payload(after)
+    gpu_a, gpu_b = payload_a.get("device"), payload_b.get("device")
+    if not isinstance(gpu_a, str) or not gpu_a or gpu_a != gpu_b:
         return {"status": "incomparable", "reason": "different or missing GPU identity"}
-    old, new = metrics(before), metrics(after)
+    old, new = metrics(payload_a), metrics(payload_b)
     if set(old) != expected or set(new) != expected:
-        return {"status": "incomparable", "reason": "missing benchmark rows"}
+        return {"status": "incomparable", "reason": "missing or invalid benchmark rows"}
     return {"status": "matched-offscreen-comparison", "before_uuid": before["uuid"],
             "after_uuid": after["uuid"], "visual_status": "manual-comparison-pending",
-            "differences": [{"format": f, "pattern": p, "rmse_delta": new[(f,p)]["rmse"]-old[(f,p)]["rmse"],
-                             "distinct_red_delta": new[(f,p)]["distinct_red"]-old[(f,p)]["distinct_red"]}
-                            for f,p in sorted(old)],
+            "differences": [{"format": f, "pattern": p,
+                             **{f"{metric}_delta": new[(f, p)][metric] - old[(f, p)][metric]
+                                for metric in ("rmse", "distinct_red", "bias", "max_error",
+                                               "red_reversals")}}
+                            for f, p in sorted(old)],
             "limitation": "Does not prove physical dithering, scanout precision or visual improvement."}
 
 
