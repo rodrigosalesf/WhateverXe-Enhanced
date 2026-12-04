@@ -10,6 +10,7 @@ using Display13FBMemory::field;
 // serialization must not acquire that lock (registry/owner lock inversion).
 // All shared words are atomic; a single bounded read rejects concurrent
 // publication rather than spinning or returning a mixed-generation snapshot.
+enum class LatestStatus : unsigned {Empty,Observed,Overlap};
 template<unsigned RecordWords> struct RecentHistory {
     static_assert(RecordWords>=2 && RecordWords<=64,"bounded observation schema");
     static constexpr unsigned Capacity=8, Words=RecordWords, SnapshotWords=2+Capacity*Words;
@@ -26,6 +27,16 @@ public:
         for(unsigned i=0;i<Words;++i)__atomic_store_n(&slot[i],receipt[i],__ATOMIC_SEQ_CST);
         __atomic_store_n(&generation,before+2,__ATOMIC_SEQ_CST);
         return true;
+    }
+    LatestStatus latest(uint64_t (&out)[Words]) const {
+        const auto before=__atomic_load_n(&generation,__ATOMIC_SEQ_CST);
+        if(before&1)return LatestStatus::Overlap;
+        if(!before)return LatestStatus::Empty;
+        const auto sequence=before/2;
+        const auto &slot=slots[(sequence-1)%Capacity];
+        for(unsigned i=0;i<Words;++i)out[i]=__atomic_load_n(&slot[i],__ATOMIC_SEQ_CST);
+        if(before!=__atomic_load_n(&generation,__ATOMIC_SEQ_CST))return LatestStatus::Overlap;
+        return LatestStatus::Observed;
     }
     bool snapshot(uint64_t (&out)[SnapshotWords]) const {
         const auto before=__atomic_load_n(&generation,__ATOMIC_SEQ_CST);
