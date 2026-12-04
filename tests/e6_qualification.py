@@ -142,6 +142,64 @@ class Qualification(unittest.TestCase):
         b["flags"] = a["flags"] + [rpe]
         self.assertEqual(q.compare(a, b)["status"], "incomparable")
 
+    def test_shutdown_checkpoint_persists_only_selected_evidence(self):
+        u = "C80E8A00-8DA0-3A61-AB8E-B42897E4D96D"
+        boot = "12345678-1234-1234-1234-123456789ABC"
+        key = "WEXScanoutZeroRecent"
+        raw = plistlib.dumps([{key: struct.pack("<66Q", 1, 0, *([0] * 64)),
+                               "PrivateUnrelatedProperty": "not for export"}])
+        def answer(args, timeout=30):
+            if args[-1] == "showloaded":
+                return f"60 org.b00t0x.WhateverXe (0.8.6) {u}".encode()
+            if args[-1] == "kern.bootsessionuuid":
+                return boot.encode()
+            if args[-1] == "kern.bootargs":
+                return b"-wex-display13-trace private-arg=secret"
+            if args[-1] == "-buildVersion":
+                return b"25G342"
+            return raw if args[-1] == key else plistlib.dumps([])
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)/"checkpoint"
+            with patch.object(q, "successful", side_effect=answer), patch.object(q, "swift") as swift:
+                report = q.shutdown_checkpoint(u, out)
+                swift.assert_not_called()
+            saved = (out/"checkpoint.json").read_text()
+            self.assertEqual(q.json.loads(saved), report)
+            self.assertEqual(report["uuid"], u)
+            self.assertEqual(report["status"], "partial-checkpoint")
+            self.assertEqual(report["flags"], ["-wex-display13-trace"])
+            self.assertNotIn(boot, saved)
+            self.assertNotIn("secret", saved)
+            self.assertNotIn("PrivateUnrelatedProperty", saved)
+            self.assertEqual((out.stat().st_mode & 0o777), 0o700)
+            self.assertEqual(((out/"checkpoint.json").stat().st_mode & 0o777), 0o600)
+            with patch.object(q, "successful", side_effect=answer):
+                with self.assertRaises(FileExistsError):
+                    q.shutdown_checkpoint(u, out)
+            self.assertEqual((out/"checkpoint.json").read_text(), saved)
+
+    def test_shutdown_checkpoint_rejects_wrong_or_changed_identity(self):
+        u = "C80E8A00-8DA0-3A61-AB8E-B42897E4D96D"
+        other = "12345678-1234-1234-1234-123456789ABC"
+        for identity in ((other, other), (u, other)):
+            with self.subTest(identity=identity), tempfile.TemporaryDirectory() as directory:
+                out = Path(directory)/"checkpoint"
+                values = iter(identity)
+                def answer(args, timeout=30):
+                    if args[-1] == "showloaded":
+                        return f"60 org.b00t0x.WhateverXe (0.8.6) {next(values)}".encode()
+                    if args[-1] == "kern.bootsessionuuid":
+                        return other.encode()
+                    if args[-1] == "kern.bootargs":
+                        return b"-wex-display13-trace"
+                    if args[-1] == "-buildVersion":
+                        return b"25G342"
+                    return plistlib.dumps([])
+                with patch.object(q, "successful", side_effect=answer):
+                    with self.assertRaises(ValueError):
+                        q.shutdown_checkpoint(u, out)
+                self.assertFalse(out.exists())
+
     def test_metadata_collection_does_not_run_gpu_benchmark(self):
         u = "C80E8A00-8DA0-3A61-AB8E-B42897E4D96D"
         answers = [f"60 org.b00t0x.WhateverXe (0.8.6) {u}".encode(), b"", b"25G342"]
