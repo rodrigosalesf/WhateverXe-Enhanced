@@ -5,6 +5,7 @@ import copy
 import io
 import signal
 import plistlib
+import struct
 from unittest.mock import patch
 from pathlib import Path
 import sys
@@ -72,7 +73,6 @@ class Qualification(unittest.TestCase):
         self.assertEqual(q.policy_status(display, "e6-spatial"), "conditional-match")
 
     def test_experimental_arms(self):
-        import struct
         for arm, trial, word, flags in (
                 ("e6-st1", 1, 0x154, [q.FLAGS[i] for i in (0, 1, 4)]),
                 ("e6-round", 2, 0x50, [q.FLAGS[i] for i in (0, 5)]),
@@ -97,6 +97,34 @@ class Qualification(unittest.TestCase):
         a["flags"] = [q.FLAGS[3]]
         b["flags"] = [q.FLAGS[3], q.FLAGS[6]]
         self.assertEqual(q.compare(a, b)["status"], "incomparable")
+
+    def test_hybrid_evidence_from_registry_records(self):
+        observed = "WEXE6ExperimentObserved"
+        planned = "WEXE6ExperimentPlan"
+
+        def status(arm, entries):
+            return q.policy_status(q.probe.analyze(plistlib.dumps(entries)), arm)
+
+        def sample(trial, word, pipe, live, match):
+            return {observed: struct.pack("<7I", 1, 0, pipe, trial, word, live, match)}
+
+        for arm, trial, word, peer in (("e6-st1", 1, 0x01800154, 0x01800158),
+                                       ("e6-st2", 3, 0x01800158, 0x01800154)):
+            plan = {planned: struct.pack("<5I", 1, 0, trial, 0x01800150, word)}
+
+            self.assertEqual(status(arm, [plan]), "missing")
+            good = sample(trial, word, 0, word, 1)
+            self.assertEqual(status(arm, [plan, good]), "conditional-match")
+            self.assertEqual(status(arm, [good, sample(trial, word, 1, word, 1)]), "ambiguous")
+            # Spatial, the other hybrid, temporal-only, different rounding,
+            # different pipe precision and an unreadable register.
+            for live in (0x01800150, peer, 0x0180015c, word ^ 0x100,
+                         word ^ 0x800000, 0xffffffff):
+                for claimed_match in (0, 1):
+                    with self.subTest(arm=arm, live=live, match=claimed_match):
+                        self.assertEqual(status(arm, [plan, sample(trial, word, 0, live, claimed_match)]),
+                                         "unconfirmed")
+            self.assertEqual(status(arm, [sample(4, word, 0, word, 1)]), "unconfirmed")
 
     def test_rpe_flags_are_not_silently_omitted(self):
         flags = ["-wex-e6-spatial", "-wex-e6-trunc", "-wex-e6-st1", "-wex-e6-st2"]

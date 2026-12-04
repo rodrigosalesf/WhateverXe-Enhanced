@@ -72,6 +72,13 @@ PIPE_MISC word and its software receipt. Separately, `display13_boot_handoff`
 exercises the retained-mode decision with modeled register reads and writes.
 Neither fixture measures the physical dither pattern.
 
+The `e6_qualification` host test passes synthetic registry property lists
+through the display probe and the ST1/ST2 qualification decision. A plan
+alone has no observed match. Conflicting pipe identities are ambiguous.
+The spatial, peer hybrid and temporal-only encodings, changed rounding or
+precision, unreadable words and retired trial ID 4 cannot confirm the arm.
+Even a matching register sample leaves the optical response unmeasured.
+
 ## Enhanced experimental checks
 
 `sleepable_delay` extracts the three real thread-context delay methods from
