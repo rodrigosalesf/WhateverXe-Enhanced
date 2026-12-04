@@ -16992,7 +16992,7 @@ static void tglSubmitHistoryRecord(void *owner,void *streamer,uint32_t ordinal,u
  r.q[11]=tglCSBEngines[0].consumed;r.q[12]=tglCSBEngines[0].state.head;
  r.q[13]=tglCSBEngines[0].lastRaw;r.q[14]=*reinterpret_cast<volatile uint32_t *>(base+0xd84);
  r.q[15]=reinterpret_cast<uintptr_t>(current_thread());r.q[9]=4;
- if(r.q[14]&2) {
+ if(TGLSubmitHistory::captureReadable(static_cast<uint32_t>(r.q[14]))) {
   auto read=[](uint64_t p,void *out,unsigned n)->uint64_t {
    return TGLHangPending::kernelRange(p,n) ? tglVM.nofault(p,reinterpret_cast<uint64_t>(out),n) : 0;
   };

@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <vector>
 using namespace TGLSubmitHistory;
 static void checkScalarBounds() {
@@ -54,7 +55,17 @@ static void checkScalarBounds() {
  }
 }
 
+static void checkCaptureAdmission() {
+ for(uint32_t ack:{0U,1U,4U,8U,0xFFFFFFFDU,UINT32_MAX})
+  TEST_REQUIRE(!captureReadable(ack));
+ for(uint32_t ack:{2U,3U,6U,0xFFFFFFFEU})
+  TEST_REQUIRE(captureReadable(ack));
+ for(uint32_t ack=0;ack<65536;++ack)
+  TEST_REQUIRE(captureReadable(ack)==((ack&2U)!=0));
+}
+
 int main() {
+ checkCaptureAdmission();
  checkScalarBounds();
  History<8,2> h{};Record r{},out{};
  for(unsigned i=0;i<19;++i) {r.q[3]=i;h.append(r);}

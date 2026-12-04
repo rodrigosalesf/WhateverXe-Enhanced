@@ -4,6 +4,9 @@
 #include <stdint.h>
 #include <string.h>
 namespace TGLSubmitHistory {
+// All-ones MMIO is inaccessible, not an acknowledged render wake.
+// A readable ACK alone is not an ownership or lifetime guarantee.
+inline bool captureReadable(uint32_t ack) { return ack!=UINT32_MAX && (ack&2U); }
 constexpr uint32_t Registers[] {0x2030,0x2034,0x2038,0x203c,0x2064,0x2068,
  0x2074,0x2078,0x2084,0x209c,0x2234,0x2238,0x2510,0x2514,0x21c4,0x21c8};
 struct Record {
