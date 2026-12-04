@@ -187,12 +187,18 @@ int main() {
                0x70190+bank,0x7019C+bank,0x701AC+bank}));
         assert(io.writes.empty());
         Display13Handoff::RecentHistory<8> recent;
-        uint64_t receipt[8] {};
+        uint64_t receipt[8] {},last[8] {};
+        using Latest=Display13Handoff::LatestStatus;
+        assert(recent.latest(last)==Latest::Empty);
         assert(zeroSurfaceReceipt(observed,pipe,receipt));
         for(unsigned n=1;n<=12;++n) {
             assert(recent.append(receipt));
             assert(receipt[1]==n);
         }
+        assert(recent.latest(last)==Latest::Observed);
+        assert(last[0]==1 && last[1]==12 && last[2]==pipe &&
+               last[3]==0x84001000 && last[4]==15 && last[5]==0x0437077F &&
+               last[6]==1 && last[7]==0);
         uint64_t snapshot[decltype(recent)::SnapshotWords] {};
         assert(recent.snapshot(snapshot));
         assert(snapshot[0]==1 && snapshot[1]==12);
