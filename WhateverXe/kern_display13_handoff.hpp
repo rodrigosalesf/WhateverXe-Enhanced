@@ -6,6 +6,36 @@
 
 namespace Display13Handoff {
 using Display13FBMemory::field;
+// Single writer serialized by the existing display owner lock. Registry
+// serialization must not acquire that lock (registry/owner lock inversion).
+// All shared words are atomic; a single bounded read rejects concurrent
+// publication rather than spinning or returning a mixed-generation snapshot.
+struct ResourceHistory {
+    static constexpr unsigned Capacity=8, Words=14, SnapshotWords=2+Capacity*Words;
+private:
+    uint64_t generation {}, slots[Capacity][Words] {};
+public:
+    bool append(uint64_t (&receipt)[Words]) {
+        const auto before=__atomic_load_n(&generation,__ATOMIC_SEQ_CST);
+        if((before&1) || before>=UINT64_MAX-1)return false;
+        const auto sequence=before/2+1;
+        receipt[1]=sequence;
+        __atomic_store_n(&generation,before+1,__ATOMIC_SEQ_CST);
+        auto &slot=slots[(sequence-1)%Capacity];
+        for(unsigned i=0;i<Words;++i)__atomic_store_n(&slot[i],receipt[i],__ATOMIC_SEQ_CST);
+        __atomic_store_n(&generation,before+2,__ATOMIC_SEQ_CST);
+        return true;
+    }
+    bool snapshot(uint64_t (&out)[SnapshotWords]) const {
+        const auto before=__atomic_load_n(&generation,__ATOMIC_SEQ_CST);
+        if(before&1)return false;
+        out[0]=1;out[1]=before/2;
+        for(unsigned slot=0;slot<Capacity;++slot)
+            for(unsigned i=0;i<Words;++i)
+                out[2+slot*Words+i]=__atomic_load_n(&slots[slot][i],__ATOMIC_SEQ_CST);
+        return before==__atomic_load_n(&generation,__ATOMIC_SEQ_CST);
+    }
+};
 // A full native modeset copies the request even if the old hardware is
 // unreadable. Derive the RGB notification from the request before consulting
 // live registers. VSC and non-RGB color signaling belong to their own modeset.
