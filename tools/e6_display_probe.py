@@ -224,7 +224,35 @@ def scanout_receipt(key, data):
                           "a zero surface word does not establish firmware ownership."}
 
 
+BOOT_RESOURCE_TRACE_KEYS = tuple(f"WEXBootResourceTrace{i}" for i in range(1, 9))
+
+
+def boot_resource_receipt(key, data):
+    """Decode bounded historical resource metadata, not physical scanout."""
+    if not isinstance(data, bytes) or len(data) != 112:
+        return {"status": "unsupported-layout"}
+    (schema, sample, boot, before, after, width, height, pitch, bpp,
+     fmt, pipe_pitch, backing, admitted, converted) = struct.unpack("<14Q", data)
+    if (schema != 1 or not 1 <= sample <= 8 or key != f"WEXBootResourceTrace{sample}" or
+            any(v not in (0, 1) for v in (boot, backing, admitted, converted)) or
+            any(v > 0xffffffff for v in (before, after, fmt, pipe_pitch)) or
+            width > 0xffff or height > 0xffff or bpp > 0xff or admitted > boot or
+            converted > admitted or
+            (converted and (not backing or before not in (2, 3) or after != 0 or
+                            bpp != 4 or not width or not height or not pitch)) or
+            (not converted and before != after)):
+        return {"status": "unsupported-layout"}
+    return {"status": "conditional-resource-recreation", "sample": sample,
+            "boot_record_present": bool(boot), "tile_before": before, "tile_after": after,
+            "width": width, "height": height, "pitch": pitch, "bytes_per_pixel": bpp,
+            "format_raw": fmt, "pipe_pitch": pipe_pitch, "backing_equal": bool(backing),
+            "admitted": bool(admitted), "converted": bool(converted),
+            "limitation": "Historical CPU metadata; not a shutdown timestamp or live scanout proof."}
+
+
 def lifecycle_receipt(key, data):
+    if key in BOOT_RESOURCE_TRACE_KEYS:
+        return boot_resource_receipt(key, data)
     if key in LIFECYCLE_KEYS[:2] and type(data) is bool:
         return {"status": "hook-installation-receipt", "ready": data}
     if key == LIFECYCLE_KEYS[2] and isinstance(data, bytes) and len(data) == 20:
@@ -287,7 +315,7 @@ def analyze(raw):
             if key in node:
                 found[key].append(decode(key, node[key]))
         for key, value in node.items():
-            if key in LIFECYCLE_KEYS:
+            if key in LIFECYCLE_KEYS or key in BOOT_RESOURCE_TRACE_KEYS:
                 lifecycle.append({"property": key, **lifecycle_receipt(key, value)})
             if any(key == f"N97FBColorScanoutPipe{p}Sample{n}" for p in range(3)
                    for n in range(1, 33)):
