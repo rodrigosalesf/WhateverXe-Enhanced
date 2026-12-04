@@ -294,9 +294,12 @@ inline TriggerSurfaces triggerSurfaces(const TriggerPacket *packets,uint32_t cou
 // Opt-in diagnostic only: an explicit final primary intent to address zero
 // after a known aligned nonzero surface is an observation trigger, not a
 // firmware-ownership certificate. The caller serializes the per-pipe count.
-constexpr bool zeroSurfaceTrace(bool enabled,unsigned count,uint32_t previous,const TriggerSurfaces &intent) {
-    return enabled && count<4 && previous && previous!=UINT32_MAX && !(previous&4095) &&
+constexpr bool zeroSurfaceTransition(bool enabled,uint32_t previous,const TriggerSurfaces &intent) {
+    return enabled && previous && previous!=UINT32_MAX && !(previous&4095) &&
         intent.valid && (intent.changed&1) && !intent.primary;
+}
+constexpr bool zeroSurfaceTrace(bool enabled,unsigned count,uint32_t previous,const TriggerSurfaces &intent) {
+    return count<4 && zeroSurfaceTransition(enabled,previous,intent);
 }
 struct ZeroSurfaceLayout {
     bool sampled {};
@@ -311,6 +314,13 @@ template<class IO> ZeroSurfaceLayout zeroSurfaceLayout(IO &io,unsigned pipe) {
     r.control=io.read(0x70180+bank);r.stride=io.read(0x70188+bank);r.size=io.read(0x70190+bank);
     r.programmedZero=zeroWord(io.read(0x7019C+bank));r.liveZero=zeroWord(io.read(0x701AC+bank));
     r.sampled=true;return r;
+}
+inline bool zeroSurfaceReceipt(const ZeroSurfaceLayout &layout,unsigned pipe,uint64_t (&record)[8]) {
+    if(!layout.sampled || pipe>=3)return false;
+    record[0]=1;record[1]=0;record[2]=pipe;record[3]=layout.control;
+    record[4]=layout.stride;record[5]=layout.size;
+    record[6]=layout.programmedZero;record[7]=layout.liveZero;
+    return true;
 }
 // These linear RGB/cursor WM and PIPE_WM_LINETIME equations do not consume
 // CDCLK. An unchanged hardware-verified plan is valid at another clock when
