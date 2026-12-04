@@ -51,6 +51,39 @@ class Qualification(unittest.TestCase):
                     q.swift("../other", directory)
                 run.assert_not_called()
 
+    def test_memory_checkpoint_binds_observation_to_same_boot_and_config(self):
+        uuid = fixture()["uuid"]
+        metadata = {"uuid": uuid, "boot_session_sha256": "a"*64,
+                    "bootargs_sha256": "b"*64, "os_build": "25G342"}
+        series = {"schema": "wex-memory-registry-series-v1",
+                  "samples": [{"capture_status": "ok"}, {"capture_status": "capture-failed"}]}
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)/"early"
+            with patch.object(q, "memory_identity", return_value=metadata), \
+                 patch.object(q.memory, "collect_registry_series", return_value=series) as collect:
+                report = q.memory_checkpoint(uuid, "early", output)
+                collect.assert_called_once_with(180, 10)
+            self.assertEqual(report["status"], "partial-observation")
+            self.assertEqual(report["identity"], metadata)
+            self.assertEqual(report["phase"], "early")
+            self.assertEqual(report["hardware_verdict"], "UNASSESSED")
+            self.assertEqual(report["successful_captures"], 1)
+            self.assertEqual(q.json.loads((output/"checkpoint.json").read_text()), report)
+            self.assertEqual((output.stat().st_mode & 0o777), 0o700)
+            with patch.object(q, "memory_identity", side_effect=[metadata, dict(metadata, bootargs_sha256="c"*64)]), \
+                 patch.object(q.memory, "collect_registry_series", return_value=series):
+                with self.assertRaises(ValueError):
+                    q.memory_checkpoint(uuid, "late", Path(directory)/"changed")
+            self.assertFalse((Path(directory)/"changed").exists())
+
+    def test_memory_checkpoint_identity_hashes_configuration(self):
+        uuid = fixture()["uuid"]
+        with patch.object(q, "checkpoint_identity", return_value=(uuid, "a"*64)), \
+             patch.object(q, "successful", side_effect=[b"-wex-e6-spatial private=example", b"25G342"]):
+            result = q.memory_identity(uuid)
+        self.assertEqual(result["bootargs_sha256"], q.hashlib.sha256(b"-wex-e6-spatial private=example").hexdigest())
+        self.assertNotIn("private=example", q.json.dumps(result))
+
     def test_uuid(self):
         u = "C80E8A00-8DA0-3A61-AB8E-B42897E4D96D"
         line = f"60 org.b00t0x.WhateverXe (0.8.6) {u}"
