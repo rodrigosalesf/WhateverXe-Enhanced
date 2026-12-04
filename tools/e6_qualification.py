@@ -13,6 +13,7 @@ import sys
 import tempfile
 
 import e6_display_probe as probe
+import gpu_memory_probe as memory
 
 UUID = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
 FLAGS = ("-wex-e6-spatial", "-wex-e6-trunc", "-wex-display13-trace", "-wex-e6-rps-response",
@@ -136,6 +137,40 @@ def write_checkpoint(output, report):
                 os.close(descriptor)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def memory_identity(expected):
+    actual, session = checkpoint_identity(expected)
+    flags = successful(["/usr/sbin/sysctl", "-n", "kern.bootargs"], 5).strip()
+    build = successful(["/usr/bin/sw_vers", "-buildVersion"], 5).decode().strip()
+    if re.fullmatch(r"[0-9]{2}[A-Z][0-9]+[a-z]?", build) is None:
+        raise ValueError("invalid OS build")
+    return {"uuid": actual, "boot_session_sha256": session,
+            "bootargs_sha256": hashlib.sha256(flags).hexdigest(), "os_build": build}
+
+
+def memory_checkpoint(expected, phase, output):
+    expected = expected.upper()
+    if UUID.fullmatch(expected) is None or phase not in ("early", "late") or output.exists():
+        raise ValueError("invalid memory checkpoint request")
+    identity = memory_identity(expected)
+    started = datetime.now(timezone.utc).isoformat()
+    series = memory.collect_registry_series(180, 10)
+    if memory_identity(expected) != identity:
+        raise ValueError("boot identity or configuration changed during capture")
+    samples = series["samples"]
+    successful_captures = sum(row["capture_status"] == "ok" for row in samples)
+    report = {"schema": 1, "phase": phase, "identity": identity,
+              "status": "captured-observation" if len(samples) >= 2 and successful_captures == len(samples)
+                        else "partial-observation",
+              "hardware_verdict": "UNASSESSED", "successful_captures": successful_captures,
+              "started_utc": started, "finished_utc": datetime.now(timezone.utc).isoformat(),
+              "memory": series,
+              "limitation": "Short read-only observation; capture success does not imply usable counters, "
+                            "same accelerator identity, stable performance, or absence of a leak. "
+                            "Compare matched ordinary workloads and record actual symptoms separately."}
+    write_checkpoint(output, report)
+    return report
 
 
 def shutdown_checkpoint(expected, output):
@@ -520,6 +555,10 @@ def main():
     checkpoint = sub.add_parser("shutdown-checkpoint")
     checkpoint.add_argument("--expected-uuid", required=True)
     checkpoint.add_argument("--out", type=Path, required=True)
+    memory_run = sub.add_parser("memory-checkpoint")
+    memory_run.add_argument("--expected-uuid", required=True)
+    memory_run.add_argument("--phase", choices=("early", "late"), required=True)
+    memory_run.add_argument("--out", type=Path, required=True)
     recovery = sub.add_parser("shutdown-log")
     recovery.add_argument("--checkpoint", type=Path, required=True)
     recovery.add_argument("--log-json", type=Path, required=True)
@@ -536,6 +575,10 @@ def main():
             report = shutdown_checkpoint(args.expected_uuid, args.out)
             print(f"Checkpoint: {args.out/'checkpoint.json'}")
             return 0 if report["status"] == "checkpoint-captured" else 1
+        if args.action == "memory-checkpoint":
+            report = memory_checkpoint(args.expected_uuid, args.phase, args.out)
+            print(f"Checkpoint: {args.out/'checkpoint.json'}")
+            return 0 if report["status"] == "captured-observation" else 1
         if args.action == "shutdown-log":
             report = recover_shutdown_markers(read_shutdown_json(args.checkpoint), read_shutdown_json(args.log_json))
             print(json.dumps(report, indent=2, allow_nan=False))
