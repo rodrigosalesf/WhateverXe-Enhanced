@@ -1,4 +1,5 @@
 #include "kern_display13_wm.hpp"
+#include "kern_display13_handoff.hpp"
 #include <assert.h>
 #include <map>
 #include <stdio.h>
@@ -156,6 +157,13 @@ int main() {
         assert(zeroSurfaceTrace(true,0,0x40401000,toZero));
         assert(zeroSurfaceTrace(true,3,0x40401000,toZero));
         assert(!zeroSurfaceTrace(true,4,0x40401000,toZero));
+        assert(zeroSurfaceTransition(true,0x40401000,toZero));
+        assert(!zeroSurfaceTransition(false,0x40401000,toZero));
+        assert(!zeroSurfaceTransition(true,0,toZero));
+        assert(!zeroSurfaceTransition(true,UINT32_MAX,toZero));
+        assert(!zeroSurfaceTransition(true,0x40401001,toZero));
+        assert(!zeroSurfaceTransition(true,0x40401000,cursorOnly));
+        assert(!zeroSurfaceTransition(true,0x40401000,ordinary));
         assert(!zeroSurfaceTrace(false,0,0x40401000,toZero));
         assert(!zeroSurfaceTrace(true,0,0,toZero));
         assert(!zeroSurfaceTrace(true,0,UINT32_MAX,toZero));
@@ -178,6 +186,24 @@ int main() {
         assert((io.reads==std::vector<uint32_t>{0x45404,0x70180+bank,0x70188+bank,
                0x70190+bank,0x7019C+bank,0x701AC+bank}));
         assert(io.writes.empty());
+        Display13Handoff::RecentHistory<8> recent;
+        uint64_t receipt[8] {};
+        assert(zeroSurfaceReceipt(observed,pipe,receipt));
+        for(unsigned n=1;n<=12;++n) {
+            assert(recent.append(receipt));
+            assert(receipt[1]==n);
+        }
+        uint64_t snapshot[decltype(recent)::SnapshotWords] {};
+        assert(recent.snapshot(snapshot));
+        assert(snapshot[0]==1 && snapshot[1]==12);
+        for(unsigned n=5;n<=12;++n) {
+            const auto slot=2+((n-1)%8)*8;
+            assert(snapshot[slot]==1 && snapshot[slot+1]==n && snapshot[slot+2]==pipe);
+            assert(snapshot[slot+3]==0x84001000 && snapshot[slot+4]==15 &&
+                   snapshot[slot+5]==0x0437077F && snapshot[slot+6]==1 && snapshot[slot+7]==0);
+        }
+        assert(!zeroSurfaceReceipt(ZeroSurfaceLayout{},pipe,receipt));
+        assert(!zeroSurfaceReceipt(observed,3,receipt));
         io.regs[0x7019C+bank]=UINT32_MAX;io.regs[0x701AC+bank]=0;
         observed=zeroSurfaceLayout(io,pipe);
         assert(observed.sampled && observed.programmedZero==2 && observed.liveZero==1);
