@@ -115,6 +115,13 @@ and consistency of bias, RMS error, peak error, distinct red codes and red
 reversals. Differences in all five metrics remain visible, including valid
 nonzero reversals. Missing metrics cannot be treated as zero. This qualifies
 the comparison logic, not Liquid Glass or WindowServer composition.
+Before offscreen comparisons, validate each collector envelope independently:
+UUID syntax, schema, recognized arm and matching flags, OS build, empty error
+list and explicitly requested benchmark. Reevaluate the conditional policy
+receipt instead of trusting its status label; invalid DDI or pipe identities
+cannot establish a match. Require the profile schema/status and integer
+benchmark dimensions. These are consistency checks on caller-supplied data,
+not authentication of the loaded kext, GPU or physical scanout.
 The `e6_ui_probe` pair and repeat comparisons share a bounded decimal GPU
 registry identity and positive integer display identity contract. Invalid
 identities cannot qualify even when equal. Pair and series deltas expose

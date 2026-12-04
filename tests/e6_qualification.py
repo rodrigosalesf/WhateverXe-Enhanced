@@ -19,8 +19,11 @@ import e6_qualification as q
 def fixture():
     profile = dict(built_in=True, vendor=3502, product=5621, width=1920, height=1080,
                    pixel_width=1920, pixel_height=1080, refresh_hz=60, icc_sha256="a" * 64)
-    return {"uuid":"test", "os_build":"25G342","errors":[],
-            "profile":{"exit_code":0,"report":{"displays":[profile]}},
+    return {"schema":1, "arm":"e6-off", "uuid":"C80E8A00-8DA0-3A61-AB8E-B42897E4D96D",
+            "flags":[], "os_build":"25G342", "errors":[], "benchmark_status":"requested",
+            "hardware_policy_status":"not-requested", "display":{"observations":{}},
+            "profile":{"exit_code":0,"report":{"schema":1,"status":"user-space-observation",
+                                              "displays":[profile]}},
             "benchmark":{"exit_code":0,"report":{"schema":1,"status":"offscreen-only",
                 "width":4096,"height":4,"device":"Intel test","results":[
                 {"format":f,"status":"measured-offscreen","rows":[
@@ -226,6 +229,48 @@ class Qualification(unittest.TestCase):
         b = copy.deepcopy(a)
         b["errors"] = [{"stage":"display"}]
         self.assertEqual(q.compare(a,b)["status"], "incomparable")
+
+    def test_invalid_comparison_metadata(self):
+        for key, value in (("uuid", "test"), ("uuid", None), ("schema", True),
+                           ("arm", "unknown"), ("flags", [q.FLAGS[0]]),
+                           ("flags", [q.FLAGS[2]]*2), ("flags", ["unknown"]),
+                           ("errors", None), ("os_build", 123),
+                           ("benchmark_status", "not-run"), ("hardware_policy_status", "missing")):
+            with self.subTest(key=key, value=value):
+                a = fixture()
+                a[key] = value
+                self.assertEqual(q.compare(a, copy.deepcopy(a))["status"], "incomparable")
+        a = fixture()
+        b = copy.deepcopy(a)
+        b["uuid"] = "C80E8A00-8DA0-3A61-AB8E-B42897E4D96E"
+        self.assertEqual(q.compare(a, b)["status"], "matched-offscreen-comparison")
+
+    def test_comparison_requires_conditional_policy_receipt(self):
+        a = fixture()
+        b = copy.deepcopy(a)
+        b.update(arm="e6-spatial", flags=[q.FLAGS[0]], hardware_policy_status="conditional-match")
+        self.assertEqual(q.compare(a, b)["status"], "incomparable")
+        state = {"spatial6_bits": True}
+        b["display"]["observations"]["WEXE6Display13Observed"] = [
+            {"status":"conditional-readback", "ddi":0, "pipe":0,
+             "reported_match":True, "plan":state, "live":dict(state)}]
+        self.assertEqual(q.compare(a, b)["status"], "matched-offscreen-comparison")
+        for key, value in (("ddi", None), ("ddi", True), ("ddi", 2), ("pipe", -1), ("pipe", 3)):
+            with self.subTest(key=key, value=value):
+                malformed = copy.deepcopy(b)
+                malformed["display"]["observations"]["WEXE6Display13Observed"][0][key] = value
+                self.assertEqual(q.compare(a, malformed)["status"], "incomparable")
+        b["display"]["observations"]["WEXE6Display13Observed"][0]["reported_match"] = False
+        self.assertEqual(q.compare(a, b)["status"], "incomparable")
+
+    def test_comparison_requires_exact_payload_schema(self):
+        a = fixture()
+        b = copy.deepcopy(a)
+        b["profile"]["report"]["schema"] = True
+        self.assertEqual(q.compare(a, b)["status"], "incomparable")
+        b = copy.deepcopy(a)
+        b["benchmark"]["report"]["width"] = 4096.0
+        self.assertEqual(q.compare(a, b)["status"], "incomparable")
 
     def test_compare_rejects_equal_invalid_display_metadata(self):
         for key, value in (("built_in", 1), ("vendor", 0), ("product", True),

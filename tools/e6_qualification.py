@@ -94,6 +94,11 @@ def snapshot_keys(keys):
     return display
 
 
+def valid_observation_identity(row):
+    return (isinstance(row, dict) and type(row.get("ddi")) is int and 0 <= row["ddi"] <= 1 and
+            type(row.get("pipe")) is int and 0 <= row["pipe"] < 3)
+
+
 def policy_status(display, arm):
     observations = display.get("observations", {})
     if arm in ("e6-st1", "e6-round", "e6-st2"):
@@ -103,7 +108,7 @@ def policy_status(display, arm):
             return "missing"
         identities = set()
         for row in rows:
-            if (row.get("status") != "conditional-readback" or row.get("experiment") != trial or
+            if (not valid_observation_identity(row) or row.get("status") != "conditional-readback" or row.get("experiment") != trial or
                     row.get("reported_match") is not True or not all(
                         row.get(side, {}).get("enabled") is True and
                         row.get(side, {}).get("target_code") == 2 and
@@ -124,7 +129,7 @@ def policy_status(display, arm):
         if not rows:
             return "missing"
         for row in rows:
-            if (row.get("status") != "conditional-readback" or
+            if (not valid_observation_identity(row) or row.get("status") != "conditional-readback" or
                     row.get("reported_match") is not True or
                     not all(row.get(side, {}).get("spatial6_bits") is True
                             for side in ("plan", "live"))):
@@ -203,7 +208,10 @@ def profile_signature(report):
     if not isinstance(profile, dict) or type(profile.get("exit_code")) is not int or profile["exit_code"] != 0:
         return None
     payload = profile.get("report")
-    rows = payload.get("displays") if isinstance(payload, dict) else None
+    if (not isinstance(payload, dict) or type(payload.get("schema")) is not int or
+            payload["schema"] != 1 or payload.get("status") != "user-space-observation"):
+        return None
+    rows = payload.get("displays")
     if not isinstance(rows, list) or not 1 <= len(rows) <= 32:
         return None
     keys = ("vendor", "product", "width", "height", "pixel_width", "pixel_height")
@@ -222,7 +230,33 @@ def profile_signature(report):
     return sorted(signature)
 
 
+def valid_comparison_report(report):
+    if not isinstance(report, dict) or type(report.get("schema")) is not int or report["schema"] != 1:
+        return False
+    arm, flags, uuid, build = (report.get(key) for key in ("arm", "flags", "uuid", "os_build"))
+    if (not isinstance(arm, str) or not isinstance(uuid, str) or UUID.fullmatch(uuid) is None or
+            not isinstance(build, str) or not build or build != build.strip() or
+            not isinstance(flags, list) or not all(isinstance(flag, str) and flag in FLAGS for flag in flags) or
+            len(set(flags)) != len(flags) or not flags_match(arm, flags) or
+            report.get("errors") != [] or report.get("benchmark_status") != "requested"):
+        return False
+    display = report.get("display")
+    if not isinstance(display, dict) or not isinstance(display.get("observations"), dict):
+        return False
+    if display.get("query_errors", []):
+        return False
+    expected = "not-requested" if arm in ("upstream", "e51", "e6-off") else "conditional-match"
+    if report.get("hardware_policy_status") != expected:
+        return False
+    try:
+        return policy_status(display, arm) == expected
+    except (AttributeError, TypeError):
+        return False
+
+
 def compare(before, after):
+    if not valid_comparison_report(before) or not valid_comparison_report(after):
+        return {"status": "incomparable", "reason": "invalid or incomplete comparison metadata"}
     a, b = profile_signature(before), profile_signature(after)
     same = (a is not None and a == b and bool(before.get("os_build")) and
             before.get("os_build") == after.get("os_build"))
@@ -248,7 +282,8 @@ def compare(before, after):
         payload = benchmark.get("report")
         if (not isinstance(payload, dict) or type(payload.get("schema")) is not int or
                 payload["schema"] != 1 or payload.get("status") != "offscreen-only" or
-                payload.get("width") != 4096 or payload.get("height") != 4):
+                type(payload.get("width")) is not int or payload["width"] != 4096 or
+                type(payload.get("height")) is not int or payload["height"] != 4):
             return {}
         return payload
 
