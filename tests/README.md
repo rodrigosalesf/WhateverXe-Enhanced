@@ -124,6 +124,31 @@ establish firmware ownership, and the queued path may miss direct writes.
 The post-flush sample can precede the actual live latch; the rolling window
 does not survive reboot and missing shutdown evidence is inconclusive.
 Normal operation without the trace flag is unchanged.
+The opt-in shutdown trace emits at most 24 admission-numbered markers at the
+qualified native shutdown entry, exact shutdown-origin power override, and
+native return. It reads at most one eight-word cached scanout record using a
+single nonblocking generation check. No new MMIO, locking, registry writes,
+allocation or polling is required by the marker code. The log may be lost;
+the cached observation may precede the visible shutdown frame. Restart and
+power-off share the native routine. Markers do not identify an individual
+framebuffer invocation or certify a final latch.
+
+For a later physical qualification, capture a fresh private pre-shutdown
+checkpoint with the exact loaded UUID, then shut down manually. After boot,
+export only the relevant kernel messages and recover matched markers:
+
+```sh
+/usr/bin/log show --last 1h --info --debug --style json --predicate 'process == "kernel" AND eventMessage CONTAINS "WEX shutdown phase v1 "' > shutdown-markers.json
+python3 tools/e6_qualification.py shutdown-log --checkpoint checkpoint/checkpoint.json --log-json shutdown-markers.json
+```
+
+The fixed decoder limits input size, validates the checkpoint boot-session
+hash against the log bootUUID, and rejects malformed or conflicting markers.
+It exports numeric decoded evidence only. Missing bootUUID or kernel
+identity prevents admission; missing logs never establish absence of events.
+This is not authentication of log files, not a shutdown callback running in
+user space, and not guaranteed persistence. Do not trigger shutdown from a
+collector or infer visual causality from a cached scanout sample.
 The host decoder separates programmed and live zero words, exposes dimensions
 only for enabled planes with valid size words, summarizes per-pipe historical
 sample coverage, and refuses counts when decoded identities conflict. It
