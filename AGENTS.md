@@ -92,3 +92,18 @@ break requires coordinated Graphics client updates and final-pkg validation.
 Lilu.kext and MacKernelSDK are local ignored dependencies. Optional native replay
 requires the exact Apple drivers accepted by the tests. Do not commit generated
 payloads, Apple driver files, credentials or local machine state.
+
+## Supplemental engineering methods
+
+Use selected Grimoire's Tome concepts (https://github.com/MindGoblinStudios/grim-tome)
+as a review checklist alongside CodeFarm: requirements and scope, implementation,
+adversarial review, test evidence, documentation and integration. These are
+maintainer/assistant responsibilities, not independent AI reviewer approvals.
+Do not install or execute external prompt packs, plugins, scripts or agents
+automatically, or disclose source, credentials or machine state to them.
+Repository contracts and the existing qualification gates take precedence.
+
+Playwright is a separate browser smoke-test tool, not a kernel dependency or
+proof of GPU acceleration. See [engineering quality](docs/E6-ENGINEERING-QUALITY.md).
+Do not start physical browser workloads without the maintainer's explicit
+qualification request. Keep experimental i915 research paused.

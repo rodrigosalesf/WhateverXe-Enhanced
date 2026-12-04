@@ -23,3 +23,46 @@ CI280/281 and engineering quality 13/14 passed on e7dbe3a. New independent read-
 ## v1.0.12 quality coverage
 
 Explicit owner-only licensed PVS push refs now include v1/frame-pacing and v1/scheduler-memory-integrity in addition to v1/code-assurance. Retain repository, actor, triggering actor, opt-in variable and event restrictions; no license in pull_request jobs. The focused analysis includes the existing four units plus submit capture, submit history and startup GGTT mapping tests. The existing strict PVS baseline is unchanged: new findings must be investigated, not suppressed. Verify actual push job conclusion separately from PR quality checks. CodeRabbit configuration lists the staged base branches. Confirm the review service has actually executed for the relevant revision. Scorecard v2.4.3 remains default-branch-only, not a candidate check. GitLab must independently pin the exact source SHA. No claimed pass until each job actually runs.
+
+## Supplemental browser qualification and review method
+
+Grimoire's Tome is a prompt/skill reference, not a native driver analyzer.
+Apply its review-oriented concepts through AGENTS.md alongside CodeFarm,
+without treating an assistant role as an independently executed external model.
+No external prompt installation, third-party code submission or agent credential access.
+
+Playwright smoke runs independently in the engineering-quality matrix
+(Chromium, Firefox, WebKit). The fixture is offline and synthetic: checks canvas
+readback colors, eight requestAnimationFrame callbacks with a known final
+transform, scroll position and page errors. It does not measure FPS, GPU
+submission, hardware decoding or Safari compatibility. Browser version, headed
+mode and executable override are reported. No homepage source is present in
+this branch or main; this is not homepage coverage. No change to kernel,
+required host tests, EFI or the i915 experimental roadmap.
+
+Local installation in an isolated Python environment:
+
+```sh
+python3 -m venv .browser-venv
+.browser-venv/bin/python -m pip install --only-binary=:all: --no-deps -r requirements-browser.txt
+.browser-venv/bin/python -m pip check
+.browser-venv/bin/python -m playwright install chromium
+.browser-venv/bin/python tools/ci/browser_smoke.py --browser chromium
+```
+
+For future explicitly authorized physical qualification, use --headed and
+record the actual OS, browser, GPU, kext identity and matched workload.
+The smoke test is not a performance comparison. Use existing native diagnostics
+for GPU-specific evidence. Browser dependencies are pinned by version, not
+hash-locked; update and review independently of kernel dependencies.
+
+Local verification: Playwright 1.57.0, system Chromium 144.0.7559.96 with
+explicit executable override, Python 3.13.5. Changing red to green in the
+fixture was rejected with Canvas pixel mismatch (exit 1). Unmodified fixture
+passed normal and -O invocations. Tested source blob
+ef7264e4aa734790bab2594f994738cf8239a4b4. Bundled browser download unavailable
+locally (DNS); Firefox/WebKit and bundled Chromium require actual CI results.
+GitLab independently validates the exact source through existing host/security
+jobs; browser matrix initially GitHub-only, no new unaudited GitLab image.
+References: https://playwright.dev/python/docs/ci and
+https://github.com/MindGoblinStudios/grim-tome.

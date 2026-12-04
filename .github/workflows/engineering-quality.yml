@@ -119,6 +119,34 @@ jobs:
           online-audits: 'false'
           annotations: 'true'
 
+  browser-qualification:
+    name: Browser smoke (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install isolated browser tools
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/wex-browser"
+          "$RUNNER_TEMP/wex-browser/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps -r requirements-browser.txt
+          "$RUNNER_TEMP/wex-browser/bin/python" -m pip check
+          "$RUNNER_TEMP/wex-browser/bin/python" -m playwright install --with-deps "$BROWSER"
+      - name: Run offline browser smoke
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/wex-browser/bin/python" tools/ci/browser_smoke.py --browser "$BROWSER"
+
   scorecard:
     name: OpenSSF Scorecard (local report only)
     # Scorecard rejects non-default branches; never misreport an E6 run as a main audit.
