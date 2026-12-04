@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import gpu_memory_probe as probe
+import gpu_memory_provenance as provenance
 
 
 def snapshot():
@@ -432,6 +433,62 @@ class RetentionTests(unittest.TestCase):
              'registry_text': '"inUseSysMemoryBytes"=100'}])
         self.assertEqual(report['counter_segments']['gartUsedBytes'], {
             'valid_samples': 0, 'unusable_samples': 1, 'segments': []})
+
+
+class RegistryProvenanceTests(unittest.TestCase):
+    def test_same_entry_two_property_locations_are_not_summed(self):
+        p = {"gartUsedBytes": 4096, "orphanedReusableSysMemoryBytes": 8192,
+             "inUseSysMemoryBytes": (1 << 64) - 4096}
+        root = {"IORegistryEntryID": 123, **p, "PerformanceStatistics": p,
+                "IOPlatformSerialNumber": "PRIVATE"}
+        report = provenance.analyze([root])
+        self.assertEqual(len(report["observations"]), 2)
+        self.assertEqual({r["location"] for r in report["observations"]},
+                         {"direct", "PerformanceStatistics"})
+        self.assertEqual({r["entry_id"] for r in report["observations"]}, {"123"})
+        self.assertEqual(report["observations"][1]["counters"]["inUseSysMemoryBytes"],
+                         {"status": "high-bit-set", "raw_decimal": str((1 << 64) - 4096)})
+        self.assertNotIn("PRIVATE", repr(report))
+
+    def test_distinct_and_repeated_entries_are_preserved(self):
+        def node(identity):
+            return {"IORegistryEntryID": identity, "gartUsedBytes": 0}
+        report = provenance.analyze([node(1), {**node(2), "IORegistryEntryChildren": [node(1)]}])
+        self.assertEqual([r["entry_id"] for r in report["observations"]], ["1", "2", "1"])
+        self.assertEqual([r["repeated_entry_id"] for r in report["observations"]],
+                         [True, False, True])
+
+    def test_invalid_identity_and_counter_remain_unknown(self):
+        report = provenance.analyze([{"IORegistryEntryID": True, "gartUsedBytes": False,
+                           "gartFreeBytes": (1 << 64) - 1, "inUseSysMemoryBytes": -1,
+                           "PerformanceStatistics": "private malformed value"}])
+        direct, stats = report["observations"]
+        self.assertIsNone(direct["entry_id"])
+        self.assertEqual(direct["counters"]["gartUsedBytes"], {"status": "invalid"})
+        self.assertEqual(direct["counters"]["gartFreeBytes"], {"status": "invalid"})
+        self.assertEqual(direct["counters"]["inUseSysMemoryBytes"], {"status": "invalid"})
+        self.assertNotIn("inUseVidMemoryBytes", direct["counters"])
+        self.assertEqual(stats["status"], "invalid")
+        self.assertNotIn("private malformed value", repr(report))
+
+    def test_invalid_tree_rejected(self):
+        for value in ({}, [42], [{"IORegistryEntryChildren": {}}]):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                provenance.analyze(value)
+
+    def test_provenance_cli_safe_plist(self):
+        import plistlib
+        command = [sys.executable, str(Path(__file__).resolve().parents[1] /
+                                       "tools/gpu_memory_provenance.py")]
+        raw = plistlib.dumps([{"IORegistryEntryID": 12,
+                               "PerformanceStatistics": {"gartUsedBytes": 0},
+                               "private": "NOT_EXPORTED"}])
+        result = subprocess.run(command, input=raw, capture_output=True, check=True)
+        self.assertNotIn(b"NOT_EXPORTED", result.stdout)
+        self.assertEqual(json.loads(result.stdout)["observations"][0]["entry_id"], "12")
+        rejected = subprocess.run(command, input=b"not a plist", capture_output=True)
+        self.assertEqual(rejected.returncode, 2)
+        self.assertEqual(rejected.stdout, b"")
 
 
 if __name__ == "__main__":

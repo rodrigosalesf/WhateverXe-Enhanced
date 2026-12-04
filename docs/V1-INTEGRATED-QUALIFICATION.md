@@ -28,3 +28,19 @@ Owner requested an explicit `-wex-shutdown-black` option for normal Apple-menu p
 This is an experimental visual mitigation, not a fix for framebuffer corruption. The Apple XNU priority notification precedes power-plane driver shutdown but can follow the first visible artifact; a successful PWM readback is not optical proof and native teardown may subsequently re-enable illumination. AUX and unqualified panels remain unsupported. Do not enable by default or assume it works from CI. Test only a separately backed-up build after all gates: add the opt-in flag once, verify registration, use the original Apple-menu shutdown, observe a black screen through complete power-off, then check boot, restart, brightness, sleep/wake and ordinary use. If ineffective or any regression occurs, remove the flag and use the validated manual workaround. No extra HDMI test for this iteration.
 
 References: https://github.com/apple-oss-distributions/xnu/blob/main/iokit/Kernel/IOPMrootDomain.cpp ; https://github.com/apple-oss-distributions/xnu/blob/main/iokit/IOKit/pwr_mgt/RootDomain.h .
+
+
+## Lot 6 — memory counter provenance, 2026-12-04
+
+CI573 physical baseline: 18/18 captures, 17 modular matches of GART used minus reusable orphan bytes, all strict text series unusable because of duplicate occurrences or high-bit observations. The report does not preserve registry entry identities or distinguish properties on an entry from its PerformanceStatistics dictionary. The text collector remains unchanged. Add a separate, bounded, stdin-only structured plist diagnostic, using the existing safe plist parser and counter validation; retain only registry entry IDs, two explicit property locations, and allowlisted counters. Repeated IDs and distinct entries are preserved, not merged. No inferred zero, no signed normalization, no claim of ownership, and no raw plist exported. Use only within the same boot. An empty report is not evidence of absence of allocations.
+
+Optional future physical collection (not requested now), on the same verified WEX boot and using the pinned diagnostic environment:
+```sh
+set -o pipefail
+/usr/sbin/ioreg -a -r -c IOAccelerator -d 1 -l -w0 | python3 tools/gpu_memory_provenance.py
+```
+Apple public IOKit API reference: https://developer.apple.com/documentation/iokit/1514719-ioregistryentrygetregistryentryi . The exact Tahoe archive structure and native publisher must still be validated on hardware. Entry ID is not allocation identity.
+
+Complementary clean-room architectural reference only: IrisXeMetal Driver v0.70.10, src/IrisXeGPU.cpp (mtlSpaceOp) and src/accel/IrisXeAccel.cpp (makeTask). Its own PPGTT mapping/unmapping counts and task ranges are separate from physical residency. It explicitly retains page tables when a timed-out job might still access them; it also permits mapping without waiting on the job lock subject to assumptions specific to that driver. Neither policy is portable without independently proving the native Apple donor lifetime, lock and retirement contracts. No upstream code copied. The Apple private counter writer is not present as a binary in the tracked tree; the donor declarations alone cannot prove its implementation. No allocator, kernel, scheduler or EFI changes, no new physical test and no shutdown work.
+
+Local isolated RED: missing new module; GREEN: four focused tests in normal and optimized Python, with exact existing counter constants/uint helper extracted into isolated fixture. Full repository tests, CLI integration (including existing safe plist parser), macOS build and independent GitLab validation still required. Source compatibility with the actual device remains unverified.
