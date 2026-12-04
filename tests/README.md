@@ -76,6 +76,12 @@ cache replacement, failed base reads and reset. It checks the proposed
 PIPE_MISC word and its software receipt. Separately, `display13_boot_handoff`
 exercises the retained-mode decision with modeled register reads and writes.
 Neither fixture measures the physical dither pattern.
+For shutdown-color investigation, bind each decoded scanout sample to both
+pipe and sample number in its producer property name; a valid record copied
+under a different name is not valid evidence. The bounded trace describes
+historical flips, not the final shutdown frame. Require `display13_shutdown`
+in GitHub and GitLab host gates. That fixture covers TC cleanup and native
+shutdown ordering, not the electrical panel, final gamma state or logo color.
 The dual-output route fixture also exercises both Combo A/B assignments of
 internal eDP and external HDMI with the production topology and timing-copy
 helpers. Matching EDID on HDMI, misleading internal firmware flags and an

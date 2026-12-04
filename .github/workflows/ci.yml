@@ -196,6 +196,7 @@ jobs:
           --require e6_qualification
           --require e6_ui_probe
           --require display13_boot_handoff
+          --require display13_shutdown
           --require tgl_panel_depth_route
           --require tgl_reset_poll
           --require xelp_forcewake_irq

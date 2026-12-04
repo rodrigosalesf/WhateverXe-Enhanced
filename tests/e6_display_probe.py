@@ -229,18 +229,32 @@ class DisplayTests(unittest.TestCase):
         words[4], words[30], words[43] = 0x84000000, 0x01800050, 0x8a200006
         def pack():
             return struct.pack("<64Q", *words)
-        report = probe.scanout_receipt(pack())
+        report = probe.scanout_receipt("N97FBColorScanoutPipe0Sample1", pack())
         self.assertEqual(report["plane_format"], "RGB8-family")
         self.assertEqual(report["pipe_output_bpc"], 6)
         self.assertEqual(report["stream_bpc"], 6)
         words[4] = 0x82000000
-        self.assertEqual(probe.scanout_receipt(pack())["plane_format"], "RGB10A2-family")
+        self.assertEqual(probe.scanout_receipt("N97FBColorScanoutPipe0Sample1", pack())["plane_format"], "RGB10A2-family")
         words[4] = 0x86800000
-        self.assertEqual(probe.scanout_receipt(pack())["plane_format"], "other-or-unknown")
+        self.assertEqual(probe.scanout_receipt("N97FBColorScanoutPipe0Sample1", pack())["plane_format"], "other-or-unknown")
         words[30] = 0xffffffff
-        self.assertEqual(probe.scanout_receipt(pack())["status"], "unavailable")
+        self.assertEqual(probe.scanout_receipt("N97FBColorScanoutPipe0Sample1", pack())["status"], "unavailable")
         words[45] = 3
-        self.assertEqual(probe.scanout_receipt(pack())["status"], "unsupported-layout")
+        self.assertEqual(probe.scanout_receipt("N97FBColorScanoutPipe0Sample1", pack())["status"], "unsupported-layout")
+
+    def test_scanout_property_identity(self):
+        for pipe in range(3):
+            for sample in (1, 32):
+                words = [0]*64
+                words[0], words[1], words[45] = 4, sample, pipe
+                raw = struct.pack("<64Q", *words)
+                good = f"N97FBColorScanoutPipe{pipe}Sample{sample}"
+                for key in (good, f"N97FBColorScanoutPipe{(pipe+1)%3}Sample{sample}",
+                            f"N97FBColorScanoutPipe{pipe}Sample{33-sample}"):
+                    with self.subTest(key=key, pipe=pipe, sample=sample):
+                        report = probe.analyze(plistlib.dumps([{key: raw}]))
+                        self.assertEqual(report["scanout_receipts"][0]["status"],
+                                         "conditional-scanout-sample" if key == good else "unsupported-layout")
 
     def test_quantization_model(self):
         result = probe.quantization_model()

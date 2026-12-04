@@ -163,12 +163,13 @@ def gamma_receipt(key, data):
             "channel_zero_counts": zeros, "channel_descents": descents}
 
 
-def scanout_receipt(data):
+def scanout_receipt(key, data):
     """Decode existing bounded Display13 trace; never read indexed LUT ports."""
     if not isinstance(data, bytes) or len(data) != 512:
         return {"status": "unsupported-layout"}
     r = struct.unpack("<64Q", data)
-    if r[0] != 4 or r[45] >= 3 or not 1 <= r[1] <= 32:
+    if (r[0] != 4 or r[45] >= 3 or not 1 <= r[1] <= 32 or
+            key != f"N97FBColorScanoutPipe{r[45]}Sample{r[1]}"):
         return {"status": "unsupported-layout"}
     plane, gamma_mode, misc, link = r[4], r[13], r[30], r[43]
     fmt = {4: "RGB10A2-family", 8: "RGB8-family", 12: "RGB16-float-family"}
@@ -208,7 +209,7 @@ def analyze(raw):
         for key, value in node.items():
             if any(key == f"N97FBColorScanoutPipe{p}Sample{n}" for p in range(3)
                    for n in range(1, 33)):
-                scanout.append({"property": key, **scanout_receipt(value)})
+                scanout.append({"property": key, **scanout_receipt(key, value)})
             if any(key == f"N97FB{kind}Pipe{pipe}{suffix}" for pipe in range(3)
                    for kind, suffix in (("PreGamma", "UploadLast"), ("GammaUpload", "DataLast"))):
                 gamma.append({"property": key, **gamma_receipt(key, value)})
