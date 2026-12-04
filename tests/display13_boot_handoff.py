@@ -22,11 +22,21 @@ struct IOFilterInterruptEventSource:OSObject {
 };
 #define OSDynamicCast(T,p) reinterpret_cast<T*>(p)
 constexpr unsigned kIOReturnSuccess=0;
+static bool display13TraceEnabled=false;
+static std::vector<std::vector<uint64_t>> resourceTrace;
+#define SYSLOG(...) ((void)0)
 struct IORegistryEntry {static IORegistryEntry*getRegistryRoot(){static IORegistryEntry r;return &r;}
- template<class... T>void setProperty(T...){} };
+ template<class... T>void setProperty(T...){}
+ void setProperty(const char *key,uint64_t *words,size_t bytes){
+  if(strncmp(key,"WEXBootResourceTrace",20))return;
+  assert(!locked && bytes==14*sizeof(uint64_t));
+  resourceTrace.emplace_back(words,words+14);
+ }
+};
 ''')
 base=r'''
 #include <cassert>
+#include <cstdio>
 #include "kern_display13_handoff.hpp"
 #include "kern_e6_display_quality.hpp"
 #include "kern_display13_panel.hpp"
@@ -263,9 +273,15 @@ void resources(Fixture &f,Map &m) {
  state.orgBootResourceInit=reinterpret_cast<uintptr_t>(nativeResource);
  const unsigned tile=fault%2?2:3;
  put(accel,0x1470,tile);put(resource,0x108,0x88000000U);put(resource,0x194,tile);
+ // Exercise the opt-in receipt on one valid fixture, independently of the
+ // existing default-off donor replay cases. The production budget is per boot.
+ static bool exercisedTrace=false;
+ const bool trace=!exercisedTrace && fault==0;
+ if(trace){exercisedTrace=true;display13TraceEnabled=true;assert(resourceTrace.empty());}
  // A foreign FB can make its resource first without consuming pipe A.
  put(pipe,0x284,1U);assert(XE::wrapBootResourceInit(pipe,0,resource)==resource);
  assert(Display13FBMemory::field<unsigned>(resource,0x194)==tile);
+ if(trace)assert(resourceTrace.empty());
  put(pipe,0x284,0U);
  if(fault==4)m.regs[0x70180]|=0x1000;
  if(fault==5)put(resource,0xb8,uint64_t(4096));
@@ -276,6 +292,13 @@ void resources(Fixture &f,Map &m) {
  if(linear){assert(Display13FBMemory::field<unsigned>(resource,0x188)==15);
   assert(Display13FBMemory::field<unsigned>(resource,0x108)==0x80000000U && (resource[0x1ca]&8));}
  assert(c.firmwarePlane.status==Display13FBMemory::Status::Unavailable);
+ if(trace){
+  assert(resourceTrace.size()==1);
+  const auto &q=resourceTrace[0];
+  assert(q[0]==1 && q[1]==1 && q[2]==1 && q[3]==tile && q[4]==0);
+  assert(q[5]==1920 && q[6]==1080 && q[7]==7680 && q[8]==4 && q[9]==0xc0);
+  assert(q[10]==7680 && q[11]==1 && q[12]==1 && q[13]==1);
+ }
  // Reuse even the same object and address while MMIO still shows the old
  // linear surface. The second producer owns the native tiling.
  if(accelerator){
@@ -285,6 +308,22 @@ void resources(Fixture &f,Map &m) {
  }
  put(accel,0x1470,3U);put(resource,0x194,3U);assert(XE::wrapBootResourceInit(pipe,0,resource)==resource);
  assert(Display13FBMemory::field<unsigned>(resource,0x194)==3);
+ if(trace){
+  assert(resourceTrace.size()==2);
+  const auto &q=resourceTrace[1];
+  assert(q[0]==1 && q[1]==2 && q[2]==0 && q[3]==3 && q[4]==3 && q[12]==0 && q[13]==0);
+  display13TraceEnabled=false;
+  assert(XE::wrapBootResourceInit(pipe,0,resource)==resource && resourceTrace.size()==2);
+  display13TraceEnabled=true;
+  put(pipe,0x284,1U);
+  assert(XE::wrapBootResourceInit(pipe,0,resource)==resource && resourceTrace.size()==2);
+  put(pipe,0x284,0U);
+  const auto reads=m.reads.size(),writes=m.writes.size();
+  for(unsigned i=0;i<10;++i)assert(XE::wrapBootResourceInit(pipe,0,resource)==resource);
+  assert(resourceTrace.size()==8 && resourceTrace.back()[1]==8);
+  assert(m.reads.size()==reads && m.writes.size()==writes);
+  display13TraceEnabled=false;
+ }
 }
 void firstMode(Fixture &f,Map &m) {
  alignas(8) uint8_t timing[0xa0]{};uint32_t params[0xf0/4]{},original[0xf0/4]{};

@@ -122,6 +122,15 @@ sample coverage, and refuses counts when decoded identities conflict. It
 collects the two existing hook-installation receipts and the boot-resource
 decision without exporting surface addresses. Missing decisions are not proof
 of rejection; no persistent shutdown trace or firmware ownership is inferred.
+The existing opt-in boot-resource hook records at most eight associated
+resource-zero creations on pipe 0, with native/final tile, CPU geometry,
+pitch, format, backing equality and one-time conversion decision. The
+owner lock serializes the budget. The added path does not access MMIO,
+change resource fields or expose addresses. The boot-handoff fixture checks
+foreign ownership rejection, native recreation, disabled trace, finite
+budget and no additional MMIO in the later recreation path. The receipt
+and matching system log are observations, not proof of persistence or of
+which image is scanned out at shutdown.
 Require `display13_shutdown`
 in GitHub and GitLab host gates. That fixture covers TC cleanup and native
 shutdown ordering, not the electrical panel, final gamma state or logo color.

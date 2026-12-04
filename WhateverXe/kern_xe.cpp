@@ -11992,6 +11992,24 @@ void *XE::wrapBootResourceInit(void *pipe,uint32_t index,void *resource) {
     auto &boot=c.firmwarePlane;
     uint32_t record[5] {};
     const auto accel=field<void *>(pipe,0x88);
+    // Observe only successful, associated resource-zero initialization.
+    // This is CPU metadata, not a live scanout or firmware ownership proof.
+    // The owner lock serializes a fixed per-boot budget; no extra MMIO.
+    static unsigned resourceTraceCount {};
+    uint64_t trace[14] {};
+    if(display13TraceEnabled && resourceTraceCount<8 && fb && accel &&
+       !c.memoryFaulted && !c.bridge.state.suspended && !c.bridge.state.faulted &&
+       !c.pipe[0].destroyingPath && adlnSharedBinding(c.controller,accel) &&
+       field<void *>(pipe,0x98)==fb && field<uint32_t>(pipe,0x284)==field<uint32_t>(fb,0x1dc) &&
+       result==resource && field<void *>(pipe,0x388)==result) {
+        trace[0]=1;trace[1]=++resourceTraceCount;
+        trace[2]=boot.status==Display13FBMemory::Status::Complete;
+        trace[3]=field<uint32_t>(resource,0x194);
+        trace[5]=field<uint16_t>(resource,0xb0);trace[6]=field<uint16_t>(resource,0xb2);
+        trace[7]=field<uint64_t>(resource,0xb8);trace[8]=field<uint8_t>(resource,0xd8);
+        trace[9]=field<uint32_t>(resource,0x190);trace[10]=field<uint32_t>(pipe,0x128c);
+        trace[11]=field<uint64_t>(pipe,0x12d0)==field<uint32_t>(fb,0x4330);
+    }
     if(boot.status==Display13FBMemory::Status::Complete && fb && accel && adlnSharedBinding(c.controller,accel) &&
        field<void *>(pipe,0x98)==fb && field<uint32_t>(pipe,0x284)==field<uint32_t>(fb,0x1dc)) {
         record[0]=1;record[1]=boot.surface;record[2]=field<uint32_t>(resource,0x194);
@@ -12031,8 +12049,20 @@ void *XE::wrapBootResourceInit(void *pipe,uint32_t index,void *resource) {
         }
         boot={};
     }
+    if(trace[0]) {
+        trace[4]=field<uint32_t>(resource,0x194);
+        trace[12]=record[3];trace[13]=record[4];
+    }
     IOLockUnlock(c.lock);
     if(record[0])IORegistryEntry::getRegistryRoot()->setProperty("WEXBootResourceDecision",record,sizeof(record));
+    if(trace[0]) {
+        char key[40];snprintf(key,sizeof(key),"WEXBootResourceTrace%u",static_cast<unsigned>(trace[1]));
+        IORegistryEntry::getRegistryRoot()->setProperty(key,trace,sizeof(trace));
+        SYSLOG("igfx","WEX resource trace sample=%u boot=%u tile=%u/%u geometry=%ux%u pitch=%llu match=%u converted=%u",
+            static_cast<unsigned>(trace[1]),static_cast<unsigned>(trace[2]),static_cast<unsigned>(trace[3]),
+            static_cast<unsigned>(trace[4]),static_cast<unsigned>(trace[5]),static_cast<unsigned>(trace[6]),
+            static_cast<unsigned long long>(trace[7]),static_cast<unsigned>(trace[11]),static_cast<unsigned>(trace[13]));
+    }
     return result;
 }
 
