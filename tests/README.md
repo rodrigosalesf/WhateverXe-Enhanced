@@ -91,6 +91,12 @@ alone has no observed match. Conflicting pipe identities are ambiguous.
 The spatial, peer hybrid and temporal-only encodings, changed rounding or
 precision, unreadable words and retired trial ID 4 cannot confirm the arm.
 Even a matching register sample leaves the optical response unmeasured.
+Matched offscreen comparison also requires complete display identities,
+positive logical and pixel dimensions, known finite refresh and valid ICC
+SHA-256 digests. Equal invalid metadata is not a matched mode. Reordered
+displays, equivalent numeric refresh and digest case preserve the comparison;
+changed topology, mode or ICC rejects it. These checks do not establish visual
+continuity during boot, login or mode transitions.
 
 ## Enhanced experimental checks
 

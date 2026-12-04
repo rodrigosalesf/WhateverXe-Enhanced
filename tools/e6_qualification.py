@@ -200,16 +200,27 @@ def collect(expected, arm, output, *, run_offscreen=False):
 
 
 def profile_signature(report):
-    profile = report.get("profile", {})
-    rows = profile.get("report", {}).get("displays")
-    if profile.get("exit_code") != 0 or not isinstance(rows, list) or not rows:
+    profile = report.get("profile")
+    if not isinstance(profile, dict) or type(profile.get("exit_code")) is not int or profile["exit_code"] != 0:
         return None
-    keys = ("built_in", "vendor", "product", "width", "height",
-            "pixel_width", "pixel_height", "refresh_hz", "icc_sha256")
-    if any(not isinstance(row, dict) or any(key not in row for key in keys)
-           or not row["icc_sha256"] for row in rows):
+    payload = profile.get("report")
+    rows = payload.get("displays") if isinstance(payload, dict) else None
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 32:
         return None
-    return sorted(json.dumps({key: row[key] for key in keys}, sort_keys=True) for row in rows)
+    keys = ("vendor", "product", "width", "height", "pixel_width", "pixel_height")
+    signature = []
+    for row in rows:
+        if not isinstance(row, dict) or type(row.get("built_in")) is not bool:
+            return None
+        if any(type(row.get(key)) is not int or not 0 < row[key] < 2**32 for key in keys):
+            return None
+        refresh, digest = row.get("refresh_hz"), row.get("icc_sha256")
+        if type(refresh) not in (int, float) or not 0 < refresh < float("inf"):
+            return None
+        if not isinstance(digest, str) or re.fullmatch(r"[0-9a-fA-F]{64}", digest) is None:
+            return None
+        signature.append((row["built_in"], *(row[key] for key in keys), refresh, digest.lower()))
+    return sorted(signature)
 
 
 def compare(before, after):

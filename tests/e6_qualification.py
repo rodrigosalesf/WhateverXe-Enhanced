@@ -18,7 +18,7 @@ import e6_qualification as q
 
 def fixture():
     profile = dict(built_in=True, vendor=3502, product=5621, width=1920, height=1080,
-                   pixel_width=1920, pixel_height=1080, refresh_hz=60, icc_sha256="abc")
+                   pixel_width=1920, pixel_height=1080, refresh_hz=60, icc_sha256="a" * 64)
     return {"uuid":"test", "os_build":"25G342","errors":[],
             "profile":{"exit_code":0,"report":{"displays":[profile]}},
             "benchmark":{"exit_code":0,"report":{"device":"Intel test","results":[
@@ -224,6 +224,43 @@ class Qualification(unittest.TestCase):
         b = copy.deepcopy(a)
         b["errors"] = [{"stage":"display"}]
         self.assertEqual(q.compare(a,b)["status"], "incomparable")
+
+    def test_compare_rejects_equal_invalid_display_metadata(self):
+        for key, value in (("built_in", 1), ("vendor", 0), ("product", True),
+                           ("width", 0), ("height", -1), ("pixel_width", "1920"),
+                           ("pixel_height", 2**32), ("refresh_hz", 0),
+                           ("refresh_hz", True), ("refresh_hz", float("nan")),
+                           ("refresh_hz", float("inf")), ("icc_sha256", "abc"),
+                           ("icc_sha256", "g" * 64)):
+            with self.subTest(key=key, value=value):
+                a = fixture()
+                a["profile"]["report"]["displays"][0][key] = value
+                self.assertEqual(q.compare(a, copy.deepcopy(a))["status"], "incomparable")
+        for value in (None, [], "bad"):
+            a = fixture()
+            a["profile"] = value
+            self.assertEqual(q.compare(a, copy.deepcopy(a))["status"], "incomparable")
+        a = fixture()
+        a["profile"]["report"] = None
+        self.assertEqual(q.compare(a, copy.deepcopy(a))["status"], "incomparable")
+
+    def test_compare_display_mode_and_topology(self):
+        a = fixture()
+        rows = a["profile"]["report"]["displays"]
+        rows.append(dict(rows[0], built_in=False, vendor=1234, product=5678))
+        b = copy.deepcopy(a)
+        other = b["profile"]["report"]["displays"]
+        other.reverse()
+        other[1]["refresh_hz"] = 60.0
+        other[1]["icc_sha256"] = "A" * 64
+        self.assertEqual(q.compare(a, b)["status"], "matched-offscreen-comparison")
+        for key, value in (("refresh_hz", 59.94), ("width", 1280),
+                           ("pixel_width", 3840), ("icc_sha256", "b" * 64)):
+            changed = copy.deepcopy(b)
+            changed["profile"]["report"]["displays"][1][key] = value
+            self.assertEqual(q.compare(a, changed)["status"], "incomparable")
+        other.pop()
+        self.assertEqual(q.compare(a, b)["status"], "incomparable")
 
     def test_compare_rejects_invalid_metrics(self):
         a = fixture()
