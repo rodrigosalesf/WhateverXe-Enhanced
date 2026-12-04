@@ -200,6 +200,23 @@ class Qualification(unittest.TestCase):
                         q.shutdown_checkpoint(u, out)
                 self.assertFalse(out.exists())
 
+    def test_checkpoint_sync_failure_does_not_publish_partial_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)/"checkpoint"
+            with patch.object(q.os, "fsync", side_effect=OSError("sync failed")):
+                with self.assertRaises(OSError):
+                    q.write_checkpoint(out, {"schema": 1})
+            self.assertFalse((out/"checkpoint.json").exists())
+            self.assertFalse((out/".checkpoint.tmp").exists())
+
+    def test_checkpoint_session_query_is_read_only(self):
+        command = ["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"]
+        with patch.object(q.checked_exec, "_run") as run:
+            q.cmd(command, timeout=5)
+            with self.assertRaises(ValueError):
+                q.cmd(["/usr/sbin/sysctl", "-w", "kern.bootsessionuuid=x"])
+            run.assert_called_once_with(command, capture_output=True, timeout=5, check=False)
+
     def test_metadata_collection_does_not_run_gpu_benchmark(self):
         u = "C80E8A00-8DA0-3A61-AB8E-B42897E4D96D"
         answers = [f"60 org.b00t0x.WhateverXe (0.8.6) {u}".encode(), b"", b"25G342"]
