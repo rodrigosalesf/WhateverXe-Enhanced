@@ -67,12 +67,13 @@ PROBES = frozenset(("e6_color_profile", "e6_color_benchmark"))
 # The producer publishes bounded samples on the registry root. A first
 # sample per pipe anchors the existing root query, including sibling samples.
 SCANOUT_ANCHORS = tuple(f"N97FBColorScanoutPipe{pipe}Sample1" for pipe in range(3))
+RESOURCE_TRACE_ANCHOR = "WEXBootResourceTrace1"
 IOREG_KEYS = frozenset(("TGLPanelDepthLast", "TGLRetainedDepthLast",
                        "WEXE6SpatialPlan", "WEXE6Display13Observed", "WEXE6RoundingPlan",
                        "WEXE6RoundingObserved", "WEXE6ExperimentPlan", "WEXE6ExperimentObserved",
                        "IODisplayEDID", "TGLWEGPort0DDCBase", "TGLWEGPort1DDCBase")) | frozenset(
     f"N97FB{kind}Pipe{pipe}{suffix}" for pipe in range(3)
-    for kind, suffix in (("PreGamma", "UploadLast"), ("GammaUpload", "DataLast"))) | frozenset(SCANOUT_ANCHORS) | frozenset((
+    for kind, suffix in (("PreGamma", "UploadLast"), ("GammaUpload", "DataLast"))) | frozenset((*SCANOUT_ANCHORS, RESOURCE_TRACE_ANCHOR)) | frozenset((
         "WEXBootResourceHookReady", "WEXDisplay13ShutdownReady", "WEXBootResourceDecision"))
 SYSTEM_COMMANDS = frozenset((('/usr/bin/kmutil', 'showloaded'),
                              ('/usr/sbin/sysctl', '-n', 'kern.bootargs'),
