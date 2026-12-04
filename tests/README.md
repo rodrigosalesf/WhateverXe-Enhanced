@@ -76,6 +76,13 @@ cache replacement, failed base reads and reset. It checks the proposed
 PIPE_MISC word and its software receipt. Separately, `display13_boot_handoff`
 exercises the retained-mode decision with modeled register reads and writes.
 Neither fixture measures the physical dither pattern.
+The dual-output route fixture also exercises both Combo A/B assignments of
+internal eDP and external HDMI with the production topology and timing-copy
+helpers. Matching EDID on HDMI, misleading internal firmware flags and an
+incompatible connector record cannot authorize the panel policy. The native
+timing call runs once per request; HDMI keeps its original depth and cannot
+populate the panel cache or invalidate the internal port's cached identity.
+This is host coverage, not a physical dual-output or hotplug test.
 The offline `e6_display_probe` reference-panel classifier requires the exact
 CMN manufacturer word, including a clear reserved high bit, as the kernel
 does. All 256 input-byte encodings and the checksum-valid reserved-bit alias

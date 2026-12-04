@@ -53,7 +53,12 @@ struct Root {
 struct IORegistryEntry {static Root *getRegistryRoot(){return &root;}};
 void *tglAUXLock=&root;
 void IOSimpleLockLock(void *){} void IOSimpleLockUnlock(void *){}
-struct Ports {struct Port {bool internal(){return true;}bool dp(){return true;}} port[2];unsigned present=1;bool valid(){return true;}};
+struct Ports {
+ struct Port {bool internalPanel=true,displayPort=true;
+  bool internal(){return internalPanel;}bool dp(){return displayPort;}
+ } port[2];
+ unsigned present=1;bool valid(){return true;}
+};
 struct XE {
  unsigned tglDeviceId=0x46a3;
  static void resetPanelDepth();
@@ -163,7 +168,62 @@ int main(){
  assert(state.e6SpatialDither(port,0,2,retained,true,nullptr,nullptr));
  assert(retained==0x01800050 && spatialRecord[4]==retained && spatialRecord[5]==retained);
  XE::resetPanelDepth();request(port,0,2,false);
- puts("PASS: production owner/port guards and unused-controller argument");
+ // Exercise both physical Combo A/B arrangements with real topology
+ // records. The native timing call must still run once on either output.
+ state.firmwarePorts.present=3;
+ auto &w=state.adlnOutputWiring;
+ for(unsigned panelDDI=0;panelDDI<2;++panelDDI){
+  const unsigned hdmiDDI=1-panelDDI;
+  w.panel=1U<<panelDDI;w.hdmi=1U<<hdmiDDI;
+  w.ddc[panelDDI]=0;w.ddc[hdmiDDI]=hdmiDDI+1;
+  const uint32_t edpConfig[]={panelDDI,0,0,0,2,0x18};
+  const uint32_t hdmiConfig[]={hdmiDDI,hdmiDDI+1,2,0,0x800,0x202};
+  auto panelSlot=state.tglPlatformCopy+0x20+24*panelDDI;
+  auto hdmiSlot=state.tglPlatformCopy+0x20+24*hdmiDDI;
+  memcpy(panelSlot,edpConfig,sizeof(edpConfig));
+  memcpy(hdmiSlot,hdmiConfig,sizeof(hdmiConfig));
+  state.firmwarePorts.port[panelDDI]={true,true};
+  state.firmwarePorts.port[hdmiDDI]={false,false};
+  put(port,0x548,reinterpret_cast<uint32_t *>(panelSlot));
+  put(replacement,0x548,reinterpret_cast<uint32_t *>(hdmiSlot));
+  assert(w.described());
+  assert(Display13FBTopology::selected(state.adlnPlatform,panelSlot,w));
+  assert(Display13FBTopology::selected(state.adlnPlatform,hdmiSlot,w));
+  XE::resetPanelDepth();
+  XE::cachePanelDepth(port,1,edid,0);
+  // A matching EDID on HDMI is still not an internal panel.
+  XE::cachePanelDepth(replacement,1,edid,0);
+  assert(tglPanelDepthCache[hdmiDDI].port==nullptr);
+  request(port,panelDDI,2,true);
+  request(replacement,hdmiDDI,2,false);
+  request(port,hdmiDDI,2,false);
+  const auto timingFor=[&](void *owner,bool internal){
+   put(path,0x3648,owner);
+   put(timing,0x8A,uint16_t(2));
+   const auto beforeCalls=calls,beforeReceipts=published;
+   XE::wrapTGLModeTiming(nullptr,fb,timing);
+   assert(calls==beforeCalls+1);
+   assert(published==beforeReceipts+unsigned(internal));
+   assert(*reinterpret_cast<uint16_t *>(timing+0x8A)==(internal?1:2));
+   if(internal)assert(record[0]==panelDDI && record[1]==6);
+  };
+  timingFor(port,true);timingFor(replacement,false);
+  // Even a misleading internal firmware classification and a panel-shaped
+  // connector record cannot override the selected HDMI transport.
+  state.firmwarePorts.port[hdmiDDI]={true,true};
+  const uint32_t wrongConfig[]={hdmiDDI,0,0,0,2,0x18};
+  memcpy(hdmiSlot,wrongConfig,sizeof(wrongConfig));
+  XE::cachePanelDepth(replacement,1,edid,0);
+  assert(tglPanelDepthCache[hdmiDDI].port==nullptr);
+  request(replacement,hdmiDDI,2,false);timingFor(replacement,false);
+  memcpy(hdmiSlot,hdmiConfig,sizeof(hdmiConfig));
+  state.firmwarePorts.port[hdmiDDI]={false,false};
+  // An external failed read leaves the valid internal cache untouched.
+  XE::cachePanelDepth(replacement,1,nullptr,1);
+  request(port,panelDDI,2,true);timingFor(port,true);
+ }
+ XE::resetPanelDepth();
+ puts("PASS: production owner/port guards, dual-output isolation and unused-controller argument");
 }
 '''.replace('PRODUCTION',s[start:end])
 with tempfile.TemporaryDirectory() as tmp:
