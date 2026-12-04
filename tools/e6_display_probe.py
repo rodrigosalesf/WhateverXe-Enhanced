@@ -226,6 +226,7 @@ def scanout_receipt(key, data):
 
 BOOT_RESOURCE_TRACE_KEYS = tuple(f"WEXBootResourceTrace{i}" for i in range(1, 9))
 RESOURCE_RECENT_KEY = "WEXBootResourceRecent"
+ZERO_SCANOUT_RECENT_KEY = "WEXScanoutZeroRecent"
 
 
 def boot_resource_receipt(key, data, *, recent=False):
@@ -252,35 +253,67 @@ def boot_resource_receipt(key, data, *, recent=False):
             "limitation": "Historical CPU metadata; not a shutdown timestamp or live scanout proof."}
 
 
-def recent_resource_receipt(data):
-    """Validate the whole fixed-slot window before reporting ordered records."""
+def recent_window(data, words, decode_slot, status, limitation):
+    """Validate a fixed eight-slot window, rejecting inconsistent generations."""
     invalid = {"status": "unsupported-layout"}
-    if not isinstance(data, bytes) or len(data) != 114 * 8:
+    if not isinstance(data, bytes) or len(data) != (2 + 8 * words) * 8:
         return invalid
     schema, total = struct.unpack_from("<2Q", data)
     if schema != 1 or total > 2**63 - 1:
         return invalid
-    expected = {((seq - 1) % 8): seq for seq in range(max(1, total - 7), total + 1)}
+    expected = {(seq - 1) % 8: seq for seq in range(max(1, total - 7), total + 1)}
     records = []
     for slot in range(8):
-        offset = (2 + slot * 14) * 8
-        raw = data[offset:offset + 112]
+        offset = (2 + slot * words) * 8
+        raw = data[offset:offset + words * 8]
         if slot not in expected:
             if any(raw):
                 return invalid
             continue
-        seq = expected[slot]
-        row = boot_resource_receipt(f"WEXBootResourceTrace{seq}", raw, recent=True)
-        if row["status"] != "conditional-resource-recreation":
+        row = decode_slot(expected[slot], raw)
+        if row["status"] == "unsupported-layout":
             return invalid
         records.append(row)
-    return {"status": "historical-resource-window", "total": total,
-            "overwritten": max(0, total - 8),
+    return {"status": status, "total": total, "overwritten": max(0, total - 8),
             "records": sorted(records, key=lambda row: row["sample"]),
-            "limitation": "Most recent qualified resource recreations only; not a shutdown-frame or persistence guarantee."}
+            "limitation": limitation}
+
+
+def recent_resource_receipt(data):
+    return recent_window(data, 14, lambda seq, raw:
+                         boot_resource_receipt(f"WEXBootResourceTrace{seq}", raw, recent=True),
+                         "historical-resource-window",
+                         "Most recent qualified resource recreations only; not a shutdown-frame or persistence guarantee.")
+
+
+def zero_scanout_receipt(seq, raw):
+    schema, sample, pipe, control, stride, size, programmed, live = struct.unpack("<8Q", raw)
+    if (schema != 1 or sample != seq or pipe >= 3 or
+            any(word > 0xffffffff for word in (control, stride, size)) or
+            programmed > 2 or live > 2):
+        return {"status": "unsupported-layout"}
+    enabled = bool(control & (1 << 31)) if control != 0xffffffff else None
+    dimensions = enabled and size < 0xffffffff and not size & 0xe000e000
+    return {"status": "conditional-zero-scanout-sample", "sample": sample, "pipe": pipe,
+            "plane_enabled": enabled,
+            "plane_control_raw": control if control != 0xffffffff else None,
+            "plane_tiling_code": (control >> 10) & 7 if control != 0xffffffff else None,
+            "plane_stride_raw": stride if stride != 0xffffffff else None,
+            "plane_size_raw": size if size != 0xffffffff else None,
+            "plane_width": (size & 8191) + 1 if dimensions else None,
+            "plane_height": ((size >> 16) & 8191) + 1 if dimensions else None,
+            "plane_surface_word_zero": (programmed == 1) if programmed < 2 else None,
+            "plane_live_surface_word_zero": (live == 1) if live < 2 else None}
+
+
+def recent_zero_scanout_receipt(data):
+    return recent_window(data, 8, zero_scanout_receipt, "historical-zero-scanout-window",
+                         "Qualified queued returns to zero only; post-flush is not proof of a live latch or shutdown frame.")
 
 
 def lifecycle_receipt(key, data):
+    if key == ZERO_SCANOUT_RECENT_KEY:
+        return recent_zero_scanout_receipt(data)
     if key == RESOURCE_RECENT_KEY:
         return recent_resource_receipt(data)
     if key in BOOT_RESOURCE_TRACE_KEYS:
@@ -347,7 +380,8 @@ def analyze(raw):
             if key in node:
                 found[key].append(decode(key, node[key]))
         for key, value in node.items():
-            if key in LIFECYCLE_KEYS or key in BOOT_RESOURCE_TRACE_KEYS or key == RESOURCE_RECENT_KEY:
+            if (key in LIFECYCLE_KEYS or key in BOOT_RESOURCE_TRACE_KEYS or
+                    key in (RESOURCE_RECENT_KEY, ZERO_SCANOUT_RECENT_KEY)):
                 lifecycle.append({"property": key, **lifecycle_receipt(key, value)})
             if any(key == f"N97FBColorScanoutPipe{p}Sample{n}" for p in range(3)
                    for n in range(1, 33)):
