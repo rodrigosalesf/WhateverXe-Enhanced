@@ -246,6 +246,35 @@ class Qualification(unittest.TestCase):
                 q.cmd(["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-k", key])
             self.assertEqual(run.call_count, 6)
 
+    def test_resource_trace_anchor_reaches_decoder(self):
+        anchor = "WEXBootResourceTrace1"
+        seen = []
+        words = [1, 1, 0, 3, 3, 1920, 1080, 7680, 4, 0xc0, 7680, 1, 0, 0]
+        last = list(words)
+        last[1] = 8
+        payload = plistlib.dumps([{
+            anchor: struct.pack("<14Q", *words),
+            "WEXBootResourceTrace8": struct.pack("<14Q", *last),
+        }])
+
+        def registry(args):
+            seen.append(args[-1])
+            return payload if args[-1] == anchor else plistlib.dumps([])
+
+        with patch.object(q, "successful", side_effect=registry):
+            display = q.snapshot()
+        self.assertEqual([key for key in seen if key.startswith("WEXBootResourceTrace")], [anchor])
+        self.assertEqual(display["query_errors"], [])
+        self.assertEqual({row["sample"] for row in display["lifecycle_receipts"]
+                          if row["status"] == "conditional-resource-recreation"}, {1, 8})
+        with patch.object(q.checked_exec, "_run") as run:
+            prefix = ["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-k"]
+            q.cmd(prefix + [anchor])
+            for key in ("WEXBootResourceTrace2", "WEXBootResourceTrace9", anchor + ";id"):
+                with self.assertRaises(ValueError):
+                    q.cmd(prefix + [key])
+            self.assertEqual(run.call_count, 1)
+
     def test_snapshot_preserves_good_queries(self):
         raw = plistlib.dumps([{"WEXE6Display13Observed": bytes.fromhex(
             "010000000000000000000000500180015001800101000000")}])
