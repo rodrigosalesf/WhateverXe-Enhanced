@@ -11980,6 +11980,14 @@ bool XE::processAlderLakeNTaskBoundary(KernelPatcher &patcher, size_t index, mac
 	return ready;
 }
 
+static Display13Handoff::ResourceHistory adlnRecentResourceHistory;
+static bool adlnRecentResourceSerialize(void *,void *,OSSerialize *serializer) {
+    uint64_t snapshot[Display13Handoff::ResourceHistory::SnapshotWords] {};
+    if(!adlnRecentResourceHistory.snapshot(snapshot))return false;
+    auto data=OSData::withBytes(snapshot,sizeof(snapshot));if(!data)return false;
+    const bool ok=data->serialize(serializer);data->release();return ok;
+}
+
 // initFramebufferResource has acquired the backing but its caller has not
 // published the resource yet. Serialize with slot return under the owner lock.
 void *XE::wrapBootResourceInit(void *pipe,uint32_t index,void *resource) {
@@ -11994,15 +12002,15 @@ void *XE::wrapBootResourceInit(void *pipe,uint32_t index,void *resource) {
     const auto accel=field<void *>(pipe,0x88);
     // Observe only successful, associated resource-zero initialization.
     // This is CPU metadata, not a live scanout or firmware ownership proof.
-    // The owner lock serializes a fixed per-boot budget; no extra MMIO.
-    static unsigned resourceTraceCount {};
+    // The owner lock serializes the rolling metadata history; no extra MMIO.
+    // Keep legacy first-eight receipts/logs; export recent slots on demand.
     uint64_t trace[14] {};
-    if(display13TraceEnabled && resourceTraceCount<8 && fb && accel &&
+    if(display13TraceEnabled && fb && accel &&
        !c.memoryFaulted && !c.bridge.state.suspended && !c.bridge.state.faulted &&
        !c.pipe[0].destroyingPath && adlnSharedBinding(c.controller,accel) &&
        field<void *>(pipe,0x98)==fb && field<uint32_t>(pipe,0x284)==field<uint32_t>(fb,0x1dc) &&
        result==resource && field<void *>(pipe,0x388)==result) {
-        trace[0]=1;trace[1]=++resourceTraceCount;
+        trace[0]=1;
         trace[2]=boot.status==Display13FBMemory::Status::Complete;
         trace[3]=field<uint32_t>(resource,0x194);
         trace[5]=field<uint16_t>(resource,0xb0);trace[6]=field<uint16_t>(resource,0xb2);
@@ -12052,10 +12060,11 @@ void *XE::wrapBootResourceInit(void *pipe,uint32_t index,void *resource) {
     if(trace[0]) {
         trace[4]=field<uint32_t>(resource,0x194);
         trace[12]=record[3];trace[13]=record[4];
+        if(!adlnRecentResourceHistory.append(trace))trace[0]=0;
     }
     IOLockUnlock(c.lock);
     if(record[0])IORegistryEntry::getRegistryRoot()->setProperty("WEXBootResourceDecision",record,sizeof(record));
-    if(trace[0]) {
+    if(trace[0] && trace[1]<=Display13Handoff::ResourceHistory::Capacity) {
         char key[40];snprintf(key,sizeof(key),"WEXBootResourceTrace%u",static_cast<unsigned>(trace[1]));
         IORegistryEntry::getRegistryRoot()->setProperty(key,trace,sizeof(trace));
         SYSLOG("igfx","WEX resource trace sample=%u boot=%u tile=%u/%u geometry=%ux%u pitch=%llu match=%u converted=%u",
@@ -12253,6 +12262,9 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
     KernelPatcher::RouteRequest route(symbol,wrapBootResourceInit,orgBootResourceInit);
     const bool ready=known && patcher.routeMultiple(index,&route,1,address,size);
     IORegistryEntry::getRegistryRoot()->setProperty("WEXBootResourceHookReady",ready);
+    if(ready && display13TraceEnabled)if(auto recent=OSSerializer::forTarget(nullptr,adlnRecentResourceSerialize)) {
+        IORegistryEntry::getRegistryRoot()->setProperty("WEXBootResourceRecent",recent);recent->release();
+    }
     patcher.clearError();
  }
  const bool surfaceABIReady=tglInstallSonomaSurfaceABI(patcher,index,address,size,false);
