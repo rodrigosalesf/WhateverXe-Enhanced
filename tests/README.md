@@ -64,6 +64,14 @@ output and stream depth from conditional samples. An upload receipt records
 software writes. LUT contents, optical panel response and FRC require
 separate evidence.
 
+On Display13, `tgl_panel_depth_route` feeds synthetic base EDIDs through the
+production port cache and spatial plan producer. It checks the selected
+port, cached owner, reference model, opt-in, and 6-bpc stream, including
+cache replacement, failed base reads and reset. It checks the proposed
+PIPE_MISC word and its software receipt. Separately, `display13_boot_handoff`
+exercises the retained-mode decision with modeled register reads and writes.
+Neither fixture measures the physical dither pattern.
+
 ## Enhanced experimental checks
 
 `sleepable_delay` extracts the three real thread-context delay methods from
