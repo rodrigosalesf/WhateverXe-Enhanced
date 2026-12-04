@@ -200,6 +200,40 @@ class Qualification(unittest.TestCase):
                         q.shutdown_checkpoint(u, out)
                 self.assertFalse(out.exists())
 
+    def test_shutdown_log_matches_boot_session_and_rejects_invalid_markers(self):
+        boot = "12345678-1234-1234-1234-123456789ABC"
+        checkpoint = {"schema": 1, "status": "checkpoint-captured",
+                      "uuid": "C80E8A00-8DA0-3A61-AB8E-B42897E4D96D",
+                      "flags": ["-wex-display13-trace"],
+                      "boot_session_sha256": q.hashlib.sha256(boot.encode()).hexdigest()}
+        def log(marker, phase, session=boot, cached=1, seq=12, pipe=0,
+                ctl="84001000", stride="0000000f", size="0437077f", programmed=1, live=0, result="00000000"):
+            return {"bootUUID": session, "processImagePath": "/kernel",
+                    "eventMessage": f"WhateverXe: igfx @ WEX shutdown phase v1 marker={marker} "
+                    f"phase={phase} result={result} cached={cached} seq={seq} pipe={pipe} "
+                    f"ctl={ctl} stride={stride} size={size} programmedZero={programmed} liveZero={live}"}
+        first, second, third = log(1, 1), log(2, 2), log(3, 3, result="00001234")
+        unknown = log(4, 1, cached=2, seq=0, pipe=3, ctl="ffffffff",
+                      stride="ffffffff", size="ffffffff", programmed=2, live=2)
+        foreign = log(5, 1, session="00000000-0000-0000-0000-000000000001")
+        malformed = log(6, 1, pipe=3)
+        nonkernel = dict(log(7, 1), processImagePath="/usr/bin/other")
+        report = q.recover_shutdown_markers(checkpoint, [third, first, second, first, unknown,
+                                                         foreign, malformed, nonkernel])
+        self.assertEqual(report["status"], "matched-phase-markers")
+        self.assertEqual([row["marker"] for row in report["markers"]], [1, 2, 3, 4])
+        self.assertEqual(report["markers"][2]["native_result"], 0x1234)
+        self.assertIsNone(report["markers"][3]["cached_scanout"])
+        self.assertEqual(report["rejected"], 2)
+        self.assertEqual(report["foreign_or_unknown_boot"], 1)
+        self.assertNotIn(boot, q.json.dumps(report))
+        self.assertEqual(q.recover_shutdown_markers(checkpoint, [first, log(1, 2)])["status"],
+                         "ambiguous-markers")
+        self.assertEqual(q.recover_shutdown_markers(checkpoint, [foreign])["status"], "no-matched-markers")
+        self.assertEqual(q.recover_shutdown_markers(checkpoint, [])["status"], "no-matched-markers")
+        with self.assertRaises(ValueError):
+            q.recover_shutdown_markers(dict(checkpoint, boot_session_sha256="invalid"), [])
+
     def test_checkpoint_sync_failure_does_not_publish_partial_file(self):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)/"checkpoint"
