@@ -71,5 +71,25 @@ int main() {
   assert(io.writes.size()==(initial?0U:2U));
  }
  IO io;io.r[0xC2020]=~0U;Display13Panel::OnGate gate;assert(!gate.begin(io) && gate.finish(io) && io.writes.empty());
+ // Clean shutdown: a qualified committed power-off can clear only PWM enable.
+ for(unsigned test=0;test<9;++test) {
+  IO hw;hw.r={{0xC7200,0x80000000U},{0xC7204,4U},{0xC8250,0xa0000000U}};
+  Display13Panel::State panel;panel.captured=true;panel.pwm={120000,1U<<29};
+  bool committed=true,owned=true;
+  if(test==1)committed=false;
+  if(test==2)owned=false;
+  if(test==3)panel.aux=true;
+  if(test==4)panel.captured=false;
+  if(test==5)hw.r[0xC7200]=~0U;
+  if(test==6)hw.r[0xC8250]=~0U;
+  if(test==7)hw.drop=true;
+  if(test==8)hw.r[0xC8250]=0x20000000U;
+  const auto result=Display13Panel::shutdownBlack(hw,panel,committed,owned);
+  assert(result==(test==0||test==8));
+  assert(hw.writes.size()==(test==0||test==7?1U:0U));
+  if(test==0){assert(hw.r[0xC8250]==0x20000000U);
+   assert(Display13Panel::shutdownBlack(hw,panel,true,true));assert(hw.writes.size()==1);}
+  if(!hw.writes.empty())assert(hw.writes.front()==0xC8250);
+ }
  puts("PASS Display13 panel topology/probe/PPS0 qualification, PWM preservation/fallback, WA cleanup");
 }
