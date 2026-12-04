@@ -32,6 +32,24 @@ int main() {
         TEST_REQUIRE(plan==(expected ? ((before&~Display13DitherMask)|0x10U) : before));
         TEST_REQUIRE(display13Matches(before,plan)==(expected && (before&DitherMask)==Spatial6));
     }
+    // Display13 output depth is not a dither selector. Exercise disabled and
+    // external-output paths independently across all low-word encodings.
+    // Neither path may alter the existing port precision or native flags.
+    for (uint32_t bits=0;bits<512;++bits) {
+        const uint32_t before=0x01800000U|bits;
+        for (unsigned bpc=0;bpc<=16;++bpc)
+        for (unsigned code=0;code<8;++code) {
+            auto external=before, disabled=before;
+            TEST_REQUIRE(!spatialPlan(true,false,bpc,code,external,true));
+            TEST_REQUIRE(external==before);
+            TEST_REQUIRE(!spatialPlan(false,true,bpc,code,disabled,true));
+            TEST_REQUIRE(disabled==before);
+        }
+        auto internal=before;
+        const bool eligible=(bits&0xe0U)==0x40U;
+        TEST_REQUIRE(spatialPlan(true,true,6,2,internal,true)==eligible);
+        TEST_REQUIRE(internal==(eligible ? ((before&~0x1cU)|0x10U) : before));
+    }
     // Exercise exact readback/plan pairs, including a positive control.
     struct MatchCase { uint32_t readback, plan; bool expected; };
     const MatchCase cases[] = {

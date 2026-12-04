@@ -188,6 +188,8 @@ jobs:
           --require tgl_load_observation
           --require e51_qualification
           --require e6_display_quality
+          --require display13_color
+          --require e6_visual_model
           --require tgl_retained_depth
           --require e6_display_probe
           --require e6_qualification

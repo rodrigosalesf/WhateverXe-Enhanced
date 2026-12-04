@@ -1,5 +1,9 @@
 # Changelog
 
+## Enhanced v1.0.13 — unreleased
+
+- Extend Display13 spatial-policy CPU regression coverage for disabled and external outputs, preserving native output depth and unrelated flags; require existing color and visual-model checks and retain owner-only engineering analysis on the visual-continuity development branch. No kernel behavior change.
+
 ## Enhanced v1.0.12 — unreleased
 
 - Consolidate scheduler and memory qualification: require the targeted regressions explicitly in automated host validation, extend only the benchmark job timeout from 10 to 20 minutes, and document the exact-source and physical qualification gates. No kernel behavior change.
