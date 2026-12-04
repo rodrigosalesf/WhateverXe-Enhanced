@@ -24,6 +24,7 @@ struct IOFilterInterruptEventSource:OSObject {
 constexpr unsigned kIOReturnSuccess=0;
 static bool display13TraceEnabled=false;
 static std::vector<std::vector<uint64_t>> resourceTrace;
+static Display13Handoff::ResourceHistory adlnRecentResourceHistory;
 #define SYSLOG(...) ((void)0)
 struct IORegistryEntry {static IORegistryEntry*getRegistryRoot(){static IORegistryEntry r;return &r;}
  template<class... T>void setProperty(T...){}
@@ -323,6 +324,15 @@ void resources(Fixture &f,Map &m) {
   const auto reads=m.reads.size(),writes=m.writes.size();
   for(unsigned i=0;i<10;++i)assert(XE::wrapBootResourceInit(pipe,0,resource)==resource);
   assert(resourceTrace.size()==8 && resourceTrace.back()[1]==8);
+  uint64_t recent[Display13Handoff::ResourceHistory::SnapshotWords] {};
+  assert(adlnRecentResourceHistory.snapshot(recent));
+  assert(recent[0]==1 && recent[1]==12);
+  for(unsigned seq=5;seq<=12;++seq) {
+   const auto slot=2+((seq-1)%8)*14;
+   assert(recent[slot]==1 && recent[slot+1]==seq && recent[slot+2]==0);
+   assert(recent[slot+3]==3 && recent[slot+4]==3 && recent[slot+13]==0);
+  }
+
   assert(m.reads.size()==reads && m.writes.size()==writes);
   display13TraceEnabled=false;
  }
