@@ -12,7 +12,9 @@ static void checksum(uint8_t *block) {
         sum += block[i];
     block[127] = uint8_t(0U - sum);
 }
-static void fixture(uint8_t *edid) {
+template <size_t N>
+static void fixture(uint8_t (&edid)[N]) {
+    static_assert(N >= 256, "EDID fixture requires two complete blocks");
     memset(edid, 0, 256);
     memset(edid + 1, 255, 6);
     edid[8] = 0x12;
@@ -20,7 +22,10 @@ static void fixture(uint8_t *edid) {
     edid[10] = 0x56;
     edid[11] = 0x78;
     edid[54 + 3] = 0xfc;
-    memcpy(edid + 54 + 5, "Test \n", 6);
+    constexpr char name[] = "Test \n";
+    static_assert(59 + sizeof(name) - 1 <= N, "descriptor fits fixture");
+    for (size_t i = 0; i < sizeof(name) - 1; ++i)
+        edid[59 + i] = static_cast<uint8_t>(name[i]);
     edid[126] = 1;
     // CTA rev3: LPCM stereo, rates 32/44.1/48 kHz, 16-bit;
     // HDMI OUI and speaker allocation FL/FR.
