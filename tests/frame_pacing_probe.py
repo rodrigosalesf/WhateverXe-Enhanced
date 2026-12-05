@@ -87,6 +87,15 @@ class FramePacingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 probe.analyze(t)
 
+    def test_duplicate_json_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trace.json"
+            valid = json.dumps(trace([10_000_000, 20_000_000]))
+            for malformed in (valid.replace('"numerator":', '"numerator": 1, "numerator":'),
+                              valid.replace('"source":', '"source": "invalid", "source":')):
+                path.write_text(malformed)
+                self.assertEqual(offline_probe("frame_pacing_probe", path).returncode, 2)
+
     def test_cli_and_privacy(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "trace.json"
