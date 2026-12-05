@@ -43,6 +43,28 @@ class CheckedExec(unittest.TestCase):
                 run.assert_called_once_with([str(binary),'8'], timeout=15,
                                             capture_output=False, check=True)
 
+    def test_offline_probe_rejects_unapproved_operations_and_paths(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(x, '_run') as run:
+            root = Path(directory).resolve()
+            fixture = root / 'snapshot.json'
+            fixture.write_text('{}')
+            link = root / 'link.json'
+            link.symlink_to(fixture)
+            for name, path, reference in (
+                    ('../other', fixture, None),
+                    ('gpu_rc6_probe', fixture, fixture),
+                    ('gpu_rc6_probe', link, None),
+                    ('frame_pacing_probe', fixture, link)):
+                with self.subTest(name=name, path=path, reference=reference):
+                    with self.assertRaises(ValueError):
+                        x.offline_probe(name, path, reference=reference)
+            run.assert_not_called()
+            x.offline_probe('frame_pacing_probe', fixture, reference=fixture)
+            run.assert_called_once_with(
+                [sys.executable, str(x.ROOT / 'tools' / 'frame_pacing_probe.py'),
+                 str(fixture), '--reference', str(fixture)],
+                timeout=30, capture_output=True, check=False)
+
     def test_fixed_operations(self):
         with patch.object(x, '_run') as run:
             for bad in ([], 'ioreg', ['/bin/sh', '-c', 'true'], ['/usr/bin/xcrun', 'clang'],
