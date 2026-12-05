@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Replay production shared registration across physical Combo/TC topologies."""
 from pathlib import Path
-import re, subprocess, tempfile, sys
+import re, tempfile, sys
 r=Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(r / 'tools'))
+from checked_exec import compile_host_fixture, run_host_fixture
 s=(Path(sys.argv[1]) if len(sys.argv)>1 else r/'WhateverXe/kern_xe.cpp').read_text()
 f='\n'.join(re.search(re.escape(sig)+r'.*?\n\}',s,re.S).group() for sig in [
  'static uintptr_t display13FBExpectedOwner(', 'uint32_t XE::adlnRequestedSharedReservation(', 'IOReturn XE::wrapDisplay13FramebufferPlatformCall('])
@@ -103,5 +105,5 @@ int main() {
 '''.replace('FUNCTIONS',f)
 with tempfile.TemporaryDirectory(prefix='wex-shared-registration-') as d:
  p=Path(d);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-O1','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True)
+ compile_host_fixture(p, ['-std=c++17','-O1','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp')])
+ run_host_fixture(p)
