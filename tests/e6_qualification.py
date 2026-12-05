@@ -93,7 +93,7 @@ class Qualification(unittest.TestCase):
                 q.loaded_uuid(value)
 
     def test_policy_receipts(self):
-        state = {"spatial6_bits": True, "pixel_truncation_bit": True}
+        state = {"spatial6_bits": True, "pixel_truncation_bit": True, "pipe_precision_bit": False}
         row = {"status": "conditional-readback", "reported_match": True,
                "ddi": 0, "pipe": 0, "plan": state, "live": dict(state)}
         observations = {"WEXE6Display13Observed": [row],
@@ -139,6 +139,29 @@ class Qualification(unittest.TestCase):
         a["flags"] = [q.FLAGS[3]]
         b["flags"] = [q.FLAGS[3], q.FLAGS[6]]
         self.assertEqual(q.compare(a, b)["status"], "incomparable")
+
+    def test_saved_report_precision_at_comparison_boundary(self):
+        for arm, flags, keys in (
+                ("e6-st1", [q.FLAGS[i] for i in (0, 1, 4)], ["WEXE6ExperimentObserved"]),
+                ("e6-spatial", [q.FLAGS[0]], ["WEXE6Display13Observed"]),
+                ("e6-trunc", [q.FLAGS[i] for i in (0, 1)],
+                 ["WEXE6Display13Observed", "WEXE6RoundingObserved"])):
+            before, after = fixture(), fixture()
+            if arm == "e6-st1":
+                receipt = q.probe.decode(keys[0], struct.pack("<7I", 1, 0, 0, 1, 0x154, 0x154, 1))
+            else:
+                state = {"spatial6_bits": True, "pixel_truncation_bit": True, "pipe_precision_bit": False}
+                receipt = {"status": "conditional-readback", "reported_match": True,
+                           "ddi": 0, "pipe": 0, "plan": dict(state), "live": dict(state)}
+            after.update(arm=arm, flags=flags, hardware_policy_status="conditional-match")
+            after["display"]["observations"] = {key: [copy.deepcopy(receipt)] for key in keys}
+            self.assertEqual(q.compare(before, after)["status"], "matched-offscreen-comparison")
+            for key in keys:
+                for side, invalid in (("live", True), ("plan", 0), ("live", None)):
+                    altered = copy.deepcopy(after)
+                    altered["display"]["observations"][key][0][side]["pipe_precision_bit"] = invalid
+                    self.assertEqual(q.compare(before, altered)["status"], "incomparable",
+                                     (arm, key, side, invalid))
 
     def test_hybrid_evidence_from_registry_records(self):
         observed = "WEXE6ExperimentObserved"
@@ -510,7 +533,7 @@ class Qualification(unittest.TestCase):
         b = copy.deepcopy(a)
         b.update(arm="e6-spatial", flags=[q.FLAGS[0]], hardware_policy_status="conditional-match")
         self.assertEqual(q.compare(a, b)["status"], "incomparable")
-        state = {"spatial6_bits": True}
+        state = {"spatial6_bits": True, "pipe_precision_bit": False}
         b["display"]["observations"]["WEXE6Display13Observed"] = [
             {"status":"conditional-readback", "ddi":0, "pipe":0,
              "reported_match":True, "plan":state, "live":dict(state)}]

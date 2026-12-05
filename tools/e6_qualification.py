@@ -341,8 +341,10 @@ def policy_status(display, arm):
         for row in rows:
             if (not valid_observation_identity(row) or row.get("status") != "conditional-readback" or
                     row.get("reported_match") is not True or
-                    not all(row.get(side, {}).get("spatial6_bits") is True
-                            for side in ("plan", "live"))):
+                    not all(row.get(side, {}).get("spatial6_bits") is True and
+                            type(row.get(side, {}).get("pipe_precision_bit")) is bool
+                            for side in ("plan", "live")) or
+                    row["plan"]["pipe_precision_bit"] != row["live"]["pipe_precision_bit"]):
                 return "unconfirmed"
             if arm == "e6-trunc" and not all(
                     row.get(side, {}).get("pixel_truncation_bit") is True

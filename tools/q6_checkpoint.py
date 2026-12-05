@@ -86,6 +86,14 @@ def finish_worker(process, record, *, ownership_lost=False):
         if not leader_done or not checked_exec._darwin_group_exited(process.pid):
             record["group_cleanup_required"] = True
             checked_exec._terminate_group(process, graceful=True, leader_exited=leader_done)
+            # Keep the leader unreaped until all members are confirmed stopped.
+            # SIGKILL alone is not evidence of exit (e.g. uninterruptible sleep).
+            deadline = time.monotonic() + 5
+            while not checked_exec._darwin_group_exited(process.pid):
+                if time.monotonic() >= deadline:
+                    record["cleanup_error"] = "group exit not confirmed"
+                    break
+                time.sleep(0.05)
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         record["cleanup_error"] = f"group cleanup failed: {type(error).__name__}"
     try:
@@ -194,9 +202,11 @@ def assert_descendant_stopped(pid):
 
 
 def check_group_ownership(root):
-    spawn = ("import subprocess,sys,time\n"
+    spawn = ("import subprocess,sys,time,os\n"
              "c=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)'])\n"
-             "open(sys.argv[1],'w').write(str(c.pid))\n")
+             "tmp=sys.argv[1]+'.tmp'\n"
+             "with open(tmp,'w') as marker: marker.write(str(c.pid))\n"
+             "os.replace(tmp,sys.argv[1])\n")
     output, marker = root / "interrupt", root / "interrupt.pid"
     # Wait for the real descendant before requesting cancellation. Both
     # signals must be handled without aborting cleanup.
@@ -239,21 +249,44 @@ def check_group_ownership(root):
         log = output / "workload.log"
         real = os.fsync
         failures = 0
+        successes = 0
 
         def failing(fd):
-            nonlocal failures
+            nonlocal failures, successes
             if log.exists() and os.fstat(fd).st_ino == log.stat().st_ino:
                 if persistent or failures == 0:
                     failures += 1
                     raise OSError(errno.EIO, "injected")
+                result = real(fd)
+                successes += 1
+                return result
             return real(fd)
 
         with patch.object(os, "fsync", side_effect=failing):
             code = execute(output, "logsync", {}, [sys.executable, "-c",
-                           "import time; time.sleep(0.5)"], 0.1)
+                           "import time; time.sleep(5)"], 0.1)
         record = json.loads((output / "checkpoint.json").read_text())
         assert failures and code == 1 and record["state"] == "wrapper_error"
         assert record["log_sync_error"] == f"errno {errno.EIO}"
+        assert record["returncode"] is not None and record["returncode"] < 0
+        assert record.get("group_cleanup_required") and "cleanup_error" not in record
+        if persistent:
+            assert failures >= 2 and successes == 0
+        else:
+            assert failures == 1 and successes >= 1
+
+    # Simulate a group that remains live after signals. A clean checkpoint
+    # is not allowed, and the PID remains reserved until inspection finishes.
+    worker = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
+    with patch.object(sys.modules[__name__], "observe_exit", return_value=0), \
+            patch.object(checked_exec, "_terminate_group") as terminate, \
+            patch.object(checked_exec, "_darwin_group_exited", return_value=False), \
+            patch.object(time, "monotonic", side_effect=[0, 6]):
+        record = {}
+        finish_worker(worker, record)
+        terminate.assert_called_once()
+        assert record["cleanup_error"] == "group exit not confirmed"
+    assert worker.returncode == 0
 
     # A reaped or externally lost leader must never be used to signal a
     # numeric group that might already have been reassigned.
