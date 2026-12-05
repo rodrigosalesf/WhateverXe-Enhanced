@@ -41,14 +41,23 @@ jobs:
           test "$REPOSITORY" = rodrigosalesf/WhateverXe-Enhanced
           mkdir -p quality-results/codacy
           check=''
-          for attempt in $(seq 1 24); do
+          previous=''
+          stable=false
+          for attempt in $(seq 1 30); do
             response=$(gh api --method GET "/repos/$REPOSITORY/commits/$HEAD_SHA/check-runs" \
               -f check_name='Codacy Static Code Analysis' -f filter=latest -f per_page=100)
-            check=$(jq -c --arg sha "$HEAD_SHA" '[.check_runs[] | select(.app.slug == "codacy-production" and .head_sha == $sha and .status == "completed")] | sort_by(.id) | last // empty' <<< "$response")
-            if [[ -n "$check" ]]; then break; fi
+            # Select the newest check first; an older completed check must not
+            # mask a newer analysis in progress. Require two matching snapshots.
+            check=$(jq -c --arg sha "$HEAD_SHA" '[.check_runs[] | select(.app.slug == "codacy-production" and .head_sha == $sha)] | sort_by(.id) | last // empty' <<< "$response")
+            snapshot=''
+            if [[ -n "$check" ]] && jq -e '.status == "completed"' <<< "$check" >/dev/null; then
+              snapshot=$(jq -c '{id,head_sha,status,conclusion,completed_at,output:{title:.output.title,annotations_count:.output.annotations_count}}' <<< "$check")
+              if [[ "$snapshot" == "$previous" ]]; then stable=true; break; fi
+            fi
+            previous="$snapshot"
             sleep 10
           done
-          test -n "$check"
+          test "$stable" = true
           id=$(jq -er '.id | numbers' <<< "$check")
           count=$(jq -er '.output.annotations_count | numbers' <<< "$check")
           [[ "$id" =~ ^[0-9]+$ && "$count" =~ ^[0-9]+$ ]]
