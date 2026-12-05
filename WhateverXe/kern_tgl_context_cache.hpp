@@ -12,6 +12,15 @@ inline void batch(void *page) {
  // INDIRECT_CTX is length-delimited, with NOOP padding, not MI_BATCH_BUFFER_END.
  memcpy(static_cast<uint8_t *>(page)+BatchOffset,words,sizeof(words));
 }
+// Context words may be unaligned. Validate the entire destination before
+// performing any byte store; preserve the native word representation.
+inline bool storeWord(void *image,size_t size,size_t offset,uint32_t value) {
+ if(!image || offset>size || size-offset<sizeof(value))return false;
+ auto out=static_cast<uint8_t *>(image)+offset;
+ const auto in=reinterpret_cast<const uint8_t *>(&value);
+ out[0]=in[0];out[1]=in[1];out[2]=in[2];out[3]=in[3];
+ return true;
+}
 inline bool install(void *image,size_t size,uint64_t gpu) {
  if(!image || size<0x1060 || !gpu || (gpu&4095) || gpu>0xFFFFE000ULL)return false;
  auto p=static_cast<uint8_t *>(image);uint32_t w[6];memcpy(w,p+0x1048,sizeof(w));
@@ -21,8 +30,8 @@ inline bool install(void *image,size_t size,uint64_t gpu) {
  // Repeated context qualification is a read-only operation once installed.
  // Preserve the donor's accepted partial states and write only missing fields.
  // The caller remains responsible for context lifetime and serialization.
- if(!w[3])memcpy(p+0x1054,&pointer,4);
- if(!w[5])memcpy(p+0x105C,&RestoreOffset,4);
+ if(!w[3] && !storeWord(p,size,0x1054,pointer))return false;
+ if(!w[5] && !storeWord(p,size,0x105C,RestoreOffset))return false;
  return true;
 }
 }
