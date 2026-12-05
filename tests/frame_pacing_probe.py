@@ -2,13 +2,13 @@
 """Host-only tests for frame pacing analysis and the real offline CLI."""
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import frame_pacing_probe as probe
+from checked_exec import offline_probe
 
 
 def trace(gaps, n=60, d=1, source="synthetic", start=0):
@@ -91,18 +91,17 @@ class FramePacingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "trace.json"
             ref = Path(directory) / "reference.json"
-            cmd = [sys.executable, probe.__file__, str(path)]
             path.write_text(json.dumps(trace([10_000_000, 20_000_000])))
             ref.write_text(json.dumps(trace([30_000_000, 40_000_000])))
-            r = subprocess.run(cmd + ["--reference", str(ref)], capture_output=True)
+            r = offline_probe("frame_pacing_probe", path, reference=ref)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(json.loads(r.stdout)["candidate_minus_reference"]["long_gap_fraction"], -1)
             path.write_text(json.dumps({"private": "SECRET"}))
-            r = subprocess.run(cmd, capture_output=True)
+            r = offline_probe("frame_pacing_probe", path)
             self.assertEqual(r.returncode, 2)
             self.assertNotIn(b"SECRET", r.stderr)
             path.write_bytes(b" " * (probe.MAX_INPUT + 1))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(offline_probe("frame_pacing_probe", path).returncode, 2)
 
 
 if __name__ == "__main__":
