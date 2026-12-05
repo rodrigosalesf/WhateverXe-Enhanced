@@ -547,20 +547,28 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual(struct.unpack(">2I5B", raw[16:29]), (256, 60, 16, 2, 0, 0, 0))
         pos = 8
-        found_image = False
+        image_chunks = []
+        found_end = False
         while pos < len(raw):
+            self.assertFalse(found_end, "unexpected data after IEND")
+            self.assertGreaterEqual(len(raw) - pos, 12)
             size = struct.unpack_from(">I", raw, pos)[0]
+            self.assertLessEqual(size, len(raw) - pos - 12)
             kind = raw[pos+4:pos+8]
             data = raw[pos+8:pos+8+size]
             self.assertEqual(struct.unpack_from(">I", raw, pos+8+size)[0], zlib.crc32(kind+data))
             if kind == b"IDAT":
-                found_image = True
-                pixels = zlib.decompress(data)
-                self.assertEqual(len(pixels), 60 * (1 + 256 * 6))
-                self.assertEqual(pixels[1:7], bytes(6))
-                self.assertEqual(pixels[1+255*6:1+256*6], b"\xff"*6)
+                image_chunks.append(data)
+            elif kind == b"IEND":
+                self.assertEqual(size, 0)
+                found_end = True
             pos += 12 + size
-        self.assertTrue(found_image)
+        self.assertTrue(image_chunks, "missing IDAT")
+        self.assertTrue(found_end, "missing IEND")
+        pixels = zlib.decompress(b"".join(image_chunks))
+        self.assertEqual(len(pixels), 60 * (1 + 256 * 6))
+        self.assertEqual(pixels[1:7], bytes(6))
+        self.assertEqual(pixels[1+255*6:1+256*6], b"\xff"*6)
         with self.assertRaises(ValueError):
             probe.pattern(1, 60)
 
