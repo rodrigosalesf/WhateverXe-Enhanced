@@ -29,6 +29,13 @@ DONOR_HASHES = frozenset((
     '115a4616e862228a8c82df6e52ba41ac02b9750f116352ff3575aadcc950888e'))
 
 
+VIDEO_IRQ_DONOR_LIMIT = 32 * 1024 * 1024
+VIDEO_IRQ_DONOR_MINIMUM = 0x4b480
+VIDEO_IRQ_DONOR_HASHES = frozenset((
+    'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0',
+    'b4893d74f6a52ba01bcf7c18b019445c61f39b754a7cfab62d9d97ff5b5338a0'))
+
+
 class OutputLimitError(SubprocessError):
     """The combined stdout/stderr budget was exceeded."""
 
@@ -394,6 +401,46 @@ def run_host_fixture(directory, *, capture=False, case=None):
     binary = _regular(_private(directory) / 'test', executable=True)
     args = [str(binary)] if case is None else [str(binary), str(case)]
     return _run(args, timeout=15, capture_output=capture, check=not capture)
+
+
+def stage_video_irq_donor(directory, donor):
+    """Authenticate the exact accelerator bytes used by the IRQ replay."""
+    path = _private(directory)
+    fd = os.open(donor, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or not VIDEO_IRQ_DONOR_MINIMUM <= info.st_size <= VIDEO_IRQ_DONOR_LIMIT:
+            raise ValueError("invalid accelerator donor extent")
+        payload = stream.read(VIDEO_IRQ_DONOR_LIMIT + 1)
+    if len(payload) != info.st_size or hashlib.sha256(payload).hexdigest() not in VIDEO_IRQ_DONOR_HASHES:
+        raise ValueError("unqualified accelerator donor")
+    verified = path / 'verified-video-irq-donor'
+    with verified.open('xb') as stream:
+        stream.write(payload)
+        os.fchmod(stream.fileno(), 0o400)
+    return verified
+
+
+def run_video_irq_fixture(directory, *, fail_attachment=False, capture=False):
+    """Replay only the authenticated staged donor with a fixed optional case."""
+    if type(fail_attachment) is not bool or type(capture) is not bool:
+        raise ValueError("invalid video IRQ fixture mode")
+    path = _private(directory)
+    binary = _regular(path / 'test', executable=True)
+    donor = _regular(path / 'verified-video-irq-donor')
+    if donor.stat().st_mode & 0o222:
+        raise ValueError("accelerator snapshot must be read-only")
+    # The private workspace and its owner are trusted, but reject an
+    # accidentally substituted snapshot before any executable donor replay.
+    with donor.open('rb') as stream:
+        payload = stream.read(VIDEO_IRQ_DONOR_LIMIT + 1)
+    if (not VIDEO_IRQ_DONOR_MINIMUM <= len(payload) <= VIDEO_IRQ_DONOR_LIMIT or
+            hashlib.sha256(payload).hexdigest() not in VIDEO_IRQ_DONOR_HASHES):
+        raise ValueError("unqualified staged accelerator donor")
+    args = [str(binary), str(donor)]
+    if fail_attachment:
+        args.append('fail-attachment')
+    return _run(args, timeout=30, capture_output=capture, check=not capture)
 
 
 def _offline_fixture(value):

@@ -489,6 +489,48 @@ class CheckedExec(unittest.TestCase):
             with self.assertRaises(OSError):
                 x._stage_donor(path, link)
 
+    def test_video_irq_replay_authenticates_staged_bytes_and_fixed_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory).resolve()
+            original = path/'accelerator'
+            payload = b'z' * x.VIDEO_IRQ_DONOR_MINIMUM
+            original.write_bytes(payload)
+            binary = path/'test'
+            binary.write_bytes(b'fixture')
+            binary.chmod(0o700)
+            with patch.object(x, 'VIDEO_IRQ_DONOR_HASHES', {hashlib.sha256(payload).hexdigest()}), \
+                    patch.object(x, '_run') as run:
+                staged = x.stage_video_irq_donor(path, original)
+                original.write_bytes(b'replaced')
+                self.assertEqual(staged.read_bytes(), payload)
+                self.assertEqual(staged.stat().st_mode & 0o777, 0o400)
+                for invalid in ('fail-attachment', 1, None):
+                    with self.assertRaises(ValueError):
+                        x.run_video_irq_fixture(path, fail_attachment=invalid)
+                run.assert_not_called()
+                x.run_video_irq_fixture(path)
+                run.assert_called_with([str(binary), str(staged)], timeout=30,
+                                       capture_output=False, check=True)
+                x.run_video_irq_fixture(path, fail_attachment=True, capture=True)
+                run.assert_called_with([str(binary), str(staged), 'fail-attachment'], timeout=30,
+                                       capture_output=True, check=False)
+                run.reset_mock()
+                staged.chmod(0o600)
+                staged.write_bytes(b'invalid')
+                staged.chmod(0o400)
+                with self.assertRaises(ValueError):
+                    x.run_video_irq_fixture(path)
+                run.assert_not_called()
+
+    def test_video_irq_rejects_untrusted_input_before_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory).resolve()
+            donor = path/'invalid'
+            donor.write_bytes(b'z' * x.VIDEO_IRQ_DONOR_MINIMUM)
+            with self.assertRaises(ValueError):
+                x.stage_video_irq_donor(path, donor)
+            self.assertFalse((path/'verified-video-irq-donor').exists())
+
     def test_synthetic_replay_build(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory).resolve()

@@ -6,18 +6,17 @@ The MMIO model retains late identities, independently latches a bank snapshot,
 and honors per-engine masks. Workloop timers, thread calls, gates and forcewake are modeled;
 this does not establish electrical IRQ behavior or GPU waiter recovery.
 """
-import hashlib
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-donor = Path(sys.argv[1]).resolve()
-assert hashlib.sha256(donor.read_bytes()).hexdigest() in {
-    'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0',
-    'b4893d74f6a52ba01bcf7c18b019445c61f39b754a7cfab62d9d97ff5b5338a0',
-}
+sys.path.insert(0, str(root/'tools'))
+import checked_exec
+
+if len(sys.argv) != 2:
+    raise ValueError("one accelerator donor is required")
+donor = Path(sys.argv[1])
 source = (root/'WhateverXe/kern_xe.cpp').read_text()
 a = source.index('// XELP video IRQ ownership:')
 b = source.index('\nbool XE::processTGLAccelerator', a)
@@ -335,9 +334,10 @@ with tempfile.TemporaryDirectory() as directory:
     directory = Path(directory)
     cpp=directory/'test.cpp'
     cpp.write_text(code)
-    subprocess.run(['clang++','-std=c++17','-I'+str(root/'WhateverXe'),str(cpp),'-o',str(directory/'test')],check=True)
-    for args in ([], ['fail-attachment']):
-        subprocess.run([str(directory/'test'),str(donor),*args],check=True)
+    checked_exec.stage_video_irq_donor(directory,donor)
+    checked_exec.compile_host_fixture(directory,['-std=c++17','-I'+str(root/'WhateverXe'),str(cpp)])
+    for fail_attachment in (False, True):
+        checked_exec.run_video_irq_fixture(directory,fail_attachment=fail_attachment)
     # Compiled semantic faults must reach and fail behavior assertions. A
     # compiler failure is not accepted as detecting the intended regression.
     header=(root/'WhateverXe/kern_xelp_video_irq.hpp').read_text()
@@ -351,24 +351,24 @@ with tempfile.TemporaryDirectory() as directory:
     for name,(old,new) in mutants.items():
         assert header.count(old)==1
         (directory/'kern_xelp_video_irq.hpp').write_text(header.replace(old,new))
-        subprocess.run(['clang++','-std=c++17','-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
-        result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True)
-        assert result.returncode and 'Assertion failed:' in result.stderr,(name,result)
+        checked_exec.compile_host_fixture(directory,['-std=c++17','-I'+str(directory),str(cpp)])
+        result=checked_exec.run_video_irq_fixture(directory,capture=True)
+        assert result.returncode and b'Assertion failed:' in result.stderr,(name,result)
         print('DETECTED',name)
     (directory/'kern_xelp_video_irq.hpp').write_text(header)
     assert code.count('if(events)xelpIRQDispatch(bridge,&events);')==1
     cpp.write_text(code.replace('if(events)xelpIRQDispatch(bridge,&events);','/* lost retry delivery */'))
-    subprocess.run(['clang++','-std=c++17','-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
-    result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True)
-    assert result.returncode and 'Assertion failed:' in result.stderr,result
+    checked_exec.compile_host_fixture(directory,['-std=c++17','-I'+str(directory),str(cpp)])
+    result=checked_exec.run_video_irq_fixture(directory,capture=True)
+    assert result.returncode and b'Assertion failed:' in result.stderr,result
     print('DETECTED lost_retry_dispatch')
     # The attachment failure must preserve ownership of the delayed interrupt.
     old='thread_call_enter_delayed(xelpIRQCall,deadline);'
     assert code.count(old)==1
     cpp.write_text(code.replace(old,'/* retry not scheduled */'))
-    subprocess.run(['clang++','-std=c++17','-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
-    result=subprocess.run([str(directory/'mutant'),str(donor),'fail-attachment'],capture_output=True,text=True,timeout=15)
-    assert result.returncode and 'scheduled()' in result.stderr,result
+    checked_exec.compile_host_fixture(directory,['-std=c++17','-I'+str(directory),str(cpp)])
+    result=checked_exec.run_video_irq_fixture(directory,fail_attachment=True,capture=True)
+    assert result.returncode and b'scheduled()' in result.stderr,result
     print('DETECTED lost_fallback_retry')
     # Both backends must join active work without using the accelerator gate.
     # The check runs from stop after the callback has entered forcewake.
@@ -379,7 +379,7 @@ with tempfile.TemporaryDirectory() as directory:
     ]:
         assert code.count(old)==1
         cpp.write_text(code.replace(old,new))
-        subprocess.run(['clang++','-std=c++17','-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
-        result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True,timeout=15)
-        assert result.returncode and oracle in result.stderr,(name,result.stderr)
+        checked_exec.compile_host_fixture(directory,['-std=c++17','-I'+str(directory),str(cpp)])
+        result=checked_exec.run_video_irq_fixture(directory,capture=True)
+        assert result.returncode and oracle.encode('ascii') in result.stderr,(name,result.stderr)
         print('DETECTED',name)
