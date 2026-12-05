@@ -3,7 +3,7 @@
 #include <stdint.h>
 namespace E6RPS {
 constexpr uint32_t RecommendationRegister=0x145EF0;
-template<class Read> inline uint32_t encodeWithRecommendation(uint32_t requested,uint32_t boost,uint32_t caps,bool enabled,Read loadRecommendation,bool v3=false) {
+template<class Read,class ReadV3> inline uint32_t encodeWithLazyV3(uint32_t requested,uint32_t boost,uint32_t caps,bool enabled,Read loadRecommendation,ReadV3 loadV3) {
     const uint32_t lo=(caps>>16)&255U,hi=caps&255U;
     if(!lo || lo>hi || hi>85U)return 0;
     uint32_t f=requested>boost ? requested:boost;
@@ -17,13 +17,17 @@ template<class Read> inline uint32_t encodeWithRecommendation(uint32_t requested
         // recommendation retains V1, not the unrelated CAP middle byte.
         // Separate opt-in V3 extends the same bounded second step to
         // ordinary valid active demand, with the same RPe and RP0 guard.
-        if((boost>requested || v3) && f+1U<hi) {
+        if(f+1U<hi && (boost>requested || loadV3())) {
             const uint32_t raw=loadRecommendation();
             const uint32_t rpe=(raw>>8)&255U;
             if(raw!=UINT32_MAX && rpe>f && rpe<hi)++f;
         }
     }
     return (f*3U)<<23;
+}
+// Keep existing callers/source contract; the kernel may supply a lazy flag read.
+template<class Read> inline uint32_t encodeWithRecommendation(uint32_t requested,uint32_t boost,uint32_t caps,bool enabled,Read loadRecommendation,bool v3=false) {
+    return encodeWithLazyV3(requested,boost,caps,enabled,loadRecommendation,[v3]{return v3;});
 }
 // Separate opt-in efficiency experiment: RPe bounds only our added
 // response steps, never the native demand/boost. Invalid recommendation

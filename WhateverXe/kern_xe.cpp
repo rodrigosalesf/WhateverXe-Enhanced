@@ -692,8 +692,8 @@ static uint32_t tglHostRPSEncode(uint32_t requested,uint32_t boost,uint32_t caps
  };
  if(enabled && __atomic_load_n(&tglE6RPSEfficient,__ATOMIC_ACQUIRE))
   return E6RPS::encodeEfficient(requested,boost,caps,recommendation);
- return E6RPS::encodeWithRecommendation(requested,boost,caps,enabled,recommendation,
-  __atomic_load_n(&tglE6RPSV3,__ATOMIC_ACQUIRE));
+ return E6RPS::encodeWithLazyV3(requested,boost,caps,enabled,recommendation,
+  []{return __atomic_load_n(&tglE6RPSV3,__ATOMIC_ACQUIRE);});
 }
 uint32_t tglHostPMNotify(void *controller,uint32_t priority,uint32_t event,uint64_t *usage,uint32_t *frequency) {
  __atomic_fetch_add(&tglHostRPSCalls,1ULL,__ATOMIC_RELAXED);
