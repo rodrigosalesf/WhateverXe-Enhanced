@@ -10433,8 +10433,8 @@ static bool adlnObserveScanoutPixels(unsigned pipe,uint64_t (&q)[88]) {
         if(!q[12] || (q[5]&~4095ULL) || !Display13FBMemory::scanoutSampleOffset(tiled,q[5],width,height,q[7],x,y,off) ||
            off>=0x100000000ULL-surface || 16>0x100000000ULL-surface-off)continue;
         r[1]=surface+off;
-        const auto reg=0x800000+((r[1]&~4095ULL)>>9);
-        if(reg>c.map->getLength()-8)continue;
+        uint64_t reg=0;
+        if(!Display13FBMemory::samplePTERegister(r[1],c.map->getLength(),reg))continue;
         auto pte=reinterpret_cast<volatile uint64_t *>(c.map->getVirtualAddress()+reg);
         r[2]=*pte;const uint64_t physical=r[2]&0x7FFFFFF000ULL;
         if(!(r[2]&1) || (r[2]&2) || !physical)continue;

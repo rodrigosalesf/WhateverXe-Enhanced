@@ -33,6 +33,15 @@ inline bool scanoutSampleOffset(bool yTiled,uint32_t stride,uint32_t width,uint3
     }
     return true;
 }
+// Read-only scanout sample: validate the full 8-byte PTE range before
+// subtracting from mapping length. GPU address is the 32-bit GGTT aperture.
+inline bool samplePTERegister(uint64_t gpu,uint64_t length,uint64_t &reg) {
+    reg=0;
+    if(gpu>UINT32_MAX || length<8)return false;
+    const uint64_t candidate=0x800000+((gpu&~4095ULL)>>9);
+    if(candidate>length-8)return false;
+    reg=candidate;return true;
+}
 struct SetupTransition {bool aperture {},replace {};};
 // Exact donor isApertureMemoryRequired/setupScanoutMemory control flow.
 // This predicts whether the original will free/allocate; it is not a backing
