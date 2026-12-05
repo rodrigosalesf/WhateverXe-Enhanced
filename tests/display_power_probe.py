@@ -53,6 +53,15 @@ class DisplayPowerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 probe.decode(bad)
 
+    def test_duplicate_json_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "snapshot.json"
+            valid = json.dumps(pair({"dc5": 0}, {"dc5": 1}))
+            for malformed in (valid.replace('"dc5": 0', '"dc5": 99, "dc5": 0'),
+                              valid.replace('"layout":', '"layout": "invalid", "layout":')):
+                path.write_text(malformed)
+                self.assertEqual(offline_probe("display_power_probe", path).returncode, 2)
+
     def test_cli(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "snapshot.json"
