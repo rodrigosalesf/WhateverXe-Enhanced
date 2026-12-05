@@ -8,34 +8,36 @@ using Display13Handoff::Stream;
 using Display13Handoff::Receiver;
 using Display13FBMemory::field;
 
-template<class Read> bool capture(Read read, unsigned pipe, Stream &s) {
+// RegisterRead returns one 32-bit MMIO value, not a POSIX byte-buffer read.
+// The backend must retain the mapping and reject inaccessible register offsets.
+template<class RegisterRead> bool capture(RegisterRead readRegister, unsigned pipe, Stream &s) {
     if (pipe >= 4) return false;
-    const auto power = read(0x45404);
+    const auto power = readRegister(0x45404);
     // Tiger Lake pipe A belongs to PW1, pipes B/C/D to PW3/4/5.
     const unsigned well = pipe ? pipe + 1 : 0; // pipe already qualified to A-D.
     if (power == UINT32_MAX || !(power & (1U << (2 * well)))) return false;
     const unsigned bank = pipe * 0x1000;
-    const auto conf = read(0x70008 + bank);
+    const auto conf = readRegister(0x70008 + bank);
     if (conf == UINT32_MAX || (conf & 0xc0000000) != 0xc0000000) return false;
-    s.func = read(0x60400 + bank);
+    s.func = readRegister(0x60400 + bank);
     const auto port = (s.func >> 27) & 15;
     if ((port != 1 && port != 2) || (s.func & 0x87008200) != 0x82000000 ||
-        ((s.func >> 20) & 7) > 2 || read(0x60404 + bank) != 0) return false;
+        ((s.func >> 20) & 7) > 2 || readRegister(0x60404 + bank) != 0) return false;
     if (s.lanes() != 1 && s.lanes() != 2 && s.lanes() != 4) return false;
     const unsigned ddi = port - 1;
-    const auto buffer = read(0x64000 + ddi * 0x100);
-    const auto clock = read(0x46140 + 4 * pipe);
-    s.transport = read(0x60540 + bank);
+    const auto buffer = readRegister(0x64000 + ddi * 0x100);
+    const auto clock = readRegister(0x46140 + 4 * pipe);
+    s.transport = readRegister(0x60540 + bank);
     if ((buffer & 0x800000c0) != 0x80000000 || ((buffer >> 1) & 7) + 1 != s.lanes() ||
         (clock >> 28) != port || (s.transport & ~0x40040U) != 0x80000300U) return false;
     // A powered-down DSC domain cannot own a running compressor.
-    if ((pipe || (power & 4)) && ((read(0x78000 + pipe * 0x200) & 0xf0300000) ||
-                                  (read(0x78004 + pipe * 0x200) & 0x80008000))) return false;
-    const auto mux = read(0x164280);
+    if ((pipe || (power & 4)) && ((readRegister(0x78000 + pipe * 0x200) & 0xf0300000) ||
+                                  (readRegister(0x78004 + pipe * 0x200) & 0x80008000))) return false;
+    const auto mux = readRegister(0x164280);
     s.mux = (mux >> (2 * ddi)) & 3;
     if ((mux & (1U << (10 + ddi))) || s.mux > 1) return false;
-    s.pll = read(0x46010 + 4 * s.mux);
-    const unsigned ref = read(0x51004) >> 29;
+    s.pll = readRegister(0x46010 + 4 * s.mux);
+    const unsigned ref = readRegister(0x51004) >> 29;
     unsigned referenceKHz;
     switch (ref) {
         case 0: referenceKHz = 24000; break;
@@ -44,17 +46,17 @@ template<class Read> bool capture(Read read, unsigned pipe, Stream &s) {
         default: return false;
     }
     if (s.pll == UINT32_MAX || (s.pll & 0xcc000000) != 0xcc000000) return false;
-    s.symbolKHz = Display13Handoff::comboRate(referenceKHz, read(0x164284 + 8 * s.mux), read(0x164288 + 8 * s.mux));
+    s.symbolKHz = Display13Handoff::comboRate(referenceKHz, readRegister(0x164284 + 8 * s.mux), readRegister(0x164288 + 8 * s.mux));
     unsigned timingReg = 0x60000 + bank;
     for (auto &value : s.timings) {
-        value = read(timingReg);
+        value = readRegister(timingReg);
         if (value == UINT32_MAX) return false;
         timingReg += 4;
     }
-    s.source = read(0x6001c + bank);
-    s.dataM = read(0x60030 + bank); s.dataN = read(0x60034 + bank);
-    s.linkM = read(0x60040 + bank); s.linkN = read(0x60044 + bank);
-    s.pipeMisc = read(0x70030 + bank) & 0x080008fc;
+    s.source = readRegister(0x6001c + bank);
+    s.dataM = readRegister(0x60030 + bank); s.dataN = readRegister(0x60034 + bank);
+    s.linkM = readRegister(0x60040 + bank); s.linkN = readRegister(0x60044 + bank);
+    s.pipeMisc = readRegister(0x70030 + bank) & 0x080008fc;
     return s.symbolKHz && !(s.pipeMisc & 0x08000800) && s.source != UINT32_MAX &&
         s.dataM && !(s.dataM & 0x81000000) && (s.dataM & 0xffffff) && (s.dataM & 0xffffff) <= s.dataN &&
         s.dataN && !(s.dataN & 0xff000000) && s.linkM && !(s.linkM & 0xff000000) &&

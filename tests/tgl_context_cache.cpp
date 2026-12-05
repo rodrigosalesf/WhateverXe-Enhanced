@@ -1,6 +1,7 @@
 #include "kern_tgl_context_cache.hpp"
 #include "test_check.hpp"
 #include <array>
+#include <algorithm>
 #include <sys/mman.h>
 #include <unistd.h>
 int main() {
@@ -24,7 +25,9 @@ int main() {
  const size_t bytes=0x1060;
  auto mapped=mmap(nullptr,bytes,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
  TEST_REQUIRE(mapped!=MAP_FAILED && bytes<=installed.size());
- memcpy(mapped,installed.data(),bytes);
+ // The mapping and source extent were both validated above. Copy only
+ // the initialized prefix before changing the mapping to read-only.
+ std::copy_n(installed.begin(),bytes,static_cast<uint8_t *>(mapped));
  TEST_REQUIRE(mprotect(mapped,bytes,PROT_READ)==0);
  TEST_REQUIRE(TGLContextCache::install(mapped,bytes,gpu));
  TEST_REQUIRE(!memcmp(mapped,installed.data(),bytes));

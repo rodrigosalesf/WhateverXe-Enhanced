@@ -4770,12 +4770,14 @@ void XE::processKernel(KernelPatcher &patcher, DeviceInfo *info) {
 					auto base = reinterpret_cast<volatile uint8_t *>(mmio->getVirtualAddress());
 					if (!adlsDisplaySelected && base && mmio->getLength() >= 0x1638A4) {
                         if (mmio->getLength() >= 0x164294) {
-                            const auto read = [&](uint32_t reg) { return *reinterpret_cast<volatile uint32_t *>(base + reg); };
-                            captureTGLBootPanels(read);
+                            const auto readRegister = [&](uint32_t reg) {
+                                return XELPMemory::readMapped32(base,mmio->getLength(),reg);
+                            };
+                            captureTGLBootPanels(readRegister);
                         }
 
 						for (auto &reg : registers)
-							reg[1] = *reinterpret_cast<volatile uint32_t *>(base + reg[0]);
+							reg[1] = XELPMemory::readMapped32(base,mmio->getLength(),reg[0]);
 						pci->setProperty("TGLBootPortRegisters", registers, sizeof(registers));
 					}
 					mmio->release();

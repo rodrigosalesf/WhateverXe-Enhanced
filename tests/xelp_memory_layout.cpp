@@ -3,6 +3,8 @@
 #include <cstdio>
 #include <initializer_list>
 #include <vector>
+#include <sys/mman.h>
+#include <unistd.h>
 using namespace XELPMemory;
 struct ReservationIO {
  uint32_t hi=1,lo=0x95f00000,again=1,blocked=0;
@@ -22,6 +24,25 @@ int main() {
  }
  assert(register32(0x1000000,0xfffffc) && !register32(0x1000000,0xfffffd));
  assert(!register32(0x1000000,UINT32_MAX) && register32(UINT64_MAX,0xfffffffc));
+ // Exercise the actual guarded volatile load, including an inaccessible
+ // page immediately after the mapped extent. Rejection must precede access.
+ {
+  const long nativePageSize=sysconf(_SC_PAGESIZE);assert(nativePageSize>0);
+  const auto pageSize=static_cast<size_t>(nativePageSize);
+  auto mapping=mmap(nullptr,pageSize*2,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
+  assert(mapping!=MAP_FAILED);
+  auto bytes=static_cast<uint8_t *>(mapping);
+  *reinterpret_cast<uint32_t *>(bytes+pageSize-4)=0x12345678;
+  assert(mprotect(bytes+pageSize,pageSize,PROT_NONE)==0);
+  assert(readMapped32(bytes,pageSize,static_cast<uint32_t>(pageSize-4))==0x12345678);
+  assert(readMapped32(bytes,pageSize,static_cast<uint32_t>(pageSize))==UINT32_MAX);
+  assert(readMapped32(bytes,pageSize,static_cast<uint32_t>(pageSize-3))==UINT32_MAX);
+  assert(readMapped32(bytes+pageSize,0,0)==UINT32_MAX);
+  assert(readMapped32(bytes+pageSize-3,4,0)==UINT32_MAX);
+  assert(readMapped32(nullptr,pageSize,0)==UINT32_MAX);
+  assert(readMapped32(bytes,3,0)==UINT32_MAX);
+  assert(munmap(mapping,pageSize*2)==0);
+ }
  for(unsigned failure=0;failure<7;++failure) {
   ReservationIO io;
   if(failure==1)io.blocked=0x1082C0;

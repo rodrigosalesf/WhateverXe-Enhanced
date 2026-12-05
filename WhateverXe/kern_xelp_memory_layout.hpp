@@ -18,6 +18,16 @@ inline bool mmioPages(uint64_t pci,uint64_t physical,uint64_t length,uint64_t co
 inline bool register32(uint64_t length,uint32_t offset) {
     return !(offset&3U) && length>=4 && uint64_t(offset)<=length-4;
 }
+// Read a mapped 32-bit register only after checking the complete access.
+// The caller retains the map and guarantees that its length is authoritative.
+// UINT32_MAX is the existing inaccessible-register sentinel.
+inline uint32_t readMapped32(const volatile void *base,uint64_t length,uint32_t offset) {
+    if(!base || !register32(length,offset))return UINT32_MAX;
+    const auto address=reinterpret_cast<uintptr_t>(base);
+    if((address&3U) || address>UINTPTR_MAX-offset)return UINT32_MAX;
+    const auto bytes=static_cast<const volatile uint8_t *>(base);
+    return *reinterpret_cast<const volatile uint32_t *>(bytes+offset);
+}
 // The DSM reservation is a split 64-bit register. Do not accept an
 // inaccessible half or a high word that changed during the read.
 template<class IO> uint64_t readReservation(IO &io,bool admitted) {

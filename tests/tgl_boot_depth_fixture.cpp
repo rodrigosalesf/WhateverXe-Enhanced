@@ -3,6 +3,7 @@
 #include "test_check.hpp"
 #include <algorithm>
 #include <iterator>
+#include <type_traits>
 #include <fstream>
 #include <map>
 #include <vector>
@@ -55,16 +56,28 @@ static bool noSDP(void*,void*,const void*) {return false;}
 template<class T> bool fits(size_t capacity,size_t offset) {
     return offset<=capacity && sizeof(T)<=capacity-offset;
 }
+template<class T> bool tryPut(uint8_t *ptr,size_t capacity,size_t offset,T value) {
+    static_assert(std::is_trivially_copyable<T>::value,"native byte representation required");
+    if(!ptr || !fits<T>(capacity,offset))return false;
+    const auto bytes=reinterpret_cast<const uint8_t *>(&value);
+    std::copy_n(bytes,sizeof(value),ptr+offset);
+    return true;
+}
 template<class T> void put(uint8_t *ptr,size_t capacity,size_t offset,T value) {
-    TEST_REQUIRE(ptr && fits<T>(capacity,offset));
-    memcpy(ptr+offset,&value,sizeof(value));
+    TEST_REQUIRE(tryPut(ptr,capacity,offset,value));
 }
 template<size_t N,class T> void put(uint8_t (&ptr)[N],size_t offset,T value) {
     put(ptr,N,offset,value);
 }
+template<size_t N,class T,size_t M> bool tryCopyAt(uint8_t (&dest)[N],size_t offset,const T (&source)[M]) {
+    static_assert(std::is_trivially_copyable<T>::value,"native byte representation required");
+    if(offset>N || sizeof(source)>N-offset)return false;
+    const auto bytes=reinterpret_cast<const uint8_t *>(&source);
+    std::copy_n(bytes,sizeof(source),dest+offset);
+    return true;
+}
 template<size_t N,class T,size_t M> void copyAt(uint8_t (&dest)[N],size_t offset,const T (&source)[M]) {
-    TEST_REQUIRE(offset<=N && sizeof(source)<=N-offset);
-    memcpy(dest+offset,source,sizeof(source));
+    TEST_REQUIRE(tryCopyAt(dest,offset,source));
 }
 constexpr size_t DonorCapacity=0x400000;
 void redirect(uint8_t *base,size_t capacity,size_t offset,uintptr_t dest) {
@@ -78,6 +91,19 @@ int main(int argc,char **argv) {
     // Capacity checks reject overflows without overflowing the check itself.
     TEST_REQUIRE(fits<uint32_t>(8,4) && !fits<uint32_t>(8,5));
     TEST_REQUIRE(!fits<uint32_t>(8,SIZE_MAX) && !fits<uint32_t>(0,0));
+    uint8_t copyGuard[8]{0xaa,0xaa,0xaa,0xaa,0xaa,0xaa,0xaa,0xaa};
+    const uint8_t unchanged[8]{0xaa,0xaa,0xaa,0xaa,0xaa,0xaa,0xaa,0xaa};
+    const uint32_t words[2]{0x12345678,0x87654321};
+    TEST_REQUIRE(!tryPut(copyGuard,sizeof(copyGuard),5,words[0]));
+    TEST_REQUIRE(!tryPut(copyGuard,sizeof(copyGuard),SIZE_MAX,words[0]));
+    TEST_REQUIRE(!tryPut(nullptr,sizeof(copyGuard),0,words[0]));
+    TEST_REQUIRE(!tryCopyAt(copyGuard,1,words));
+    TEST_REQUIRE(!tryCopyAt(copyGuard,SIZE_MAX,words));
+    TEST_REQUIRE(!memcmp(copyGuard,unchanged,sizeof(copyGuard)));
+    TEST_REQUIRE(tryPut(copyGuard,sizeof(copyGuard),4,words[0]));
+    TEST_REQUIRE(!memcmp(copyGuard+4,words,sizeof(words[0])));
+    TEST_REQUIRE(tryCopyAt(copyGuard,0,words));
+    TEST_REQUIRE(!memcmp(copyGuard,words,sizeof(copyGuard)));
     uint8_t auxGuard[3]{0xaa,0xbb,0xcc};
     TEST_REQUIRE(XE::wrapTGLReadAUX(nullptr,0x202,auxGuard,2)!=0);
     TEST_REQUIRE(auxGuard[0]==0xaa && auxGuard[1]==0xbb && auxGuard[2]==0xcc);
