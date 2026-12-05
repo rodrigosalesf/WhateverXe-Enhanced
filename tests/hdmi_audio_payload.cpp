@@ -197,7 +197,10 @@ int main() {
     };
     for (const auto &sad : invalidLpcm) {
         fixture(edid);
-        memcpy(edid + 133, sad, sizeof(sad));
+        // Copy the three wire-format SAD bytes explicitly; sad is an array reference.
+        edid[133] = sad[0];
+        edid[134] = sad[1];
+        edid[135] = sad[2];
         checksum(edid + 128);
         assert(!buildEld(edid, 256).length);
     }
