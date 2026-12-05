@@ -54,6 +54,12 @@ int main() {
   page(inaccessible,0,0,cpu,gpu,0x7ffffff000ULL,true,maxPhysical,allOnes);
   TEST_REQUIRE(inaccessible.q[6]==1 && inaccessible.q[5]==1 && inaccessible.rows[0][7]==5);
  }
+ // An identical numeric address in local memory cannot prove CPU RAM identity.
+ {Capture local{};
+  auto localPTE=[&](uint64_t){return pa|3;};
+  page(local,0,0,cpu,gpu,pa,true,physical,localPTE);
+  TEST_REQUIRE(local.rows[0][7]==4 && local.q[5]==1 && local.q[6]==0 && local.q[7]==0);
+ }
  // Invalid coordinates must not invoke either callback.
  {Capture invalid{};unsigned calls=0;
   auto noPhysical=[&](uint64_t,uint64_t &){++calls;return false;};
