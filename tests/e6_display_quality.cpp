@@ -3,6 +3,8 @@
 #include "test_check.hpp"
 #include <cstdio>
 #include <initializer_list>
+#include <type_traits>
+static_assert(!std::is_invocable_v<decltype(&E6DisplayQuality::experimentMatches), unsigned, uint32_t, uint32_t>);
 int main() {
     using namespace E6DisplayQuality;
     for (unsigned enabled=0;enabled<2;++enabled)
@@ -78,11 +80,12 @@ int main() {
     for (unsigned experiment=1;experiment<=3;++experiment) {
         const uint32_t arm=experiment==1?0x154U:experiment==2?0x50U:0x158U;
         const uint32_t plan=0x01800000U|arm;
-        TEST_REQUIRE(experimentMatches(experiment,plan,plan));
-        TEST_REQUIRE(!experimentMatches(experiment,plan^0x800000U,plan));
-        TEST_REQUIRE(!experimentMatches(experiment,plan,plan^0x800000U));
-        TEST_REQUIRE(experimentMatches(experiment,plan^0x10000U,plan));
+        TEST_REQUIRE(experimentMatches(ExperimentId{experiment},plan,plan));
+        TEST_REQUIRE(!experimentMatches(ExperimentId{experiment},plan^0x800000U,plan));
+        TEST_REQUIRE(!experimentMatches(ExperimentId{experiment},plan,plan^0x800000U));
+        TEST_REQUIRE(experimentMatches(ExperimentId{experiment},plan^0x10000U,plan));
     }
+    TEST_REQUIRE(!experimentMatches(ExperimentId{UINT32_MAX},0x154U,0x154U));
     // Owner's actual EDID, no serial. Model and checksum must both match.
     uint8_t edid[128]={0x00,0xff,0xff,0xff,0xff,0xff,0xff,0x00,0x0d,0xae,0xf5,0x15};
     edid[18]=1;edid[19]=4;edid[20]=0x95;edid[75]=0xfe;
@@ -188,13 +191,13 @@ int main() {
         }
         TEST_REQUIRE(experimentPlan(st1,round,reference,d13,trunc,plan)==expected && plan==after);
         for(unsigned live=0;live<512;++live)
-            TEST_REQUIRE(experimentMatches(expected,0x01800000U|live,plan)==
+            TEST_REQUIRE(experimentMatches(ExperimentId{expected},0x01800000U|live,plan)==
                    bool(expected && (live&0x1fc)==(after&0x1fc)));
     }
     for(auto invalid:{UINT32_MAX,0x08000150U,0x950U}) {
         auto plan=invalid;
         TEST_REQUIRE(!experimentPlan(true,false,true,true,true,plan) && plan==invalid);
-        TEST_REQUIRE(!experimentMatches(1,invalid,0x154));
+        TEST_REQUIRE(!experimentMatches(ExperimentId{1},invalid,0x154));
     }
     for(unsigned rec=0;rec<256;++rec)for(unsigned req=0;req<=25;++req)
     for(unsigned boost=0;boost<=25;++boost) {
@@ -219,7 +222,7 @@ int main() {
     for(unsigned req=0;req<=25;++req)for(unsigned boost=0;boost<=25;++boost)
     for(unsigned rec=0;rec<256;++rec) {
         unsigned calls=0;
-        const auto result=E6RPS::encodeEfficient(req,boost,acerCaps,[&]{++calls;return rec<<8;});
+        const auto result=E6RPS::encodeEfficient(req,boost,E6RPS::CapabilityWord{acerCaps},[&]{++calls;return rec<<8;});
         unsigned native=req>boost?req:boost;
         if(native<2)native=2;
         if(native>24)native=24;
@@ -228,16 +231,16 @@ int main() {
         if(eligible && rec>native && rec<24)++expected;
         TEST_REQUIRE(result==units(expected) && calls==unsigned(eligible));
     }
-    const auto unavailable=E6RPS::encodeEfficient(3,4,acerCaps,[]{return UINT32_MAX;});
+    const auto unavailable=E6RPS::encodeEfficient(3,4,E6RPS::CapabilityWord{acerCaps},[]{return UINT32_MAX;});
     TEST_REQUIRE(unavailable==units(4));
     reads=0;
-    const auto ordinary=E6RPS::encodeEfficient(3,0,acerCaps,[&]{++reads;return 0x600U;});
-    const auto equalBoost=E6RPS::encodeEfficient(3,3,acerCaps,[&]{++reads;return 0x600U;});
+    const auto ordinary=E6RPS::encodeEfficient(3,0,E6RPS::CapabilityWord{acerCaps},[&]{++reads;return 0x600U;});
+    const auto equalBoost=E6RPS::encodeEfficient(3,3,E6RPS::CapabilityWord{acerCaps},[&]{++reads;return 0x600U;});
     TEST_REQUIRE(ordinary==units(3));
     TEST_REQUIRE(equalBoost==units(3));
     TEST_REQUIRE(!reads);
-    TEST_REQUIRE(E6RPS::encodeEfficient(3,4,acerCaps,[]{return 0x600U;})==units(5));
-    TEST_REQUIRE(E6RPS::encodeEfficient(3,4,acerCaps,[]{return 0x400U;})==units(4));
+    TEST_REQUIRE(E6RPS::encodeEfficient(3,4,E6RPS::CapabilityWord{acerCaps},[]{return 0x600U;})==units(5));
+    TEST_REQUIRE(E6RPS::encodeEfficient(3,4,E6RPS::CapabilityWord{acerCaps},[]{return 0x400U;})==units(4));
     // ST2 must preserve all existing arms unless ST1 itself is eligible.
     for(unsigned flags=0;flags<32;++flags)for(unsigned bits=0;bits<512;++bits) {
         const bool st1=flags&1,round=flags&2,reference=flags&4,d13=flags&8,trunc=flags&16;
@@ -248,11 +251,11 @@ int main() {
         TEST_REQUIRE(selected==(base==1?3:base));
         TEST_REQUIRE(trial==(base==1?((old&~0xcU)|8U):old));
         if(selected==3) {
-            TEST_REQUIRE(experimentMatches(3,trial,trial));
-            TEST_REQUIRE(!experimentMatches(3,old,trial));
-            TEST_REQUIRE(!experimentMatches(1,trial,trial));
-            TEST_REQUIRE(!experimentMatches(3,trial&~0x100U,trial));
-            TEST_REQUIRE(!experimentMatches(3,UINT32_MAX,trial));
+            TEST_REQUIRE(experimentMatches(ExperimentId{3},trial,trial));
+            TEST_REQUIRE(!experimentMatches(ExperimentId{3},old,trial));
+            TEST_REQUIRE(!experimentMatches(ExperimentId{1},trial,trial));
+            TEST_REQUIRE(!experimentMatches(ExperimentId{3},trial&~0x100U,trial));
+            TEST_REQUIRE(!experimentMatches(ExperimentId{3},UINT32_MAX,trial));
         }
     }
     std::puts("PASS E6 spatial RGB, truncation, isolated visual trials and bounded RPS V3");

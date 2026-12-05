@@ -62,7 +62,10 @@ inline unsigned experimentPlan(bool st1,bool round,bool reference,bool display13
     if(round && !truncation) {plan&=~PixelTruncate;return 2;}
     return 0;
 }
-inline bool experimentMatches(unsigned experiment,uint32_t live,uint32_t plan) {
+// Distinct from the raw PIPE_MISC words; the caller explicitly selects an ID.
+enum class ExperimentId : unsigned {};
+inline bool experimentMatches(ExperimentId id,uint32_t live,uint32_t plan) {
+    const auto experiment=static_cast<unsigned>(id);
     if(experiment!=1 && experiment!=2 && experiment!=3)return false;
     const auto expected=experiment==3 ? ST2|PixelTruncate : (experiment==1 ? ST1|PixelTruncate : Spatial6);
     const auto mask=DitherMask|PixelTruncate;

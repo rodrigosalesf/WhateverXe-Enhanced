@@ -691,8 +691,8 @@ static uint32_t tglHostRPSEncode(uint32_t requested,uint32_t boost,uint32_t caps
    return *reinterpret_cast<volatile uint32_t *>(base+E6RPS::RecommendationRegister);
  };
  if(enabled && __atomic_load_n(&tglE6RPSEfficient,__ATOMIC_ACQUIRE))
-  return E6RPS::encodeEfficient(requested,boost,caps,recommendation);
- return E6RPS::encodeWithLazyV3(requested,boost,caps,enabled,recommendation,
+  return E6RPS::encodeEfficient(requested,boost,E6RPS::CapabilityWord{caps},recommendation);
+ return E6RPS::encodeWithLazyV3(requested,boost,E6RPS::CapabilityWord{caps},enabled,recommendation,
   []{return __atomic_load_n(&tglE6RPSV3,__ATOMIC_ACQUIRE);});
 }
 uint32_t tglHostPMNotify(void *controller,uint32_t priority,uint32_t event,uint64_t *usage,uint32_t *frequency) {
@@ -7481,7 +7481,7 @@ bool XE::prepareDisplay13RGBMode(void *ctl,void *fb,void *path,uint32_t *mode,co
     const auto pipeMisc=io.read(0x70030+bank);
     if (pipeMisc==UINT32_MAX || (pipeMisc&0x08000800U) || ((pipeMisc>>5)&7)!=outputBPC) return false;
     if (spatial) {
-        const bool match=experiment ? E6DisplayQuality::experimentMatches(experiment,pipeMisc,mode[12]) :
+        const bool match=experiment ? E6DisplayQuality::experimentMatches(E6DisplayQuality::ExperimentId{experiment},pipeMisc,mode[12]) :
             E6DisplayQuality::display13Matches(pipeMisc,mode[12],truncation);
         if(experiment) {
             uint32_t record[]={1,ddi,pipe,experiment,mode[12],pipeMisc,uint32_t(match)};
