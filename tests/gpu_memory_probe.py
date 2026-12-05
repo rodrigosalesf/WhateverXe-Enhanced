@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import gpu_memory_probe as probe
+from checked_exec import offline_probe
 import gpu_memory_provenance as provenance
 
 
@@ -357,28 +358,26 @@ class MemoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "registry.txt"
             path.write_text('"inUseSysMemoryBytes"=18446744073622759680')
-            cmd = [sys.executable, probe.__file__, "--registry-text", str(path)]
-            r = subprocess.run(cmd, capture_output=True)
+            r = offline_probe("gpu_memory_probe", path, registry_text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(json.loads(r.stdout)["schema"], "wex-memory-registry-text-v1")
             path.write_bytes(b"\xff")
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(offline_probe("gpu_memory_probe", path, registry_text=True).returncode, 2)
 
     def test_cli_and_privacy(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "memory.json"
-            cmd = [sys.executable, probe.__file__, str(path)]
             path.write_text(json.dumps(snapshot()))
-            r = subprocess.run(cmd, capture_output=True)
+            r = offline_probe("gpu_memory_probe", path)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(json.loads(r.stdout)["bytes"]["shared"], 8192)
             self.assertNotIn(b"900001", r.stdout)
             path.write_text(json.dumps({"private": "SECRET"}))
-            r = subprocess.run(cmd, capture_output=True)
+            r = offline_probe("gpu_memory_probe", path)
             self.assertEqual(r.returncode, 2)
             self.assertNotIn(b"SECRET", r.stderr)
             path.write_bytes(b" " * (probe.MAX_INPUT + 1))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(offline_probe("gpu_memory_probe", path).returncode, 2)
 
 
 class RetentionTests(unittest.TestCase):
