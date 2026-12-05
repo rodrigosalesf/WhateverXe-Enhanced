@@ -692,8 +692,8 @@ static uint32_t tglHostRPSEncode(uint32_t requested,uint32_t boost,uint32_t caps
  };
  if(enabled && __atomic_load_n(&tglE6RPSEfficient,__ATOMIC_ACQUIRE))
   return E6RPS::encodeEfficient(requested,boost,caps,recommendation);
- return E6RPS::encodeWithRecommendation(requested,boost,caps,enabled,recommendation,
-  __atomic_load_n(&tglE6RPSV3,__ATOMIC_ACQUIRE));
+ return E6RPS::encodeWithLazyV3(requested,boost,caps,enabled,recommendation,
+  []{return __atomic_load_n(&tglE6RPSV3,__ATOMIC_ACQUIRE);});
 }
 uint32_t tglHostPMNotify(void *controller,uint32_t priority,uint32_t event,uint64_t *usage,uint32_t *frequency) {
  __atomic_fetch_add(&tglHostRPSCalls,1ULL,__ATOMIC_RELAXED);
@@ -10433,8 +10433,8 @@ static bool adlnObserveScanoutPixels(unsigned pipe,uint64_t (&q)[88]) {
         if(!q[12] || (q[5]&~4095ULL) || !Display13FBMemory::scanoutSampleOffset(tiled,q[5],width,height,q[7],x,y,off) ||
            off>=0x100000000ULL-surface || 16>0x100000000ULL-surface-off)continue;
         r[1]=surface+off;
-        const auto reg=0x800000+((r[1]&~4095ULL)>>9);
-        if(reg>c.map->getLength()-8)continue;
+        uint64_t reg=0;
+        if(!Display13FBMemory::samplePTERegister(r[1],c.map->getLength(),reg))continue;
         auto pte=reinterpret_cast<volatile uint64_t *>(c.map->getVirtualAddress()+reg);
         r[2]=*pte;const uint64_t physical=r[2]&0x7FFFFFF000ULL;
         if(!(r[2]&1) || (r[2]&2) || !physical)continue;
