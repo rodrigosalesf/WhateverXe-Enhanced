@@ -4,13 +4,13 @@ import json
 from pathlib import Path
 import plistlib
 import struct
-import subprocess
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import gpu_telemetry_probe as probe
+from checked_exec import offline_probe
 
 
 class TelemetryTests(unittest.TestCase):
@@ -187,18 +187,17 @@ class TelemetryTests(unittest.TestCase):
     def test_cli(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "snapshot.plist"
-            cmd = [sys.executable, probe.__file__, "--snapshot", str(path)]
             path.write_bytes(plistlib.dumps([{"PerformanceStatistics": {"recoveryCount": 0}}]))
-            p = subprocess.run(cmd, capture_output=True)
+            p = offline_probe("gpu_telemetry_probe", path)
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertEqual(json.loads(p.stdout)["accelerators"][0]["fields"]["recoveryCount"],
                              {"status": "observed-zero", "value": 0})
             path.write_bytes(b"<plist><PRIVATE>")
-            p = subprocess.run(cmd, capture_output=True)
+            p = offline_probe("gpu_telemetry_probe", path)
             self.assertEqual(p.returncode, 2)
             self.assertNotIn(b"PRIVATE", p.stderr)
             path.write_bytes(b" " * (probe.MAX_INPUT + 1))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(offline_probe("gpu_telemetry_probe", path).returncode, 2)
 
 
 if __name__ == "__main__":
