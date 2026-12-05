@@ -122,8 +122,13 @@ def worker(probe, registry, duration=DURATION, sample_dir=None):
             checkpoint.checkpoint(sample_dir / "cycle-live.json",
                                   {"cycle": cycles + 1, "state": "running",
                                    "elapsed_seconds": round(time.monotonic()-start, 3)})
-        output = command(str(probe), "--registry-id", registry, "--iterations",
-                         str(ITERATIONS), timeout=90)
+        try:
+            output = command(str(probe), "--registry-id", registry, "--iterations",
+                             str(ITERATIONS), timeout=90)
+        except subprocess.CalledProcessError as error:
+            if error.output:
+                print(error.output, end="", flush=True)
+            raise
         print(output, end="", flush=True)
         if not verified(output, registry):
             return 1
@@ -220,6 +225,10 @@ def main():
     args = parser.parse_args()
     if not re.fullmatch(r"0x[0-9a-f]+", args.registry_id):
         parser.error("registry-id must be lowercase hexadecimal")
+    registry = int(args.registry_id, 16)
+    if not 0 < registry < 2**64:
+        parser.error("registry-id must be a nonzero uint64")
+    args.registry_id = hex(registry)
     try:
         return run(args) if args.action == "run" else worker(args.probe, args.registry_id, args.duration, args.sample_dir)
     except (OSError, ValueError,

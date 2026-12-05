@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Host-only tests of bounded qualification evidence."""
+import contextlib
+import io
 import copy
 from pathlib import Path
 import sys
@@ -57,7 +59,7 @@ class QualificationTests(unittest.TestCase):
             root = Path(directory)
             probe.checkpoint.checkpoint(root / "scheduler-before.json", old)
             with mock.patch.object(probe.time, "monotonic", return_value=0), \
-                    mock.patch.object(probe, "command", return_value="verified") as command, \
+                    mock.patch.object(probe, "command", side_effect=["verified", AssertionError("second cycle started")]) as command, \
                     mock.patch.object(probe, "verified", return_value=True), \
                     mock.patch.object(probe, "snapshot", return_value=new):
                 self.assertEqual(probe.worker("probe", "0x123", 180, root), 1)
@@ -80,6 +82,19 @@ class QualificationTests(unittest.TestCase):
                 mock.patch.object(probe, "verified", return_value=True):
             self.assertEqual(probe.worker("probe", "0x123", 180), 0)
             command.assert_called_once()
+
+    def test_worker_preserves_failed_probe_output(self):
+        error = probe.subprocess.CalledProcessError(1, ["probe"], output="render failed\n")
+        with mock.patch.object(probe, "command", side_effect=error), contextlib.redirect_stdout(io.StringIO()) as log:
+            with self.assertRaises(probe.subprocess.CalledProcessError):
+                probe.worker("probe", "0x123", 180)
+        self.assertIn("render failed", log.getvalue())
+
+    def test_cli_normalizes_registry(self):
+        with mock.patch.object(sys, "argv", ["probe", "worker", "--probe", "probe", "--registry-id", "0x0123"]), \
+                mock.patch.object(probe, "worker", return_value=0) as worker:
+            self.assertEqual(probe.main(), 0)
+            self.assertEqual(worker.call_args.args[1], "0x123")
 
     def test_uuid(self):
         value = "4AE64DEA-7599-38C6-BEDC-A497C6036275"

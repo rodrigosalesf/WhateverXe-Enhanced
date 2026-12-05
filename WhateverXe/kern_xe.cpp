@@ -12791,7 +12791,8 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
                  xelpIRQWake=reinterpret_cast<decltype(xelpIRQWake)>(wake);
                  patcher.clearError();
                  KernelPatcher::RouteRequest videoIRQ {symbol,xelpVideoIRQ};
-                 if(hostOK && xelpIRQPrepare()) {
+                 if(hostOK) hostOK=xelpIRQPrepare();
+                 if(hostOK) {
                   hostOK=patcher.routeMultiple(index,&videoIRQ,1,address,size);
                   xelpIRQInstalled=hostOK;
                  }

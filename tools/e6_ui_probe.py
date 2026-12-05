@@ -307,9 +307,10 @@ def main():
             report = load(args.capture)
             if args.reference:
                 report = compare(load(args.reference), report)
+        encoded = json.dumps(report, indent=2, sort_keys=True, allow_nan=False)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
         parser.exit(2, "Invalid or incomplete bounded presentation capture.\n")
-    print(json.dumps(report, indent=2, sort_keys=True))
+    print(encoded)
     return 0
 
 

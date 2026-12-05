@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Test operation allowlists, build isolation and failure-before-execution."""
+import contextlib
+import io
 import errno
 import hashlib
 import os
@@ -237,6 +239,14 @@ class CheckedExec(unittest.TestCase):
         self.check_exit_observation([sys.executable, '-c',
             'import os, signal; os.kill(os.getpid(), signal.SIGTERM)'], -signal.SIGTERM)
 
+    def test_forward_to_redirected_text_streams(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            x._run([sys.executable, '-c', 'import sys; print("out"); print("err", file=sys.stderr)'],
+                   timeout=5, capture_output=False, check=True)
+            x._run([sys.executable, '-c', 'pass'], timeout=5, capture_output=False, check=True)
+        self.assertEqual(out.getvalue(), 'out\n')
+        self.assertEqual(err.getvalue(), 'err\n')
+
     def test_cancel_at_exit_observation(self):
         requested = 0
         wait = x._wait_for_exit
@@ -247,10 +257,12 @@ class CheckedExec(unittest.TestCase):
             requested = signal.SIGINT
             return code
 
-        with patch.object(x, '_wait_for_exit', side_effect=observe):
+        with patch.object(x, '_wait_for_exit', side_effect=observe), \
+                patch.object(x, '_terminate_group', wraps=x._terminate_group) as cleanup:
             with self.assertRaises(x.Cancelled) as caught:
                 x._run([sys.executable, '-c', 'pass'], timeout=5, capture_output=True,
                        check=True, cancel=lambda: requested)
+            self.assertTrue(cleanup.call_args.kwargs['leader_exited'])
         self.assertEqual(caught.exception.signum, signal.SIGINT)
 
     def test_cancel_during_reap_never_signals_reaped_group(self):

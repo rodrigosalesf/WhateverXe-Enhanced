@@ -143,6 +143,16 @@ def _remaining(deadline, command, timeout, cancelled):
     return seconds
 
 
+def _forward(stream, data):
+    binary = getattr(stream, 'buffer', None)
+    if binary is not None:
+        binary.write(data)
+        binary.flush()
+    else:
+        stream.write(data.decode(getattr(stream, 'encoding', None) or 'utf-8', errors='replace'))
+        stream.flush()
+
+
 def _read_available(selector, key, buffers, remaining, log):
     try:
         data = os.read(key.fd, min(65536, remaining + 1))
@@ -154,8 +164,7 @@ def _read_available(selector, key, buffers, remaining, log):
     if len(data) > remaining:
         raise OutputLimitError("combined process output exceeds budget")
     if log is not None:
-        log.buffer.write(data)
-        log.buffer.flush()
+        _forward(log, data)
     buffers[key.data].extend(data)
     return remaining - len(data)
 
@@ -183,13 +192,14 @@ def _wait_for_exit(proc, remaining_time):
         time.sleep(min(seconds, 0.01))
 
 
-def _cleanup_failed_launch(proc, graceful, primary, *, inspect_darwin=True):
+def _cleanup_failed_launch(proc, graceful, primary, *, leader_exited=False, inspect_darwin=True):
     try:
         try:
             # An unexpected external reap invalidates the numeric identity.
             if isinstance(primary, ChildProcessError):
                 raise RuntimeError("child ownership lost; group cleanup not verified")
-            _terminate_group(proc, graceful=graceful, inspect_darwin=inspect_darwin)
+            _terminate_group(proc, graceful=graceful, leader_exited=leader_exited,
+                             inspect_darwin=inspect_darwin)
         finally:
             proc.wait(timeout=5)
     except (OSError, SubprocessError, RuntimeError) as cleanup:
@@ -233,14 +243,17 @@ def _run_checked(command, timeout, capture_output, check, limit, log, cancelled,
     remaining_time()
     proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, env=safe_env, shell=False, start_new_session=True)
+    exited = False
     try:
         buffers = _capture_streams(proc, limit, log, remaining_time)
         observed = _wait_for_exit(proc, remaining_time)
+        exited = True
         signum = cancelled()
         if signum:
             raise Cancelled(signum)
     except BaseException as primary:
-        _cleanup_failed_launch(proc, graceful, primary, inspect_darwin=inspect_darwin)
+        _cleanup_failed_launch(proc, graceful, primary, leader_exited=exited,
+                               inspect_darwin=inspect_darwin)
         raise
     else:
         try:
@@ -260,10 +273,8 @@ def _run_checked(command, timeout, capture_output, check, limit, log, cancelled,
         proc.stderr.close()
     stdout, stderr = map(bytes, buffers)
     if not capture_output:
-        sys.stdout.buffer.write(stdout)
-        sys.stdout.buffer.flush()
-        sys.stderr.buffer.write(stderr)
-        sys.stderr.buffer.flush()
+        _forward(sys.stdout, stdout)
+        _forward(sys.stderr, stderr)
         stdout = stderr = None
     result = subprocess.CompletedProcess(command, code, stdout, stderr)
     if check:

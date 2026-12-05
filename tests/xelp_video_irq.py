@@ -221,8 +221,8 @@ int main(int argc,char **argv) {
  assert(!install(base,0x4b480) && !routed);
  image[0x4b0af]^=1;assert(!install(base,original.size()) && !routed);image[0x4b0af]^=1;
  alignas(8) uint8_t unclaimed[0x20]={};Hardware native;active=&native;
- failLock=true;assert(install(base,original.size()) && !routed);failLock=false;
- failTimer=failCall=true;assert(install(base,original.size()) && !routed);
+ failLock=true;assert(!install(base,original.size()) && !routed);failLock=false;
+ failTimer=failCall=true;assert(!install(base,original.size()) && !routed);
  XE::wrapTGLHostIRQClassEnable(unclaimed);assert(native.mask[0]==0 && !xelpIRQBridge);
  failTimer=failCall=false;
  failLoop=argc==3;

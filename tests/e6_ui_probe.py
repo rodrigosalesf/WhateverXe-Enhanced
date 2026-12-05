@@ -147,7 +147,7 @@ class RepeatContract(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     probe.compare(report, report)
                 with self.assertRaises(ValueError):
-                    probe.summarize_series([data, capture(200), capture(300)])
+                    probe.summarize_series([data, {**capture(200), key: value}, {**capture(300), key: value}])
         data = capture(100)
         data["registry_id"] = str(2**64 - 1)
         report = probe.analyze(data)
@@ -206,6 +206,15 @@ class RepeatContract(unittest.TestCase):
         result = probe.compare_series(reference, candidate)
         self.assertIsNone(result["timing_delta_ms"]["gpu_ms"])
         self.assertEqual(result["timing_delta_ms"]["prepare_ms"]["p95"]["median"], 0)
+
+    def test_cli_rejects_nonfinite_output(self):
+        with patch.object(sys, "argv", [probe.__file__, "unused.json"]), \
+                patch.object(probe, "load", return_value={"metric": float("inf")}), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as stopped:
+                probe.main()
+            self.assertEqual(stopped.exception.code, 2)
+            self.assertEqual(out.getvalue(), "")
 
     def test_paired_series_cli(self):
         with tempfile.TemporaryDirectory() as directory:
