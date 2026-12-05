@@ -61,6 +61,7 @@ public:
     bool record(Kind kind, uint64_t timestamp) {
         if (!enabled_ || frozen_ || !valid(kind) ||
             sequence_ == UINT64_MAX ||
+            next_ >= Capacity || count_ > Capacity ||
             (count_ != 0 && timestamp < lastTimestamp_))
             return false;
 
@@ -86,7 +87,8 @@ public:
 
     // Oldest-to-newest; copy values only. On failure, leave output unchanged.
     bool read(size_t index, Event &event) const {
-        if (index >= count_)
+        // Validate ring metadata before deriving the array index.
+        if (next_ >= Capacity || count_ > Capacity || index >= count_)
             return false;
         const auto position = (next_ + Capacity - count_ + index) % Capacity;
         event = events_[position];
