@@ -241,10 +241,12 @@ int main() {
             for(auto baseline:samples)for(auto observed:samples)for(unsigned receipt=0;receipt<2;++receipt) {
                 const auto old=directCursorSurface(base,pipe,index,first,second,observed);
                 auto next=directCursorSurface(base,pipe,index,first,second,UINT32_MAX);
-                const bool read=directCursorNeedsRead(next,baseline,receipt);
-                if(read)next.applied=next.valid && observed==next.surface;
-                assert((old.valid && old.applied ? old.surface : baseline)==
-                       (next.valid && next.applied ? next.surface : baseline));
+                unsigned reads=0;
+                const auto intent=directCursorTrigger(nullptr,0,0x41300000,baseline,pipe,next,receipt,
+                    [&] {++reads;return observed;});
+                const bool read=reads==1;
+                assert(reads<=1 && intent.valid==(pipe<3));
+                assert(intent.cursor==(old.valid && old.applied ? old.surface : baseline));
                 if(receipt)assert(read && next.valid==old.valid && next.applied==old.applied && next.surface==old.surface);
                 else assert(read==(next.valid && next.surface!=baseline));
             }
@@ -253,7 +255,10 @@ int main() {
     assert(directCursorNeedsRead(direct,0x6040000,false));
     assert(directCursorNeedsRead(direct,0x6000000,true));
     const TriggerPacket cursorAfterDirect[] {{0x70084,0x6040000,19}};
-    const auto overridden=triggerSurfaces(cursorAfterDirect,1,0x41300000,direct.surface);
+    auto candidate=direct;
+    candidate.applied=false;
+    const auto overridden=directCursorTrigger(cursorAfterDirect,1,0x41300000,0x6040000,0,candidate,false,
+        [] {return 0x6000000U;});
     assert(overridden.valid && overridden.cursor==0x6040000 && overridden.changed==2);
     // Captured native RGB8888/Y-tiled control, not the GOP linear control.
     assert(supportedRGBControl(0x94001008) && supportedRGBControl(0x94000008));

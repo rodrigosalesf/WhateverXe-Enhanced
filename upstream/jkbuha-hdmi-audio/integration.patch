@@ -74,7 +74,7 @@ diff --git a/WhateverXe/kern_xe.cpp b/WhateverXe/kern_xe.cpp
     that->setProperty("N97GTPowerSample",power);power->release();
    }
 +  // -wex-hdmi-audio: codec wake here if processKernel could not map the GPU.
-+  if(display13FBPower.controller==that && display13FBPower.map && display13FBPower.map->getLength()==0x1000000 &&
++  if(WEXHDMIAudio::requested() && display13FBPower.controller==that && display13FBPower.map && display13FBPower.map->getLength()==0x1000000 &&
 +     display13FBPower.map->getVirtualAddress()) {
 +   auto mmio=reinterpret_cast<volatile uint8_t *>(display13FBPower.map->getVirtualAddress());
 +   const auto wells=*reinterpret_cast<volatile uint32_t *>(mmio+0x45404);

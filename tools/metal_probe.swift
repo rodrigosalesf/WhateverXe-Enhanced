@@ -418,9 +418,15 @@ for device in selected {
         // A timed-out command may still be running: stop this device's suite
         // on a failure rather than enqueue additional advanced GPU work.
         do {
-            let samples = try probeLinearTexture(device, iterations: iterations)
-            print("PASS registry-id=0x\(id) linear-texture-output-verified iterations=\(iterations)")
-            report("linear-texture", id, samples)
+            // Shared MTLTexture storage is unavailable on non-Apple families.
+            // Skip only this unsupported aliasing check, not the mipmap test.
+            if device.supportsFamily(.apple1) {
+                let samples = try probeLinearTexture(device, iterations: iterations)
+                print("PASS registry-id=0x\(id) linear-texture-output-verified iterations=\(iterations)")
+                report("linear-texture", id, samples)
+            } else {
+                print("SKIP registry-id=0x\(id) stage=linear-texture unsupported-shared-texture-storage")
+            }
             let mipSamples = try probeMipmaps(device, iterations: iterations)
             print("PASS registry-id=0x\(id) mipmap-pixels-verified levels=4 iterations=\(iterations)")
             report("mipmap", id, mipSamples)

@@ -156,6 +156,12 @@ struct Sample {
 	uint32_t index {};
 	uint8_t retries {};
 	Source source {Source::HWSP};
+	uint64_t conflictingHWSP {Sentinel};
+};
+
+struct ConflictEvidence {
+	uint64_t mmio {Sentinel},hwsp {Sentinel};
+	uint32_t index {Capacity};
 };
 
 struct State {
@@ -164,6 +170,7 @@ struct State {
 	// Under the existing native serialization only; not a cross-CPU lock.
 	bool draining {};
 	bool initializing {}; // same native serialization, never a cross-CPU lock
+	ConflictEvidence conflict {};
 };
 
 // The callback may latch a more specific error while reentering the same
@@ -260,6 +267,7 @@ bool initialize(State &state, IO &io) {
 	io.flushEntriesAndTail();
 	if(state.error!=Error::NotInitialized || !reset())return false; //-V560
 	state.head = ResetIndex;
+	state.conflict = {};
 	state.error = Error::None;
 	return true;
 }
@@ -311,6 +319,7 @@ Sample readSample(uint32_t index, IO &io, const State *state = nullptr) {
 				sample.raw = late;
 				sample.source = Source::RetriedHWSP;
 			} else if (late != sample.raw) {
+				sample.conflictingHWSP = late;
 				sample.source = Source::Conflicting;
 			}
 		}
@@ -370,8 +379,10 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 		// failure. Never let admission or a later read error overwrite it.
 		if (state.error != Error::None) //-V547
 			return state.error;
-		if (sample.source == Source::Conflicting)
+		if (sample.source == Source::Conflicting) {
+			state.conflict = {sample.raw,sample.conflictingHWSP,next};
 			return state.error = Error::ConflictingSample;
+		}
 		if (sample.raw == Sentinel)
 			return state.error = Error::Unavailable;
 		const bool admitted = admit(sample);
@@ -386,8 +397,10 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 			if (state.error != Error::None) return state.error; //-V547
 			const auto late = io.readEntry(next);
 			if (state.error != Error::None) return state.error; //-V547
-			if (late != Sentinel && late != sample.raw)
+			if (late != Sentinel && late != sample.raw) {
+				state.conflict = {sample.raw,late,next};
 				return state.error = Error::ConflictingSample;
+			}
 		}
 		// Poison BEFORE dispatch can submit more GPU work and cause slot reuse.
 		// The integration must preserve the submission-side write barrier.

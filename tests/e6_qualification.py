@@ -24,8 +24,9 @@ def fixture():
             "hardware_policy_status":"not-requested", "display":{"observations":{}},
             "profile":{"exit_code":0,"report":{"schema":1,"status":"user-space-observation",
                                               "displays":[profile]}},
-            "benchmark":{"exit_code":0,"report":{"schema":1,"status":"offscreen-only",
-                "width":4096,"height":4,"device":"Intel test","results":[
+            "benchmark":{"exit_code":0,"report":{"schema":2,"status":"offscreen-only",
+                "width":4096,"height":4,"device":"Intel test",
+                "device_identity":{"location":"built-in","number":0},"results":[
                 {"format":f,"status":"measured-offscreen","rows":[
                     {"pattern":p,"rmse":0.01,"distinct_red":256,
                      "bias":0.001,"max_error":0.02,"red_reversals":0}
@@ -673,11 +674,27 @@ class Qualification(unittest.TestCase):
             b = copy.deepcopy(a)
             del b["benchmark"]["report"]["results"][0]["rows"][3][key]
             self.assertEqual(q.compare(a, b)["status"], "incomparable")
-        for key, value in (("schema", 2), ("width", 2048), ("height", 8),
+        for key, value in (("schema", 1), ("width", 2048), ("height", 8),
                            ("status", "unavailable")):
             b = copy.deepcopy(a)
             b["benchmark"]["report"][key] = value
             self.assertEqual(q.compare(b, b)["status"], "incomparable")
+
+    def test_compare_requires_unique_built_in_gpu_identity(self):
+        a, b = fixture(), fixture()
+        self.assertEqual(q.compare(a, b)["status"], "matched-offscreen-comparison")
+        b["benchmark"]["report"]["device_identity"]["number"] = 1
+        self.assertEqual(q.compare(a, b)["status"], "incomparable")
+        for identity in (None, {}, {"location":"external","number":0},
+                         {"location":"built-in","number":True},
+                         {"location":"built-in","number":2}):
+            with self.subTest(identity=identity):
+                b = fixture()
+                b["benchmark"]["report"]["device_identity"] = identity
+                self.assertEqual(q.compare(b, b)["status"], "incomparable")
+        b = fixture()
+        del b["benchmark"]["report"]["device_identity"]
+        self.assertEqual(q.compare(b, b)["status"], "incomparable")
 
     def test_compare_rejects_invalid_metrics(self):
         a = fixture()

@@ -499,10 +499,18 @@ int main(int argc, char **argv) {
 			} else {
 				TEST_REQUIRE(admissions == 0 && dispatches == 0 && io.writes == 0);
 				TEST_REQUIRE(state.head == head && io.slots[index] == io.publishValue);
+				TEST_REQUIRE(state.conflict.index == index && state.conflict.mmio == raw &&
+				             state.conflict.hwsp == io.publishValue);
+				io.slots[index] = raw; // a later snapshot can agree, but evidence must not change
 				io.tail = (index + 1) % Capacity;
 				io.slots[io.tail] = 42;
 				TEST_REQUIRE(drain(state, io, admit, accept) == expected);
 				TEST_REQUIRE(io.tailReads == 1 && io.slots[io.tail] == 42);
+				TEST_REQUIRE(state.conflict.index == index && state.conflict.mmio == raw &&
+				             state.conflict.hwsp == io.publishValue);
+				TEST_REQUIRE(initialize(state,io));
+				TEST_REQUIRE(state.conflict.index == Capacity && state.conflict.mmio == Sentinel &&
+				             state.conflict.hwsp == Sentinel);
 			}
 		}
 	}
@@ -526,6 +534,9 @@ int main(int argc, char **argv) {
 			TEST_REQUIRE(io.writes==unsigned(agrees) && consume.samples.size()==unsigned(agrees));
 			TEST_REQUIRE(state.head==(agrees?index:(index+Capacity-1)%Capacity));
 			TEST_REQUIRE(io.slots[index]==(agrees?Sentinel:0x0004000000040000ULL));
+			if(agrees) TEST_REQUIRE(state.conflict.index==Capacity);
+			else TEST_REQUIRE(state.conflict.index==index && state.conflict.mmio==raw &&
+			                  state.conflict.hwsp==0x0004000000040000ULL);
 		}
 	}
 	// A DMA write can arrive during the indexed fallback even if MMIO

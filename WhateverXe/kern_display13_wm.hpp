@@ -291,6 +291,18 @@ inline TriggerSurfaces triggerSurfaces(const TriggerPacket *packets,uint32_t cou
     }
     r.valid=true;return r;
 }
+// Use the same pre-flush readback and intent path in the kernel and host fixture.
+template<class Readback>
+inline TriggerSurfaces directCursorTrigger(const TriggerPacket *packets,uint32_t count,
+        uint32_t primary,uint32_t baseline,unsigned pipe,DirectCursorSurface &candidate,
+        bool receipt,Readback readback) {
+    if(directCursorNeedsRead(candidate,baseline,receipt)) {
+        const auto observed=readback();
+        candidate.applied=candidate.valid && observed==candidate.surface;
+    }
+    return triggerSurfaces(packets,count,primary,
+        candidate.valid && candidate.applied ? candidate.surface : baseline,pipe);
+}
 // Opt-in diagnostic only: an explicit final primary intent to address zero
 // after a known aligned nonzero surface is an observation trigger, not a
 // firmware-ownership certificate. The caller serializes the per-pipe count.

@@ -2,7 +2,7 @@
 
 Original implementation by **Julian Buhagiar (@jkbuha)**, from [WhateverXe-contrib](https://github.com/jkbuha/WhateverXe-contrib), commit [94b8fb60da84079d33e33ace2134d4a9d28cc88a](https://github.com/jkbuha/WhateverXe-contrib/commit/94b8fb60da84079d33e33ace2134d4a9d28cc88a). The upstream commit also credits Claude Opus 5.5 as co-author and cites Linux i915 and snd-hda-intel as technical references.
 
-The original C++ and header are copied without modifications; LICENSE.txt retains the original BSD-3-Clause copyright and conditions. The integration.patch records the four remaining upstream file changes for review, not automatic application. This is a reference import only; it is not compiled or registered by WhateverXe Enhanced.
+The original C++ and header are copied without modifications; LICENSE.txt retains the original BSD-3-Clause copyright and conditions. The integration.patch records the four remaining upstream file changes for review, not automatic application, with one Enhanced review adjustment: require the audio opt-in before the framebuffer power-well MMIO read. The original C++ and header remain unmodified. This is a reference import only; it is not compiled or registered by WhateverXe Enhanced.
 
 Upstream validation: Dell XPS 17 9720, GPU 0x46A6, iDisp codec 0x8086281C, macOS 26 with SimpleHDA, audible output over USB-C/DP and display sleep/wake. Upstream reports a reboot is required after display disconnect/reconnect.
 

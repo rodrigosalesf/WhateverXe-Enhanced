@@ -262,12 +262,12 @@ hook installation demonstrates working acceleration or hardware qualification.
 
 ### RC2.7 HDMI hook-reference audit
 
-Run `python3 tools/test.py --only hdmi_audio_abi --require hdmi_audio_abi`.
+Run `.venv/bin/python tools/test.py --only hdmi_audio_abi --require hdmi_audio_abi`.
 Synthetic thin x86_64 Mach-O kext fixtures check exact symbol resolution and upstream hook prefixes, duplicate symbols, executable section bounds, malformed tables and file-read failure. No Apple binary is committed; the separate reference audit inspects a pinned donor without loading it. A prefix match is not a verified live ABI, vtable layout, codec identity, MMIO contract or authorization to install a hook. The offline tool accepts local AppleHDAController, AppleHDA and donor framebuffer binaries and emits only hashes and symbol statuses; unsupported or stripped images must not be treated as a match.
 
 ## Enhanced E5 HDMI audio preflight
 
-Run `python3 tools/test.py --only hdmi_audio_probe --require hdmi_audio_probe`.
+Run `.venv/bin/python tools/test.py --only hdmi_audio_probe --require hdmi_audio_probe`.
 The CPU fixture calls the actual user-space collector with synthetic ioreg
 plists and system_profiler JSON. CTA-861 audio evidence is independent of the
 HDMI vendor block: basic audio and short audio descriptors are reported only
@@ -277,9 +277,9 @@ failure after a positive block, missing commands and output redaction.
 These are parser/collector checks, not an AppleHDA, ELD, HDA verb, MMIO or
 hardware playback test.
 
-On macOS run `python3 tools/hdmi_audio_probe.py` for a read-only JSON snapshot.
+On macOS run `.venv/bin/python tools/hdmi_audio_probe.py` for a read-only JSON snapshot.
 For controlled HDMI evidence, run
-`python3 tools/hdmi_audio_probe.py --hotplug-pair > hdmi-hotplug-pair.json`.
+`.venv/bin/python tools/hdmi_audio_probe.py --hotplug-pair > hdmi-hotplug-pair.json`.
 Follow the prompts on stderr: disconnect HDMI, then reconnect to a powered
 TV with its HDMI input selected and wait for stable video before confirming.
 The two redacted snapshots retain per-query monotonic windows and operator
@@ -346,14 +346,14 @@ and report consumer, including redaction and bounded input. This is not
 a live ELD read, ELD generator, audio route selection, or codec programming test.
 
 Offline binary fixtures can be analyzed on CI hosts with
-`python3 tools/hdmi_audio_probe.py --eld-file eld.bin --edid-file edid.bin`.
+`.venv/bin/python tools/hdmi_audio_probe.py --eld-file eld.bin --edid-file edid.bin`.
 The EDID is optional. Comparisons report intersection/differences in explicit
 PCM rate evidence, not an association between physical displays or proof of
 playback. No kernel changes or new boot arguments are included.
 
 ### E5.3 offline HDMI lifecycle replay
 
-Run `python3 tools/test.py --only hdmi_hotplug_replay --require hdmi_hotplug_replay`.
+Run `.venv/bin/python tools/test.py --only hdmi_hotplug_replay --require hdmi_hotplug_replay`.
 The user-space replay consumes a bounded JSON event list for one modeled
 connector. Each connect, disconnect, suspend or resume invalidates prior ELD
 evidence and advances its epoch. ELD results must carry their acquisition
@@ -366,7 +366,7 @@ inactive samples, invalid input and CLI redaction. This uses the actual ELD
 parser and report consumer. It does not implement kernel callbacks, real
 multi-display ownership, locking, audio stream teardown or hardware recovery.
 
-Replay an offline file with `python3 tools/hdmi_hotplug_replay.py events.json`.
+Replay an offline file with `.venv/bin/python tools/hdmi_hotplug_replay.py events.json`.
 Events are objects such as `{"event":"connect"}`, `{"event":"disconnect"}`,
 `{"event":"suspend"}`, `{"event":"resume"}` or
 `{"event":"eld","epoch":1,"hex":"..."}` (hex must be actual bytes).
@@ -376,7 +376,7 @@ or arbitrary input text is included in reports. Input is limited to 1 MiB,
 
 ### E5.4 accelerator telemetry snapshot
 
-Run `python3 tools/test.py --only gpu_telemetry_probe --require gpu_telemetry_probe`.
+Run `.venv/bin/python tools/test.py --only gpu_telemetry_probe --require gpu_telemetry_probe`.
 The host-only test exercises the actual snapshot parser and offline CLI with
 synthetic XML/binary IORegistry plists, including observed Intel counter names.
 It distinguishes missing, observed zero, invalid unsigned/percentage values,
@@ -394,8 +394,8 @@ GPU execution, MMIO, RPS, RC6 or power changes are tested by CI.
 
 ### E5.5 Xe-LP frequency snapshot decoder
 
-Run `python3 tools/test.py --only gpu_frequency_probe --require gpu_frequency_probe`.
-The offline tool `python3 tools/gpu_frequency_probe.py snapshot.json` decodes
+Run `.venv/bin/python tools/test.py --only gpu_frequency_probe --require gpu_frequency_probe`.
+The offline tool `.venv/bin/python tools/gpu_frequency_probe.py snapshot.json` decodes
 caller-supplied unsigned 32-bit register words with explicit layout
 `intel-xe-lp-gen12`. Optional JSON fields are rp_state_cap (0x145998),
 freq_info_rec (0x145ef0), rpstat1 (0x1381b4), and rpnswreq (0xa008).
@@ -416,7 +416,7 @@ frequency policy. No hardware power or performance improvement is claimed.
 
 ### E5.6 RC6 interval diagnostics
 
-Run `python3 tools/test.py --only gpu_rc6_probe --require gpu_rc6_probe`.
+Run `.venv/bin/python tools/test.py --only gpu_rc6_probe --require gpu_rc6_probe`.
 The offline decoder accepts two caller-supplied observations with explicit
 layout `intel-xe-lp-gen12-rc6`, unsigned monotonic time_ns, reset epoch,
 and unsigned 32-bit rc6 words. The Gen12 RC6 register is 0x138108;
@@ -434,7 +434,7 @@ optional native donor replay still requires the original accelerator binary.
 
 ### E5.7 display power diagnostics and shared restoration
 
-Run `python3 tools/test.py --only display_power_probe --only display13_shared_restore --require display_power_probe --require display13_shared_restore`.
+Run `.venv/bin/python tools/test.py --only display_power_probe --only display13_shared_restore --require display_power_probe --require display13_shared_restore`.
 The production GGTT restore helper now rejects the ambiguous all-ones
 requested word before writing and rejects all-ones posting reads explicitly.
 The existing shared restoration fixture executes the production wrapper
@@ -444,7 +444,7 @@ An ambiguous initial word must remain untouched, pending restoration must
 remain set, and engine enable must not proceed until a valid retry.
 This does not prove physical MMIO or sleep/wake behavior.
 
-The offline `python3 tools/display_power_probe.py snapshot.json` accepts
+The offline `.venv/bin/python tools/display_power_probe.py snapshot.json` accepts
 layout `intel-display12-13-dmc`, before/after objects with time_ns, epoch,
 and optional unsigned dc5/dc6 words. Register layout follows Linux v6.12
 [intel_dmc_regs.h](https://github.com/torvalds/linux/blob/v6.12/drivers/gpu/drm/i915/display/intel_dmc_regs.h)
@@ -476,8 +476,8 @@ GPU execution and resource compatibility remain deferred to real hardware.
 
 ### E5.9 frame pacing diagnostics
 
-Run `python3 tools/test.py --only frame_pacing_probe --require frame_pacing_probe`.
-The offline analyzer `python3 tools/frame_pacing_probe.py trace.json` accepts
+Run `.venv/bin/python tools/test.py --only frame_pacing_probe --require frame_pacing_probe`.
+The offline analyzer `.venv/bin/python tools/frame_pacing_probe.py trace.json` accepts
 one continuous trace with explicit source (presentation, vblank, or synthetic),
 a rational nominal refresh rate and strictly increasing integer nanosecond
 timestamps. Example synthetic input:
@@ -496,8 +496,8 @@ timing. Raw timestamps and unrelated metadata are not exported.
 
 ### E5.10 GPU memory ownership accounting
 
-Run `python3 tools/test.py --only gpu_memory_probe --require gpu_memory_probe`.
-The offline tool `python3 tools/gpu_memory_probe.py snapshot.json` uses
+Run `.venv/bin/python tools/test.py --only gpu_memory_probe --require gpu_memory_probe`.
+The offline tool `.venv/bin/python tools/gpu_memory_probe.py snapshot.json` uses
 the normalized diagnostic schema `wex-memory-accounting-v1`, not an Apple
 driver ABI. Supply a single coherent snapshot with local integer IDs:
 clients [{id}], contexts [{id, client}], queues [{id, context, client}],
@@ -518,7 +518,7 @@ evidence.
 Observed bytes do not establish physical residency, GART usage or complete
 per-process VRAM; shared bytes are not duplicated in exclusive totals.
 The optional macOS collector samples `ioreg -r -c IOAccelerator -d 1 -l -w0` without
-changing system state. For example, `python3 tools/gpu_memory_probe.py
+changing system state. For example, `.venv/bin/python tools/gpu_memory_probe.py
 --collect-duration 600 --interval 5 --output memory-series.json` captures
 with a ten-minute monotonic capture budget (no new capture starts at or after
 its deadline; each subprocess timeout is capped by the remaining budget and 15 s).
@@ -536,7 +536,7 @@ unchanged; native ownership/lifetime validation is still pending.
 
 ### E5.11 bounded flight recorder core
 
-Run `python3 tools/test.py --require xelp_flight_recorder --require xelp_flight_recorder_mutants`.
+Run `.venv/bin/python tools/test.py --require xelp_flight_recorder --require xelp_flight_recorder_mutants`.
 The standalone C++ header uses compile-time fixed capacity (1–1024 entries),
 value-only event kinds and caller-supplied monotonic timestamps. Disabled by
 default; explicit reset enables and clears history. A full buffer overwrites
@@ -563,8 +563,8 @@ arguments or default driver behavior changes are introduced.
 
 ### E5.12 read-only installation preflight
 
-Run `python3 tools/test.py --require install_preflight`.
-The offline tool `python3 tools/install_preflight.py config.plist --darwin 24.6.0`
+Run `.venv/bin/python tools/test.py --require install_preflight`.
+The offline tool `.venv/bin/python tools/install_preflight.py config.plist --darwin 24.6.0`
 checks the standard post-install OpenCore configuration documented in the
 README and [AMFIAnchor OpenCore instructions](https://github.com/b00t0x/AMFIAnchor#install-with-opencore).
 The caller explicitly supplies the target Darwin version, within 20–25.
@@ -758,9 +758,9 @@ separate from CPU assertions.
 ## Selecting and requiring checks
 
 ```sh
-python3 tools/test.py --list
-python3 tools/test.py --only profile_admission --only display13_power_dispatch
-python3 tools/test.py --accelerator /path/to/AppleIntelTGLGraphics --only tgl_gt2_urb_native --require tgl_gt2_urb_native
+.venv/bin/python tools/test.py --list
+.venv/bin/python tools/test.py --only profile_admission --only display13_power_dispatch
+.venv/bin/python tools/test.py --accelerator /path/to/AppleIntelTGLGraphics --only tgl_gt2_urb_native --require tgl_gt2_urb_native
 ```
 
 `--list` includes modes whose inputs are absent. `--only` is repeatable and

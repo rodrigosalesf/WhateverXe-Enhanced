@@ -163,9 +163,18 @@ do {
         do { results.append(try measure(device,queue,library,format,name)) }
         catch { results.append(["format":name,"status":"unavailable-or-failed"]) }
     }
-    let report: [String:Any] = ["schema":1,"status":"offscreen-only",
-        "device":device.name,"width":width,"height":height,"results":results,
-        "limitation":"Not WindowServer, ICC, eDP scanout or optical measurement; no visual quality claim."]
+    let matchingBuiltIn = MTLCopyAllDevices().filter {
+        $0.location == .builtIn && $0.locationNumber == device.locationNumber
+    }
+    var identity: [String: Any] = [:]
+    if device.location == .builtIn, (0...1).contains(device.locationNumber),
+       matchingBuiltIn.count == 1, matchingBuiltIn.first?.registryID == device.registryID {
+        identity = ["location":"built-in","number":device.locationNumber]
+    }
+    let report: [String:Any] = ["schema":2,"status":"offscreen-only",
+        "device":device.name,"device_identity":identity,
+        "width":width,"height":height,"results":results,
+        "limitation":"Same-machine built-in GPU comparison only; not WindowServer, ICC, eDP scanout or optical measurement; no visual quality claim."]
     let data = try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted,.sortedKeys])
     print(String(decoding:data,as:UTF8.self))
     if results.contains(where: { ($0["status"] as? String) != "measured-offscreen" }) { exit(4) }

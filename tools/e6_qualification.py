@@ -506,7 +506,7 @@ def compare(before, after):
             return {}
         payload = benchmark.get("report")
         if (not isinstance(payload, dict) or type(payload.get("schema")) is not int or
-                payload["schema"] != 1 or payload.get("status") != "offscreen-only" or
+                payload["schema"] != 2 or payload.get("status") != "offscreen-only" or
                 type(payload.get("width")) is not int or payload["width"] != 4096 or
                 type(payload.get("height")) is not int or payload["height"] != 4):
             return {}
@@ -544,9 +544,17 @@ def compare(before, after):
         return rows
 
     payload_a, payload_b = benchmark_payload(before), benchmark_payload(after)
-    gpu_a, gpu_b = payload_a.get("device"), payload_b.get("device")
-    if not isinstance(gpu_a, str) or not gpu_a or gpu_a != gpu_b:
-        return {"status": "incomparable", "reason": "different or missing GPU identity"}
+    def gpu_identity(payload):
+        name, identity = payload.get("device"), payload.get("device_identity")
+        if (not isinstance(name, str) or not name or not isinstance(identity, dict) or
+                set(identity) != {"location", "number"} or identity["location"] != "built-in" or
+                type(identity["number"]) is not int or identity["number"] not in (0, 1)):
+            return None
+        return name, identity["location"], identity["number"]
+
+    gpu_a, gpu_b = gpu_identity(payload_a), gpu_identity(payload_b)
+    if gpu_a is None or gpu_a != gpu_b:
+        return {"status": "incomparable", "reason": "different or missing built-in GPU identity"}
     old, new = metrics(payload_a), metrics(payload_b)
     if set(old) != expected or set(new) != expected:
         return {"status": "incomparable", "reason": "missing or invalid benchmark rows"}
@@ -557,7 +565,7 @@ def compare(before, after):
                                 for metric in ("rmse", "distinct_red", "bias", "max_error",
                                                "red_reversals")}}
                             for f, p in sorted(old)],
-            "limitation": "Does not prove physical dithering, scanout precision or visual improvement."}
+            "limitation": "Same unchanged machine only; does not prove physical dithering, scanout precision or visual improvement."}
 
 
 def main():
