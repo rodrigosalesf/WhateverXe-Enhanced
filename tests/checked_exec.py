@@ -325,12 +325,9 @@ class CheckedExec(unittest.TestCase):
                        capture_output=True, check=True)
             pid = int(marker.read_text())
             for _ in range(200):
-                status = x._run(['/bin/ps', '-o', 'stat=', '-p', str(pid)],
-                                timeout=3, capture_output=True, check=False,
-                                cancel=lambda: 0, inspect_darwin=False)
-                if status.returncode == 1 or status.stdout.strip().startswith(b'Z'):
+                state = x._process_state_for_test(pid)
+                if state is None or state.startswith(b'Z'):
                     break
-                self.assertEqual(status.returncode, 0)
                 x.time.sleep(0.01)
             else:
                 self.fail('descendant survived group cleanup')

@@ -186,12 +186,9 @@ def inspect(path):
 
 def assert_descendant_stopped(pid):
     for _ in range(200):
-        result = checked_exec._run(['/bin/ps', '-o', 'stat=', '-p', str(pid)], timeout=3,
-                                   capture_output=True, check=False, cancel=lambda: 0,
-                                   inspect_darwin=False)
-        if result.returncode == 1 or result.stdout.strip().startswith(b'Z'):
+        state = checked_exec._process_state_for_test(pid)
+        if state is None or state.startswith(b'Z'):
             return
-        assert result.returncode == 0
         time.sleep(0.01)
     raise AssertionError("descendant survived group cleanup")
 

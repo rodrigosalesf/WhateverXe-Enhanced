@@ -93,6 +93,23 @@ def _timeout(value):
     return value
 
 
+def _process_state_for_test(pid):
+    """Inspect one process without signaling an already-exited ps group."""
+    if type(pid) is not int or pid <= 0:
+        raise ValueError("invalid process id")
+    # ps receives a fixed executable and a numeric PID. Unlike a workload,
+    # this read-only test observation has no descendant to contain.
+    result = subprocess.run(['/bin/ps', '-o', 'stat=', '-p', str(pid)],
+                            capture_output=True, check=False, timeout=3,
+                            env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"})
+    state = result.stdout.strip()
+    if result.returncode == 1 and not state and not result.stderr:
+        return None
+    if result.returncode != 0 or not state:
+        raise RuntimeError("process state inspection failed")
+    return state
+
+
 def _darwin_group_exited(pgid):
     # Darwin can return EPERM for a group containing only unreaped zombies.
     # Inspect the complete process table rather than assuming all EPERM is benign.
