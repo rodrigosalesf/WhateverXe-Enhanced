@@ -2,7 +2,10 @@
 """Run production lifecycle entry points; no DSI request may reach donor writes."""
 from pathlib import Path
 from production_source import read_source
-import re,subprocess,tempfile
+import re,tempfile
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from checked_exec import compile_host_fixture, run_host_fixture
 root=Path(__file__).resolve().parents[1]
 s=read_source(root/'WhateverXe/kern_xe.cpp')
 functions='\n'.join(re.search(r'(?:static bool|uint32_t|void) (?:XE::)?'+name+r'\([^;{]*\{.*?\n\}',s,re.S)[0]
@@ -92,5 +95,5 @@ int main(){
 '''.replace('FUNCTIONS',functions)
 with tempfile.TemporaryDirectory(prefix='dsi-lifecycle-') as directory:
  p=Path(directory);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-O1','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True)
+ compile_host_fixture(p, ['-std=c++17','-O1','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(p/'test.cpp')])
+ run_host_fixture(p)
