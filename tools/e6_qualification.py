@@ -383,7 +383,11 @@ def collect(expected, arm, output, *, run_offscreen=False):
         raise ValueError("boot flags do not match comparison arm")
     report = {"schema": 1, "arm": arm, "uuid": actual, "flags": chosen,
               "visual_status": "manual-comparison-pending", "errors": []}
-    output.mkdir(parents=False, exist_ok=False)
+    # Reject an existing destination before starting optional GPU work.
+    if output.exists() or output.is_symlink():
+        raise FileExistsError("qualification destination already exists")
+    if not output.parent.is_dir():
+        raise FileNotFoundError("qualification destination parent is unavailable")
     for key, action in (("display", snapshot),
                         ("os_build", lambda: successful(["/usr/bin/sw_vers", "-buildVersion"]).decode().strip())):
         try:
@@ -414,8 +418,13 @@ def collect(expected, arm, output, *, run_offscreen=False):
                 raise
             except (ValueError, OSError, checked_exec.SubprocessError) as exc:
                 report["errors"].append({"stage": key, "kind": type(exc).__name__})
-    (output/"ramp.png").write_bytes(probe.pattern(1920, 1080))
-    (output/"report.json").write_text(json.dumps(report, indent=2, allow_nan=False)+"\n")
+    ramp = probe.pattern(1920, 1080)
+    report_text = json.dumps(report, indent=2, allow_nan=False)+"\n"
+    # Reserve the destination only after collection, so cancellation leaves
+    # the same path retryable. mkdir still rejects a concurrent publisher.
+    output.mkdir(parents=False, exist_ok=False)
+    (output/"ramp.png").write_bytes(ramp)
+    (output/"report.json").write_text(report_text)
     return report
 
 

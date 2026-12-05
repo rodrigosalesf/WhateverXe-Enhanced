@@ -377,7 +377,31 @@ class Qualification(unittest.TestCase):
                         q.collect(u, "e6-off", out, run_offscreen=True)
                     self.assertEqual(swift.call_count, expected_calls)
                     pattern.assert_not_called()
-                    self.assertFalse((out/"report.json").exists())
+                    self.assertFalse(out.exists())
+                answers = [f"60 org.b00t0x.WhateverXe (0.8.6) {u}".encode(), b"", b"25G342"]
+                with patch.object(q, "successful", side_effect=answers), patch.object(
+                        q, "snapshot", return_value={}
+                ), patch.object(q, "swift", return_value=ok), patch.object(q.probe, "pattern", return_value=b"fixture"):
+                    q.collect(u, "e6-off", out)
+                self.assertTrue((out/"report.json").is_file())
+                self.assertEqual((out/"ramp.png").read_bytes(), b"fixture")
+
+    def test_collect_preserves_existing_receipt(self):
+        u = "C80E8A00-8DA0-3A61-AB8E-B42897E4D96D"
+        answers = [f"60 org.b00t0x.WhateverXe (0.8.6) {u}".encode(), b""]
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)/"receipt"
+            out.mkdir()
+            receipt = out/"report.json"
+            receipt.write_text("original")
+            with patch.object(q, "successful", side_effect=answers), patch.object(
+                    q, "snapshot"
+            ) as snapshot, patch.object(q, "swift") as swift:
+                with self.assertRaises(FileExistsError):
+                    q.collect(u, "e6-off", out, run_offscreen=True)
+                snapshot.assert_not_called()
+                swift.assert_not_called()
+            self.assertEqual(receipt.read_text(), "original")
 
     def test_cli_preserves_cancellation_exit_status(self):
         u = "C80E8A00-8DA0-3A61-AB8E-B42897E4D96D"

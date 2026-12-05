@@ -20,7 +20,9 @@ Enhanced を使用する場合は、[Enhanced のリリース](https://github.co
 
 SequoiaとTahoeは同じOS系列内の互換性のある更新に対応します。将来のApple側の変更によりWEXやGraphicsの更新が必要になる場合があります。
 
-### 実機で動作確認済み
+### 上流プロジェクトで実機動作確認済み
+
+以下は上流の実機検証範囲であり、Enhanced の追加変更の実機検証結果ではありません。
 
 - Tiger Lake-U：48 EU・80 EU構成。
 - Alder Lake-N：16 EU・24 EU構成。
