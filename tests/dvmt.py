@@ -30,14 +30,15 @@ for(auto c:{Case{1,32,false},Case{2,64,false},Case{3,96,false},Case{15,480,false
 DVMTCalcFix d;
 for(unsigned invalid:{0x1000U,0x1100U,0x2100U,0x4100U,0xef00U,0xff00U,0xffffU,0xffffffffU}){
  WIOKit::ggc=0xfe00;d.processKernel(p,&info);assert(d.enabled&&d.dvmt==60*1024*1024);
- WIOKit::ggc=invalid;d.processKernel(p,&info);assert(!d.enabled&&!d.applied&&d.dvmt==0);
+ d.applied=true;WIOKit::ggc=invalid;d.processKernel(p,&info);assert(!d.enabled&&!d.applied&&d.dvmt==0);
 }
 WIOKit::ggc=0xfe00;d.processKernel(p,&info);assert(d.enabled);
-optin=false;d.processKernel(p,&info);assert(!d.enabled&&!d.applied&&d.dvmt==0);
+d.applied=true;optin=false;d.processKernel(p,&info);assert(!d.enabled&&!d.applied&&d.dvmt==0);
 property=true;d.processKernel(p,&info);assert(d.enabled&&d.dvmt==60*1024*1024);
-published=false;d.processKernel(p,&info);assert(!d.enabled&&!d.applied&&d.dvmt==0);
-published=true;d.available=false;d.processKernel(p,&info);assert(!d.enabled&&!d.applied&&d.dvmt==0);
-d.available=true;d.processKernel(p,&info);assert(d.enabled);d.processKernel(p,nullptr);assert(!d.enabled&&!d.applied&&d.dvmt==0);
+d.applied=true;published=false;d.processKernel(p,&info);assert(!d.enabled&&!d.applied&&d.dvmt==0);
+published=true;d.available=false;d.applied=true;d.processKernel(p,&info);assert(!d.enabled&&!d.applied&&d.dvmt==0);
+d.available=true;d.processKernel(p,&info);assert(d.enabled&&d.dvmt==60*1024*1024);d.applied=true;d.processKernel(p,nullptr);assert(!d.enabled&&!d.applied&&d.dvmt==0);
+d.processKernel(p,&info);assert(d.enabled&&d.dvmt==60*1024*1024);d.applied=true;
 DeviceInfo noGPU{nullptr};d.processKernel(p,&noGPU);assert(!d.enabled&&!d.applied&&d.dvmt==0);
 puts("PASS DVMT: normal 32/64/96/480 MiB stays unpatched; large/special GMS values decode; opt-out, reserved values, invalid reads and missing devices rejected");}
 '''
