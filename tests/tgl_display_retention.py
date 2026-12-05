@@ -175,4 +175,8 @@ with tempfile.TemporaryDirectory() as directory:
     d = Path(directory)
     (d/'fixture.cpp').write_text(fixture.replace('FIELDS',fields).replace('BODY',body))
     subprocess.run(['xcrun','clang++','-I',root/'WhateverXe','-std=c++17','-arch','x86_64','-O1',d/'fixture.cpp','-o',d/'check'], check=True)
-    subprocess.run([d/'check',sys.argv[1]],check=True)
+    verified = d/'verified-donor'
+    with verified.open('xb') as stream:
+        stream.write(donor)
+    verified.chmod(0o400)
+    subprocess.run([d/'check',verified],check=True,timeout=30)
