@@ -25,7 +25,7 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.ref == 'v1/integrated-qualification'
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 22
     permissions:
       contents: read
       checks: read
@@ -43,21 +43,40 @@ jobs:
           check=''
           previous=''
           stable=false
-          for attempt in $(seq 1 30); do
-            response=$(gh api --method GET "/repos/$REPOSITORY/commits/$HEAD_SHA/check-runs" \
-              -f check_name='Codacy Static Code Analysis' -f filter=latest -f per_page=100)
-            # Select the newest check first; an older completed check must not
-            # mask a newer analysis in progress. Require two matching snapshots.
-            check=$(jq -c --arg sha "$HEAD_SHA" '[.check_runs[] | select(.app.slug == "codacy-production" and .head_sha == $sha)] | sort_by(.id) | last // empty' <<< "$response")
-            snapshot=''
-            if [[ -n "$check" ]] && jq -e '.status == "completed"' <<< "$check" >/dev/null; then
-              snapshot=$(jq -c '{id,head_sha,status,conclusion,completed_at,output:{title:.output.title,annotations_count:.output.annotations_count}}' <<< "$check")
-              if [[ "$snapshot" == "$previous" ]]; then stable=true; break; fi
+          for attempt in $(seq 1 90); do
+            # Fetch all pages, without an exact-name server filter, so a
+            # missing or renamed external check is diagnosable. Never accept
+            # another application, check name or commit as a substitute.
+            if ! response=$(gh api --paginate --slurp --method GET "/repos/$REPOSITORY/commits/$HEAD_SHA/check-runs" \
+                -f filter=all -f per_page=100); then
+              jq -n --arg sha "$HEAD_SHA" --argjson attempt "$attempt" \
+                '{head_sha:$sha,attempt:$attempt,state:"api-error"}' > quality-results/codacy/poll.json
+              printf 'Codacy poll %s: GitHub API request failed\n' "$attempt"
+              previous=''
+              sleep 10
+              continue
             fi
+            jq -e 'type == "array" and length > 0 and all(.[]; (.check_runs | type) == "array")' <<< "$response" >/dev/null
+            jq -c '[.[].check_runs[] | {id,name,app:.app.slug,head_sha,status,conclusion}]' <<< "$response" > quality-results/codacy/visible-checks.json
+            check=$(jq -c --arg sha "$HEAD_SHA" '[.[].check_runs[] | select(.name == "Codacy Static Code Analysis" and .app.slug == "codacy-production" and .head_sha == $sha)] | sort_by(.id) | last // empty' <<< "$response")
+            snapshot=''
+            if [[ -n "$check" ]]; then
+              jq -c --argjson attempt "$attempt" '{attempt:$attempt,state:"found",id,head_sha,name,status,conclusion,completed_at,output:{title:.output.title,annotations_count:.output.annotations_count}}' <<< "$check" > quality-results/codacy/poll.json
+              if jq -e '.status == "completed"' <<< "$check" >/dev/null; then
+                snapshot=$(jq -c '{id,head_sha,status,conclusion,completed_at,output:{title:.output.title,annotations_count:.output.annotations_count}}' <<< "$check")
+                if [[ "$snapshot" == "$previous" ]]; then stable=true; break; fi
+              fi
+            else
+              jq -n --arg sha "$HEAD_SHA" --argjson attempt "$attempt" '{head_sha:$sha,attempt:$attempt,state:"not-found"}' > quality-results/codacy/poll.json
+            fi
+            printf 'Codacy poll: %s\n' "$(jq -c . quality-results/codacy/poll.json)"
             previous="$snapshot"
             sleep 10
           done
-          test "$stable" = true
+          if [[ "$stable" != true ]]; then
+            echo "::error::Codacy exact-head check did not reach a stable completed state; inspect codacy-exact-head diagnostic artifact."
+            exit 1
+          fi
           id=$(jq -er '.id | numbers' <<< "$check")
           count=$(jq -er '.output.annotations_count | numbers' <<< "$check")
           [[ "$id" =~ ^[0-9]+$ && "$count" =~ ^[0-9]+$ ]]
