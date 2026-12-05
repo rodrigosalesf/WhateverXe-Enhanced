@@ -121,3 +121,11 @@ Document unsupported or unproved improvements as limitations rather than
 extending E6 indefinitely. No speculative changes to native allocation or
 scheduler policy, no stable-release claim without physical evidence, and no
 activation of the paused i915 or E7 research tracks.
+
+## RC security and stability gate
+
+The owner requires the [RC security gate](docs/E6-RC-SECURITY-GATE.md) before
+Block 2. Do not advance with skipped required analyses, unresolved Codacy
+findings or an unreviewed CodeRabbit report. Keep license secrets restricted to
+trusted owner events, preserve scanner thresholds and distinguish default-branch
+Scorecard assessment from exact candidate qualification.

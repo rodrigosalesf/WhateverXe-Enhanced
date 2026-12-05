@@ -3,8 +3,12 @@ reviews:
   profile: assertive
   auto_review:
     enabled: true
+    drafts: true
     base_branches:
       - 'e6/optimization'
       - 'v1/code-assurance'
       - 'v1/frame-pacing'
       - 'v1/scheduler-memory-integrity'
+      - 'v1/visual-continuity'
+      - 'v1/shutdown-color'
+      - 'v1/integrated-qualification'

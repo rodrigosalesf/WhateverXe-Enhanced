@@ -1,7 +1,7 @@
 name: E6 engineering quality
 on:
   push:
-    branches: [e6/advanced-display-quality, main, enhanced-e5, v1/code-assurance, v1/frame-pacing, v1/scheduler-memory-integrity, v1/visual-continuity, v1/shutdown-color]
+    branches: [e6/advanced-display-quality, main, enhanced-e5, v1/code-assurance, v1/frame-pacing, v1/scheduler-memory-integrity, v1/visual-continuity, v1/shutdown-color, v1/integrated-qualification]
   pull_request:
   workflow_dispatch:
 
@@ -225,12 +225,15 @@ jobs:
       github.actor == 'rodrigosalesf' &&
       github.triggering_actor == 'rodrigosalesf' &&
       vars.WEX_ENABLE_PVS == 'true' &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/e6/advanced-display-quality') ||
+      ((github.event_name == 'workflow_dispatch' &&
+      (github.ref == 'refs/heads/e6/advanced-display-quality' ||
+      github.ref == 'refs/heads/v1/integrated-qualification')) ||
       (github.event_name == 'push' && (github.ref == 'refs/heads/v1/code-assurance' ||
       github.ref == 'refs/heads/v1/frame-pacing' ||
       github.ref == 'refs/heads/v1/scheduler-memory-integrity' ||
       github.ref == 'refs/heads/v1/visual-continuity' ||
-      github.ref == 'refs/heads/v1/shutdown-color')))
+      github.ref == 'refs/heads/v1/shutdown-color' ||
+      github.ref == 'refs/heads/v1/integrated-qualification')))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -263,7 +266,9 @@ jobs:
           root = Path.cwd()
           paths = ["tests/tgl_csb.cpp", "tests/xelp_queue_memory.cpp", "tests/e6_display_quality.cpp",
                    "tests/xelp_flight_recorder.cpp", "tests/tgl_submit_capture.cpp",
-                   "tests/tgl_submit_history.cpp", "tests/tgl_host_map_overlap.cpp", "tests/tgl_ppgtt.cpp", "tests/tgl_vm.cpp"]
+                   "tests/tgl_submit_history.cpp", "tests/tgl_host_map_overlap.cpp", "tests/tgl_ppgtt.cpp", "tests/tgl_vm.cpp",
+                   "tests/e6_rps_dispatch.cpp", "tests/tgl_hang_ggtt.cpp", "tests/tgl_panel_depth.cpp",
+                   "tests/display13_scanout_sample.cpp"]
           entries = [{"directory": str(root), "file": str(root / p), "arguments": ["g++", "-std=c++17", "-I" + str(root / "WhateverXe"), "-c", str(root / p)]} for p in paths]
           Path("compile_commands.json").write_text(json.dumps(entries))
           PY
