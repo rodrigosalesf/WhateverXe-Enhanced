@@ -121,7 +121,7 @@ int main(int argc,char **argv){
   clockSetting=gear;put<uint64_t>(ctl,0xe98,gear.hz);put<uint32_t>(ctl,0xea8,reference);
  for(unsigned owned=0;owned<4;++owned)for(unsigned lost=0;lost<4;++lost)
  for(unsigned clockLost=0;clockLost<2;++clockLost)for(auto current:{Normal,Nested,PllLockFailure,PowerReleased,GateBusy,MailboxBusy,MailboxRejected,MissingReady,FinalVoteRejected}){
-  scenario=current;prepares=0;tglPcodeGate.owner=(scenario==GateBusy)?1:0;
+  scenario=current;prepares=0;tglPcodeGate.owner=(scenario==GateBusy)?2:0;
   regs={{0x46070,0xc0000000u|gear.ratio},{0x46000,0x380000u|gear.decimal},{0x51004,reference<<29},{0x45504,0},
         {0x45008,0x60c000|((owned&1)?0xc0000000u:0u)},
         {0x44fe8,0x4010|((owned&2)?0xc0000000u:0u)}};

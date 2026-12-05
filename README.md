@@ -1,6 +1,6 @@
 # WhateverXe-Enhanced
 
-> **E6 integration status (4 Dec 2026):** CI #591 passed initial physical qualification on the reference Acer Aspire A515-57 with ST1; ordinary usability was reported normal. Prolonged stability remains under observation. E5 remains the public experimental download; this is not a stable release. [Current qualification and limitations](docs/E6-CI591-QUALIFICATION.md).
+> **E6 integration status:** Initial physical qualification is documented separately; prolonged stability remains under observation. E5 remains the public experimental download. [Current qualification and limitations](docs/E6-CI591-QUALIFICATION.md).
 
 [Português (Brasil)](README.pt-BR.md) · [日本語](README_ja.md)
 

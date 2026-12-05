@@ -13,8 +13,10 @@ func run() throws -> [String: Any] {
     guard CGGetActiveDisplayList(0, nil, &count) == .success, count <= 32 else {
         throw NSError(domain: "E6Display", code: 1)
     }
-    var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
-    guard CGGetActiveDisplayList(count, &ids, &count) == .success,
+    // Use the full bounded capacity so a newly attached display is not truncated.
+    let capacity: UInt32 = 32
+    var ids = [CGDirectDisplayID](repeating: 0, count: Int(capacity))
+    guard CGGetActiveDisplayList(capacity, &ids, &count) == .success,
           Int(count) <= ids.count else {
         throw NSError(domain: "E6Display", code: 2)
     }

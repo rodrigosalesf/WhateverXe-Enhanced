@@ -112,8 +112,8 @@ final class Probe: NSObject, MTKViewDelegate {
                 refreshDenominator = period.timeValue
             }
         }
-        let frame = NSRect(x: screen.visibleFrame.midX - 320,
-                           y: screen.visibleFrame.midY - 180, width: 640, height: 360)
+        let frame = NSRect(x: screen.visibleFrame.midX - screen.frame.minX - 320,
+                           y: screen.visibleFrame.midY - screen.frame.minY - 180, width: 640, height: 360)
         let w = NSWindow(contentRect: frame, styleMask: [.titled],
                          backing: .buffered, defer: false, screen: screen)
         w.title = "WhateverXe — bounded presentation probe"
@@ -222,6 +222,10 @@ final class Probe: NSObject, MTKViewDelegate {
         lock.unlock()
         // Dictionary creation and boxing happen after the receipt lock is released.
         let rows = (0..<count).map { snapshot[$0].row(index: $0) }
+        let presentedCount = snapshot.prefix(count).filter {
+            guard let stamp = $0.presented else { return false }
+            return stamp.isFinite && stamp >= configured && stamp > 0
+        }.count
         let sameDisplay = window?.screen.flatMap {
             ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
         } == display
@@ -241,7 +245,7 @@ final class Probe: NSObject, MTKViewDelegate {
         do {
             let data = try JSONSerialization.data(withJSONObject: output, options: [.prettyPrinted, .sortedKeys])
             print(String(decoding: data, as: UTF8.self))
-            exit(errorCount == 0 && submitted > 0 && sameDisplay ? 0 : 1)
+            exit(errorCount == 0 && submitted > 0 && sameDisplay && presentedCount >= 2 ? 0 : 1)
         } catch { exit(1) }
     }
 }

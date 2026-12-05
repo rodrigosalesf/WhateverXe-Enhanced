@@ -3,9 +3,11 @@
 [English](README.md)
 
 WhateverXeは、WhateverGreenを基に開発した、一部のIntel Xe-LP内蔵GPU向けにAppleのグラフィックスドライバーを適応させるLiluプラグインです。
-[WhateverXe](https://github.com/b00t0x/WhateverXe/releases)と[WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases)は両方とも最新版を使用してください。変更点は[CHANGELOG](CHANGELOG.md)を参照してください。
+Enhanced を使用する場合は、[Enhanced のリリース](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases)と、対応する [WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases)を使用してください。変更点は[CHANGELOG](CHANGELOG.md)を参照してください。
 
-## 対応範囲
+## 上流 WhateverXe の対応範囲
+
+以下は上流プロジェクトの情報であり、Enhanced の全構成での実機検証を意味しません。
 
 | macOS | 必要バージョン |
 | --- | --- |

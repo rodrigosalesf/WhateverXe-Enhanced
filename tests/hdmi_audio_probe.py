@@ -65,6 +65,8 @@ class ProbeTests(unittest.TestCase):
             self.assertLessEqual(stage["confirmed_ns"], windows[0]["started_ns"])
             self.assertLessEqual(windows[-1]["finished_ns"], stage["finished_ns"])
             self.assertTrue(all(x["started_ns"] <= x["finished_ns"] for x in windows))
+            for previous, following in zip(windows, windows[1:]):
+                self.assertLessEqual(previous["finished_ns"], following["started_ns"])
         self.assertLess(before["finished_ns"], after["confirmed_ns"])
         metrics = result["count_comparison"]
         self.assertEqual(metrics["AppleDisplay.audio_edid_observations"],
