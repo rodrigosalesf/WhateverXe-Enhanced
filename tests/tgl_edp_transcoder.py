@@ -2,11 +2,12 @@
 """Execute the guarded production eDP transcoder and zero-N patches on x86."""
 from pathlib import Path
 import re
-import subprocess
 import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / 'tools'))
+from checked_exec import compile_host_fixture, run_host_fixture
 source = (root / "WhateverXe/kern_xe.cpp").read_text()
 start = source.index("\t\t\t\t// TGL/Xe-LP has no dedicated eDP")
 end = source.index("\n\t\t\t}\n", start)
@@ -141,7 +142,7 @@ int main(){
 with tempfile.TemporaryDirectory(prefix="tgl-edp-transcoder-") as directory:
     directory = Path(directory)
     (directory / "test.cpp").write_text(code)
-    subprocess.run(["clang++", *(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']), "-std=c++17", "-O1",
-                    str(directory / "test.cpp"), "-o", str(directory / "test")], check=True)
-    subprocess.run([str(directory / "test")], check=True)
+    compile_host_fixture(directory, [*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']), "-std=c++17", "-O1",
+                                     str(directory / "test.cpp")])
+    run_host_fixture(directory)
 print("PASS: 20 transcoder sites and eDP clock selector; allocated pipes A-D; external ports unchanged; zero-N exit; preflight and write failures")
