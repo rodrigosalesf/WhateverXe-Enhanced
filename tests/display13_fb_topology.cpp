@@ -189,7 +189,9 @@ int main() {
         // Native bytes may be unaligned in an offline snapshot; decoding
         // must not perform unaligned uint32_t reads (UBSan checks this).
         alignas(uint64_t) uint8_t raw[Bytes+1];
-        auto bytes=raw+1;memcpy(bytes,out.data(),Bytes);
+        static_assert(sizeof(raw)==Bytes+1, "unaligned snapshot capacity");
+        for(size_t i=0;i<Bytes;++i)raw[i+1]=out.data()[i];
+        auto bytes=raw+1;
         assert(boundPorts(bytes,w).valid());
         assert(excludedHotplug(bytes,Bytes,w)==excludedHotplug(out.data(),Bytes,w));
     }
