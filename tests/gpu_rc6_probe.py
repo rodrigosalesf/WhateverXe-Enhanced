@@ -2,13 +2,13 @@
 """Host-only checks for the offline RC6 interval decoder and CLI."""
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import gpu_rc6_probe as probe
+from checked_exec import offline_probe
 
 
 def pair(c0, c1, elapsed=12800, e0=7, e1=7):
@@ -87,17 +87,16 @@ class RC6Tests(unittest.TestCase):
     def test_cli(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "rc6.json"
-            cmd = [sys.executable, probe.__file__, str(path)]
             path.write_text(json.dumps(pair(20, 25)))
-            r = subprocess.run(cmd, capture_output=True)
+            r = offline_probe("gpu_rc6_probe", path)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(json.loads(r.stdout)["residency_percent"], 50)
             path.write_text(json.dumps({"private": "SECRET"}))
-            r = subprocess.run(cmd, capture_output=True)
+            r = offline_probe("gpu_rc6_probe", path)
             self.assertEqual(r.returncode, 2)
             self.assertNotIn(b"SECRET", r.stderr)
             path.write_bytes(b" " * (probe.MAX_INPUT + 1))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(offline_probe("gpu_rc6_probe", path).returncode, 2)
 
 
 if __name__ == "__main__":
