@@ -10981,7 +10981,14 @@ static bool display13RetainedEngine(bool repair) {
     if (c.clockFaulted || c.dbuf.faulted || c.bridge.state.faulted) return false;
     Display13FBPowerIO power{c.map};
     if (!power.readable(Display13Power::Driver)) return false;
-    const auto well=power.read(Display13Power::Driver);
+    auto well=power.read(Display13Power::Driver);
+    if (well==UINT32_MAX) return false;
+    if ((well&3)==2 && repair) {
+        // The request is already owned; wait for acknowledgement without a write.
+        if (Display13Power::wait(power,Display13Power::Driver,1U,1000)!=Display13Power::Status::Complete)
+            return false;
+        well=power.read(Display13Power::Driver);
+    }
     if (well==UINT32_MAX || (well&3)!=3) return false;
     Display13FBClockIO io{c.map};
     const auto pll=io.read(Display13Clock::PLL);
@@ -10989,7 +10996,15 @@ static bool display13RetainedEngine(bool repair) {
     const bool running=(pll&0xc0000000U)==0xc0000000U;
     Display13FBDBUFIO buffers{c.map};
     const auto expected=c.dbuf.requested | c.dbuf.consumers | c.dbuf.unretired;
-    if (running && Display13DBUF::retainedSlices(buffers,expected,false)) return true;
+    if (running) {
+        const auto live=Display13Clock::read(io,display13ClockVariant());
+        // Lock bits alone do not prove a valid clock or the cached frequency.
+        // Reject an inconsistent running PLL without changing live consumers.
+        if (live.status!=Display13Clock::Status::Complete ||
+            c.clock.status!=Display13Clock::Status::Complete ||
+            live.nativeHz()!=c.clock.nativeHz() || live.refKHz!=c.clock.refKHz) return false;
+        if (Display13DBUF::retainedSlices(buffers,expected,false)) return true;
+    }
     if (!repair || !c.dbuf.begun || c.dbuf.faulted || c.dbuf.updating ||
         !Display13Power::held(power,c.bridge.state,Display13Power::bit(Display13Power::Domain::PW1))) return false;
     if (!running) {
