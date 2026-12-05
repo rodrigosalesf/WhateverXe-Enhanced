@@ -5,6 +5,7 @@ import struct
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"tools"))
 import plist_safe
@@ -52,6 +53,26 @@ class PlistSafe(unittest.TestCase):
             malformed[table:table+offsets] = bad_offset.to_bytes(offsets, 'big')
             with self.assertRaises(ValueError):
                 plist_safe._binary_preflight(bytes(malformed))
+
+    def test_binary_payload_spans_and_allocation_budget(self):
+        raw = bytearray(plistlib.dumps(["abcd", "efgh"], fmt=plistlib.FMT_BINARY))
+        offsets, _, _, _, table = struct.unpack('>6xBBQQQ', raw[-32:])
+        first = int.from_bytes(raw[table+offsets:table+2*offsets], 'big')
+        for target in (first, first+1):
+            malformed = raw[:]
+            malformed[table+2*offsets:table+3*offsets] = target.to_bytes(offsets, 'big')
+            with patch.object(plist_safe.plistlib, 'loads') as decode:
+                with self.assertRaises(ValueError):
+                    plist_safe.loads(bytes(malformed))
+                decode.assert_not_called()
+        # A normal shared reference uses one object ID, not overlapping objects.
+        shared = ["same", "same"]
+        self.assertEqual(plist_safe.loads(plistlib.dumps(shared, fmt=plistlib.FMT_BINARY)), shared)
+        oversized = plistlib.dumps("x"*300, fmt=plistlib.FMT_BINARY)
+        with patch.object(plist_safe, 'MAX_DECODED_BYTES', 512), patch.object(plist_safe.plistlib, 'loads') as decode:
+            with self.assertRaises(ValueError):
+                plist_safe.loads(oversized)
+            decode.assert_not_called()
 
     def test_duplicate_dictionary_keys(self):
         xml = (b'<plist><dict><key>enabled</key><false/>'
