@@ -8,6 +8,8 @@ AUX lease transfer and stop/enable wrappers are production code.
 from pathlib import Path
 import hashlib,re,subprocess,sys,tempfile
 r=Path(__file__).resolve().parents[1];s=(r/'WhateverXe/kern_xe.cpp').read_text()
+sys.path.insert(0, str(r/'tools'))
+import checked_exec
 def fn(sig):return re.search(re.escape(sig)+r'.*?\n\}',s,re.S).group()
 base=(r/'tests/display13_sst_fixture.cpp').read_text().split('int main(')[0]
 base=base.replace('// NATIVE_OBJECTS',(r/'tests/tgl_fb_binding.cpp').read_text().split('int main()')[0].replace('port[0x580]','port[0x2000]'))
@@ -775,7 +777,7 @@ int main(int argc,char **argv){
 '''
 with tempfile.TemporaryDirectory(prefix='display13-handoff-') as d:
  p=Path(d);(p/'test.cpp').write_text(base+main)
- subprocess.run(['clang++','-std=c++17','-O1','-g',*(['-arch','x86_64'] if len(sys.argv)>1 else ['-fsanitize=address,undefined','-fno-sanitize-recover=all']),'-I'+str(r/'WhateverXe'),'-I'+str(r/'tests'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ subprocess.run([checked_exec.find_compiler(),'-std=c++17','-O1','-g',*(['-arch','x86_64'] if len(sys.argv)>1 else ['-fsanitize=address,undefined','-fno-sanitize-recover=all']),'-I'+str(r/'WhateverXe'),'-I'+str(r/'tests'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
  args=[]
  if len(sys.argv)>1:
   donor=Path(sys.argv[1]);data=donor.read_bytes()

@@ -6,6 +6,8 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root/'tools'))
+import checked_exec
 donor_path = Path(sys.argv[1])
 donor = donor_path.read_bytes()
 # These are the executable regions used by the fixture. Signing and packaging
@@ -126,7 +128,7 @@ with tempfile.TemporaryDirectory() as temp:
     path = Path(temp)
     (path/'check.cpp').write_text(fixture.replace('INSTALLER', installer))
     (path/'call.s').write_text(assembly)
-    subprocess.run(['clang++','-std=c++17',str(path/'check.cpp'),str(path/'call.s'),'-o',str(path/'check')],check=True)
+    subprocess.run([checked_exec.find_compiler(),'-std=c++17',str(path/'check.cpp'),str(path/'call.s'),'-o',str(path/'check')],check=True)
     verified = path/'verified-donor'
     with verified.open('xb') as stream:
         stream.write(donor)

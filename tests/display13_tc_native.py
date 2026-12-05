@@ -37,7 +37,7 @@ if len(sys.argv)>1:
     path=Path(sys.argv[1]);donor=path.read_bytes()
     assert hashlib.sha256(donor).hexdigest()=='c004fc1ac9ee4157e2e12736f40fa6639bde025a279326beeb9dd48c9b445731'
     symbols={line.split()[-1]:int(line.split()[0],16) for line in
-             subprocess.check_output(['nm','-n',str(path)],text=True).splitlines()
+             subprocess.check_output(['/usr/bin/nm','-n',str(path)],text=True).splitlines()
              if len(line.split())==3 and re.fullmatch('[0-9a-fA-F]+',line.split()[0])}
     entries=re.findall(r'\{"([^"\n]+)",(0x[0-9a-f]+),\{([^}]+)\}\}',h)
     assert len(entries)==18
