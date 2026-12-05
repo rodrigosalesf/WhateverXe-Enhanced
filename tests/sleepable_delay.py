@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Exercise real delay adapters with modeled kernel wait primitives."""
 from pathlib import Path
-import re, subprocess, tempfile
+import re, sys, tempfile
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / 'tools'))
+from checked_exec import compile_host_fixture, run_host_fixture
 source = (root/'WhateverXe/kern_xe.cpp').read_text()
 # Identify the specific production adapters by their enclosing entry.
 anchors = ['struct Display13FBClockIO {', 'void XE::wrapAlderLakeNDisableDisplay(', 'Display13WM::Latch XE::adlnVerifyWMLatch(']
@@ -33,5 +35,5 @@ int main(){run<Adapter0>();run<Adapter1>();run<Adapter2>();puts("PASS three prod
 '''
 with tempfile.TemporaryDirectory() as d:
     p=Path(d); (p/'test.cpp').write_text(code)
-    subprocess.run(['clang++','-std=c++17','-O1','-g','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
-    subprocess.run([str(p/'test')],check=True)
+    compile_host_fixture(p, ['-std=c++17','-O1','-g','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(p/'test.cpp')])
+    run_host_fixture(p)
