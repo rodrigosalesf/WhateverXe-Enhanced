@@ -1,6 +1,6 @@
 ---
 Checks: '-*,clang-analyzer-core.*,clang-analyzer-cplusplus.*,bugprone-use-after-move,bugprone-sizeof-expression'
 WarningsAsErrors: '*'
-HeaderFilterRegex: '(^|/)WhateverXe/kern_xelp_flight_recorder\.hpp$'
+HeaderFilterRegex: '(^|/)WhateverXe/kern_(xelp_flight_recorder|hdmi_audio_payload|hdmi_dip_transaction|e6_display_quality|e6_rps)\.hpp$'
 FormatStyle: none
 ...
