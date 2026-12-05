@@ -137,6 +137,10 @@ def write_checkpoint(output, report):
                 os.close(descriptor)
     finally:
         temporary.unlink(missing_ok=True)
+        # Before publication, release only the empty directory we created.
+        # A renamed receipt survives even if a later directory fsync fails.
+        if not (output / "checkpoint.json").exists():
+            output.rmdir()
 
 
 def memory_identity(expected):

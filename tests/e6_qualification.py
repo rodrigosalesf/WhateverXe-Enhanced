@@ -302,6 +302,37 @@ class Qualification(unittest.TestCase):
                     q.write_checkpoint(out, {"schema": 1})
             self.assertFalse((out/"checkpoint.json").exists())
             self.assertFalse((out/".checkpoint.tmp").exists())
+            self.assertFalse(out.exists())
+            q.write_checkpoint(out, {"schema": 1})
+            self.assertEqual(q.json.loads((out/"checkpoint.json").read_text()), {"schema": 1})
+
+    def test_checkpoint_invalid_json_leaves_destination_retryable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)/"checkpoint"
+            with self.assertRaises(ValueError):
+                q.write_checkpoint(out, {"value": float("nan")})
+            self.assertFalse(out.exists())
+
+    def test_checkpoint_directory_sync_failure_preserves_published_receipt(self):
+        for failure in (2, 3):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
+                out = Path(directory)/"checkpoint"
+                calls = 0
+                real_sync = q.os.fsync
+
+                def sync(fd):
+                    nonlocal calls
+                    calls += 1
+                    if calls == failure:
+                        raise OSError("directory sync failed")
+                    real_sync(fd)
+
+                with patch.object(q.os, "fsync", side_effect=sync):
+                    with self.assertRaises(OSError):
+                        q.write_checkpoint(out, {"schema": 1})
+                self.assertEqual(q.json.loads((out/"checkpoint.json").read_text()), {"schema": 1})
+                with self.assertRaises(FileExistsError):
+                    q.write_checkpoint(out, {"schema": 2})
 
     def test_checkpoint_session_query_is_read_only(self):
         command = ["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"]
