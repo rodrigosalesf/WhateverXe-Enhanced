@@ -6,7 +6,10 @@ suite). The actual wrapper, consumer-stop checks and GGTT transaction execute.
 Readback failure must prevent engine enable and preserve pending restoration.
 """
 from pathlib import Path
-import re,subprocess,tempfile
+import re,tempfile
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from checked_exec import compile_host_fixture, run_host_fixture
 r=Path(__file__).resolve().parents[1];s=(r/'WhateverXe/kern_xe.cpp').read_text()
 method=re.search(r'bool XE::restoreDisplay13ResourcesLocked\(.*?\n\}',s,re.S)[0]
 retained=re.search(r'static bool display13RetainedEngine\(.*?\n\}',s,re.S)[0]
@@ -150,5 +153,5 @@ int main(){
 '''
 with tempfile.TemporaryDirectory(prefix='shared-restore-') as d:
  p=Path(d);(p/'test.cpp').write_text(code.replace('RETAINED',retained).replace('METHOD',method))
- subprocess.run(['clang++','-std=c++17','-O1','-g','-fsanitize=address,undefined','-fno-sanitize-recover=all','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True)
+ compile_host_fixture(p, ['-std=c++17','-O1','-g','-fsanitize=address,undefined','-fno-sanitize-recover=all','-I'+str(r/'WhateverXe'),str(p/'test.cpp')])
+ run_host_fixture(p)
