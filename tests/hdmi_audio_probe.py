@@ -8,6 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import hdmi_audio_probe as probe
+from checked_exec import offline_hdmi_audio
 
 
 def checksum(block):
@@ -484,7 +485,6 @@ class EldTests(unittest.TestCase):
                          {"status": "unavailable"})
 
     def test_cli_offline_real_files(self):
-        import subprocess
         import tempfile
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -492,17 +492,15 @@ class EldTests(unittest.TestCase):
             d = root / "edid.bin"
             e.write_bytes(self.eld([b"\x09\x06\x01"]))
             d.write_bytes(base(1) + cta(b"\x23\x09\x04\x01"))
-            command = [sys.executable, probe.__file__, "--eld-file", str(e),
-                       "--edid-file", str(d)]
-            result = subprocess.run(command, capture_output=True, check=False)
+            result = offline_hdmi_audio(e, d)
             self.assertEqual(result.returncode, 0)
             self.assertEqual(json.loads(result.stdout)["comparison"]
                              ["common_stereo_pcm16_rates_hz"], [48000])
             self.assertNotIn(b"PRIVATE", result.stdout)
             e.write_bytes(b"")
-            self.assertEqual(subprocess.run(command, capture_output=True).returncode, 1)
+            self.assertEqual(offline_hdmi_audio(e, d).returncode, 1)
             e.write_bytes(bytes(4097))
-            self.assertEqual(subprocess.run(command, capture_output=True).returncode, 2)
+            self.assertEqual(offline_hdmi_audio(e, d).returncode, 2)
 
 
 if __name__ == "__main__":
