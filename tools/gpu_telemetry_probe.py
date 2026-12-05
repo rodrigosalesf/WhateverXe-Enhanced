@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only accelerator-statistics diagnostic; no MMIO or power policy changes."""
 import argparse
+import checked_exec
 import json
 import plist_safe
 import struct
@@ -198,15 +199,13 @@ def main():
             if sys.platform != "darwin":
                 parser.error("live collection requires macOS; use --snapshot on CI")
             # Read-only IORegistry query; no privileged operations.
-            p = subprocess.run(["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-c", "IOAccelerator"],
-                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                               timeout=15, check=False)
-            if p.returncode:
-                raise ValueError("registry unavailable")
+            p = checked_exec.accelerator_snapshot(xml=True, timeout=15)
             raw = p.stdout
         report = analyze_scheduler(raw) if args.scheduler_snapshot else analyze(raw)
-    except (OSError, ValueError, TypeError, OverflowError, RecursionError,
-            subprocess.TimeoutExpired):
+    except checked_exec.Cancelled as error:
+        return 128 + error.signum
+    except (OSError, ValueError, TypeError, OverflowError, RuntimeError,
+            subprocess.SubprocessError):
         parser.exit(2, "Invalid or unavailable accelerator snapshot.\n")
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0

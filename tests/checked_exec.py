@@ -161,6 +161,21 @@ class CheckedExec(unittest.TestCase):
             (path/'test.cpp').write_text('#include <iostream>\nint main(){std::cout << "PASS\\n";}\n')
             self.assertEqual(x.urb_replay(path).returncode, 0)
 
+    def test_accelerator_snapshot_uses_fixed_argv_and_bounded_streams(self):
+        with patch.object(x, '_run') as run:
+            for xml, args, limit in (
+                    (True, ['/usr/sbin/ioreg', '-a', '-r', '-d', '1', '-c', 'IOAccelerator'], 16*1024*1024),
+                    (False, ['/usr/sbin/ioreg', '-r', '-c', 'IOAccelerator', '-d', '1', '-l', '-w0'], 4*1024*1024)):
+                x.accelerator_snapshot(xml=xml, timeout=3)
+                run.assert_called_with(args, timeout=3, capture_output=True, check=True, limit=limit)
+            run.reset_mock()
+            with self.assertRaises(ValueError):
+                x.accelerator_snapshot(xml='-w')
+            run.assert_not_called()
+            run.side_effect = x.OutputLimitError('stream budget')
+            with self.assertRaises(x.OutputLimitError):
+                x.accelerator_snapshot(xml=True)
+
     def test_capture_limit(self):
         command = [sys.executable, '-c', 'import os; os.write(1, b"x" * 8192)']
         with self.assertRaises(x.OutputLimitError):

@@ -322,6 +322,19 @@ def system(args, timeout=30):
     return _run(list(cmd), capture_output=True, timeout=_timeout(timeout), check=False)
 
 
+def accelerator_snapshot(*, xml, timeout=15):
+    """Fixed read-only IOAccelerator query with a combined stream budget."""
+    if type(xml) is not bool:
+        raise ValueError("expected explicit snapshot format")
+    if xml:
+        command = ["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-c", "IOAccelerator"]
+        limit = 16 * 1024 * 1024
+    else:
+        command = ["/usr/sbin/ioreg", "-r", "-c", "IOAccelerator", "-d", "1", "-l", "-w0"]
+        limit = 4 * 1024 * 1024
+    return _run(command, timeout=_timeout(timeout), capture_output=True, check=True, limit=limit)
+
+
 def _private(directory):
     path = Path(directory)
     if path.is_symlink() or not path.is_absolute():

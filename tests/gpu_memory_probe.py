@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import gpu_memory_probe as probe
@@ -122,6 +123,22 @@ class MemoryTests(unittest.TestCase):
         self.assertIsNone(result["samples"][1]["counters"])
         self.assertEqual([sample["elapsed_ns"] for sample in result["samples"]],
                          [0, 1_000_000_000, 2_000_000_000])
+
+    def test_live_collection_overflow_is_failed_sample(self):
+        elapsed = 0
+
+        def sleep(seconds):
+            nonlocal elapsed
+            elapsed += round(seconds * 1_000_000_000)
+
+        with patch.object(probe.checked_exec, "accelerator_snapshot",
+                          side_effect=probe.checked_exec.OutputLimitError("stream budget")) as capture:
+            report = probe.collect_registry_series(2, 1, sleep=sleep,
+                                                   monotonic_ns=lambda: elapsed,
+                                                   utc_now=lambda: "2026-01-01T00:00:00+00:00")
+        self.assertEqual(capture.call_count, 2)
+        self.assertTrue(all(not call.kwargs["xml"] for call in capture.call_args_list))
+        self.assertTrue(all(row["capture_status"] == "capture-failed" for row in report["samples"]))
 
     def test_collection_budget_limits_timeouts_and_stops_at_deadline(self):
         elapsed = 0

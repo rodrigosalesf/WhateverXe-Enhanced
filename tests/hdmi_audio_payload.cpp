@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 using namespace HDMIAudioPayload;
 
@@ -29,8 +30,8 @@ static void fixture(uint8_t (&edid)[N]) {
     edid[126] = 1;
     // CTA rev3: LPCM stereo, rates 32/44.1/48 kHz, 16-bit;
     // HDMI OUI and speaker allocation FL/FR.
-    const uint8_t cta[] {2, 3, 14, 0x40, 0x23, 0x09, 0x07, 0x01,
-                         0x63, 0x03, 0x0c, 0, 0x81, 1};
+    const uint8_t cta[] {2, 3, 16, 0x40, 0x23, 0x09, 0x07, 0x01,
+                         0x65, 0x03, 0x0c, 0, 0x10, 0, 0x81, 1};
     static_assert(128 + sizeof(cta) <= N, "CTA data fits fixture");
     for (size_t i = 0; i < sizeof(cta); ++i) edid[128 + i] = cta[i];
     checksum(edid);
@@ -188,6 +189,24 @@ int main() {
     edid[130] = 10; // vendor block crosses CTA collection boundary
     checksum(edid + 128);
     assert(!buildEld(edid, 256).length);
+    fixture(edid);
+    // A valid checksum and LPCM SAD cannot authorize a truncated HDMI VSDB.
+    for (uint8_t len : {uint8_t(3), uint8_t(4)}) {
+        fixture(edid);
+        edid[136] = uint8_t(0x60 | len);
+        edid[130] = uint8_t(9 + len);
+        checksum(edid + 128);
+        assert(!buildEld(edid, 256).length);
+        fixture(edid);
+        edid[126] = 2;
+        checksum(edid);
+        memset(edid + 256, 0, 128);
+        edid[256] = 2; edid[257] = 3; edid[258] = uint8_t(5 + len);
+        edid[260] = uint8_t(0x60 | len);
+        edid[261] = 3; edid[262] = 12;
+        checksum(edid + 256);
+        assert(!buildEld(edid, 384).length);
+    }
     fixture(edid);
     edid[137] = 4; // wrong HDMI OUI
     checksum(edid + 128);
@@ -352,7 +371,8 @@ int main() {
     assert(admitRoute(candidates, 1, route) == RouteAdmission::rejected);
     auto invalidExpected = route;
     invalidExpected.codecId = 0x10ec0256;
-    assert(admitRoute(candidates, 1, invalidExpected) == RouteAdmission::rejected);
+    assert(admitRoute(&invalidExpected, 1, invalidExpected) == RouteAdmission::rejected);
+    assert(admitRoute(&route, 1, route) == RouteAdmission::unique);
 
     // Lifecycle tests use only the software session, never a live codec.
     LinkAudioSession session {route.connector};

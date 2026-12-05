@@ -124,6 +124,10 @@ class Qualification(unittest.TestCase):
             report = {"observations": {"WEXE6ExperimentObserved": [row]}}
             self.assertEqual(q.policy_status(report, arm), "conditional-match")
             self.assertEqual(q.policy_status(report, "e6-round" if trial == 1 else "e6-st1"), "unconfirmed")
+            for invalid in (not row["plan"]["pipe_precision_bit"], 0, None):
+                altered = copy.deepcopy(report)
+                altered["observations"]["WEXE6ExperimentObserved"][0]["live"]["pipe_precision_bit"] = invalid
+                self.assertEqual(q.policy_status(altered, arm), "unconfirmed")
             row["live"]["type_code"] = 3
             self.assertEqual(q.policy_status(report, arm), "unconfirmed")
         self.assertFalse(q.flags_match("e6-st1", [q.FLAGS[i] for i in (0, 1, 4, 7)]))

@@ -321,8 +321,10 @@ def policy_status(display, arm):
                         row.get(side, {}).get("enabled") is True and
                         row.get(side, {}).get("target_code") == 2 and
                         row.get(side, {}).get("type_code") == {1: 1, 2: 0, 3: 2}[trial] and
-                        row.get(side, {}).get("pixel_truncation_bit") is (trial != 2)
-                        for side in ("plan", "live"))):
+                        row.get(side, {}).get("pixel_truncation_bit") is (trial != 2) and
+                        type(row.get(side, {}).get("pipe_precision_bit")) is bool
+                        for side in ("plan", "live")) or
+                    row["plan"]["pipe_precision_bit"] != row["live"]["pipe_precision_bit"]):
                 return "unconfirmed"
             identities.add((row.get("ddi"), row.get("pipe")))
         return "conditional-match" if len(identities) == 1 else "ambiguous"

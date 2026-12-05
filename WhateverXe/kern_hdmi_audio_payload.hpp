@@ -75,7 +75,12 @@ inline Eld buildEld(const uint8_t *edid, size_t size) {
                     ++count;
                 }
             } else if (tag == 3 && len >= 3) {
-                hdmi = hdmi || (cta[i] == 3 && cta[i + 1] == 12 && cta[i + 2] == 0);
+                if (cta[i] == 3 && cta[i + 1] == 12 && cta[i + 2] == 0) {
+                    // HDMI VSDB requires the two-byte physical address after
+                    // its OUI. A later truncated block revokes earlier evidence.
+                    if (len < 5) return {};
+                    hdmi = true;
+                }
             } else if (tag == 4 && len >= 1) {
                 speakers |= cta[i] & 0x7fU;
             }

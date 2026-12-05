@@ -10,14 +10,12 @@ func digest(_ data: Data) -> String {
 
 func run() throws -> [String: Any] {
     var count: UInt32 = 0
-    guard CGGetActiveDisplayList(0, nil, &count) == .success, count <= 32 else {
-        throw NSError(domain: "E6Display", code: 1)
-    }
-    // Use the full bounded capacity so a newly attached display is not truncated.
-    let capacity: UInt32 = 32
+    // Enumerate once with a sentinel slot. A full 33-entry result is
+    // evidence of excess displays, not a valid truncated 32-display profile.
+    let capacity: UInt32 = 33
     var ids = [CGDirectDisplayID](repeating: 0, count: Int(capacity))
     guard CGGetActiveDisplayList(capacity, &ids, &count) == .success,
-          Int(count) <= ids.count else {
+          count <= 32 else {
         throw NSError(domain: "E6Display", code: 2)
     }
     let displays: [[String: Any]] = ids.prefix(Int(count)).map { id in

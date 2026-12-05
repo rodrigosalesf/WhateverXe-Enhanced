@@ -5,6 +5,7 @@ This schema is a diagnostic interchange format, not a native Apple ABI.
 No allocation, task, queue or context identity is discovered by this tool.
 """
 import argparse
+import checked_exec
 from datetime import datetime, timedelta, timezone
 import json
 import re
@@ -312,7 +313,7 @@ def analyze_registry_series(samples):
             ]}
 
 
-def collect_registry_series(duration_seconds, interval_seconds, run_capture=subprocess.run,
+def collect_registry_series(duration_seconds, interval_seconds, run_capture=None,
                             sleep=time.sleep, monotonic_ns=time.monotonic_ns,
                             utc_now=lambda: datetime.now(timezone.utc).isoformat(timespec="milliseconds")):
     """Capture read-only snapshots with a minimum quiet interval after each capture."""
@@ -341,11 +342,19 @@ def collect_registry_series(duration_seconds, interval_seconds, run_capture=subp
                 break
             text = None
             try:
-                result = run_capture(["/usr/sbin/ioreg", "-r", "-c", "IOAccelerator", "-d", "1", "-l", "-w0"],
-                                     capture_output=True, text=True, check=True,
-                                     timeout=min(15, remaining_ns / 1_000_000_000))
-                if isinstance(result.stdout, str) and len(result.stdout) <= MAX_INPUT:
-                    text = result.stdout
+                timeout = min(15, remaining_ns / 1_000_000_000)
+                if run_capture is None:
+                    result = checked_exec.accelerator_snapshot(xml=False, timeout=timeout)
+                    candidate = result.stdout.decode("utf-8")
+                else:
+                    # Explicit test seam; the live operation never uses free argv.
+                    result = run_capture(["/usr/sbin/ioreg", "-r", "-c", "IOAccelerator", "-d", "1", "-l", "-w0"],
+                                         capture_output=True, text=True, check=True, timeout=timeout)
+                    candidate = result.stdout
+                if isinstance(candidate, str) and len(candidate.encode("utf-8")) <= MAX_INPUT:
+                    text = candidate
+            except checked_exec.Cancelled:
+                raise
             except (OSError, subprocess.SubprocessError, UnicodeError):
                 pass
             finished = monotonic_ns()
@@ -393,7 +402,9 @@ def main():
             raise ValueError("input exceeds limit")
         report = (analyze_registry_text(data.decode('utf-8')) if args.registry_text
                   else analyze(json.loads(data)))
-    except (OSError, ValueError, RecursionError):
+    except checked_exec.Cancelled as error:
+        return 128 + error.signum
+    except (OSError, ValueError, RecursionError, RuntimeError):
         parser.exit(2, "Invalid or unsupported memory snapshot.\n")
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0

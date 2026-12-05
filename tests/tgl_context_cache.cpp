@@ -23,7 +23,8 @@ int main() {
  // store is a fault. Test the two accepted partially populated states too.
  const size_t bytes=0x1060;
  auto mapped=mmap(nullptr,bytes,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
- TEST_REQUIRE(mapped!=MAP_FAILED);memcpy(mapped,installed.data(),bytes);
+ TEST_REQUIRE(mapped!=MAP_FAILED && bytes<=installed.size());
+ memcpy(mapped,installed.data(),bytes);
  TEST_REQUIRE(mprotect(mapped,bytes,PROT_READ)==0);
  TEST_REQUIRE(TGLContextCache::install(mapped,bytes,gpu));
  TEST_REQUIRE(!memcmp(mapped,installed.data(),bytes));
@@ -40,7 +41,9 @@ int main() {
  for(size_t i=0;i<sizeof(maxFields)/sizeof(maxFields[0]);++i)
   TEST_REQUIRE(TGLContextCache::storeWord(edge.data()+1,bytes,0x1048+i*4,maxFields[i]));
  TEST_REQUIRE(TGLContextCache::install(edge.data()+1,bytes,maxGPU));
- uint32_t maxPointer=0;memcpy(&maxPointer,edge.data()+1+0x1054,4);
+ uint32_t maxPointer=0;
+ TEST_REQUIRE(edge.size()>=1+0x1054+sizeof(maxPointer));
+ memcpy(&maxPointer,edge.data()+1+0x1054,sizeof(maxPointer));
  TEST_REQUIRE(maxPointer==0xFFFFF001U && edge.front()==0x5a && edge.back()==0xa5);
  TEST_REQUIRE(!TGLContextCache::install(nullptr,bytes,gpu));
  for(unsigned field:{0U,1U,2U,3U,4U,5U}) {
