@@ -4,6 +4,15 @@
 #include <sys/mman.h>
 #include <unistd.h>
 int main() {
+ // A rejected word store must leave every surrounding byte untouched.
+ std::array<uint8_t,8> bounded{};bounded.fill(0xA5);const auto untouched=bounded;
+ TEST_REQUIRE(!TGLContextCache::storeWord(bounded.data(),bounded.size(),5,0x12345678));
+ TEST_REQUIRE(!TGLContextCache::storeWord(bounded.data(),bounded.size(),SIZE_MAX,0));
+ TEST_REQUIRE(!TGLContextCache::storeWord(nullptr,bounded.size(),0,0));
+ TEST_REQUIRE(bounded==untouched);
+ TEST_REQUIRE(TGLContextCache::storeWord(bounded.data(),bounded.size(),4,0x12345678));
+ uint32_t word=0;memcpy(&word,bounded.data()+4,sizeof(word));
+ TEST_REQUIRE(word==0x12345678 && bounded[3]==0xA5);
  std::array<uint8_t,81920> image{},before{};std::array<uint8_t,8192> page{};
  const uint64_t gpu=0x402b3000;const uint32_t fields[]={0x21C0,uint32_t(gpu|5),0x21C4,0,0x21C8,0};
  memcpy(image.data()+0x1048,fields,sizeof(fields));before=image;
@@ -20,7 +29,7 @@ int main() {
  TEST_REQUIRE(!memcmp(mapped,installed.data(),bytes));
  TEST_REQUIRE(munmap(mapped,bytes)==0);
  for(unsigned field:{3U,5U}) {
-  image=installed;uint32_t zero=0;memcpy(image.data()+0x1048+field*4,&zero,4);
+  image=installed;TEST_REQUIRE(TGLContextCache::storeWord(image.data(),image.size(),0x1048+field*4,0));
   TEST_REQUIRE(TGLContextCache::install(image.data(),image.size(),gpu) && image==installed);
  }
  // Verify the exact minimum image extent and highest permitted GGTT base,
@@ -28,13 +37,14 @@ int main() {
  std::array<uint8_t,0x1062> edge{};edge.front()=0x5a;edge.back()=0xa5;
  const uint64_t maxGPU=0xFFFFE000ULL;
  const uint32_t maxFields[]={0x21C0,uint32_t(maxGPU|5),0x21C4,0,0x21C8,0};
- memcpy(edge.data()+1+0x1048,maxFields,sizeof(maxFields));
+ for(size_t i=0;i<sizeof(maxFields)/sizeof(maxFields[0]);++i)
+  TEST_REQUIRE(TGLContextCache::storeWord(edge.data()+1,bytes,0x1048+i*4,maxFields[i]));
  TEST_REQUIRE(TGLContextCache::install(edge.data()+1,bytes,maxGPU));
  uint32_t maxPointer=0;memcpy(&maxPointer,edge.data()+1+0x1054,4);
  TEST_REQUIRE(maxPointer==0xFFFFF001U && edge.front()==0x5a && edge.back()==0xa5);
  TEST_REQUIRE(!TGLContextCache::install(nullptr,bytes,gpu));
  for(unsigned field:{0U,1U,2U,3U,4U,5U}) {
-  image=before;uint32_t bad=0x12345678;memcpy(image.data()+0x1048+field*4,&bad,4);auto copy=image;
+  image=before;TEST_REQUIRE(TGLContextCache::storeWord(image.data(),image.size(),0x1048+field*4,0x12345678));auto copy=image;
   TEST_REQUIRE(!TGLContextCache::install(image.data(),image.size(),gpu));TEST_REQUIRE(image==copy);
  }
  for(uint64_t bad:{0ULL,0x402b3001ULL,0xFFFFF000ULL,0x100000000ULL})TEST_REQUIRE(!TGLContextCache::install(before.data(),before.size(),bad));
