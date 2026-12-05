@@ -102,7 +102,9 @@ int main() {
         checksum();TEST_REQUIRE(referencePanel(edid,128)==(a==10 && b==32));
     }
     edid[88]=10;edid[89]=32;checksum();
-    TEST_REQUIRE(referencePanel(edid,128) && !referencePanel(edid,129));
+    uint8_t oversized[129] {};
+    for(unsigned i=0;i<sizeof(edid);++i)oversized[i]=edid[i];
+    TEST_REQUIRE(referencePanel(edid,sizeof(edid)) && !referencePanel(oversized,sizeof(oversized)));
     for(unsigned enabled=0;enabled<2;++enabled)
     for(unsigned reference=0;reference<2;++reference)
     for(unsigned d13=0;d13<2;++d13) {
