@@ -17,6 +17,7 @@ function = re.search(r'bool XE::finishDisplay13SystemWake\([^;{]*\{.*?\n\}', sou
 code = r'''
 #include "kern_display13_fb_memory.hpp"
 #include <cassert>
+#include <sanitizer/asan_interface.h>
 #include <cstdio>
 struct IOService {
  alignas(8) uint8_t bytes[0x4B90]{}; unsigned refs=1;
@@ -71,7 +72,11 @@ int main(){
  };
  // Reject undersized callers before interpreting donor-private fields.
  reset(false);fb[0].reportedSize=0x1d0;
+ // ASan must reject even a speculative donor-private read before admission.
+ // Keep metadata outside the poisoned backing bytes readable.
+ __asan_poison_memory_region(fb[0].bytes+0x1d0,sizeof(fb[0].bytes)-0x1d0);
  assert(!xe.finishDisplay13SystemWake(&fb[0]) && !wakes[0] && !held && !xe.displayWakeEventBusy);
+ __asan_unpoison_memory_region(fb[0].bytes+0x1d0,sizeof(fb[0].bytes)-0x1d0);
  fb[0].reportedSize=sizeof(fb[0].bytes);
  // Same topology, either callback order: each client receives one wake.
  // FB2 is parked in Doze; native Doze -> Wake emits no DidWake.

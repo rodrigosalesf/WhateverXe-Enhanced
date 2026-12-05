@@ -1,10 +1,14 @@
 # Changelog
 
-## Enhanced v1.0.13 — unreleased
+## 1.0.13
+
+*Unreleased.*
 
 - Extend Display13 spatial-policy CPU regression coverage for disabled and external outputs, preserving native output depth and unrelated flags; require existing color and visual-model checks and retain owner-only engineering analysis on the visual-continuity development branch. No kernel behavior change.
 
-## Enhanced v1.0.12 — unreleased
+## 1.0.12
+
+*Unreleased.*
 
 - Consolidate scheduler and memory qualification: require the targeted regressions explicitly in automated host validation, extend only the benchmark job timeout from 10 to 20 minutes, and document the exact-source and physical qualification gates. No kernel behavior change.
 
@@ -43,7 +47,9 @@
 - Define scheduler and memory integrity requirements using CI #486 as the development baseline; defer reverse display handoff until the last functional package.
 - Make native submit-capture scalar widths explicit with unsigned conversions and regression cases for adjacent high bytes. Preserve field encoding, admission, copy ordering and ownership checks; clarify the binding development baseline and public quality requirements.
 
-## Enhanced v1.0.11 — unreleased
+## 1.0.11
+
+*Unreleased.*
 
 - Analyze 3–10 matched presentation captures with `tools/e6_ui_probe.py --repeat`; report per-run ranges and reject incomplete or incompatible evidence. Offline analysis only; no driver change or performance claim.
 - Compare 3–10 ordered A/B pairs with `--repeat` and `--reference-repeat`, reporting per-pair latency, pacing and admission differences without pooling receipts or certifying gains.

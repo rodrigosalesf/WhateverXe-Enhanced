@@ -65,7 +65,11 @@ native = submit.index("FunctionCast(wrapTGLHostSubmit,callbackXE->orgTGLHostSubm
 assert capture < ownership_guard_offset < submit.index("tglCSBForceWake[0](renderWakeOwner,true,1)")
 assert submit.index("requireSubmitOwnership();", ownership_guard_offset) < submit.index("if(tglSameTailRestoreEnabled")
 assert post < submit.rindex("requireSubmitOwnership();") < native
-assert "TGLCSB::submissionStillOwned(" in submit
+# Extract the exact production predicate, not a replica of its arguments.
+ownership = re.search(r"if\(submitEngine && !(TGLCSB::submissionStillOwned\(.*?\))\)\s*PANIC\(", submit[ownership_guard_offset:], re.S)
+if ownership is None:
+    raise RuntimeError("native submit ownership predicate missing")
+ownership_expression = ownership[1]
 finish_trace = submit.index("if(queueTraceMask)adlnQueueTraceSubmitFinish(queueTraceMask,renderWakeOwner);")
 assert native < finish_trace < submit.index("if(executionSlot!=UINT32_MAX)", native)
 
@@ -232,7 +236,24 @@ static void checkIncidentPair() {
   TEST_REQUIRE(io.tailReads==reads && admissions==2 && dispatched==1 && io.writes==1);
  }
 }
+static void checkSubmitOwnership() {
+ int first=0, second=0;
+ void *streamer=&first;
+ struct {void *streamer; bool hardwareReady; uint64_t resets; State state;} engine{};
+ auto *submitEngine=&engine;
+ const uint64_t submitGeneration=7;
+ engine.hardwareReady=true;engine.resets=submitGeneration;
+ engine.state.error=Error::None;engine.state.head=0;
+ engine.streamer=streamer;
+ auto allowed=[&] {return NATIVE_SUBMIT_OWNERSHIP;};
+ TEST_REQUIRE(allowed());
+ engine.streamer=&second;
+ TEST_REQUIRE(!allowed());
+ engine.streamer=streamer;
+ TEST_REQUIRE(allowed());
+}
 int main(){
+ checkSubmitOwnership();
  checkIncidentPair();
  checkObservationFastPaths();
  for(bool initialized:{false,true})for(unsigned handler=0;handler<=4;++handler)
@@ -270,6 +291,7 @@ fixture = fixture.replace("// NATIVE_OBSERVATION_REGISTERS", execution_regs)
 fixture = fixture.replace("// NATIVE_OBSERVATIONS", observations)
 fixture = fixture.replace("assert(", "TEST_REQUIRE(")
 fixture = fixture.replace("// NATIVE_HANDLER", handler_selection)
+fixture = fixture.replace("NATIVE_SUBMIT_OWNERSHIP", ownership_expression)
 with tempfile.TemporaryDirectory(prefix="wex-csb-integrated-") as directory:
     out = Path(directory)
     cpp = out / "test.cpp"

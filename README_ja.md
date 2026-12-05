@@ -1,6 +1,6 @@
 # WhateverXe-Enhanced
 
-> **E6統合状況（2026年12月4日）:** 基準機Acer Aspire A515-57でCI #591の初期実機検証をST1設定で実施し、通常の操作感を確認しました。長時間の安定性は観察中です。公開ダウンロードは引き続き試験版E5であり、安定版の公開ではありません。[検証結果と制限事項](docs/E6-CI591-QUALIFICATION.md)。
+> **E6統合状況:** 初期実機検証の詳細は別途記録しています。長時間の安定性は観察中です。公開ダウンロードは引き続き試験版E5です。[検証結果と制限事項](docs/E6-CI591-QUALIFICATION.md)。
 
 [English](README.md) · [Português (Brasil)](README.pt-BR.md)
 

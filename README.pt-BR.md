@@ -1,6 +1,6 @@
 # WhateverXe-Enhanced
 
-> **Integração E6 (4 de dezembro de 2026):** a CI #591 passou na qualificação física inicial no Acer Aspire A515-57 de referência com ST1; a usabilidade foi relatada como normal. A estabilidade prolongada segue em observação. A E5 continua sendo o download público experimental; esta não é uma versão estável. [Qualificação e limitações atuais](docs/E6-CI591-QUALIFICATION.md).
+> **Integração E6:** a qualificação física inicial está documentada separadamente; a estabilidade prolongada segue em observação. A E5 continua sendo o download público experimental. [Qualificação e limitações atuais](docs/E6-CI591-QUALIFICATION.md).
 
 [English](README.md) · [日本語](README_ja.md)
 
