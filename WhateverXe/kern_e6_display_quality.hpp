@@ -16,8 +16,9 @@ constexpr uint32_t RetainedColorMask=PixelTruncate|PipePrecision;
 // CMN15F5, confirmed by Innolux Acer datasheet and the actual EDID.
 // Unknown, damaged, replaced or different-depth panels get native policy.
 inline bool referencePanel(const uint8_t *edid,size_t length) {
-    if (!edid || length!=128 || TGLPanelDepth::maximum(edid,length)!=6 ||
-        edid[8]!=0x0d || edid[9]!=0xae || edid[10]!=0xf5 || edid[11]!=0x15) return false;
+    // Cheap identity rejection before a full EDID checksum on other panels.
+    if (!edid || length!=128 || edid[8]!=0x0d || edid[9]!=0xae ||
+        edid[10]!=0xf5 || edid[11]!=0x15 || TGLPanelDepth::maximum(edid,length)!=6) return false;
     constexpr char model[]="N156HGA-EA3";
     for (unsigned offset=54;offset<=108;offset+=18) {
         if (edid[offset] || edid[offset+1] || edid[offset+2] ||
