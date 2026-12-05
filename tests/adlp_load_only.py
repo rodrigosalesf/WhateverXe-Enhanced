@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Exercise production ADL-P load-only selection and both driver boundaries."""
 from pathlib import Path
-import subprocess,tempfile
+import tempfile
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from checked_exec import compile_host_fixture, run_host_fixture
 r=Path(__file__).resolve().parents[1];s=(r/'WhateverXe/kern_xe.cpp').read_text()
 a=s.index('// ADLP_LOAD_ONLY_HOOKS:');b=s.index('// ADLP_LOAD_ONLY_HOOKS_END',a);body=s[a:b]
 a=s.index('    // ADLP_LOAD_ONLY_KERNEL:');b=s.index('    // ADLP_LOAD_ONLY_KERNEL_END',a);selection=s[a:b]
@@ -144,5 +147,5 @@ int main(){
 '''.replace('SELECTION',selection).replace('BODY',body).replace('DIAGNOSTIC',diagnostic)
 with tempfile.TemporaryDirectory(prefix='adlp-load-only-') as d:
  p=Path(d);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-O1','-g','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True)
+ compile_host_fixture(p, ['-std=c++17','-O1','-g','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp')])
+ run_host_fixture(p)
