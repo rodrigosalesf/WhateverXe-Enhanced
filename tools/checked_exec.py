@@ -343,6 +343,27 @@ def run_host_fixture(directory, *, capture=False, case=None):
     return _run(args, timeout=15, capture_output=capture, check=not capture)
 
 
+def offline_probe(name, fixture, *, reference=None):
+    """Run a fixed offline CLI against private test data; no arbitrary argv."""
+    if name not in ("display_power_probe", "frame_pacing_probe",
+                    "gpu_frequency_probe", "gpu_rc6_probe", "gpu_telemetry_probe"):
+        raise ValueError("unknown offline probe")
+    if reference is not None and name != "frame_pacing_probe":
+        raise ValueError("unexpected reference fixture")
+
+    def fixture_path(value):
+        path = Path(value)
+        return str(_regular(_private(path.parent) / path.name))
+
+    args = [sys.executable, str(ROOT / "tools" / (name + ".py"))]
+    if name == "gpu_telemetry_probe":
+        args.append("--snapshot")
+    args.append(fixture_path(fixture))
+    if reference is not None:
+        args.extend(("--reference", fixture_path(reference)))
+    return _run(args, timeout=30, capture_output=True, check=False)
+
+
 def git_preview(operation, *revisions):
     """Only the trusted checkout's fixed, bounded merge-preview operations."""
     widths = {'commit': 1, 'tree': 1, 'ancestor': 2, 'merge': 2, 'diff': 2, 'preview-commit': 3}
