@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Check the exact timing-copy boundary used by the panel depth route."""
 from pathlib import Path
-import re,sys,subprocess,tempfile
+import re,sys,tempfile
 root=Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root/'tools'))
+import checked_exec
 s=(root/'WhateverXe/kern_xe.cpp').read_text()
 a=s.index('// The donor copies a complete timing')
 b=s.index('// TGL/Xe-LP has no dedicated eDP transcoder',a)
@@ -228,5 +230,5 @@ int main(){
 '''.replace('PRODUCTION',s[start:end])
 with tempfile.TemporaryDirectory() as tmp:
  p=Path(tmp);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True)
+ checked_exec.compile_host_fixture(p, ['-std=c++17','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(p/'test.cpp')])
+ checked_exec.run_host_fixture(p)
