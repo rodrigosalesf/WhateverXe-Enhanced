@@ -8,6 +8,7 @@ import errno
 import hashlib
 import math
 import os
+import re
 import selectors
 import shutil
 import signal
@@ -333,9 +334,40 @@ def compile_host_fixture(directory, arguments, *, object_only=False):
     return _regular(output, executable=not object_only)
 
 
-def run_host_fixture(directory, *, capture=False):
+def run_host_fixture(directory, *, capture=False, case=None):
+    # Shutdown adapter requires an isolated process for each one-shot case.
+    if case is not None and (type(case) is not int or not 0 <= case <= 8):
+        raise ValueError("invalid isolated fixture case")
     binary = _regular(_private(directory) / 'test', executable=True)
-    return _run([str(binary)], timeout=15, capture_output=capture, check=not capture)
+    args = [str(binary)] if case is None else [str(binary), str(case)]
+    return _run(args, timeout=15, capture_output=capture, check=not capture)
+
+
+def git_preview(operation, *revisions):
+    """Only the trusted checkout's fixed, bounded merge-preview operations."""
+    widths = {'commit': 1, 'tree': 1, 'ancestor': 2, 'merge': 2, 'diff': 2, 'preview-commit': 3}
+    if (operation not in widths or len(revisions) != widths[operation] or
+            any(type(rev) is not str or not re.fullmatch(r'[0-9a-f]{40}', rev)
+                for rev in revisions)):
+        raise ValueError("unqualified merge-preview operation")
+    if operation == 'commit':
+        args = ['rev-parse', '--verify', revisions[0] + '^{commit}']
+    elif operation == 'tree':
+        args = ['rev-parse', '--verify', revisions[0] + '^{tree}']
+    elif operation == 'ancestor':
+        args = ['merge-base', '--is-ancestor', *revisions]
+    elif operation == 'merge':
+        args = ['merge-tree', '--write-tree', *revisions]
+    elif operation == 'diff':
+        args = ['diff', '--no-ext-diff', '--no-textconv', '--check', *revisions]
+    else:
+        tree, left, right = revisions
+        args = ['commit-tree', tree, '-p', left, '-p', right, '-m', 'E6 preview only']
+    command = ['/usr/bin/git', '-c', 'core.hooksPath=/dev/null',
+               '-c', 'core.fsmonitor=false', '-c', 'commit.gpgSign=false',
+               '-c', 'user.name=E6 merge preview', '-c', 'user.email=preview@example.invalid', *args]
+    return _run(command, timeout=60, capture_output=True, check=operation != 'merge')
+
 
 
 def _stage_donor(path, donor):

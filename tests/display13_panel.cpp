@@ -83,11 +83,13 @@ int main() {
   if(test==5)hw.r[0xC7200]=~0U;
   if(test==6)hw.r[0xC8250]=~0U;
   if(test==7)hw.drop=true;
+  // Preserve unrelated bits, not merely the polarity.
+  if(test==0)hw.r[0xC8250]|=0x00001234U;
   if(test==8)hw.r[0xC8250]=0x20000000U;
   const auto result=Display13Panel::shutdownBlack(hw,panel,committed,owned);
   assert(result==(test==0||test==8));
   assert(hw.writes.size()==(test==0||test==7?1U:0U));
-  if(test==0){assert(hw.r[0xC8250]==0x20000000U);
+  if(test==0){assert(hw.r[0xC8250]==0x20001234U);
    assert(Display13Panel::shutdownBlack(hw,panel,true,true));assert(hw.writes.size()==1);}
   if(!hw.writes.empty())assert(hw.writes.front()==0xC8250);
  }

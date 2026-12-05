@@ -2,6 +2,8 @@
 #include "kern_tgl_host_map.hpp"
 #include "test_check.hpp"
 #include <initializer_list>
+#include <limits>
+#include <type_traits>
 using namespace TGLHangGGTT;
 int main() {
  // Compare bounded newest-first lookup against original per-page search,
@@ -39,10 +41,11 @@ int main() {
  value=pa;page(c,0,2,cpu,gpu,pa,true,physical,pte);TEST_REQUIRE(c.rows[2][7]==4);
  value=pa|1;auto changing=[&](uint64_t g){auto v=pte(g);value+=4096;return v;};
  page(c,0,3,cpu,gpu,pa,true,physical,changing);TEST_REQUIRE(c.rows[3][7]==6);
- const auto count=reads;
+ // Four admitted pages each performed two reads before the invalid cases.
+ TEST_REQUIRE(reads==8);
  for(uint64_t bad:{uint64_t(0),gpu+1,uint64_t(0x100000000ULL)})page(c,1,0,cpu,bad,pa,true,physical,pte);
  page(c,1,0,cpu,gpu,pa,false,physical,pte);
- TEST_REQUIRE(reads==count && c.q[6]==4);
+ TEST_REQUIRE(reads==8 && c.q[6]==4);
  auto changedCPU=[&](uint64_t,uint64_t &v){v=pa+4096;return true;};value=pa|1;
  page(c,1,0,cpu,gpu,pa,true,changedCPU,pte);TEST_REQUIRE(c.rows[8][7]==2);
  auto missing=[](uint64_t,uint64_t &){return false;};
@@ -50,7 +53,10 @@ int main() {
  // All ones can satisfy the valid bit and max physical page mask.
  {Capture inaccessible{};
   auto maxPhysical=[](uint64_t,uint64_t &v){v=0x7ffffff000ULL;return true;};
-  auto allOnes=[](uint64_t)->uint64_t{return UINT64_MAX;};
+  const uint64_t inaccessiblePTE=std::numeric_limits<uint64_t>::max();
+  auto allOnes=[inaccessiblePTE](uint64_t)->uint64_t{return inaccessiblePTE;};
+  static_assert(std::is_same<decltype(allOnes(gpu)),uint64_t>::value,"64-bit PTE sentinel");
+  TEST_REQUIRE(allOnes(gpu)==UINT64_MAX);
   page(inaccessible,0,0,cpu,gpu,0x7ffffff000ULL,true,maxPhysical,allOnes);
   TEST_REQUIRE(inaccessible.q[6]==1 && inaccessible.q[5]==1 && inaccessible.rows[0][7]==5);
  }
@@ -83,7 +89,8 @@ int main() {
   page(mixed,0,0,cpu,gpu,pa,true,physical,oneUnavailable);
   TEST_REQUIRE(samples==2 && mixed.rows[0][7]==7 && mixed.q[5]==1 && mixed.q[6]==1 && mixed.q[7]==1);
  }
- c.q[4]=29;const auto end=reads,endWalks=walks;
+ c.q[4]=29;
  page(c,1,0,cpu,gpu,pa,true,physical,pte);
- TEST_REQUIRE(reads==end && walks==endWalks && c.q[4]==29);
+ // Five admitted PTE pairs; four of them used the original CPU walker.
+ TEST_REQUIRE(reads==10 && walks==8 && c.q[4]==29);
 }

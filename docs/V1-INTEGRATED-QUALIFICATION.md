@@ -20,7 +20,7 @@ against the bootable reference. Work together on connected functional areas:
   task completion and recovery. Native ownership, generation, fences and
   quiescence must be established before changing reclamation or reset behavior.
 - Visual/display: preserve validated dithering, colors, composition, internal
-  panel and HDMI image; address shutdown handoff where evidence supports it.
+  panel and HDMI image; the ineffective shutdown-black experiment remains closed.
 - Integration: reconcile branches, remove proven redundancy without weakening
   contracts, retain one candidate and documented rollback.
 
@@ -46,8 +46,8 @@ Use a single consolidated candidate for short matched physical qualification.
 Verify the loaded identity and known-good rollback first. Reuse existing
 early/late ordinary-use observations if comparable; capture missing evidence
 only where it can change a decision. One practical initial session checks
-desktop responsiveness, visual quality, video playback, HDMI image and
-shutdown. Ordinary use thereafter can provide the late observation if the
+desktop responsiveness, visual quality, video playback and HDMI image.
+The known shutdown artifact is not a new qualification gate. Ordinary use thereafter can provide the late observation if the
 reported degradation recurs. Do not force a prolonged GPU stress workload
 while unresolved scheduler risk remains. Stop on hang, panic, corruption
 or display loss.
@@ -87,11 +87,11 @@ the consolidated candidate and owner qualification request.
 
 After integrated evidence review, consider stacked merge and final publication in a separate stage. Distinguish the development label v1.0.15 from the actual 0.8.6 kext bundle version; do not relabel unqualified binaries. Keep known limitations, rollback procedure, checksums and test boundaries explicit.
 
-## Optional native clean shutdown experiment
+## Closed native clean shutdown experiment (historical)
 
 Owner requested an explicit `-wex-shutdown-black` option for normal Apple-menu power-off, not restart or sleep. Initial implementation registers a priority IOKit power notification only on the accepted, unoverridden physical 46A3 Tahoe Display13 owner with qualified native panel hooks. `WEXShutdownBlackReady` confirms registration, not successful blanking. One attempt on `kIOMessageSystemWillPowerOff`; other events return immediately. Try-only panel and owner locks and existing workloop gate; verify native owner and active PW1 using the existing power-domain contract, captured PWM (not AUX), powered PPS and matching polarity. Clear only the existing PWM enable bit; read back once. No new power acquisition, new register, scanout mutation, polling, NVRAM, delayed task, or native result override. Release all acquired locks/gate on return. If any admission fails, preserve normal shutdown; no retry. Registration is removed on plugin deinit.
 
-This is an experimental visual mitigation, not a fix for framebuffer corruption. The Apple XNU priority notification precedes power-plane driver shutdown but can follow the first visible artifact; a successful PWM readback is not optical proof and native teardown may subsequently re-enable illumination. AUX and unqualified panels remain unsupported. Do not enable by default or assume it works from CI. Test only a separately backed-up build after all gates: add the opt-in flag once, verify registration, use the original Apple-menu shutdown, observe a black screen through complete power-off, then check boot, restart, brightness, sleep/wake and ordinary use. If ineffective or any regression occurs, remove the flag and use the validated manual workaround. No extra HDMI test for this iteration.
+CI573 physical qualification did not fix the shutdown artifact despite registration. The owner closed this experiment as a cosmetic limitation. Remove `-wex-shutdown-black` from recommended and stable EFI settings at the next planned EFI update; do not request further physical tests or reopen the experiment without explicit owner instruction. The optional manual workaround above remains available. The registration indicator is cleared when the notifier is removed; this is metadata correctness, not a new visual mitigation.
 
 References: https://github.com/apple-oss-distributions/xnu/blob/main/iokit/Kernel/IOPMrootDomain.cpp ; https://github.com/apple-oss-distributions/xnu/blob/main/iokit/IOKit/pwr_mgt/RootDomain.h .
 

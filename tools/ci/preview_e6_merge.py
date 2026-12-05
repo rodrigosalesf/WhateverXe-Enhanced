@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""Preview the four independent E6 branches without moving refs or the worktree."""
+"""Preview four E6 branches in a trusted checkout without moving refs or worktree."""
 import argparse
-import os
+from pathlib import Path
 import re
-import subprocess
+import sys
 
-
-def git(*args):
-    return subprocess.check_output(['git', *args], text=True).strip()
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from checked_exec import SubprocessError, git_preview
 
 
 def preview(base, heads):
@@ -15,26 +14,24 @@ def preview(base, heads):
     if len(heads) != 4 or len(set(revisions)) != len(revisions):
         raise ValueError('expected one base and four distinct branch heads')
     for rev in revisions:
-        if not re.fullmatch(r'[0-9a-f]{40}', rev) or git('rev-parse', '--verify', rev + '^{commit}') != rev:
+        if not re.fullmatch(r'[0-9a-f]{40}', rev) or git_preview('commit', rev).stdout.decode().strip() != rev:
             raise ValueError('expected exact commit SHA: ' + rev)
     for head in heads:
-        subprocess.run(['git', 'merge-base', '--is-ancestor', base, head], check=True)
+        git_preview('ancestor', base, head)
     current = base
-    env = dict(os.environ, GIT_AUTHOR_NAME='E6 merge preview', GIT_AUTHOR_EMAIL='preview@example.invalid',
-               GIT_COMMITTER_NAME='E6 merge preview', GIT_COMMITTER_EMAIL='preview@example.invalid')
     for head in heads:
-        # merge-tree returns nonzero on conflicts. Never publish a conflicted tree.
-        result = subprocess.run(['git', 'merge-tree', '--write-tree', current, head],
-                                check=False, text=True, stdout=subprocess.PIPE)
+        # Never publish a conflicted tree. Git may create temporary objects.
+        result = git_preview('merge', current, head)
         if result.returncode != 0:
-            raise ValueError('merge preview failed for ' + head + '\n' + result.stdout)
-        tree = result.stdout.splitlines()[0]
+            raise ValueError('merge preview failed for ' + head + '\n' + result.stdout.decode(errors='replace'))
+        tree = result.stdout.decode().splitlines()[0]
         if not re.fullmatch(r'[0-9a-f]{40}', tree):
             raise ValueError('unexpected merge-tree output')
-        subprocess.run(['git', 'diff', '--check', base, tree], check=True)
-        current = subprocess.check_output(['git', 'commit-tree', tree, '-p', current, '-p', head,
-                                           '-m', 'E6 preview only'], env=env, text=True).strip()
-    return git('rev-parse', current + '^{tree}')
+        git_preview('diff', base, tree)
+        current = git_preview('preview-commit', tree, current, head).stdout.decode().strip()
+        if not re.fullmatch(r'[0-9a-f]{40}', current):
+            raise ValueError('unexpected preview commit')
+    return git_preview('tree', current).stdout.decode().strip()
 
 
 def main():
@@ -44,7 +41,7 @@ def main():
     args = parser.parse_args()
     try:
         print(preview(args.base, args.heads))
-    except (ValueError, subprocess.CalledProcessError, OSError) as exc:
+    except (ValueError, SubprocessError, OSError) as exc:
         parser.exit(1, str(exc) + '\n')
 
 

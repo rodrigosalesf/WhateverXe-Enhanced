@@ -4111,6 +4111,7 @@ void XE::deinit() {
  if(display13ShutdownBlackNotifier) {
   display13ShutdownBlackNotifier->remove();
   display13ShutdownBlackNotifier=nullptr;
+  if(auto root=IORegistryEntry::getRegistryRoot())root->removeProperty("WEXShutdownBlackReady");
  }
 }
 

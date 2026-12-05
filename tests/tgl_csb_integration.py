@@ -70,6 +70,35 @@ def native_function(signature):
     start = source.index(signature)
     return source[start:source.index("\n}", start)+2]
 
+# Assert the actual production capture gate encloses both dependent reads.
+# CPU predicate fixtures independently reject UINT32_MAX, including NDEBUG.
+def capture_contract(body):
+    gate = re.search(
+        r'if\(TGLSubmitHistory::captureReadable\(static_cast<uint32_t>\(r\.q\[14\]\)\)\)\s*\{(.*?)\n \}',
+        body, re.S)
+    if gate is None:
+        raise RuntimeError("production capture gate missing")
+    for operation in ("TGLSubmitHistory::contextSlots(r,read);", "r.registers[i]="):
+        if body.count(operation) != 1 or operation not in gate[1]:
+            raise RuntimeError("dependent read escaped the capture gate")
+    if not (body.index("r.q[14]=") < gate.start() < gate.end() <
+            body.index("tglSubmitHistory.append(r);")):
+        raise RuntimeError("incorrect capture gate ordering")
+
+
+capture_body = native_function("static void tglSubmitHistoryRecord(")
+capture_contract(capture_body)
+mutant_capture = capture_body.replace(
+    "if(TGLSubmitHistory::captureReadable(static_cast<uint32_t>(r.q[14])))", "if(true)")
+if mutant_capture == capture_body:
+    raise RuntimeError("capture mutation anchor changed")
+try:
+    capture_contract(mutant_capture)
+except RuntimeError:
+    pass
+else:
+    raise RuntimeError("removed production ACK gate was not rejected")
+
 regs_start = source.index("static const uint32_t tglExecutionRegs[]")
 execution_regs = source[regs_start:source.index(";", regs_start)+1]
 observations = "\n".join(native_function(signature) for signature in (

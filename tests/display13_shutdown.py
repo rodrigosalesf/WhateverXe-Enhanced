@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Exercise the production shutdown adapter without powering hardware."""
 from pathlib import Path
-import re,subprocess,tempfile,sys
+import re,tempfile,sys
 root=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(root/'tools'))
+from checked_exec import compile_host_fixture,run_host_fixture
 s=(root/'WhateverXe/kern_xe.cpp').read_text()
 body='\n'.join(re.search(r'(?:void|uint32_t) XE::'+n+r'\(.*?\n\}',s,re.S)[0] for n in ['finishDisplay13TCShutdown','wrapDisplay13Shutdown'])
 code=r'''
@@ -69,8 +71,8 @@ int main(){
 '''.replace('FUNCTIONS',body)
 with tempfile.TemporaryDirectory(prefix='wex-shutdown-') as tmp:
  p=Path(tmp);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-O1','-fsanitize=address,undefined',str(p/'test.cpp'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True)
+ compile_host_fixture(p.resolve(),['-std=c++17','-O1','-fsanitize=address,undefined',str(p/'test.cpp')])
+ run_host_fixture(p.resolve())
 # Exercise the actual priority callback, separately from native hwShutdown.
 black_body=re.search(r'IOReturn XE::display13ShutdownBlackNotice\(.*?\n\}',s,re.S)[0]
 black_code=r"""
@@ -130,9 +132,37 @@ int main(int argc,char**argv){
 """.replace('FUNCTIONS',black_body).replace('#include <cstring>', '#include <cstring>\n#include <initializer_list>')
 with tempfile.TemporaryDirectory(prefix='wex-shutdown-black-') as tmp:
  p=Path(tmp);(p/'test.cpp').write_text(black_code)
- subprocess.run(['clang++','-std=c++17','-O1','-fsanitize=address,undefined',str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ compile_host_fixture(p.resolve(),['-std=c++17','-O1','-fsanitize=address,undefined',str(p/'test.cpp')])
  for case in range(9):
-  subprocess.run([str(p/'test'),str(case)],check=True)
+  run_host_fixture(p.resolve(),case=case)
+# Reproduce the real registration cleanup; no hardware or new shutdown policy.
+deinit_body=re.search(r'void XE::deinit\(.*?\n\}',s,re.S)[0]
+deinit_code=r"""
+#include <cstring>
+#include "test_check.hpp"
+struct Notifier {unsigned removed=0;void remove(){++removed;}};
+struct IORegistryEntry {
+ bool ready=true;unsigned cleared=0;
+ static IORegistryEntry* getRegistryRoot(){static IORegistryEntry r;return &r;}
+ void removeProperty(const char* key){
+  TEST_REQUIRE(!strcmp(key,"WEXShutdownBlackReady"));ready=false;++cleared;
+ }
+};
+struct XE {Notifier *display13ShutdownBlackNotifier=nullptr;void deinit();};
+FUNCTION
+int main(){
+ auto root=IORegistryEntry::getRegistryRoot();Notifier notifier;XE xe;
+ xe.deinit();TEST_REQUIRE(root->ready&&!root->cleared);
+ xe.display13ShutdownBlackNotifier=&notifier;xe.deinit();
+ TEST_REQUIRE(!xe.display13ShutdownBlackNotifier&&notifier.removed==1);
+ TEST_REQUIRE(!root->ready&&root->cleared==1);
+ xe.deinit();TEST_REQUIRE(root->cleared==1&&notifier.removed==1);
+}
+""".replace('FUNCTION',deinit_body)
+with tempfile.TemporaryDirectory(prefix='wex-shutdown-deinit-') as tmp:
+ p=Path(tmp).resolve();(p/'test.cpp').write_text(deinit_code)
+ compile_host_fixture(p,['-std=c++17','-O1','-DNDEBUG','-fsanitize=address,undefined','-I'+str(root/'tests'),str(p/'test.cpp')])
+ run_host_fixture(p)
 override=re.search(r'void XE::wrapAlderLakeNPowerOverride\(.*?\n\}',s,re.S)[0]
 assert override.index('display13ShutdownPowerCaller')<override.index('adlnTraceShutdownPhase(2,0)')<override.index('finishDisplay13TCShutdown')<override.index('stopDisplay13Engine')
 if len(sys.argv)>1:

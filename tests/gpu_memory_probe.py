@@ -477,18 +477,30 @@ class RegistryProvenanceTests(unittest.TestCase):
                 provenance.analyze(value)
 
     def test_provenance_cli_safe_plist(self):
+        import contextlib
+        import io
         import plistlib
-        command = [sys.executable, str(Path(__file__).resolve().parents[1] /
-                                       "tools/gpu_memory_provenance.py")]
+        from unittest.mock import patch
+
+        def invoke(raw):
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with patch.object(provenance.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(raw))), \
+                 contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                status = provenance.main()
+            return status, stdout.getvalue(), stderr.getvalue()
+
         raw = plistlib.dumps([{"IORegistryEntryID": 12,
                                "PerformanceStatistics": {"gartUsedBytes": 0},
                                "private": "NOT_EXPORTED"}])
-        result = subprocess.run(command, input=raw, capture_output=True, check=True)
-        self.assertNotIn(b"NOT_EXPORTED", result.stdout)
-        self.assertEqual(json.loads(result.stdout)["observations"][0]["entry_id"], "12")
-        rejected = subprocess.run(command, input=b"not a plist", capture_output=True)
-        self.assertEqual(rejected.returncode, 2)
-        self.assertEqual(rejected.stdout, b"")
+        status, stdout, stderr = invoke(raw)
+        self.assertEqual(status, 0)
+        self.assertEqual(stderr, "")
+        self.assertNotIn("NOT_EXPORTED", stdout)
+        self.assertEqual(json.loads(stdout)["observations"][0]["entry_id"], "12")
+        status, stdout, stderr = invoke(b"not a plist")
+        self.assertEqual(status, 2)
+        self.assertEqual(stdout, "")
+        self.assertIn("Invalid or oversized registry plist", stderr)
 
 
 if __name__ == "__main__":

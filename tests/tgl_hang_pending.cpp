@@ -1,5 +1,6 @@
 #include "kern_tgl_hang_pending.hpp"
 #include <array>
+#include <algorithm>
 #include "test_check.hpp"
 #include <memory>
 using namespace TGLHangPending;
@@ -28,6 +29,8 @@ struct Fixture {
   put(p,16,Buffer);put(p,24,words);
  }
  uint64_t read(uint64_t p,void *out,unsigned n) {
+  // The production callback contract supplies storage for n bytes.
+  TEST_REQUIRE(out && n && n<=Bytes);
   if(deny || (denyFinal && dataReads && p==Ring+0x20))return 0;
   if(shortCache && p==Ring+0xa0) {memset(out,0,n-1);return n-1;}
   if(p==Buffer) {
@@ -39,7 +42,10 @@ struct Fixture {
    if(mutateContext)ring[0x20]^=1;
    if(mutateStampBase)ring[0x30]^=1;
    if(mutateStampIndex)ring[0x38]^=1;
-   const unsigned count=partial?n-1:n;memcpy(out,bytes.data(),count);return overreport?n+1:count;
+   const unsigned count=partial?n-1:n;
+   TEST_REQUIRE(count<=n && count<=bytes.size());
+   std::copy_n(bytes.begin(),count,static_cast<uint8_t *>(out));
+   return overreport?n+1:count;
   }
   auto copy=[&](uint64_t base,const auto &v)->bool {
    if(p<base || p-base>v.size() || n>v.size()-(p-base))return false;

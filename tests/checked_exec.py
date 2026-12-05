@@ -17,6 +17,32 @@ import checked_exec as x
 
 
 class CheckedExec(unittest.TestCase):
+    def test_preview_and_fixture_case_allowlists(self):
+        sha = 'a' * 40
+        with patch.object(x, '_run') as run:
+            for operation, revs in (('shell', (sha,)), ('merge', (sha,)),
+                                    ('merge', (sha, '--help')), ('commit', ('HEAD',))):
+                with self.assertRaises(ValueError):
+                    x.git_preview(operation, *revs)
+            for bad in (-1, 9, True, '--help'):
+                with self.assertRaises(ValueError):
+                    x.run_host_fixture(Path('/unused'), case=bad)
+            run.assert_not_called()
+            x.git_preview('merge', sha, 'b'*40)
+            args = run.call_args.args[0]
+            self.assertEqual(args[0], '/usr/bin/git')
+            self.assertEqual(args[-4:], ['merge-tree', '--write-tree', sha, 'b'*40])
+            self.assertFalse(run.call_args.kwargs['check'])
+            run.reset_mock()
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory).resolve()
+                binary = path/'test'
+                binary.write_text('fixture')
+                binary.chmod(0o700)
+                x.run_host_fixture(path, case=8)
+                run.assert_called_once_with([str(binary),'8'], timeout=15,
+                                            capture_output=False, check=True)
+
     def test_fixed_operations(self):
         with patch.object(x, '_run') as run:
             for bad in ([], 'ioreg', ['/bin/sh', '-c', 'true'], ['/usr/bin/xcrun', 'clang'],
