@@ -10,6 +10,15 @@ MAX_INPUT = 65536
 REGISTERS = {"dc5": 0x101084, "dc6": 0x101088}
 
 
+def _unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON field")
+        result[key] = value
+    return result
+
+
 def decode(data):
     if not isinstance(data, dict) or set(data) != {"layout", "before", "after"} or data["layout"] != LAYOUT:
         raise ValueError("unsupported snapshot")
@@ -54,7 +63,7 @@ def main():
             raw = f.read(MAX_INPUT + 1)
         if len(raw) > MAX_INPUT:
             raise ValueError("input limit")
-        result = decode(json.loads(raw))
+        result = decode(json.loads(raw, object_pairs_hook=_unique_pairs))
     except (OSError, ValueError, RecursionError):
         p.exit(2, "Invalid or unsupported DMC snapshot.\n")
     print(json.dumps(result, indent=2, sort_keys=True))
