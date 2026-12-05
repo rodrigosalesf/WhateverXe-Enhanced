@@ -2,13 +2,13 @@
 """CPU checks of the offline Xe-LP frequency decoder and report consumer."""
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import gpu_frequency_probe as probe
+from checked_exec import offline_probe
 
 
 def snapshot(**words):
@@ -76,17 +76,16 @@ class FrequencyTests(unittest.TestCase):
     def test_cli(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "snapshot.json"
-            cmd = [sys.executable, probe.__file__, str(path)]
             path.write_text(json.dumps(snapshot(rpstat1=0x1800)))
-            result = subprocess.run(cmd, capture_output=True)
+            result = offline_probe("gpu_frequency_probe", path)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)["actual"]["mhz_rounded"], 50)
             path.write_text(json.dumps(snapshot(private="SECRET")))
-            result = subprocess.run(cmd, capture_output=True)
+            result = offline_probe("gpu_frequency_probe", path)
             self.assertEqual(result.returncode, 2)
             self.assertNotIn(b"SECRET", result.stderr)
             path.write_bytes(b" " * (probe.MAX_INPUT + 1))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(offline_probe("gpu_frequency_probe", path).returncode, 2)
 
 
 if __name__ == "__main__":
