@@ -57,6 +57,20 @@ void redirect(uint8_t *p,uintptr_t dest) {
     p[0]=0x48;p[1]=0xb8;put(p,2,dest);p[10]=0xff;p[11]=0xe0;
 }
 int main(int argc,char **argv) {
+    // Invalid pipe/depth must fail without touching MMIO or changing the plan.
+    Display13Handoff::Stream invalidStream {};
+    TEST_REQUIRE(!TGLEDPHandoff::capture([](uint32_t)->uint32_t {
+        TEST_REQUIRE(false && "invalid pipe must not read MMIO");return 0;
+    },4,invalidStream));
+    TGLEDPHandoff::DepthFormat format {};
+    TEST_REQUIRE(TGLEDPHandoff::depthFormat(0,format) && format.bpc==8 && format.encoding==2 && format.msa==0x20);
+    TEST_REQUIRE(TGLEDPHandoff::depthFormat(1,format) && format.bpc==10 && format.encoding==4 && format.msa==0x40);
+    TEST_REQUIRE(TGLEDPHandoff::depthFormat(2,format) && format.bpc==6 && format.encoding==1 && format.msa==0);
+    for(unsigned code=3;code<8;++code)TEST_REQUIRE(!TGLEDPHandoff::depthFormat(code,format));
+    uint32_t invalidPlan[60] {}, beforePlan[60] {};
+    const Display13Handoff::Receiver invalidSink {};
+    TEST_REQUIRE(!TGLEDPHandoff::propose(invalidStream,invalidSink,nullptr,invalidPlan));
+    TEST_REQUIRE(!memcmp(invalidPlan,beforePlan,sizeof(invalidPlan)));
     uint8_t *donor=nullptr;
     if(argc==2) {
         constexpr std::size_t capacity=0x400000;
