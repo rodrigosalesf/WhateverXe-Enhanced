@@ -36,6 +36,8 @@ struct XE {
 static std::map<uint32_t,uint32_t> registers;
 static uint32_t reg(void*,uint32_t r) {return registers.at(r);}
 unsigned XE::wrapTGLReadAUX(void*,unsigned r,void *data,unsigned len) {
+    const unsigned expected = r==0x100 || r==0x202 ? 3U : 1U;
+    if (!data || len!=expected) return 1;
     auto out=static_cast<uint8_t*>(data); memset(out,0,len);
     switch(r) {
         case 0: out[0]=0x14;break;
@@ -50,13 +52,36 @@ unsigned XE::wrapTGLReadAUX(void*,unsigned r,void *data,unsigned len) {
 }
 static unsigned noMode(void*,int,void*,void*) {return 1;}
 static bool noSDP(void*,void*,const void*) {return false;}
-template<class T> void put(void *ptr,unsigned offset,T value) {
-    memcpy(static_cast<char*>(ptr)+offset,&value,sizeof(value));
+template<class T> bool fits(size_t capacity,size_t offset) {
+    return offset<=capacity && sizeof(T)<=capacity-offset;
 }
-void redirect(uint8_t *p,uintptr_t dest) {
-    p[0]=0x48;p[1]=0xb8;put(p,2,dest);p[10]=0xff;p[11]=0xe0;
+template<class T> void put(uint8_t *ptr,size_t capacity,size_t offset,T value) {
+    TEST_REQUIRE(ptr && fits<T>(capacity,offset));
+    memcpy(ptr+offset,&value,sizeof(value));
+}
+template<size_t N,class T> void put(uint8_t (&ptr)[N],size_t offset,T value) {
+    put(ptr,N,offset,value);
+}
+template<size_t N,class T,size_t M> void copyAt(uint8_t (&dest)[N],size_t offset,const T (&source)[M]) {
+    TEST_REQUIRE(offset<=N && sizeof(source)<=N-offset);
+    memcpy(dest+offset,source,sizeof(source));
+}
+constexpr size_t DonorCapacity=0x400000;
+void redirect(uint8_t *base,size_t capacity,size_t offset,uintptr_t dest) {
+    constexpr size_t instructionBytes=12;
+    static_assert(sizeof(dest)==8,"x86-64 trampoline immediate");
+    TEST_REQUIRE(base && offset<=capacity && instructionBytes<=capacity-offset);
+    auto p=base+offset;
+    p[0]=0x48;p[1]=0xb8;put(p,instructionBytes,2,dest);p[10]=0xff;p[11]=0xe0;
 }
 int main(int argc,char **argv) {
+    // Capacity checks reject overflows without overflowing the check itself.
+    TEST_REQUIRE(fits<uint32_t>(8,4) && !fits<uint32_t>(8,5));
+    TEST_REQUIRE(!fits<uint32_t>(8,SIZE_MAX) && !fits<uint32_t>(0,0));
+    uint8_t auxGuard[3]{0xaa,0xbb,0xcc};
+    TEST_REQUIRE(XE::wrapTGLReadAUX(nullptr,0x202,auxGuard,2)!=0);
+    TEST_REQUIRE(auxGuard[0]==0xaa && auxGuard[1]==0xbb && auxGuard[2]==0xcc);
+    TEST_REQUIRE(XE::wrapTGLReadAUX(nullptr,0,nullptr,1)!=0);
     // Invalid pipe/depth must fail without touching MMIO or changing the plan.
     Display13Handoff::Stream invalidStream {};
     TEST_REQUIRE(!TGLEDPHandoff::capture([](uint32_t)->uint32_t {
@@ -73,7 +98,7 @@ int main(int argc,char **argv) {
     TEST_REQUIRE(!memcmp(invalidPlan,beforePlan,sizeof(invalidPlan)));
     uint8_t *donor=nullptr;
     if(argc==2) {
-        constexpr std::size_t capacity=0x400000;
+        constexpr std::size_t capacity=DonorCapacity;
         // The last explicit native entry is at 0x4f044. Donor data stores
         // may legitimately occupy the zero-filled mapped tail, not file bytes.
         // The launcher separately authenticates the complete original layout.
@@ -88,8 +113,8 @@ int main(int argc,char **argv) {
         // This host-only fixture deliberately retains writable donor data.
         TEST_REQUIRE(bool(f.read(reinterpret_cast<char*>(donor),length)));
         TEST_REQUIRE(f.peek()==std::char_traits<char>::eof() && !f.bad());
-        redirect(donor+0x30de2,reinterpret_cast<uintptr_t>(noMode));
-        redirect(donor+0x4eefc,reinterpret_cast<uintptr_t>(noSDP));
+        redirect(donor,capacity,0x30de2,reinterpret_cast<uintptr_t>(noMode));
+        redirect(donor,capacity,0x4eefc,reinterpret_cast<uintptr_t>(noSDP));
     }
     for(fault=0;fault<14;++fault) {
         // Actual TL156MDMP01 DDI and PIPE values. Rate, timings, precision
@@ -115,12 +140,13 @@ int main(int argc,char **argv) {
             +[](void*,void*,void *p,void *request,const void*,void*) {
                 return fault==3 || static_cast<uint32_t*>(request)[1]!=Display13FBMemory::field<uint32_t>(p,0x12c);
             };
-        if(donor)put(donor,0x138c50+0x120,uintptr_t(fault==3));
+        if(donor)put(donor,DonorCapacity,0x138c50+0x120,uintptr_t(fault==3));
         IODetailedTimingInformationV2 timing{}; timing.pixelEncoding=1;timing.bitsPerColorComponent=2;
         timing.pixelClock=648000000;timing.dynamicRange=fault==4?2:1;
         plan[1]=boot.firmware.func;plan[12]=0x01000050;plan[3]=1;
-        memcpy(plan+4,boot.firmware.timings,24);plan[10]=boot.firmware.source;
-        memcpy(path+0x128,plan,sizeof(plan));
+        static_assert(4*sizeof(uint32_t)+sizeof(boot.firmware.timings)<=sizeof(plan));
+        std::copy(std::begin(boot.firmware.timings),std::end(boot.firmware.timings),plan+4);plan[10]=boot.firmware.source;
+        copyAt(path,0x128,plan);
         if(fault==0) {
             auto rgbTiming=timing;rgbTiming.bitsPerColorComponent=1;
             const Display13Handoff::Receiver sink{540000,4,true,false};
@@ -155,7 +181,7 @@ int main(int argc,char **argv) {
         if(fault==11)timing.verticalBlankingExtension=100;
         if(fault==12)plan[3]|=0x4000;
         if(fault==13)plan[3]=1;
-        uint32_t old[60];memcpy(old,plan,sizeof(plan));
+        uint32_t old[60];std::copy(std::begin(plan),std::end(plan),std::begin(old));
         TEST_REQUIRE(self.orgTGLRetainedMode(ctl,fb,path,plan,&timing,nullptr));
         bool full=XE::selectTGLBootDepth(true,ctl,fb,path,plan,&timing,nullptr);
         bool eligible=fault==0 || fault==7;
@@ -166,11 +192,11 @@ int main(int argc,char **argv) {
         }
         TEST_REQUIRE(plan[1]==0x8a230006 && plan[12]==0x01800050 && plan[3]==1);
         TEST_REQUIRE(plan[14]==6 && plan[15]==5 && plan[16]==27 && plan[17]==40);
-        memcpy(plan,old,sizeof(plan));
+        std::copy(std::begin(old),std::end(old),std::begin(plan));
         TEST_REQUIRE(!XE::selectTGLBootDepth(true,ctl,fb,path,plan,&timing,nullptr));
         TEST_REQUIRE(Display13FBMemory::field<uint64_t>(fb,0x4358)==540000000);
         if(fault==0)invalidateTGLBootPanels();else put(fb,0x4250,1U);
-        memcpy(plan,old,sizeof(plan));
+        std::copy(std::begin(old),std::end(old),std::begin(plan));
         TEST_REQUIRE(XE::selectTGLBootDepth(true,ctl,fb,path,plan,&timing,nullptr) && !memcmp(old,plan,sizeof(plan)));
     }
     if (!donor) return 0;
@@ -201,18 +227,19 @@ int main(int argc,char **argv) {
     put(path,0x3648,port+0); put(port,0x548,cfg+0);
     self.tglObservationController=ctl; self.orgTGLRegisterRead=reg;
     self.orgTGLRetainedMode=reinterpret_cast<Compare>(donor+0x4f044);
-    put(donor,0x138c50+0x120,uintptr_t(0));
+    put(donor,DonorCapacity,0x138c50+0x120,uintptr_t(0));
 
     uint32_t existing[60]{},desired[60]{},returned[60]{};
     existing[1]=registers.at(0x60400); existing[3]=0x21; existing[12]=0x01000010;
-    memcpy(existing+4,raster,sizeof(raster)); existing[10]=registers.at(0x6001c);
+    static_assert(4*sizeof(uint32_t)+sizeof(raster)<=sizeof(existing));
+    std::copy(std::begin(raster),std::end(raster),existing+4); existing[10]=registers.at(0x6001c);
     existing[14]=3; existing[15]=5; existing[16]=18; existing[17]=40;
-    memcpy(path+0x128,existing,sizeof(existing));
-    memcpy(desired,existing,sizeof(desired));
+    copyAt(path,0x128,existing);
+    std::copy(std::begin(existing),std::end(existing),std::begin(desired));
     desired[1]=0x8a130006; desired[3]=0x41; desired[12]=0x01800030;
     desired[16]=9; desired[17]=16;  // 9.72 Gbit/s of 17.28 Gbit/s payload.
     for (unsigned attempt=0; attempt<2; ++attempt) {
-        memcpy(returned,desired,sizeof(returned));
+        std::copy(std::begin(desired),std::end(desired),std::begin(returned));
         bool full=self.orgTGLRetainedMode(ctl,fb,path,returned,&timing,nullptr);
         TEST_REQUIRE(full && XE::selectTGLBootDepth(full,ctl,fb,path,returned,&timing,nullptr));
         TEST_REQUIRE(!memcmp(returned,desired,sizeof(returned)));

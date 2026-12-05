@@ -4,6 +4,8 @@
 #include <cassert>
 #include <cstdio>
 #include <initializer_list>
+#include <algorithm>
+#include <iterator>
 #include "gen12_resource_cases.hpp"
 using namespace XELP;
 int main() {
@@ -28,7 +30,8 @@ int main() {
         {2,0x01,S::EUMismatch,"eu-mismatch"}, {3,0x80,S::L3Mismatch,"l3-mismatch"}
     };
     for(const auto &bad:rejected) {
-        uint32_t sample[5];memcpy(sample,accepted,sizeof(sample));
+        uint32_t sample[std::size(accepted)];
+        std::copy(std::begin(accepted),std::end(accepted),std::begin(sample));
         assert(inspectMobileGT(sample,r)==S::Complete && r.eus==48);
         sample[bad.word]=bad.value;
         assert(inspectMobileGT(sample,r)==bad.status && !r.eus && !r.l3Banks);

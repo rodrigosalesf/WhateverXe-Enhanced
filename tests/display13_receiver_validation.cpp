@@ -13,7 +13,9 @@ struct Sink {
     bool allOnes=false, untrained=false, unaligned=false, compression=false;
     bool read(uint32_t reg,void *dest,size_t len) {
         ++reads;
-        if(reg==fail)return false;
+        if(reg==fail || !dest)return false;
+        const size_t expected = reg==0x100 || reg==0x202 ? 3 : reg==0x12 ? 2 : 1;
+        if(len!=expected)return false;
         auto b=static_cast<uint8_t *>(dest);
         memset(b,0,len);
         switch(reg) {
@@ -38,6 +40,10 @@ static void empty(const Receiver &r) {
     assert(!r.symbolKHz && !r.lanes && !r.enhanced && !r.alternateReset);
 }
 int main() {
+    Sink guarded;uint8_t guard[3]{0xaa,0xbb,0xcc};
+    assert(!guarded.read(0x202,guard,2));
+    assert(guard[0]==0xaa && guard[1]==0xbb && guard[2]==0xcc);
+    assert(!guarded.read(0,nullptr,1));
     for(unsigned n=0;n<32;++n) {
         Sink s;s.lanes=n;Receiver out{540000,4,true,true};
         const bool valid=n==1 || n==2 || n==4;

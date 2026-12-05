@@ -1,11 +1,17 @@
 #include "kern_display13_fb_topology.hpp"
 #include <assert.h>
 #include <stdio.h>
+#include <algorithm>
+#include "test_check.hpp"
 using namespace Display13FBTopology;
 struct Platform {
     uint64_t words[Bytes/8] {};
     uint8_t *data() {return reinterpret_cast<uint8_t *>(words);}
-    uint32_t *config(unsigned d) {return reinterpret_cast<uint32_t *>(data()+0x20+24*d);}
+    uint32_t *config(unsigned d) {
+        static_assert(0x20+24*Ports<=Bytes,"all connector records fit");
+        TEST_REQUIRE(d<Ports);
+        return reinterpret_cast<uint32_t *>(data()+0x20+24*d);
+    }
     Platform() {
         data()[0x12]=Ports;data()[0x13]=3;
         const uint32_t panel[] {0,0,0,0,2,0x18};memcpy(config(0),panel,24);
@@ -177,7 +183,7 @@ int main() {
         for(unsigned d=0;d<Ports;++d)if(mask&(1U<<d))
             for(unsigned peer=0;peer<Ports;++peer)if(peer!=d && (mask&(1U<<peer))) {
                 auto bad=out;
-                memcpy(bad.config(d),out.config(peer),24);
+                std::copy_n(out.config(peer),6,bad.config(d));
                 assert(!selected(bad.data(),bad.config(d),w));
                 assert(!boundPorts(bad.data(),w).valid());
                 assert(!excludedHotplug(bad.data(),Bytes,w));
