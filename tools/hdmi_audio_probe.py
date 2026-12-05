@@ -140,10 +140,10 @@ def numeric_property(value):
 
 def pci_display_audio_subclass(code):
     """Decode the recognized class/subclass from either supported PCI encoding."""
-    return next((candidate for candidate in
-                 ((code >> 16) & 0xffff, (code >> 8) & 0xffff)
-                 if candidate in (0x0401, 0x0403) or
-                 0x0300 <= candidate <= 0x03ff), None)
+    if not 0 <= code <= 0xffffffff:
+        return None
+    candidate = (code >> (16 if code > 0xffffff else 8)) & 0xffff
+    return candidate if candidate in (0x0401, 0x0403) or 0x0300 <= candidate <= 0x03ff else None
 
 
 def summarize_node(node):
@@ -188,10 +188,11 @@ def audio_extension_summary(raw):
         return {"status": "invalid-response"}
     if not lines:
         return {"status": "invalid-response"}
+    bundle_ids = {token for line in lines for token in line.split()}
     return {
         "status": "observed",
-        "AppleALC": "loaded" if any("AppleALC" in line for line in lines) else "not-listed",
-        "AppleGFXHDA": "loaded" if any("AppleGFXHDA" in line for line in lines) else "not-listed",
+        "AppleALC": "loaded" if "as.vit9696.AppleALC" in bundle_ids else "not-listed",
+        "AppleGFXHDA": "loaded" if "com.apple.driver.AppleGFXHDA" in bundle_ids else "not-listed",
     }
 
 
@@ -399,7 +400,10 @@ def audio_output_summary(value):
                 transport = x.get("coreaudio_device_transport")
                 key = transport if transport in ("HDMI", "DisplayPort", "Built-in", "USB", "Bluetooth") else "other-or-unavailable"
                 transports[key] = transports.get(key, 0) + 1
-            for item in x.get("_items", []):
+            items = x.get("_items", [])
+            if not isinstance(items, list):
+                raise ValueError("invalid audio items container")
+            for item in items:
                 walk(item)
     walk(value["SPAudioDataType"])
     return {"status": "observed", "outputs_with_channel_count": outputs,

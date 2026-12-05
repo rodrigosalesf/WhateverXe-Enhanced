@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Host-only evidence and pattern regression tests."""
+import contextlib
+import io
 import json
 from pathlib import Path
 import plistlib
 import struct
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -32,6 +36,21 @@ class DisplayTests(unittest.TestCase):
             with self.assertRaises(plistlib.InvalidFileException):
                 probe.analyze(raw)
         self.assertEqual(probe.analyze(plistlib.dumps([]))["panels"], [])
+
+    def test_inspect_errors_do_not_disclose_private_registry_keys(self):
+        raw = b'<plist><array><dict><key>PRIVATE_UNPAIRED_KEY</key></dict></array></plist>'
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'snapshot.plist'
+            path.write_bytes(raw)
+            err = io.StringIO()
+            out = io.StringIO()
+            with patch.object(sys, 'argv', ['probe', 'inspect', str(path)]), \
+                    contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+                with self.assertRaises(SystemExit) as caught:
+                    probe.main()
+            self.assertEqual(caught.exception.code, 2)
+            self.assertEqual(out.getvalue(), '')
+            self.assertNotIn('PRIVATE_UNPAIRED_KEY', err.getvalue())
 
     def test_depth_and_unknown_frc(self):
         for code, bpc in [(0, None), (1, 6), (2, 8), (3, 10), (7, None)]:

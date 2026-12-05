@@ -65,7 +65,7 @@ def audit(data, targets):
             seg, vm, vmsize, fileoff, filesize, _, prot, nsects, _ = struct.unpack_from(
                 "<16s4Q4I", data, pos + 8
             )
-            require(nsects <= (size - 72) // 80)
+            require(size == 72 + 80 * nsects)
             require(bounded(fileoff, filesize, len(data)))
             for i in range(nsects):
                 name, section_seg, addr, length, offset, _, _, _, flags, _, _, _ = (
@@ -98,15 +98,22 @@ def audit(data, targets):
 
     found = {name: [] for name in targets}
     encoded = {name.encode("ascii"): name for name in targets}
+    # Validate a terminator exists for every section-symbol index with one
+    # reverse scan. Only scan/copy at most the longest target name per symbol.
+    last_nul = data.rfind(b"\0", stroff, stroff + strsize)
+    max_name = max(map(len, encoded), default=0)
     for i in range(count):
         idx, typ, sec, _, addr = struct.unpack_from("<IBBHQ", data, symoff + i * 16)
         if typ & 0xe0 or (typ & 0x0e) != 0x0e:
             continue
         require(idx < strsize)
-        stop = data.find(b"\0", stroff + idx, stroff + strsize)
-        require(stop >= 0)
+        start = stroff + idx
+        require(start <= last_nul)
+        stop = data.find(b"\0", start, min(stroff + strsize, start + max_name + 1))
+        if stop < 0:
+            continue  # A terminated name longer than every target cannot match.
         # A bytearray fixture yields a mutable slice; normalize only the symbol.
-        name = encoded.get(bytes(data[stroff + idx:stop]))
+        name = encoded.get(bytes(data[start:stop]))
         if name is not None:
             found[name].append((sec, addr))
 

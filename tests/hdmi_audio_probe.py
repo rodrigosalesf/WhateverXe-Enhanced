@@ -311,6 +311,35 @@ class ProbeTests(unittest.TestCase):
         self.assertTrue(report["registry"]["AppleIntelFramebuffer"]["nodes"][0]["hda-gfx-present"])
         self.assertNotIn("1234", json.dumps(report))
 
+    def test_pci_class_encoding_is_selected_before_filtering(self):
+        for shift in (8, 16):
+            with self.subTest(shift=shift):
+                def run(args, timeout=15):
+                    if args[0] == '/usr/sbin/ioreg' and args[-1] == 'IOPCIDevice':
+                        return plistlib.dumps(nodes)
+                    if args[0] == '/usr/sbin/system_profiler':
+                        return b'{"SPAudioDataType":[]}'
+                    return plistlib.dumps([])
+                nodes = [{'class-code': 0x0c03 << shift | (0x30 << (shift - 8)), 'hda-gfx': 'route'},
+                         {'class-code': 0x0403 << shift, 'hda-gfx': 'route'}]
+                report = probe.collect(run)
+                self.assertNotEqual(report['pci_display_audio_hda_gfx_association']['status'], 'shared-value-observed')
+                nodes.append({'class-code': 0x0300 << shift, 'hda-gfx': 'route'})
+                report = probe.collect(run)
+                self.assertEqual(report['pci_display_audio_hda_gfx_association']['status'], 'shared-value-observed')
+
+    def test_extension_identity_is_not_substring(self):
+        summary = probe.audio_extension_summary(b'org.example.AppleALCMonitor\norg.example.AppleGFXHDAExtra\n')
+        self.assertEqual(summary['AppleALC'], 'not-listed')
+        self.assertEqual(summary['AppleGFXHDA'], 'not-listed')
+
+    def test_audio_items_malformed_is_not_observed_zero(self):
+        for invalid in ({}, None, 'invalid', 0):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                probe.audio_output_summary({'SPAudioDataType': [{'_items': invalid}]})
+        report = probe.audio_output_summary({'SPAudioDataType': [{'_items': []}]})
+        self.assertEqual(report['outputs_with_channel_count'], 0)
+
     def test_pci_class_absence_is_reported_as_unavailable(self):
         registry = plistlib.dumps([{"vendor-id": 0x8086, "device-id": 0x46a3}])
         result = probe.registry_class(

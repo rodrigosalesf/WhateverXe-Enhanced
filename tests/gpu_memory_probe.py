@@ -426,6 +426,19 @@ class RetentionTests(unittest.TestCase):
         self.assertEqual(report['counter_segments']['gartFreeBytes']['valid_samples'], 1)
         self.assertEqual(result['segments'][-1]['first_bytes'], 0)
 
+    def test_incomplete_counter_occurrence_breaks_retention_segment(self):
+        key = 'gartUsedBytes'
+        texts = [f'"{key}"=100', f'"{key}"=120\n"{key}"=', f'"{key}"=140']
+        report = probe.analyze_registry_series([
+            {'elapsed_ns': i * 1_000_000_000,
+             'captured_at_utc': '2026-01-01T00:00:00+00:00', 'registry_text': text}
+            for i, text in enumerate(texts)])
+        result = report['counter_segments'][key]
+        self.assertEqual(result['valid_samples'], 2)
+        self.assertEqual(result['unusable_samples'], 1)
+        self.assertEqual([s['samples'] for s in result['segments']], [1, 1])
+        self.assertEqual(probe.analyze_registry_text(texts[1])['counters'][key]['invalid_tokens'], 1)
+
     def test_summary_of_missing_counter_has_no_inferred_zero(self):
         report = probe.analyze_registry_series([
             {'elapsed_ns': 0, 'captured_at_utc': '2026-01-01T00:00:00+00:00',

@@ -45,6 +45,15 @@ class PlistSafe(unittest.TestCase):
             with self.assertRaises(ValueError):
                 plist_safe.loads(raw)
 
+    def test_malformed_date_is_normalized_without_private_value(self):
+        invalid = b'<plist><date>private-invalid-date</date></plist>'
+        with self.assertRaises(plistlib.InvalidFileException) as caught:
+            plist_safe.loads(invalid)
+        self.assertNotIn('private-invalid-date', str(caught.exception))
+        self.assertIsNone(caught.exception.__cause__)
+        valid = b'<plist><date>2026-01-01T00:00:00Z</date></plist>'
+        self.assertEqual(plist_safe.loads(valid), plistlib.loads(valid))
+
     def test_binary_offsets_must_point_inside_object_region(self):
         raw = bytearray(plistlib.dumps(["value"], fmt=plistlib.FMT_BINARY))
         offsets, _, _, _, table = struct.unpack('>6xBBQQQ', raw[-32:])

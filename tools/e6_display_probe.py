@@ -358,6 +358,13 @@ def scanout_history(rows):
     return histories
 
 
+SCANOUT_PROPERTY_NAMES = frozenset(f"N97FBColorScanoutPipe{p}Sample{n}"
+                                   for p in range(3) for n in range(1, 33))
+GAMMA_PROPERTY_NAMES = frozenset(f"N97FB{kind}Pipe{pipe}{suffix}"
+                                 for pipe in range(3) for kind, suffix in
+                                 (("PreGamma", "UploadLast"), ("GammaUpload", "DataLast")))
+
+
 def analyze(raw):
     if len(raw) > MAX_INPUT:
         raise ValueError("oversize plist")
@@ -383,11 +390,9 @@ def analyze(raw):
             if (key in LIFECYCLE_KEYS or key in BOOT_RESOURCE_TRACE_KEYS or
                     key in (RESOURCE_RECENT_KEY, ZERO_SCANOUT_RECENT_KEY)):
                 lifecycle.append({"property": key, **lifecycle_receipt(key, value)})
-            if any(key == f"N97FBColorScanoutPipe{p}Sample{n}" for p in range(3)
-                   for n in range(1, 33)):
+            if key in SCANOUT_PROPERTY_NAMES:
                 scanout.append({"property": key, **scanout_receipt(key, value)})
-            if any(key == f"N97FB{kind}Pipe{pipe}{suffix}" for pipe in range(3)
-                   for kind, suffix in (("PreGamma", "UploadLast"), ("GammaUpload", "DataLast"))):
+            if key in GAMMA_PROPERTY_NAMES:
                 gamma.append({"property": key, **gamma_receipt(key, value)})
             if key == "IODisplayEDID" or key in ("TGLWEGPort0DDCBase", "TGLWEGPort1DDCBase"):
                 panels.append({"property": key, **panel(value)})
@@ -471,8 +476,8 @@ def main():
             with args.output.open("xb") as stream:
                 stream.write(data)
             print("Created 16-bit RGB sRGB input pattern; output precision is not certified.")
-    except (OSError, ValueError, TypeError, OverflowError, RecursionError) as error:
-        parser.exit(2, f"Display probe stopped: {error}\n")
+    except (OSError, ValueError, TypeError, OverflowError, RecursionError):
+        parser.exit(2, "Display probe stopped: invalid input or unavailable output.\n")
 
 
 if __name__ == "__main__":

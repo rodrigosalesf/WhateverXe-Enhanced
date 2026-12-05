@@ -124,7 +124,7 @@ COUNTER_KEYS = ("inUseSysMemoryBytes", "inUseVidMemoryBytes",
                 "orphanedReusableSysMemoryBytes", "orphanedNonReusableSysMemoryBytes",
                 "agpTextureCreationBytes", "gartUsedBytes", "gartFreeBytes")
 COUNTER_PATTERN = re.compile(
-    r'"(' + "|".join(COUNTER_KEYS) + r')"\s*=\s*([^\s,}]+)'
+    r'"(' + "|".join(COUNTER_KEYS) + r')"\s*=\s*([^\s,}]*)'
 )
 
 
@@ -137,7 +137,7 @@ def gart_relation(snapshot):
     values = {}
     for key in ("gartUsedBytes", "gartFreeBytes", "orphanedReusableSysMemoryBytes",
                 "inUseSysMemoryBytes"):
-        tokens = re.findall(r'"' + key + r'"\s*=\s*([^\s,}]+)', rows[0])
+        tokens = re.findall(r'"' + key + r'"\s*=\s*([^\s,}]*)', rows[0])
         if len(tokens) != 1 or not re.fullmatch(r"[0-9]{1,20}", tokens[0]):
             return {"status": "missing-or-ambiguous-counter"}
         value = int(tokens[0])

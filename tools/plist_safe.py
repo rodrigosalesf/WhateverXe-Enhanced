@@ -159,5 +159,6 @@ def loads(raw):
         else:
             _xml_preflight(raw)
         return _bounded_graph(plistlib.loads(raw, dict_type=_UniqueKeys))
-    except (SAXParseException, DefusedXmlException, RecursionError, OverflowError, struct.error) as exc:
-        raise plistlib.InvalidFileException("malformed or excessive plist") from exc
+    except (SAXParseException, DefusedXmlException, RecursionError, OverflowError,
+            struct.error, AttributeError, ValueError):
+        raise plistlib.InvalidFileException("malformed or excessive plist") from None

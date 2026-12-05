@@ -69,6 +69,24 @@ class TestABI(unittest.TestCase):
         with self.assertRaises(abi.InvalidImage):
             abi.audit(image()[:520], {NAME: PREFIX})
 
+    def test_reject_padded_segment_command(self):
+        data = image()
+        data[192:216] = data[184:208]
+        data[184:192] = bytes(8)
+        struct.pack_into('<I', data, 20, 184)
+        struct.pack_into('<I', data, 36, 160)
+        with self.assertRaises(abi.InvalidImage):
+            abi.audit(data, {NAME: PREFIX})
+
+    def test_long_and_unterminated_symbol_names(self):
+        data = image(names=(NAME + 'X' * 80, NAME))
+        self.assertEqual(abi.audit(data, {NAME: PREFIX})[NAME], 'prefix_match')
+        data = image(names=(NAME + 'X' * 80,))
+        size = struct.unpack_from('<I', data, 204)[0]
+        data[768 + size - 1] = ord('X')
+        with self.assertRaises(abi.InvalidImage):
+            abi.audit(data, {NAME: PREFIX})
+
     def test_file_status(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "binary"
