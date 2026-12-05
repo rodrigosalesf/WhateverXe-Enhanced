@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Replay the actual panel adapter, including initialization before parameters exist."""
 from pathlib import Path
-import subprocess,tempfile
+import tempfile
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from checked_exec import compile_host_fixture, run_host_fixture
 r=Path(__file__).resolve().parents[1]
 s=(r/'WhateverXe/kern_host.cpp').read_text()
 body=s[s.index('bool XeHost::wrapPanelSetDisplay'):s.index('void XeHost::wrapFramebufferInit')]
@@ -101,5 +104,5 @@ int main(){
 '''
 with tempfile.TemporaryDirectory(prefix='wex-backlight-') as d:
  p=Path(d);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True)
+ compile_host_fixture(p, ['-std=c++17','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp')])
+ run_host_fixture(p)
