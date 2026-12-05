@@ -107,3 +107,17 @@ Playwright is a separate browser smoke-test tool, not a kernel dependency or
 proof of GPU acceleration. See [engineering quality](docs/E6-ENGINEERING-QUALITY.md).
 Do not start physical browser workloads without the maintainer's explicit
 qualification request. Keep experimental i915 research paused.
+
+## E6 completion discipline
+
+Follow the owner-approved two-block completion plan in
+[Integrated Qualification](docs/V1-INTEGRATED-QUALIFICATION.md#owner-approved-completion-plan--2026-12-04).
+Prioritize grouped, evidence-backed functional improvements and a consolidated
+candidate, then one focused physical qualification and final publication gate.
+Former numbered lots are historical, not a reason to restart work. Reuse existing
+coverage; add tests when behavior changes or a specific defect/safety gap demands
+it. Keep mandatory gates, exact native ownership/lifetime guards and rollback.
+Document unsupported or unproved improvements as limitations rather than
+extending E6 indefinitely. No speculative changes to native allocation or
+scheduler policy, no stable-release claim without physical evidence, and no
+activation of the paused i915 or E7 research tracks.

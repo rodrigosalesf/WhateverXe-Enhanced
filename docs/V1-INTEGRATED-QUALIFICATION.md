@@ -2,6 +2,72 @@
 
 Development baseline: PR55 source `ffc59c69ada3dab414f8b4d5e3e70aee62ee6f45`. GitHub comparison against original stacked base cac1d967: 116 commits ahead, zero behind, 78 changed files. PR50 -> PR51 -> PR52 -> PR54 -> PR55 exact base/head chain, all open. Keep stack unmerged until final gates. No kernel change in this stage's initial batch.
 
+## Owner-approved completion plan — 2026-12-04
+
+This two-block plan supersedes the former numbered development lots as the
+active work sequence. Earlier sections and version roadmaps remain historical
+evidence and technical contracts, not fresh tasks or repeated exit gates.
+Preserve the established E1–E6 improvements. The goal is a usable, efficient
+graphics release for the reference hardware, not unlimited research.
+
+### Block 1 — Integrated graphics development (active)
+
+Consolidate the existing stacked changes and review the actual source delta
+against the bootable reference. Work together on connected functional areas:
+
+- Performance: scheduler, RPS, frame pacing, GPU latency and presentation.
+- Memory/stability: mapping efficiency, allocation lifecycle, cache reuse,
+  task completion and recovery. Native ownership, generation, fences and
+  quiescence must be established before changing reclamation or reset behavior.
+- Visual/display: preserve validated dithering, colors, composition, internal
+  panel and HDMI image; address shutdown handoff where evidence supports it.
+- Integration: reconcile branches, remove proven redundancy without weakening
+  contracts, retain one candidate and documented rollback.
+
+Use existing tools and evidence first. Do not reopen a completed audit solely
+to expand coverage, introduce new numbered lots, or treat test counts and
+subjective percentages as progress. Group related verified functional changes
+into coherent commits and one candidate. Add focused regression tests only
+for identified defects, changed behavior or required safety boundaries.
+Keep existing required CI/security checks; no blanket formatting, new
+infrastructure project, or speculative GPU register/allocator policy.
+If a functional correction depends on missing physical evidence, carry the
+specific question to Block 2 instead of spinning another audit cycle.
+
+Block 1 exit: reconciled candidate, completed implementable evidence-backed
+changes, explicit known limitations and unresolved physical questions,
+successful required exact-source build/test/security gates, rollback retained.
+Do not require a speculative performance gain or an unsupported native fix
+merely to finish this block.
+
+### Block 2 — E6 closure
+
+Use a single consolidated candidate for short matched physical qualification.
+Verify the loaded identity and known-good rollback first. Reuse existing
+early/late ordinary-use observations if comparable; capture missing evidence
+only where it can change a decision. One practical initial session checks
+desktop responsiveness, visual quality, video playback, HDMI image and
+shutdown. Ordinary use thereafter can provide the late observation if the
+reported degradation recurs. Do not force a prolonged GPU stress workload
+while unresolved scheduler risk remains. Stop on hang, panic, corruption
+or display loss.
+
+Only fix demonstrated release-blocking regressions; recheck affected physical
+behavior and rerun required automated gates on the exact final source.
+Preserve optional or unproved improvements as clearly stated limitations,
+not new mandatory research stages. If a severe unresolved problem makes
+normal use unsafe, do not label the candidate stable; document the blocker
+and offer the qualified fallback. Publish after the final release decision,
+with version, SHA, package integrity, setup, known limitations and rollback.
+No claim of Linux/Windows parity or leak elimination without measurements.
+
+CodeFarm/Grimoire are review methods, not separate agents or roadmap stages.
+GitHub, GitLab, static analysis, sanitizers, Playwright and benchmarks support
+both blocks; verify actual results and disclose skips. The experimental i915
+track, E7/Metal 3 and HDMI audio stay paused/out of scope. Do not reopen
+resolved sleep or unrelated energy work. No new physical installation until
+the consolidated candidate and owner qualification request.
+
 ## Evidence already established
 
 - CI564: 265 tests, zero failures and required skips; engineering #388/#389 and GitLab #191 (254 tests, 16 jobs) passed. Artifact https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/47402400423/artifacts/15879816839 ; inner RELEASE SHA256 e7747d1357387a157382b91cff03ec9d7cec2e66c8507affecd156e4cb9941b5 ; UUID FC24951A-638E-34B8-9D1F-E3F4F4A39D4D confirmed loaded on Acer, Tahoe build 25G342.
