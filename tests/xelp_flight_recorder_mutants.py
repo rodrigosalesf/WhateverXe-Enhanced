@@ -2,10 +2,13 @@
 """Prove that real recorder tests reject two plausible semantic regressions."""
 from pathlib import Path
 import resource
-import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import checked_exec
+
 HEADER = ROOT / "WhateverXe/kern_xelp_flight_recorder.hpp"
 TEST = ROOT / "tests/xelp_flight_recorder.cpp"
 
@@ -31,12 +34,9 @@ def main():
             if source.count(original) != 1:
                 raise RuntimeError("mutation site changed; review contract")
             (root / HEADER.name).write_text(source.replace(original, changed))
-            executable = root / "mutant"
-            subprocess.run(["clang++", "-std=c++17", "-O1", str(root / TEST.name),
-                            "-o", str(executable)], check=True, timeout=60)
-            result = subprocess.run([str(executable)], cwd=root, capture_output=True,
-                                    text=True, timeout=10)
-            if result.returncode == 0 or expected not in result.stderr:
+            checked_exec.compile_host_fixture(root, ["-std=c++17", "-O1", str(root / TEST.name)])
+            result = checked_exec.run_host_fixture(root, capture=True)
+            if result.returncode == 0 or expected.encode() not in result.stderr:
                 raise RuntimeError("semantic regression did not fail its expected assertion")
     print("PASS: chronological-read and freeze semantic regressions rejected")
 
