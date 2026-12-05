@@ -80,6 +80,14 @@ class GateContract(unittest.TestCase):
         (self.root / "tests" / "b.cpp").write_text("int n; //-V547\n", encoding="utf-8")
         self.assertEqual(self.result(), 1)
 
+    def test_include_file_suppressions_are_audited(self):
+        include = self.root / "WhateverXe" / "hidden.inc"
+        include.write_text("int n; //-V547\n", encoding="utf-8")
+        self.assertEqual(self.result(), 1)
+        include.write_text("//-V::547\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "nonlocal PVS suppression"):
+            self.result()
+
     def test_duplicate_baseline_keys(self):
         baseline = self.baseline.read_text(encoding="utf-8")
         self.baseline.write_text('{"findings": [], ' + baseline[1:], encoding="utf-8")

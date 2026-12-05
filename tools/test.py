@@ -102,13 +102,15 @@ def make_jobs(args, root, output):
         if args.donor:
             command.append(str(args.donor))
         label = name if name in {'dsi_apple_timing_native','adls_ddi_power_native'} else name+'_native'
-        jobs.append(Job(label, 'binary-check', [('script', command)], ('donor',)))
+        jobs.append(Job(label, 'binary-check', [('script', command)],
+                        ('donor', 'macos') if name in MACOS_HOST_TESTS or name == 'tgl_display_retention' else ('donor',)))
     for name in ACCELERATOR_TESTS:
         command = [sys.executable,str(root/'tests'/(name+'.py'))]
         if args.accelerator:
             command.append(str(args.accelerator))
         label = name if name in {'dsi_backing_native','tgl_rpcs_native'} else name+'_native'
-        jobs.append(Job(label, 'binary-check', [('script', command)], ('accelerator',)))
+        jobs.append(Job(label, 'binary-check', [('script', command)],
+                        ('accelerator', 'macos') if name in MACOS_HOST_TESTS else ('accelerator',)))
     # Replays with additional evidence or a distinct original input. Their
     # dependencies are visible even when these modes cannot be selected yet.
     for name, requirements, values in [

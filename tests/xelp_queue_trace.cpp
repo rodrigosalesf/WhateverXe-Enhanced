@@ -23,7 +23,7 @@ int main() {
  auto counted=[&](uint64_t, uint64_t &v){++reads;v=1;return true;};
  TEST_REQUIRE(!identify(UINT64_MAX-0x577,owner,t,counted) && reads==0);
  TEST_REQUIRE(!identify(queue,0,t,counted) && reads==0);
- Target invalid{};invalid.context=UINT64_MAX-0x4f;
+ Target invalid=t;invalid.context=UINT64_MAX-0x4f;
  TEST_REQUIRE(!matches(invalid,invalid.context,owner,counted) && reads==0);
  TEST_REQUIRE(!matches(t,ctx,0,counted) && reads==0);
  mem[ctx+0x58]=task;

@@ -14,7 +14,7 @@ VENDOR_HELP = ("pvs-studio.com/en/docs/warnings/:1:1: error: Help: "
                "https://pvs-studio.com/en/docs/warnings/.")
 MARK = re.compile(r"//\s*-[Vv](\d+)\b")
 NONLOCAL_MARK = re.compile(r"//\s*-[Vv]\s*:|^\s*#\s*pragma\s+pvs\s*\(\s*disable\b", re.IGNORECASE)
-EXTENSIONS = {".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".hh", ".hxx", ".inl", ".mm"}
+EXTENSIONS = {".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".hh", ".hxx", ".inl", ".inc", ".mm"}
 
 
 def context(lines, number):

@@ -71,11 +71,19 @@ class RunnerContract(unittest.TestCase):
     def test_macos_host_requirements_are_explicit(self):
         jobs = {j.name: j for j in runner.make_jobs(self.args(), ROOT, Path('unused'))}
         self.assertEqual({n for n,j in jobs.items() if 'macos' in j.requires},
-                         set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter'.split()))
+                         set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter tgl_ccs_native tgl_boot_depth_native tgl_display_retention_native'.split()))
+        supplied = self.args()
+        supplied.donor = Path('donor')
+        supplied.accelerator = Path('accelerator')
+        native = ('tgl_ccs_native', 'tgl_boot_depth_native', 'tgl_display_retention_native')
         with patch.object(runner.sys, 'platform', 'linux'):
+            for name in native:
+                self.assertEqual(runner.missing_inputs(jobs[name], supplied), ['macos'], name)
             self.assertEqual(runner.missing_inputs(jobs['tgl_ccs'], self.args()), ['macos'])
             self.assertEqual(runner.missing_inputs(jobs['tgl_csb'], self.args()), [])
         with patch.object(runner.sys, 'platform', 'darwin'):
+            for name in native:
+                self.assertEqual(runner.missing_inputs(jobs[name], supplied), [], name)
             self.assertEqual(runner.missing_inputs(jobs['tgl_ccs'], self.args()), [])
 
     def test_missing_required_replay_is_failure_not_success(self):
@@ -118,7 +126,8 @@ class RunnerContract(unittest.TestCase):
             with patch.object(runner, 'ROOT', root):
                 _, result = runner.run_job(job, root)
             self.assertEqual(result['failed_stage'], 'compile')
-            self.assertNotEqual(result['stages'][0]['returncode'], 0)
+            self.assertEqual(result['stages'][0]['returncode'], 1)
+            self.assertIn('error:', (root/'broken/test.log').read_text())
             self.assertEqual(len(result['stages']), 1)
             self.assertFalse((root/'broken/test').exists())
 
@@ -261,6 +270,17 @@ class RunnerContract(unittest.TestCase):
                     self.assertEqual(result['status'], 'failed')
                     self.assertEqual(result['stages'][0]['returncode'], 125)
             launch.assert_not_called()
+
+    def test_own_executable_requires_successful_compilation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp).resolve()
+            executable = directory/'test'
+            executable.write_text('#!/bin/sh\nexit 0\n')
+            executable.chmod(0o700)
+            command = [str(executable)]
+            self.assertEqual(runner._stage_argv('execute', command, directory, True, ()), command)
+            with self.assertRaisesRegex(ValueError, 'successful compilation'):
+                runner._stage_argv('execute', command, directory, False, ())
 
     def test_explicit_input_is_admitted(self):
         with tempfile.TemporaryDirectory() as tmp:

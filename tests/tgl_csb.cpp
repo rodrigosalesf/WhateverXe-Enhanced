@@ -454,6 +454,7 @@ int main(int argc, char **argv) {
 		State state; IO io; fresh(state, io); Consumer accept {io};
 		io.tail = 0; io.publishAt = uint64_t{delay} * 1000;
 		TEST_REQUIRE(drain(state, io, accept) == Error::None);
+		TEST_REQUIRE(accept.samples.size() == 1);
 		TEST_REQUIRE(accept.samples[0].raw == io.publishValue);
 		TEST_REQUIRE(accept.samples[0].source == Source::RetriedHWSP);
 		TEST_REQUIRE(io.delays == delay && io.mmioReads == 0);
@@ -465,6 +466,7 @@ int main(int argc, char **argv) {
 		state.head = (index + 11) % 12; io.tail = index;
 		io.mmio.fill(Sentinel); io.mmio[offsets[index] / 8] = 0x200000000ULL + index;
 		TEST_REQUIRE(drain(state, io, accept) == Error::None);
+		TEST_REQUIRE(accept.samples.size() == 1);
 		TEST_REQUIRE(accept.samples[0].raw == 0x200000000ULL + index);
 		TEST_REQUIRE(accept.samples[0].source == Source::MMIO && io.delays == 10);
 	}

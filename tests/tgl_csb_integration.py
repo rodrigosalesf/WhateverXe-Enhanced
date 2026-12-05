@@ -43,7 +43,10 @@ expected = ("None", "NotInitialized", "InvalidPointer", "Unavailable",
 enum = re.search(r"enum class Error\s*:\s*uint8_t\s*\{([^}]+)\}", header)
 assert enum
 assert tuple(word.strip() for word in enum[1].split(",")) == expected
-assert len(CSB_ERRORS) == len(expected)
+assert tuple(CSB_ERRORS) == (
+    "none", "not-initialized", "invalid-pointer", "unavailable",
+    "rejected", "conflicting-sample", "reentrant-drain", "reset-during-drain",
+)
 submit_start = source.index("void XE::wrapTGLHostSubmit(")
 submit = source[submit_start:source.index("\n}", submit_start)]
 assert submit.index("TGLCSB::submissionAllowed(e.state)") < submit.index("if (!e.hardwareReady) tglCSBInitialize")

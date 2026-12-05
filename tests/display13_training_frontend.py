@@ -5,7 +5,7 @@ Uses real native object contracts and the power bridge with mock MMIO; no claim
 about physical output or completeness follows from these regression cases.
 """
 from pathlib import Path
-import re,subprocess,tempfile
+import re,signal,subprocess,tempfile
 r=Path(__file__).resolve().parents[1];s=(r/'WhateverXe/kern_xe.cpp').read_text();h=(r/'WhateverXe/kern_xe.hpp').read_text()
 def fn(sig):return re.search(re.escape(sig)+r'.*?\n\}',s,re.S).group()
 functions='\n'.join(fn(x) for x in ['uint8_t *XE::display13SSTPort(', 'bool XE::display13HDMIPort(', 'bool XE::display13MainLinkAUX(', 'uint32_t XE::wrapDisplay13EnablePort(', 'uint32_t XE::wrapDisplay13DisablePort(', 'uint32_t XE::wrapDisplay13SignalLevels(', 'uint32_t XE::wrapDisplay13TrainingPattern(', 'bool XE::display13TrainingPath(', 'uint32_t XE::wrapDisplay13PortTraining(', 'bool XE::display13DeferClock(', 'bool XE::display13StopTranscoder('])
@@ -29,6 +29,8 @@ code=code.replace('static bool display13StopTranscoder(void*){assert(false);retu
 code=code.replace('static bool display13TrainingPath(void*,uint32_t&,uint32_t&){return false;}','static bool display13TrainingPath(void*,uint32_t&,uint32_t&);')
 code=code.replace('// FUNCTIONS',re.search(r'struct Display13DeferredClock .*?static Display13DeferredClock display13DeferredClocks\[3\];',s,re.S).group()+'\n'+functions)
 prefix='''#include <mutex>
+#include <cstdio>
+#include <cstdlib>
 #include <cassert>
 #include <cstdint>
 using IORecursiveLock=std::recursive_mutex;
@@ -61,7 +63,9 @@ int main(){IORecursiveLock pool;
   assert(XE::display13DeferClock(f.access,clock,0,state.display13DPImage+0x4d990));assert(map.regs[clock]==((ddi+(ddi>=3?3:1))<<28));
   assert(!display13FBPower.clockFaulted);
   assert(XE::display13DeferClock(f.access,clock,0,state.display13DPImage+0x4d990));
-  assert(!display13FBPower.clockFaulted && map.regs[clock]==((ddi+(ddi>=3?3:1))<<28));
+  if (display13FBPower.clockFaulted || map.regs[clock]!=((ddi+(ddi>=3?3:1))<<28)) {
+   std::fputs("WEX_SAME_VALUE_DEFERRAL_FAILED\n", stderr); std::abort();
+  }
   // Conflicting values stay suppressed and never replace the pending request.
   assert(XE::display13DeferClock(f.access,clock,1,state.display13DPImage+0x4d990));
   assert(display13FBPower.clockFaulted && display13DeferredClocks[pipe].value==0);
@@ -86,5 +90,5 @@ with tempfile.TemporaryDirectory(prefix='display13-training-front-') as d:
   p=Path(d);(p/'fault.cpp').write_text(prefix+code.replace(before,'!deferred.pending')+extra)
   subprocess.run(['clang++','-std=c++17','-O1','-I'+str(r/'WhateverXe'),str(p/'fault.cpp'),'-o',str(p/'fault')],check=True)
   result=subprocess.run([str(p/'fault')],capture_output=True,text=True)
-  assert result.returncode == -6 and 'assertion' in result.stderr.lower() and 'failed' in result.stderr.lower()
+  assert result.returncode == -signal.SIGABRT and 'WEX_SAME_VALUE_DEFERRAL_FAILED' in result.stderr
   print('PASS rejected semantic fault: repeated deferred stop faults')
