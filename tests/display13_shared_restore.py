@@ -25,13 +25,17 @@ code=r'''
 #include <new>
 struct IOWorkLoop {};
 struct Map {std::vector<uint32_t> regs=std::vector<uint32_t>(0x400000);uintptr_t getVirtualAddress(){return reinterpret_cast<uintptr_t>(regs.data());}};
-bool reject=false,rejectAllOnes=false;unsigned enables=0;
+bool reject=false,rejectAllOnes=false;unsigned enables=0,powerWait=0,ackAfter=0;
 struct Display13FBBootIO {
  Map *map;bool readable(uint32_t r){return r<0x1000000;}
  uint32_t read(uint32_t r){
   const auto v=map->regs[r/4];
   if(r==0x42084 && rejectAllOnes && (v&(1U<<30)))return UINT32_MAX;
   return reject && r==0x42084 ? v&~(1U<<30):v;
+ }
+ void delayUs(unsigned us){
+  powerWait+=us;
+  if(ackAfter && powerWait>=ackAfter)map->regs[Display13Power::Driver/4]|=1U;
  }
 };
 using Display13FBPowerIO=Display13FBBootIO;
@@ -133,6 +137,17 @@ int main(){
   map.regs[0x42084/4]=0x123;const auto oldEnables=enables;reject=true;
   assert(xe.restoreDisplay13ResourcesLocked(power,true));
   assert(enables==oldEnables && map.regs[0x42084/4]==0x123 && c.restoreEpoch==epoch);
+  // A retained PLL without its valid frequency is not admission evidence.
+  auto &control=map.regs[Display13Clock::Control/4];const auto savedControl=control;
+  control=0;assert(!xe.restoreDisplay13ResourcesLocked(power,true));assert(control==0 && enables==oldEnables);
+  control=savedControl;assert(xe.restoreDisplay13ResourcesLocked(power,true));
+  // A pending PW1 request must be allowed its bounded acknowledgement window.
+  auto &driver=map.regs[Display13Power::Driver/4];const auto savedDriver=driver;
+  driver=(savedDriver&~3U)|2U;powerWait=0;ackAfter=17;
+  assert(xe.restoreDisplay13ResourcesLocked(power,true));assert(powerWait==17 && driver==savedDriver);
+  driver=(savedDriver&~3U)|2U;powerWait=0;ackAfter=0;
+  assert(!xe.restoreDisplay13ResourcesLocked(power,true));assert(powerWait==1000 && (driver&3)==2);
+  driver=savedDriver;
   auto &pll=map.regs[Display13Clock::PLL/4];auto &slice=map.regs[Display13DBUF::regs[2]/4];
   pll=0x22;slice=0x0041c000;
   // A live peer keeps exclusive ownership of its timing engine.
