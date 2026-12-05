@@ -91,6 +91,6 @@ int main() {
  }
  c.q[4]=29;
  page(c,1,0,cpu,gpu,pa,true,physical,pte);
- // Five admitted PTE pairs; four of them used the original CPU walker.
- TEST_REQUIRE(reads==10 && walks==8 && c.q[4]==29);
+ // Five original PTE pairs and seven original CPU-walker pairs (including local and mixed fixtures).
+ TEST_REQUIRE(reads==10 && walks==14 && c.q[4]==29);
 }
