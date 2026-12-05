@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """Host-only tests of read-only OpenCore install preflight."""
-import copy
 import json
 from pathlib import Path
 import plistlib
-import subprocess
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import install_preflight as probe
+from checked_exec import offline_install_preflight
 
 GUID = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
 
@@ -99,18 +98,17 @@ class PreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             p = Path(directory) / "config.plist"
             p.write_bytes(plistlib.dumps(config(), fmt=plistlib.FMT_BINARY))
-            cmd = [sys.executable, probe.__file__, str(p), "--darwin", "24.6.0"]
             before = p.read_bytes()
-            r = subprocess.run(cmd, capture_output=True)
+            r = offline_install_preflight(p, darwin="24.6.0")
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(before, p.read_bytes())
             self.assertNotIn(b"PRIVATE", r.stdout)
             c = config()
             c["Kernel"]["Add"].append(entry("WhateverGreen"))
             p.write_bytes(plistlib.dumps(c))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 1)
+            self.assertEqual(offline_install_preflight(p, darwin="24.6.0").returncode, 1)
             p.write_bytes(b"<plist><PRIVATE>")
-            r = subprocess.run(cmd, capture_output=True)
+            r = offline_install_preflight(p, darwin="24.6.0")
             self.assertEqual(r.returncode, 2)
             self.assertNotIn(b"PRIVATE", r.stderr)
 
@@ -120,13 +118,12 @@ class PreflightTests(unittest.TestCase):
             backup = Path(directory) / "backup.plist"
             p.write_bytes(plistlib.dumps(config()))
             backup.write_bytes(p.read_bytes())
-            cmd = [sys.executable, probe.__file__, str(p), "--darwin", "24.6.0", "--backup-config"]
-            r = subprocess.run(cmd + [str(backup)], capture_output=True)
+            r = offline_install_preflight(p, darwin="24.6.0", backup=backup)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(json.loads(r.stdout)["backup"]["status"], "config-readable-not-boot-verified")
-            self.assertEqual(subprocess.run(cmd + [str(p)], capture_output=True).returncode, 2)
+            self.assertEqual(offline_install_preflight(p, darwin="24.6.0", backup=p).returncode, 2)
             backup.write_bytes(b"invalid")
-            self.assertEqual(subprocess.run(cmd + [str(backup)], capture_output=True).returncode, 2)
+            self.assertEqual(offline_install_preflight(p, darwin="24.6.0", backup=backup).returncode, 2)
 
 
 if __name__ == "__main__":
