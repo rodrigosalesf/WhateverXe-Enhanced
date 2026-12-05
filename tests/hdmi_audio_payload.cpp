@@ -31,7 +31,8 @@ static void fixture(uint8_t (&edid)[N]) {
     // HDMI OUI and speaker allocation FL/FR.
     const uint8_t cta[] {2, 3, 14, 0x40, 0x23, 0x09, 0x07, 0x01,
                          0x63, 0x03, 0x0c, 0, 0x81, 1};
-    memcpy(edid + 128, cta, sizeof(cta));
+    static_assert(128 + sizeof(cta) <= N, "CTA data fits fixture");
+    for (size_t i = 0; i < sizeof(cta); ++i) edid[128 + i] = cta[i];
     checksum(edid);
     checksum(edid + 128);
 }
@@ -305,7 +306,8 @@ int main() {
     split.bytes[4] = 0x60;
     split.bytes[5] = 0x20;
     const uint8_t splitSads[] {9, 2, 1, 9, 4, 4};
-    memcpy(split.bytes + 20, splitSads, sizeof(splitSads));
+    static_assert(20 + sizeof(splitSads) <= sizeof(split.bytes), "SADs fit ELD");
+    for (size_t i = 0; i < sizeof(splitSads); ++i) split.bytes[20 + i] = splitSads[i];
     assert(supportsStereoPcm(split, 44100, 16));
     assert(supportsStereoPcm(split, 48000, 24));
     assert(!supportsStereoPcm(split, 48000, 16));
