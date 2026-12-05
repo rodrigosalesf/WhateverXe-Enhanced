@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, enhanced-e5, e6/advanced-display-quality]
     tags: ['*']
   pull_request:
   workflow_dispatch:
@@ -15,24 +15,84 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
+  hdmi-reference-abi:
+    name: HDMI reference ABI audit (read only)
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Audit pinned Sequoia framebuffer and available host AppleHDA binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          mkdir -p build/hdmi-reference-abi
+          donor="$tmp/AppleIntelTGLGraphicsFramebuffer"
+          curl --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 120 --output "$donor" \
+            'https://raw.githubusercontent.com/b00t0x/WhateverXe-Graphics/a558c561e06b2f78d675d16dd8f4303bf1c33fad/payloads/Sequoia/Library/Extensions/AppleIntelTGLGraphicsFramebuffer.kext/Contents/MacOS/AppleIntelTGLGraphicsFramebuffer'
+          test "$(git hash-object "$donor")" = '74baffa1f0ba577ae1c22345fd6011c1ca2d3863'
+          hda='/System/Library/Extensions/AppleHDA.kext/Contents'
+          rc=0
+          python3 tools/hdmi_audio_abi.py \
+            --controller "$hda/PlugIns/AppleHDAController.kext/Contents/MacOS/AppleHDAController" \
+            --applehda "$hda/MacOS/AppleHDA" --framebuffer "$donor" \
+            > build/hdmi-reference-abi/reference.json || rc=$?
+          if [[ "$rc" -ne 0 && "$rc" -ne 1 ]]; then
+            exit "$rc"
+          fi
+          # Exit 1 is an honest non-match/unavailable observation, not a pipeline fault.
+          # A successfully executed audit is not an ABI compatibility approval.
+          python3 - "$rc" <<'PY'
+          import json
+          import subprocess
+          import sys
+          from pathlib import Path
+          path = Path("build/hdmi-reference-abi/reference.json")
+          report = json.loads(path.read_text())
+          if report.get("schema") != 1 or report.get("kernel_activation_authorized") is not False:
+              raise SystemExit("unexpected ABI report schema")
+          if set(report.get("images", {})) != {"controller", "applehda", "framebuffer"}:
+              raise SystemExit("missing ABI audit results")
+          report["reference_provenance"] = {
+              "framebuffer_repository": "b00t0x/WhateverXe-Graphics",
+              "framebuffer_commit": "a558c561e06b2f78d675d16dd8f4303bf1c33fad",
+              "framebuffer_git_blob": "74baffa1f0ba577ae1c22345fd6011c1ca2d3863",
+              "host_product_version": subprocess.check_output(["/usr/bin/sw_vers", "-productVersion"], text=True).strip(),
+              "host_build_version": subprocess.check_output(["/usr/bin/sw_vers", "-buildVersion"], text=True).strip(),
+              "audit_exit_code": int(sys.argv[1]),
+              "target_hardware_verified": False,
+          }
+          path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+          print(path.read_text())
+          PY
+      - name: Upload ABI reference results (JSON only)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: HDMI-reference-ABI
+          path: build/hdmi-reference-abi/reference.json
+          if-no-files-found: error
+
   build:
     name: Test and build
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: acidanthera/MacKernelSDK
           ref: 05094e5e88cec7caedbfb35e8449ed0db94bf95b
           path: MacKernelSDK
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: acidanthera/Lilu
-          ref: 1.7.2
+          ref: e4748cc081bf060302c7d3c44a643ce1d11b7e1d # 1.7.2
           path: build/dependencies/Lilu
           persist-credentials: false
       - name: Prepare Lilu development files
@@ -41,12 +101,170 @@ jobs:
           mkdir -p Lilu.kext/Contents/Resources
           ln -s "$GITHUB_WORKSPACE/build/dependencies/Lilu/Lilu/Headers" Lilu.kext/Contents/Resources/Headers
           ln -s "$GITHUB_WORKSPACE/build/dependencies/Lilu/Lilu/Library" Lilu.kext/Contents/Resources/Library
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.13'
+      - name: Quality Gate - Python and workflow lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv build/quality-venv
+          build/quality-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps ruff==0.11.13
+          build/quality-venv/bin/ruff --version
+          PYTHONPYCACHEPREFIX="$PWD/build/python-syntax" build/quality-venv/bin/python -m compileall -q tools tests
+          build/quality-venv/bin/ruff check --select F601,F602 tools tests
+          build/quality-venv/bin/ruff check tools/plist_safe.py tests/plist_safe.py tools/gpu_memory_provenance.py
+          for module in hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe install_preflight; do
+            build/quality-venv/bin/ruff check "tools/$module.py" "tests/$module.py"
+          done
+          build/quality-venv/bin/ruff check tests/xelp_flight_recorder_mutants.py
+          build/quality-venv/bin/ruff check tools/q6_checkpoint.py tools/e51_qualification.py tests/e51_qualification.py
+          build/quality-venv/bin/ruff check tools/e6_display_probe.py tests/e6_display_probe.py
+          build/quality-venv/bin/ruff check tools/e6_visual_model.py tests/e6_visual_model.py
+          build/quality-venv/bin/ruff check tools/e6_qualification.py tests/e6_qualification.py
+          build/quality-venv/bin/ruff check tools/e6_ui_probe.py tests/e6_ui_probe.py
+          python3 tools/q6_checkpoint.py self-test
+          mkdir -p build/quality-bin
+          # Use the exact upstream Intel macOS release instead of assuming Go is installed.
+          archive=build/quality-bin/actionlint.tar.gz
+          curl --fail --location --silent --show-error --retry 3 --output "$archive" https://github.com/rhysd/actionlint/releases/download/v1.7.11/actionlint_1.7.11_darwin_amd64.tar.gz
+          printf '%s  %s\n' '17ffc17fed8f0258ef6ad4aed932d3272464c7ef7d64e1cb0d65aa97c9752107' "$archive" | shasum -a 256 -c -
+          tar -xzf "$archive" -C build/quality-bin actionlint
+          build/quality-bin/actionlint -version
+          build/quality-bin/actionlint -shellcheck= -pyflakes= .github/workflows/ci.yml
+      - name: Quality Gate - C++ host analysis
+        shell: bash
+        run: |
+          set -euo pipefail
+          tidy="$(brew --prefix llvm@18)/bin/clang-tidy"
+          "$tidy" --version
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          "$tidy" tests/xelp_flight_recorder.cpp -- -std=c++17 -isysroot "$sdk"
+          xcrun clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -fsyntax-only tests/xelp_flight_recorder.cpp
+          "$tidy" tests/hdmi_audio_payload.cpp -- -std=c++17 -IWhateverXe -isysroot "$sdk"
+          "$tidy" tests/e6_display_quality.cpp -- -std=c++17 -IWhateverXe -isysroot "$sdk"
+          xcrun clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -IWhateverXe -fsyntax-only tests/e6_display_quality.cpp
+          xcrun clang++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -IWhateverXe -fsyntax-only tests/hdmi_audio_payload.cpp
+      - name: Install pinned Python diagnostic dependency
+        run: >-
+          build/quality-venv/bin/python -m pip install --disable-pip-version-check
+          --only-binary=:all: --no-deps -r requirements-diagnostics.txt
       - name: CPU tests
-        run: python3 tools/test.py
+        run: >-
+          build/quality-venv/bin/python tools/test.py
+          --require checked_exec
+          --require plist_safe
+          --require test_runner_contract
+          --require pvs_gate_test
+          --require xelp_video_irq_host
+          --require xelp_video_irq_host_ndebug
+          --require e6_display_quality_ndebug
+          --require xelp_flight_recorder_ndebug
+          --require hdmi_audio_probe
+          --require hdmi_audio_payload
+          --require hdmi_audio_abi
+          --require hdmi_hotplug_replay
+          --require gpu_telemetry_probe
+          --require gpu_frequency_probe
+          --require gpu_rc6_probe
+          --require display_power_probe
+          --require display13_shared_restore
+          --require frame_pacing_probe
+          --require gpu_memory_probe
+          --require xelp_flight_recorder
+          --require xelp_flight_recorder_mutants
+          --require install_preflight
+          --require wex_patch_preflight
+          --require tgl_csb
+          --require tgl_csb_integration
+          --require tgl_submit_history
+          --require tgl_vm
+          --require tgl_ppgtt
+          --require tgl_host_map_overlap
+          --require tgl_host_map_overlap_ndebug
+          --require tgl_hang_detail
+          --require tgl_hang_detail_ndebug
+          --require tgl_hang_ggtt
+          --require tgl_hang_ggtt_ndebug
+          --require tgl_hang_pending
+          --require tgl_hang_pending_ndebug
+          --require tgl_context_cache
+          --require tgl_cps_extent
+          --require tgl_host_map_storage
+          --require tgl_recovery
+          --require fatal_log_storage
+          --require boot_stack_limits
+          --require tgl_csb_guard_mutants
+          --require tgl_load_observation
+          --require e51_qualification
+          --require e6_display_quality
+          --require display13_color
+          --require e6_visual_model
+          --require tgl_retained_depth
+          --require e6_display_probe
+          --require e6_qualification
+          --require e6_ui_probe
+          --require display13_boot_handoff
+          --require display13_shutdown
+          --require display13_wm
+          --require tgl_panel_depth_route
+          --require tgl_reset_poll
+          --require xelp_forcewake_irq
+      - name: Compile Metal diagnostics (no GPU execution on CI)
+        run: |
+          mkdir -p build/diagnostics
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/metal_probe.swift -o build/diagnostics/metal_probe
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_color_profile.swift -o build/diagnostics/e6_color_profile
+          build/diagnostics/e6_color_profile --self-test
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_color_benchmark.swift -o build/diagnostics/e6_color_benchmark
+          build/diagnostics/e6_color_benchmark --self-test
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/e6_ui_probe.swift -o build/diagnostics/e6_ui_probe
+          build/diagnostics/e6_ui_probe --self-test
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/video_decode_probe.swift -o build/diagnostics/video_decode_probe
+          build/diagnostics/video_decode_probe --self-test
+          for n in 0 601 invalid; do
+            status=0
+            build/diagnostics/video_decode_probe --file unused --mode required --frames "$n" || status=$?
+            test "$status" = 2
+          done
+      - name: Verify Metal diagnostic host-only logic
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe=build/diagnostics/metal_probe
+          "$probe" --self-test
+          for n in 0 1001 invalid; do
+            status=0
+            "$probe" --iterations "$n" || status=$?
+            test "$status" -eq 2
+          done
+          status=0
+          "$probe" --iterations 1 --iterations 2 || status=$?
+          test "$status" -eq 2
+          for suite in invalid "" Metal3; do
+            status=0
+            "$probe" --suite "$suite" || status=$?
+            test "$status" -eq 2
+          done
+          status=0
+          "$probe" --suite advanced --suite standard || status=$?
+          test "$status" -eq 2
       - name: Build DEBUG
         run: python3 tools/build.py --output build/DEBUG
       - name: Build RELEASE
         run: python3 tools/build.py --release --output build/RELEASE
+      - name: Clang analyzer - scheduler and lifecycle baseline
+        timeout-minutes: 10
+        run: python3 tools/build.py --analyze-only --output build/clang-analysis
+      - name: Upload Clang analyzer baseline
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Clang-analysis
+          path: |
+            build/clang-analysis/*.plist
+            build/clang-analysis/analysis-summary.json
+          if-no-files-found: warn
       - name: Package
         shell: bash
         env:
@@ -57,14 +275,14 @@ jobs:
           cd build/dist
           shasum -a 256 *.zip > SHA256SUMS
       - name: Upload packages
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Artifacts
           path: build/dist/*
           if-no-files-found: error
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Test-results
           path: |
@@ -73,19 +291,98 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+
+  artifact-security:
+    name: Packaged artifact security audit (read only)
+    needs: [build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Artifacts
+          path: dist
+      - name: Verify package checksums and safely extract
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir reports unpacked
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          import hashlib, json, re, stat, zipfile
+          dist = Path("dist")
+          expected = {}
+          for line in (dist / "SHA256SUMS").read_text().splitlines():
+              match = re.fullmatch(r"([0-9a-f]{64}) [ *]([A-Za-z0-9_.+-]+\.zip)", line)
+              if not match or match[2] in expected:
+                  raise ValueError("invalid checksum manifest")
+              expected[match[2]] = match[1]
+          archives = sorted(dist.glob("*.zip"))
+          if not archives or set(expected) != {p.name for p in archives}:
+              raise ValueError("missing or extra archive")
+          inventory = []
+          for archive in archives:
+              if archive.is_symlink() or not archive.is_file() or archive.stat().st_size > 268435456:
+                  raise ValueError("invalid archive")
+              digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+              if digest != expected[archive.name]:
+                  raise ValueError("archive checksum mismatch")
+              target = Path("unpacked") / archive.stem
+              target.mkdir()
+              with zipfile.ZipFile(archive) as z:
+                  entries = z.infolist()
+                  if len(entries) > 10000 or sum(e.file_size for e in entries) > 268435456:
+                      raise ValueError("archive exceeds audit bounds")
+                  seen = set()
+                  for entry in entries:
+                      name = PurePosixPath(entry.filename)
+                      mode = stat.S_IFMT(entry.external_attr >> 16)
+                      if name.is_absolute() or ".." in name.parts or "\\" in entry.filename or mode not in (0, stat.S_IFREG, stat.S_IFDIR):
+                          raise ValueError("unsafe archive member")
+                      if str(name) in seen:
+                          raise ValueError("duplicate archive member")
+                      seen.add(str(name))
+                  z.extractall(target)
+              inventory.append({"archive": archive.name, "sha256": digest, "members": len(entries)})
+          Path("reports/package-inventory.json").write_text(json.dumps(inventory, indent=2))
+          PY
+      - name: Scan supported dependency and configuration formats
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --max-time 120 https://github.com/aquasecurity/trivy/releases/download/v0.76.2/trivy_0.76.2_Linux-64bit.tar.gz -o /tmp/trivy.tgz
+          echo 'bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  /tmp/trivy.tgz' | sha256sum -c -
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          /tmp/trivy --version > reports/version.txt
+          rc=0
+          /tmp/trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 --format json -o reports/artifact-findings.json unpacked || rc=1
+          /tmp/trivy fs --format cyclonedx --output reports/artifact-sbom.json unpacked || rc=1
+          test -s reports/artifact-findings.json && test -s reports/artifact-sbom.json || rc=1
+          exit "$rc"
+      - name: Upload package security evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Artifact-security
+          path: reports/
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: Create draft release
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && github.repository == 'b00t0x/WhateverXe'
-    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && (github.repository == 'b00t0x/WhateverXe' || (github.repository == 'rodrigosalesf/WhateverXe-Enhanced' && (github.ref == 'refs/tags/v0.8.6-enhanced-e5' || github.ref == 'refs/tags/v0.8.6-enhanced-e5.1')))
+    needs: [build, hdmi-reference-abi, artifact-security]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: Artifacts
           path: dist
@@ -106,7 +403,11 @@ jobs:
           if gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft > release-state; then
             test "$(cat release-state)" = true
           else
-            gh release create "$RELEASE_TAG" --verify-tag --draft \
+            args=(--verify-tag --draft)
+            if [[ "$RELEASE_TAG" == v0.8.6-enhanced-e5 ]]; then
+              args+=(--prerelease)
+            fi
+            gh release create "$RELEASE_TAG" "${args[@]}" \
               --title "$RELEASE_TAG" --notes-file ../release-notes.md
           fi
           gh release edit "$RELEASE_TAG" --notes-file ../release-notes.md

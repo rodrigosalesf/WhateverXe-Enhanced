@@ -12,14 +12,19 @@ def main():
  p.add_argument('--lilu',type=Path,default=ROOT/'Lilu.kext')
  p.add_argument('--output',type=Path,default=ROOT/'build')
  p.add_argument('--release',action='store_true')
+ p.add_argument('--analyze-only',action='store_true',help='Clang analyzer on scheduler and lifecycle translation units; no kext link')
  a=p.parse_args();out=a.output.resolve();out.mkdir(parents=True,exist_ok=True)
+ if a.analyze_only:
+  (out/'analysis-summary.json').unlink(missing_ok=True)
+  for unit in ('kern_xe','kern_host','kern_start'):(out/(unit+'.plist')).unlink(missing_ok=True)
  sdk=a.sdk.resolve();lilu=a.lilu.resolve()/'Contents/Resources'
- base=['xcrun','clang++','-arch','x86_64','-std=c++17',('-O2' if a.release else '-O0'),'-g','-mkernel','-fapple-kext','-fno-exceptions','-fno-rtti','-fno-stack-protector','-fno-builtin','-fno-asynchronous-unwind-tables','-mno-red-zone','-fstack-usage','-nostdinc','-DKERNEL','-DKERNEL_PRIVATE','-D__APPLE__','-D__MACH__','-I'+str(sdk/'Headers'),'-I'+str(lilu),'-I'+str(ROOT/'WhateverXe'),'-mmacosx-version-min=10.15','-Wall','-Wextra','-Wno-unused-parameter','-Wno-deprecated-declarations','-Wno-vla','-Wno-ossharedptr-misuse']
+ base=['/usr/bin/xcrun','clang++','-arch','x86_64','-std=c++17',('-O2' if a.release else '-O0'),'-g','-mkernel','-fapple-kext','-fno-exceptions','-fno-rtti','-fno-stack-protector','-fno-builtin','-fno-asynchronous-unwind-tables','-mno-red-zone','-fstack-usage','-nostdinc','-DKERNEL','-DKERNEL_PRIVATE','-D__APPLE__','-D__MACH__','-I'+str(sdk/'Headers'),'-I'+str(lilu),'-I'+str(ROOT/'WhateverXe'),'-mmacosx-version-min=10.15','-Wall','-Wextra','-Wno-unused-parameter','-Wno-deprecated-declarations','-Wno-vla','-Wno-ossharedptr-misuse']
  # Keep build-machine paths out of distributed binaries and debug symbols.
  base+=['-fdebug-compilation-dir=.', '-ffile-prefix-map='+str(ROOT)+'=/WhateverXe',
         '-ffile-prefix-map='+str(sdk)+'=/MacKernelSDK', '-ffile-prefix-map='+str(lilu)+'=/Lilu']
  manifest={}
- for name,version,sources in [('WhateverXe','0.8.5',sorted((ROOT/'WhateverXe').glob('*.cpp'))+[lilu/'Library/plugin_start.cpp']),('AppleIntelTGLCompat','0.8.1',[ROOT/'AppleIntelTGLCompat/AppleIntelTGLCompat.cpp'])]:
+ analysis={}
+ for name,version,sources in [('WhateverXe','0.8.6',sorted((ROOT/'WhateverXe').glob('*.cpp'))+[lilu/'Library/plugin_start.cpp']),('AppleIntelTGLCompat','0.8.1',[ROOT/'AppleIntelTGLCompat/AppleIntelTGLCompat.cpp'])]:
   bundle=out/(name+'.kext')/'Contents';(bundle/'MacOS').mkdir(parents=True,exist_ok=True);objdir=out/name;objdir.mkdir(exist_ok=True)
   objects=[]
   for source in sources:
@@ -30,12 +35,23 @@ def main():
     cmd=[x for x in cmd if x not in ['-mkernel','-mmacosx-version-min=10.15']]
     cmd+=['-mmacosx-version-min=10.6','-DAPPLE_KEXT_ASSERTIONS=1','-DDRIVER_PRIVATE','-DAPPLE','-DNeXT','-fno-common','-fasm-blocks','-mmmx','-msse','-msse2','-msse3','-mssse3','-mfpmath=sse','-ftree-vectorize','-fno-non-call-exceptions']
    if not a.release:cmd+=['-DDEBUG=1']
+   if a.analyze_only:
+    if name=='WhateverXe' and source.name in {'kern_xe.cpp','kern_host.cpp','kern_start.cpp'}:
+     report=out/(source.stem+'.plist')
+     report.unlink(missing_ok=True)
+     analyzer=[x for x in cmd if x!='-fstack-usage']
+     run(analyzer+['--analyze','-Xanalyzer','-analyzer-output=plist-multi-file','-o',report,source])
+     diagnostics=plistlib.loads(report.read_bytes()).get('diagnostics')
+     if not isinstance(diagnostics,list):raise ValueError('invalid Clang analyzer report')
+     analysis[source.name]=len(diagnostics)
+    continue
    obj.with_suffix('.su').unlink(missing_ok=True)
    run(cmd+['-c',source,'-o',obj]);objects.append(obj)
+  if a.analyze_only:continue
   if name=='WhateverXe':
    (out/'boot-stack.json').write_text(json.dumps(check_boot_stack(objects),indent=2)+'\n')
   exe=bundle/'MacOS'/name
-  run(['xcrun','ld','-arch','x86_64','-kext','-undefined','dynamic_lookup','-no_fixup_chains','-macos_version_min',('10.6' if name=='WhateverXe' else '10.15'),'-o',exe,*objects,sdk/'Library/x86_64/libkmod.a'])
+  run(['/usr/bin/xcrun','ld','-arch','x86_64','-kext','-undefined','dynamic_lookup','-no_fixup_chains','-macos_version_min',('10.6' if name=='WhateverXe' else '10.15'),'-o',exe,*objects,sdk/'Library/x86_64/libkmod.a'])
   libs={x:'10.0.0' for x in ['com.apple.kpi.bsd','com.apple.kpi.dsep','com.apple.kpi.iokit','com.apple.kpi.libkern','com.apple.kpi.mach','com.apple.kpi.unsupported']};libs['com.apple.iokit.IOPCIFamily']='1.1'
   ident='org.b00t0x.'+name
   info=dict(CFBundleIdentifier=ident,CFBundleExecutable=name,CFBundleName=name,CFBundlePackageType='KEXT',CFBundleVersion=version,CFBundleShortVersionString=version,OSBundleCompatibleVersion=version,OSBundleRequired='Root',OSBundleLibraries=libs)
@@ -54,17 +70,25 @@ def main():
    check_compat_version(bundle/'Info.plist')
    check_compat_exports(exe)
   # Preserve DWARF before removing the linker's object-path records.
-  if name=='WhateverXe':run(['xcrun','dsymutil',exe,'-o',out/(name+'.kext.dSYM')])
-  run(['xcrun','strip','-S',exe])
-  symbols=subprocess.check_output(['xcrun','nm',str(exe)],text=True)
-  assert ' _kmod_info' in symbols, 'missing kext lifecycle metadata'
+  if name=='WhateverXe':run(['/usr/bin/xcrun','dsymutil',exe,'-o',out/(name+'.kext.dSYM')])
+  run(['/usr/bin/xcrun','strip','-S',exe])
+  symbols=subprocess.check_output(['/usr/bin/xcrun','nm',str(exe)],text=True)
+  if ' _kmod_info' not in symbols:
+   raise ValueError('missing kext lifecycle metadata')
   if name=='WhateverXe':
-   assert ' __realmain' in symbols and ' __start' in symbols
-   unresolved=subprocess.check_output(['xcrun','nm','-u',str(exe)],text=True)
-   assert not any(x in unresolved for x in ['chkstk_darwin','___memcpy_chk','___memmove_chk','DispatchE5IORPC']), 'userspace/DriverKit ABI imported into kernel plugin'
-   assert not any(x in unresolved for x in ['__ZN2XE','__ZN6XeHost','__ZN11DVMTCalcFix']), 'unresolved local implementation'
+   if ' __realmain' not in symbols or ' __start' not in symbols:
+    raise ValueError('missing kernel plugin entry points')
+   unresolved=subprocess.check_output(['/usr/bin/xcrun','nm','-u',str(exe)],text=True)
+   if any(x in unresolved for x in ['chkstk_darwin','___memcpy_chk','___memmove_chk','DispatchE5IORPC']):
+    raise ValueError('userspace/DriverKit ABI imported into kernel plugin')
+   if any(x in unresolved for x in ['__ZN2XE','__ZN6XeHost','__ZN11DVMTCalcFix']):
+    raise ValueError('unresolved local implementation')
   manifest[name]={'identifier':ident,'version':version,'configuration':'RELEASE' if a.release else 'DEBUG','sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'source_sha256':{str(s.relative_to(ROOT)) if s.is_relative_to(ROOT) else 'Lilu/'+str(s.relative_to(lilu)):hashlib.sha256(s.read_bytes()).hexdigest() for s in sources}}
   if name=='AppleIntelTGLCompat':manifest[name]['personality_sha256']=hashlib.sha256((ROOT/'AppleIntelTGLCompat/GraphicsPolicy.plist').read_bytes()).hexdigest()
+ if a.analyze_only:
+  if set(analysis)!={'kern_xe.cpp','kern_host.cpp','kern_start.cpp'}:raise ValueError('incomplete analyzer coverage')
+  (out/'analysis-summary.json').write_text(json.dumps(analysis,indent=2)+'\n')
+  print(json.dumps(analysis,indent=2));return
  manifest['headers']={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for d in ['WhateverXe','AppleIntelTGLCompat'] for p in sorted((ROOT/d).iterdir()) if p.suffix in {'.hpp','.inc'}}
  (out/'build-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
  print(json.dumps({n:v['sha256'] for n,v in manifest.items() if n!='headers'},indent=2))

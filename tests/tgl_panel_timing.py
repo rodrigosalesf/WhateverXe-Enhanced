@@ -3,6 +3,8 @@
 from pathlib import Path
 import os,re,subprocess,tempfile,sys
 r=Path(__file__).resolve().parents[1];s=(r/'WhateverXe/kern_xe.cpp').read_text()
+sys.path.insert(0, str(r/'tools'))
+import checked_exec
 wrapper='\n'.join(re.search(r'(?:uint32_t|void) XE::'+name+r'\(.*?\n\}',s,re.S).group() for name in ['tglApplyPanelTiming','wrapTGLPanelConfig','wrapTGLPanelTiming'])
 start=s[s.index(' // A reused controller address'):s.index(' if (checkKernelArgument("-disablegfxfirmware")) {',s.index(' // A reused controller address'))]
 install=s[s.index('    // PANEL_TIMING_INSTALL:'):s.index('    // PANEL_TIMING_INSTALL_END')]
@@ -197,5 +199,5 @@ int main(int argc,char **argv){
 '''.replace('INSTALL',install).replace('START',start).replace('WRAPPER',wrapper).replace('ENTRY',entry).replace('CALL',call)
 with tempfile.TemporaryDirectory(prefix='panel-timing-') as d:
  p=Path(d);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-arch','x86_64','-std=c++17','-O1','-g','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ checked_exec.compile_host_fixture(p, [*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-g','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp')])
  subprocess.run([str(p/'test')]+sys.argv[1:],check=True,env=dict(os.environ,UBSAN_OPTIONS="halt_on_error=1"))

@@ -3,6 +3,8 @@
 #include "kern_display13_wm.hpp"
 #include <cassert>
 #include <map>
+#include <vector>
+#include <cstring>
 #include <cstdio>
 using IOLock=int;using IORecursiveLock=int;
 static unsigned ownerDepth,fbDepth;

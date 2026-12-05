@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Check the exact timing-copy boundary used by the panel depth route."""
 from pathlib import Path
-import re,sys,subprocess,tempfile
+import re,sys,tempfile
 root=Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root/'tools'))
+import checked_exec
 s=(root/'WhateverXe/kern_xe.cpp').read_text()
 a=s.index('// The donor copies a complete timing')
 b=s.index('// TGL/Xe-LP has no dedicated eDP transcoder',a)
@@ -24,10 +26,11 @@ else:
  print('PASS: panel depth route source available; exact donor replay is optional')
 
 # Execute the production owner/port guards, including the donor's unused RDI.
-start=s.index('uint32_t XE::tglPanelDepthPort(')
+start=s.index('struct TGLPanelDepthCache {')
 end=s.index('uint32_t XE::wrapTGLPortDDC(',start)
 code=r'''
 #include "kern_tgl_panel_depth.hpp"
+#include "kern_e6_display_quality.hpp"
 #include "kern_alderlake_s.hpp"
 #include "kern_display13_fb_topology.hpp"
 #include <cassert>
@@ -36,12 +39,32 @@ code=r'''
 using mach_vm_address_t=uintptr_t;
 
 unsigned calls=0,published=0;uint64_t record[5];
-struct Root {void setProperty(const char *,void *p,size_t n){assert(n==40);memcpy(record,p,n);++published;}} root;
+uint32_t spatialRecord[6];
+unsigned spatialPlans=0;
+bool spatialEnabled=false;
+bool checkKernelArgument(const char *arg){return spatialEnabled && !strcmp(arg,"-wex-e6-spatial");}
+struct Root {
+ void setProperty(const char *name,void *p,size_t n){
+  if(!strcmp(name,"WEXE6SpatialPlan")){
+   assert(n==sizeof(spatialRecord));memcpy(spatialRecord,p,n);++spatialPlans;
+  } else {
+   assert(!strcmp(name,"TGLPanelDepthLast") && n==sizeof(record));memcpy(record,p,n);++published;
+  }
+ }
+} root;
 struct IORegistryEntry {static Root *getRegistryRoot(){return &root;}};
 void *tglAUXLock=&root;
 void IOSimpleLockLock(void *){} void IOSimpleLockUnlock(void *){}
-struct Ports {struct Port {bool internal(){return true;}bool dp(){return true;}} port[2];unsigned present=1;bool valid(){return true;}};
+struct Ports {
+ struct Port {bool internalPanel=true,displayPort=true;
+  bool internal(){return internalPanel;}bool dp(){return displayPort;}
+ } port[2];
+ unsigned present=1;bool valid(){return true;}
+};
 struct XE {
+ unsigned tglDeviceId=0x46a3;
+ static void resetPanelDepth();
+ bool e6SpatialDither(void*,unsigned,unsigned,uint32_t&,bool,bool*,unsigned*);
  bool display13FramebufferRequested=false;
  Display13OutputWiring adlnOutputWiring;void *adlnPlatform=nullptr;
  static void cachePanelDepth(void*,uint32_t,const uint8_t*,uint32_t);
@@ -54,8 +77,7 @@ struct XE {
  static uint32_t tglPanelDepthPort(void *);
  static void wrapTGLModeTiming(void *,void *,void *);
 } state,*callbackXE=&state;
-struct TGLPanelDepthCache {void *port;uint32_t maximum;};
-TGLPanelDepthCache tglPanelDepthCache[2];
+
 #define FunctionCast(f,p) reinterpret_cast<decltype(&f)>(p)
 PRODUCTION
 void native(void *,void *,void *){++calls;}
@@ -90,10 +112,123 @@ int main(){
  XE::wrapTGLModeTiming(nullptr,fb,timing);assert(published==before+1 && *reinterpret_cast<uint16_t*>(timing+0x8A)==1);
  state.adlsWiring.panel=0;put(timing,0x8A,uint16_t(2));before=published;
  XE::wrapTGLModeTiming(nullptr,fb,timing);assert(published==before && *reinterpret_cast<uint16_t*>(timing+0x8A)==2);
- puts("PASS: production owner/port guards and unused-controller argument");
+ // Feed the real EDID cache before requesting a spatial RGB plan on the
+ // same bound port. Other trials stay disabled at the boot-argument boundary.
+ state.adlsDisplaySelected=false;
+ state.xeProfile.family=XELP::Family::AlderLakeP;
+ state.display13FramebufferRequested=true;
+ state.adlnPlatform=state.tglPlatformCopy;
+ state.adlnOutputWiring.valid=true;
+ state.adlnOutputWiring.panel=1;
+ uint8_t edid[128]={0,255,255,255,255,255,255,0,0x0d,0xae,0xf5,0x15};
+ edid[18]=1;edid[19]=4;edid[20]=0x95;edid[75]=0xfe;
+ memcpy(edid+77,"N156HGA-EA3\n ",13);
+ const auto checksum=[&]{
+  unsigned sum=0;for(unsigned i=0;i<127;++i)sum+=edid[i];
+  edid[127]=static_cast<uint8_t>(0U-sum);
+ };
+ checksum();
+ constexpr uint32_t original=0x0180014c,expected=0x01800150;
+ const auto request=[&](void *owner,unsigned ddi,unsigned stream,bool accepted){
+  auto plan=original;
+  bool truncation=true;unsigned experiment=9;
+  const auto previous=spatialPlans;
+  assert(state.e6SpatialDither(owner,ddi,stream,plan,true,&truncation,&experiment)==accepted);
+  assert(!truncation && !experiment);
+  assert(plan==(accepted?expected:original));
+  assert(spatialPlans==previous+unsigned(accepted));
+  if(accepted){
+   const uint32_t receipt[]={1,ddi,6,2,original,expected};
+   assert(!memcmp(spatialRecord,receipt,sizeof(receipt)));
+  }
+ };
+ XE::resetPanelDepth();
+ XE::cachePanelDepth(port,1,edid,0);
+ request(port,0,2,false); // default off
+ spatialEnabled=true;
+ request(port,0,2,true);
+ request(port,1,2,false);
+ request(port,0,0,false); // 8-bpc stream
+ state.tglDeviceId=0x46a2;request(port,0,2,false);state.tglDeviceId=0x46a3;
+ alignas(8) uint8_t replacement[sizeof(port)];
+ memcpy(replacement,port,sizeof(port));
+ request(replacement,0,2,false); // same connector, different owner
+ XE::cachePanelDepth(replacement,1,edid,0);
+ request(replacement,0,2,true);request(port,0,2,false);
+ XE::cachePanelDepth(replacement,2,nullptr,1);request(replacement,0,2,true);
+ XE::cachePanelDepth(replacement,1,nullptr,1);request(replacement,0,2,false);
+ edid[77]='X';checksum(); // valid 6-bpc EDID, different model
+ XE::cachePanelDepth(port,1,edid,0);request(port,0,2,false);
+ edid[77]='N';checksum();
+ XE::cachePanelDepth(port,1,edid,0);request(port,0,2,true);
+ // DSI has the same native panel record shape; the cached eDP identity
+ // cannot authorize spatial dithering after the selected transport changes.
+ state.adlnOutputWiring.panel=0;state.adlnOutputWiring.dsi=1;request(port,0,2,false);
+ state.adlnOutputWiring.dsi=0;state.adlnOutputWiring.panel=1;
+ request(port,0,2,true);
+ uint32_t retained=0x01800050;
+ assert(state.e6SpatialDither(port,0,2,retained,true,nullptr,nullptr));
+ assert(retained==0x01800050 && spatialRecord[4]==retained && spatialRecord[5]==retained);
+ XE::resetPanelDepth();request(port,0,2,false);
+ // Exercise both physical Combo A/B arrangements with real topology
+ // records. The native timing call must still run once on either output.
+ state.firmwarePorts.present=3;
+ auto &w=state.adlnOutputWiring;
+ for(unsigned panelDDI=0;panelDDI<2;++panelDDI){
+  const unsigned hdmiDDI=1-panelDDI;
+  w.panel=1U<<panelDDI;w.hdmi=1U<<hdmiDDI;
+  w.ddc[panelDDI]=0;w.ddc[hdmiDDI]=hdmiDDI+1;
+  const uint32_t edpConfig[]={panelDDI,0,0,0,2,0x18};
+  const uint32_t hdmiConfig[]={hdmiDDI,hdmiDDI+1,2,0,0x800,0x202};
+  auto panelSlot=state.tglPlatformCopy+0x20+24*panelDDI;
+  auto hdmiSlot=state.tglPlatformCopy+0x20+24*hdmiDDI;
+  memcpy(panelSlot,edpConfig,sizeof(edpConfig));
+  memcpy(hdmiSlot,hdmiConfig,sizeof(hdmiConfig));
+  state.firmwarePorts.port[panelDDI]={true,true};
+  state.firmwarePorts.port[hdmiDDI]={false,false};
+  put(port,0x548,reinterpret_cast<uint32_t *>(panelSlot));
+  put(replacement,0x548,reinterpret_cast<uint32_t *>(hdmiSlot));
+  assert(w.described());
+  assert(Display13FBTopology::selected(state.adlnPlatform,panelSlot,w));
+  assert(Display13FBTopology::selected(state.adlnPlatform,hdmiSlot,w));
+  XE::resetPanelDepth();
+  XE::cachePanelDepth(port,1,edid,0);
+  // A matching EDID on HDMI is still not an internal panel.
+  XE::cachePanelDepth(replacement,1,edid,0);
+  assert(tglPanelDepthCache[hdmiDDI].port==nullptr);
+  request(port,panelDDI,2,true);
+  request(replacement,hdmiDDI,2,false);
+  request(port,hdmiDDI,2,false);
+  const auto timingFor=[&](void *owner,bool internal){
+   put(path,0x3648,owner);
+   put(timing,0x8A,uint16_t(2));
+   const auto beforeCalls=calls,beforeReceipts=published;
+   XE::wrapTGLModeTiming(nullptr,fb,timing);
+   assert(calls==beforeCalls+1);
+   assert(published==beforeReceipts+unsigned(internal));
+   assert(*reinterpret_cast<uint16_t *>(timing+0x8A)==(internal?1:2));
+   if(internal)assert(record[0]==panelDDI && record[1]==6);
+  };
+  timingFor(port,true);timingFor(replacement,false);
+  // Even a misleading internal firmware classification and a panel-shaped
+  // connector record cannot override the selected HDMI transport.
+  state.firmwarePorts.port[hdmiDDI]={true,true};
+  const uint32_t wrongConfig[]={hdmiDDI,0,0,0,2,0x18};
+  memcpy(hdmiSlot,wrongConfig,sizeof(wrongConfig));
+  XE::cachePanelDepth(replacement,1,edid,0);
+  assert(tglPanelDepthCache[hdmiDDI].port==nullptr);
+  request(replacement,hdmiDDI,2,false);timingFor(replacement,false);
+  memcpy(hdmiSlot,hdmiConfig,sizeof(hdmiConfig));
+  state.firmwarePorts.port[hdmiDDI]={false,false};
+  // An external failed read leaves the valid internal cache untouched.
+  XE::cachePanelDepth(replacement,1,nullptr,1);
+  request(port,panelDDI,2,true);timingFor(port,true);
+ }
+ XE::resetPanelDepth();
+ puts("PASS: production owner/port guards, dual-output isolation and unused-controller argument");
 }
 '''.replace('PRODUCTION',s[start:end])
 with tempfile.TemporaryDirectory() as tmp:
  p=Path(tmp);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True)
+ checked_exec.compile_host_fixture(p, ['-std=c++17','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(p/'test.cpp')])
+ checked_exec.run_host_fixture(p)

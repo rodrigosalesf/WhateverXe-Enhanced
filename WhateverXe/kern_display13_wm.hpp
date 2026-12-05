@@ -264,7 +264,15 @@ inline DirectCursorSurface directCursorSurface(uint32_t base,unsigned pipe,unsig
     r.valid=true;r.surface=index ? second : first;r.applied=observed==r.surface;
     return r;
 }
+// Without a WM owner or explicit trace, an invalid candidate or one
+// identical to the cached baseline cannot change the resulting intent.
+// The full native latch/retirement checks are independent of this shortcut.
+constexpr bool directCursorNeedsRead(const DirectCursorSurface &candidate,uint32_t baseline,bool receipt) {
+    return receipt || (candidate.valid && candidate.surface!=baseline);
+}
 struct TriggerPacket { uint32_t reg,value,dirty; };
+// Keep full receipts for memory ownership transitions or explicit tracing.
+constexpr bool directCursorReceipt(bool wmOwner,bool trace) {return wmOwner || trace;}
 struct TriggerSurfaces {
     bool valid {};
     uint32_t primary {},cursor {},changed {};
@@ -282,6 +290,49 @@ inline TriggerSurfaces triggerSurfaces(const TriggerPacket *packets,uint32_t cou
         else {r.cursor=p.value;r.changed|=2;}
     }
     r.valid=true;return r;
+}
+// Use the same pre-flush readback and intent path in the kernel and host fixture.
+template<class Readback>
+inline TriggerSurfaces directCursorTrigger(const TriggerPacket *packets,uint32_t count,
+        uint32_t primary,uint32_t baseline,unsigned pipe,DirectCursorSurface &candidate,
+        bool receipt,Readback readback) {
+    if(directCursorNeedsRead(candidate,baseline,receipt)) {
+        const auto observed=readback();
+        candidate.applied=candidate.valid && observed==candidate.surface;
+    }
+    return triggerSurfaces(packets,count,primary,
+        candidate.valid && candidate.applied ? candidate.surface : baseline,pipe);
+}
+// Opt-in diagnostic only: an explicit final primary intent to address zero
+// after a known aligned nonzero surface is an observation trigger, not a
+// firmware-ownership certificate. The caller serializes the per-pipe count.
+constexpr bool zeroSurfaceTransition(bool enabled,uint32_t previous,const TriggerSurfaces &intent) {
+    return enabled && previous && previous!=UINT32_MAX && !(previous&4095) &&
+        intent.valid && (intent.changed&1) && !intent.primary;
+}
+constexpr bool zeroSurfaceTrace(bool enabled,unsigned count,uint32_t previous,const TriggerSurfaces &intent) {
+    return count<4 && zeroSurfaceTransition(enabled,previous,intent);
+}
+struct ZeroSurfaceLayout {
+    bool sampled {};
+    uint32_t control {UINT32_MAX},stride {UINT32_MAX},size {UINT32_MAX};
+    uint32_t programmedZero {2},liveZero {2}; // 2 means unreadable.
+};
+constexpr uint32_t zeroWord(uint32_t value) {return value==UINT32_MAX ? 2U : value==0 ? 1U : 0U;}
+template<class IO> ZeroSurfaceLayout zeroSurfaceLayout(IO &io,unsigned pipe) {
+    ZeroSurfaceLayout r;
+    if(pipe>=3 || !Display13FBIRQ::powered(io.read(0x45404),pipe))return r;
+    const uint32_t bank=pipe*0x1000;
+    r.control=io.read(0x70180+bank);r.stride=io.read(0x70188+bank);r.size=io.read(0x70190+bank);
+    r.programmedZero=zeroWord(io.read(0x7019C+bank));r.liveZero=zeroWord(io.read(0x701AC+bank));
+    r.sampled=true;return r;
+}
+inline bool zeroSurfaceReceipt(const ZeroSurfaceLayout &layout,unsigned pipe,uint64_t (&record)[8]) {
+    if(!layout.sampled || pipe>=3)return false;
+    record[0]=1;record[1]=0;record[2]=pipe;record[3]=layout.control;
+    record[4]=layout.stride;record[5]=layout.size;
+    record[6]=layout.programmedZero;record[7]=layout.liveZero;
+    return true;
 }
 // These linear RGB/cursor WM and PIPE_WM_LINETIME equations do not consume
 // CDCLK. An unchanged hardware-verified plan is valid at another clock when

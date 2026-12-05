@@ -10,11 +10,11 @@ struct Mapping {
  uint32_t shift {}, patIndex {}, reads {}, status {};
 };
 
-// read must fail without faulting. No map changes, speculative dereferences,
+// The entry reader must fail without faulting. No map changes, speculative dereferences,
 // allocation or kernel locking. The caller owns the mapped object's lifetime.
 template <typename Read>
 Mapping inspect(uint64_t root, uint64_t directBase, uint64_t directEnd,
-                uint64_t address, Read read) {
+                uint64_t address, Read readEntry64) {
  Mapping out;
  if ((address >> 47) != 0x1FFFF || (root & 4095) ||
      (root >> 47) != 0x1FFFF || directEnd <= directBase) {out.status=1;return out;}
@@ -22,9 +22,11 @@ Mapping inspect(uint64_t root, uint64_t directBase, uint64_t directEnd,
  const unsigned shifts[] {39,30,21,12};
  for (unsigned level=0;level<4;++level) {
   const auto slot=((address>>shifts[level])&511)*8;
-  if (table>UINT64_MAX-slot || !read(table+slot,out.entry[level])) {out.status=2;return out;}
+  // A short no-fault copy may modify its output even when it fails.
+  uint64_t value=0;
+  if (table>UINT64_MAX-slot-(sizeof(value)-1) || !readEntry64(table+slot,value)) {out.status=2;return out;}
+  out.entry[level]=value;
   ++out.reads;
-  const auto value=out.entry[level];
   if (!(value&1)) {out.status=3;return out;}
   if (level==0 && (value&128)) {out.status=4;return out;}
   if (level==3 || (value&128)) {

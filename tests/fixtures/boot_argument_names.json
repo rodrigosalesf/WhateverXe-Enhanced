@@ -115,6 +115,7 @@
     "-display13trace",
     "-n97displaytrace"
   ],
+  "-wex-tgl-edp-keep": [],
   "-wex-tgl-off": [
     "-igfxtgloff"
   ],
@@ -148,5 +149,17 @@
   "-wex-adlp-load-only": [],
   "-wex-display13-offline": [],
   "-wex-dsi-hdmi-test": [],
-  "-wex-dsi-power-test": []
+  "-wex-dsi-power-test": [],
+  "-wex-noccs": [],
+  "-wex-csbflight": [],
+  "-wex-e6-spatial": [],
+  "-wex-e6-trunc": [],
+  "-wex-e6-rps-response": [],
+  "-wex-e6-st1": [],
+  "-wex-e6-round": [],
+  "-wex-e6-rps-v3": [],
+  "-wex-e6-st2": [],
+  "-wex-e6-csb-post": [],
+  "-wex-e6-rps-rpe": [],
+  "-wex-shutdown-black": []
 }

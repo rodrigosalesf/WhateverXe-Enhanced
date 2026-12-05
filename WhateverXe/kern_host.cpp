@@ -12,13 +12,14 @@
 #include <Headers/kern_iokit.hpp>
 #include <IOKit/pci/IOPCIDevice.h>
 static size_t hostInstructionSize(const uint8_t *bytes,size_t length) {
+ if(!bytes || !length)return 0;
  uint8_t code[32] {};memcpy(code,bytes,length<sizeof(code)?length:sizeof(code));
  Disassembler::hde_t ins {};
  const auto n=Disassembler::hdeDisasm(reinterpret_cast<uintptr_t>(code),&ins);
  return !(ins.flags&F_ERROR) && n<=length ? n : 0;
 }
 static size_t hostFunctionExtent(mach_vm_address_t fn,mach_vm_address_t base,size_t size) {
- if(fn<base || fn-base>=size)return 0;
+ if(!fn || !base || fn<base || fn-base>=size)return 0;
  const auto remaining=size-(fn-base);
  return HostPowerContract::extent(reinterpret_cast<const uint8_t *>(fn),remaining<2048?remaining:2048,hostInstructionSize);
 }

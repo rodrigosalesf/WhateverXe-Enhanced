@@ -3,6 +3,7 @@
 #include <vector>
 #include <cassert>
 #include <cstdio>
+#include "test_check.hpp"
 using namespace AlderLakeN;
 struct IO {
     std::map<uint32_t,uint32_t> regs;
@@ -35,6 +36,17 @@ static IO firmware(unsigned pipe,unsigned ddi,unsigned lanes,bool enhanced,unsig
     return io;
 }
 int main() {
+    // Absence of a TC certificate must reject before any MMIO writes.
+    for(unsigned ddi=3;ddi<=6;++ddi) {
+        auto io=firmware(0,0,4,true);
+        const auto boot=readDisplay(io,true);
+        TEST_REQUIRE(!dpSource(boot,0,ddi,nullptr,false));
+        const auto rejected=reinitializeLinear(io,boot,true,ddi,GOPProtocol::DP,nullptr);
+        TEST_REQUIRE(rejected.status==LinearStatus::InvalidTCSource && io.writes.empty());
+        auto missing=boot;missing.status=ReadoutStatus::Unavailable;
+        const auto malformed=reinitializeLinear(io,missing,true,ddi,GOPProtocol::DP,nullptr);
+        TEST_REQUIRE(malformed.status==LinearStatus::NotSingleHDMI && io.writes.empty());
+    }
     // The firmware drives one uncompressed internal panel with CMTG A secondary.
     auto secondary=firmware(0,0,4,true);
     secondary.regs[0x60404]=8; secondary.regs[0x6fa88]=0x80800000;

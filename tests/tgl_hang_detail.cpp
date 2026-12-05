@@ -1,6 +1,6 @@
 #include "kern_tgl_hang_detail.hpp"
 #include "kern_tgl_hang_select.hpp"
-#include <cassert>
+#include "test_check.hpp"
 #include <map>
 #include <memory>
 #include <vector>
@@ -15,7 +15,7 @@ struct Fixture {
  TGLHangPending::Capture pending{};uint8_t regs[0xb0]{};
  bool mutateOwner{},mutateCache{},partial{},badPhysical{};bool did{};
  void alloc(uint64_t p,unsigned n){blocks[p].resize(n);}
- template<class T>void put(uint64_t p,T value){auto it=blocks.upper_bound(p);assert(it!=blocks.begin());--it;assert(p-it->first+sizeof(value)<=it->second.size());memcpy(it->second.data()+p-it->first,&value,sizeof(value));}
+ template<class T>void put(uint64_t p,T value){auto it=blocks.upper_bound(p);TEST_REQUIRE(it!=blocks.begin());--it;TEST_REQUIRE(p-it->first+sizeof(value)<=it->second.size());memcpy(it->second.data()+p-it->first,&value,sizeof(value));}
  void leaf(uint64_t gpu,uint64_t phys){put(K+0x12000+((gpu>>12)&511)*8,phys|3ULL);alloc(K+phys,4096);}
  Fixture() {
   for(auto p:{Ring,Ctx,Task,LRCBuf,RingBuf,RingStorage,Stamps,Cache,TableObject})alloc(p,4096);alloc(LRC,8192);
@@ -73,48 +73,55 @@ int main(int argc,char **argv) {
   f.put(other+0x7c,uint32_t(145));f.put(stream+0x10,K+0x999000);f.put(stream+0x30,item);f.put(stream+0x40,item);f.put(item,Ctx);
   uint32_t ctrl=1,start=0x40000000;memcpy(f.regs+8,&ctrl,4);memcpy(f.regs+12,&start,4);
   auto read=[&](uint64_t p,void *out,unsigned n){return f.read(p,out,n);};TGLHangSelect::Selection selected{};
-  TGLHangSelect::select(selected,origin,stream,f.regs,read);assert(!selected.q[1] && selected.q[4]==Ring);
-  uint8_t ring[0x8a8]{};assert(read(selected.q[4],ring,sizeof(ring))==sizeof(ring));
+  TGLHangSelect::select(selected,origin,stream,f.regs,read);TEST_REQUIRE(!selected.q[1] && selected.q[4]==Ring);
+  uint8_t ring[0x8a8]{};TEST_REQUIRE(read(selected.q[4],ring,sizeof(ring))==sizeof(ring));
   f.pending={};TGLHangPending::collect(f.pending,selected.q[4],f.regs,ring,read);
-  assert(!f.pending.q[2] && f.pending.q[11]==1);auto c=f.run();assert(!c->q[1] && c->graph.q[2]==1);
+  TEST_REQUIRE(!f.pending.q[2] && f.pending.q[11]==1);auto c=f.run();TEST_REQUIRE(!c->q[1] && c->graph.q[2]==1);
  }
- {Fixture f;auto c=f.run();assert(c->q[1]==0 && c->candidates[0][7]==0 && c->graph.q[2]==1);assert(c->q[10]==3 && c->q[12]==1 && c->q[13]==4096 && c->q[14]==4096);
-  assert(!c->graph.q[5] && !c->graph.q[8]);
-  if(argc==2){FILE *file=fopen(argv[1],"wb");assert(file);assert(fwrite(c.get(),1,sizeof(*c),file)==sizeof(*c));fclose(file);}
+ {Fixture f;auto c=f.run();TEST_REQUIRE(c->q[1]==0 && c->candidates[0][7]==0 && c->graph.q[2]==1);TEST_REQUIRE(c->q[10]==3 && c->q[12]==1 && c->q[13]==4096 && c->q[14]==4096);
+  TEST_REQUIRE(!c->graph.q[5] && !c->graph.q[8]);
+  if(argc==2){FILE *file=fopen(argv[1],"wb");TEST_REQUIRE(file);TEST_REQUIRE(fwrite(c.get(),1,sizeof(*c),file)==sizeof(*c));fclose(file);}
  }
- {Fixture f;f.put(TableObject,Class+1);assert(f.run()->q[1]==1);}
- {Fixture f;f.put(LRC+0x10cc,uint32_t(0x3000));auto c=f.run();assert(c->candidates[0][7]&4);assert(!c->graph.q[2]);}
- {Fixture f;f.partial=true;auto c=f.run();assert(c->candidates[0][7]&4);assert(!c->graph.q[2]);}
- {Fixture f;f.badPhysical=true;auto c=f.run();assert(c->candidates[0][7]&4);assert(c->graph.q[9]);}
- {Fixture f;f.put(K+0x2000,uint64_t(0x16003));auto c=f.run();assert(c->graph.q[9] && (c->candidates[0][7]&4));}
- {Fixture f;f.put(K+0x12000,uint64_t(0));auto c=f.run();assert(c->candidates[0][7]&4);}
- {Fixture f;f.mutateOwner=true;auto c=f.run();assert(c->q[1]==4);}
- {Fixture f;f.mutateCache=true;auto c=f.run();assert(c->candidates[0][7]&2);}
- {Fixture f;f.blocks[K+0x30000][100]^=1;auto c=f.run();assert(c->candidates[0][7]&8);assert(!c->graph.q[2]);}
- {Fixture f;f.blocks[Cache][100]^=1;auto c=f.run();assert(c->candidates[0][7]==16);}
- {Fixture f;f.put(Ctx+0xb0,Ring+8);assert(f.run()->q[1]==1);}
- {Fixture f;f.put(Ring+0x8c,uint32_t(32769));assert(f.run()->q[1]==1);}
- {Fixture f;f.put(Ring+0x38,uint32_t(64));assert(f.run()->q[1]==1);}
- {Fixture f;f.pending.q[2]=5;assert(f.run()->q[1]==1);}
- {Fixture f;f.root();auto c=f.run();assert(!c->q[1] && c->q[24]==1 && !c->q[29]);
-  assert(c->q[25]==Main && c->q[26]==0 && c->q[27]==0 && c->q[28]==11);
-  assert(c->candidates[0][7]&8);assert(c->graph.q[2]==1 && c->graph.draws[0].q[0]==TGLHangPending::Count);
+ {Fixture f;f.put(TableObject,Class+1);TEST_REQUIRE(f.run()->q[1]==1);}
+ {Fixture f;f.put(LRC+0x10cc,uint32_t(0x3000));auto c=f.run();TEST_REQUIRE(c->candidates[0][7]&4);TEST_REQUIRE(!c->graph.q[2]);}
+ {Fixture f;f.partial=true;auto c=f.run();TEST_REQUIRE(c->candidates[0][7]&4);TEST_REQUIRE(!c->graph.q[2]);}
+ {Fixture f;f.badPhysical=true;auto c=f.run();TEST_REQUIRE(c->candidates[0][7]&4);TEST_REQUIRE(c->graph.q[9]);}
+ {Fixture f;f.put(K+0x2000,uint64_t(0x16003));auto c=f.run();TEST_REQUIRE(c->graph.q[9] && (c->candidates[0][7]&4));}
+ {Fixture f;f.put(K+0x12000,uint64_t(0));auto c=f.run();TEST_REQUIRE(c->candidates[0][7]&4);}
+ {Fixture f;f.mutateOwner=true;auto c=f.run();TEST_REQUIRE(c->q[1]==4);}
+ {Fixture f;f.mutateCache=true;auto c=f.run();TEST_REQUIRE(c->candidates[0][7]&2);}
+ {Fixture f;f.blocks[K+0x30000][100]^=1;auto c=f.run();TEST_REQUIRE(c->candidates[0][7]&8);TEST_REQUIRE(!c->graph.q[2]);}
+ {Fixture f;f.blocks[Cache][100]^=1;auto c=f.run();TEST_REQUIRE(c->candidates[0][7]==16);}
+ {Fixture f;f.put(Ctx+0xb0,Ring+8);TEST_REQUIRE(f.run()->q[1]==1);}
+ {Fixture f;f.put(Ring+0x8c,uint32_t(32769));TEST_REQUIRE(f.run()->q[1]==1);}
+ {Fixture f;f.put(Ring+0x38,uint32_t(64));TEST_REQUIRE(f.run()->q[1]==1);}
+ // Every incomplete enclosing capture must be rejected before any dependent read.
+ for(uint64_t guard=1;guard<=5;++guard) {
+  Fixture f;f.pending.q[2]=guard;auto c=std::make_unique<Capture>();unsigned reads=0,walks=0;
+  collect(*c,f.pending,f.regs,Class,K,K+0x1000000,
+   [&](uint64_t,void *,unsigned)->uint64_t{++reads;return 0;},
+   [&](uint64_t,uint64_t &)->bool{++walks;return false;});
+  TEST_REQUIRE(c->q[1]==1 && reads==0 && walks==0 && !c->graph.q[2]);
  }
- {Fixture f;f.root();f.put(RingStorage,uint32_t(0));auto c=f.run();assert(c->q[29]==1 && !c->graph.q[2]);}
+ {Fixture f;f.root();auto c=f.run();TEST_REQUIRE(!c->q[1] && c->q[24]==1 && !c->q[29]);
+  TEST_REQUIRE(c->q[25]==Main && c->q[26]==0 && c->q[27]==0 && c->q[28]==11);
+  TEST_REQUIRE(c->candidates[0][7]&8);TEST_REQUIRE(c->graph.q[2]==1 && c->graph.draws[0].q[0]==TGLHangPending::Count);
+ }
+ {Fixture f;f.root();f.put(RingStorage,uint32_t(0));auto c=f.run();TEST_REQUIRE(c->q[29]==1 && !c->graph.q[2]);}
  {Fixture f;f.root();f.put(RingStorage+12,uint32_t(0x7a000204));f.put(RingStorage+16,uint32_t(0x20104594));
-  auto c=f.run();assert(!c->q[1] && !c->q[29] && c->q[25]==Main && c->q[28]==11 && c->graph.q[2]==1);
+  auto c=f.run();TEST_REQUIRE(!c->q[1] && !c->q[29] && c->q[25]==Main && c->q[28]==11 && c->graph.q[2]==1);
  }
  for(uint32_t header:{0x7a000203U,0x7a000205U,0x7a000604U,0x7b000204U}) {
-  Fixture f;f.root();f.put(RingStorage+12,header);auto c=f.run();assert(c->q[29]==2 && !c->graph.q[2]);
+  Fixture f;f.root();f.put(RingStorage+12,header);auto c=f.run();TEST_REQUIRE(c->q[29]==2 && !c->graph.q[2]);
  }
  for(uint32_t flags:{0x20100594U,0x20108594U,0x2010c594U}) {
   Fixture f;f.root();f.put(RingStorage+12,uint32_t(0x7a000204));f.put(RingStorage+16,flags);
-  auto c=f.run();assert(c->q[29]==2 && !c->graph.q[2]);
+  auto c=f.run();TEST_REQUIRE(c->q[29]==2 && !c->graph.q[2]);
  }
- {Fixture f;f.root();f.put(RingStorage+28,uint32_t(12));auto c=f.run();assert(c->q[29]==3 && !c->graph.q[2]);}
- {Fixture f;f.root();f.put(RingStorage+20,Main);auto c=f.run();assert(c->q[29]==2 && !c->graph.q[2]);}
- {Fixture f;f.root();f.put(LRC+0x1024,uint32_t(0));auto c=f.run();assert(c->q[29]==5 && !c->graph.q[2]);}
- {Fixture f;f.root();f.mutateCache=true;auto c=f.run();assert(c->q[1]==8 && c->q[29]==4);}
- {Fixture f;f.root();f.partial=true;auto c=f.run();assert(c->graph.q[5]&TGLHangGraph::ReadHole);assert(!c->graph.q[2]);}
+ {Fixture f;f.root();f.put(RingStorage+28,uint32_t(12));auto c=f.run();TEST_REQUIRE(c->q[29]==3 && !c->graph.q[2]);}
+ {Fixture f;f.root();f.put(RingStorage+20,Main);auto c=f.run();TEST_REQUIRE(c->q[29]==2 && !c->graph.q[2]);}
+ {Fixture f;f.root();f.put(LRC+0x1024,uint32_t(0));auto c=f.run();TEST_REQUIRE(c->q[29]==5 && !c->graph.q[2]);}
+ {Fixture f;f.root();f.mutateCache=true;auto c=f.run();TEST_REQUIRE(c->q[1]==8 && c->q[29]==4);}
+ {Fixture f;f.root();f.partial=true;auto c=f.run();TEST_REQUIRE(c->graph.q[5]&TGLHangGraph::ReadHole);TEST_REQUIRE(!c->graph.q[2]);}
  printf("detail bytes=%zu graph offset=%zu pending offset=%zu tests passed\n",sizeof(Capture),offsetof(Capture,graph),offsetof(Capture,pending));
 }

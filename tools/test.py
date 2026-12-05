@@ -5,13 +5,20 @@ import concurrent.futures
 from dataclasses import dataclass
 import fnmatch
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
 
+import checked_exec
+
 ROOT = Path(__file__).resolve().parents[1]
+STAGE_TIMEOUT_SECONDS = 300
+COMPILE_FLAGS = ('-std=c++17', '-O1', '-g')
+SANITIZER_FLAGS = ('-fsanitize=address,undefined', '-fno-omit-frame-pointer')
+REPLAY_FLAGS = frozenset(('--linux-tables', '--audit-copy', '--donor', '--kernel', '--hde-source', '--host'))
 PYTHON_TESTS = """
 tgl_aux_observer tgl_aux_parent tgl_ccs
 tgl_gt2_urb framebuffer_training_registration framebuffer_common display13_shared_registration
@@ -28,7 +35,7 @@ tgl_phy_clock_gating tgl_probe dvmt compat_exports compat_producer host_publicat
 display13_aux display13_sst display13_combo_clock adls_panel_pwm display13_panel_runtime display13_irq_rearm display13_shared_restore
 tgl_panel_timing backlight_adapter tgl_panel_power tgl_edp_transcoder tgl_training_pattern
 tgl_combo_pll_write tgl_sink_framing tgl_combo_aux_gate tgl_combo_signal_guard
-tgl_combo_aux_lifetime tgl_iosurface_compression tgl_panel_depth_route display13_tiling
+tgl_combo_aux_lifetime tgl_iosurface_compression tgl_panel_depth_route tgl_retained_depth tgl_boot_depth display13_tiling
 display13_cursor_resize dsi_presentation dsi_native_mode dsi_backing_adapter dsi_update_dispatch
 dsi_path_disposal dsi_clock dsi_quiesce_adapter dsi_quiesce dsi_surface dsi_ggtt
 dsi_lifecycle_dispatch dsi_boot_adoption dsi_native_cache dsi_boot_probe dsi_resources
@@ -38,8 +45,10 @@ display13_retirement display13_trial_retirement display13_port_wait display13_ag
 display13_boot_handoff display13_clock_runtime display13_training_frontend framebuffer_donor_runtime compat_bundle_version dsi_backlight_adapter
 dsi_restart dsi_panel dsi_command_adapter dsi_irq_live dsi_surface_adapter dsi_aperture_adapter
 display13_shutdown display13_wake_notifications released_physical_admission released_topology
-accelerator_resources display13_power_dispatch tgl_recovery test_runner_contract
+accelerator_resources display13_power_dispatch tgl_recovery tgl_cps_extent tgl_host_map_storage test_runner_contract sleepable_delay
+hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe xelp_flight_recorder_mutants install_preflight tgl_csb_integration tgl_csb_guard_mutants e51_qualification e6_display_probe e6_qualification e6_ui_probe e6_visual_model plist_safe checked_exec pvs_gate_test
 """.split()
+MACOS_HOST_TESTS = set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter'.split())
 FAMILIES = {'BigSur':'bigsur', 'Monterey':'monterey', 'Ventura':'ventura',
             'Sonoma':'sonoma', 'Sequoia':'sequoia', 'Tahoe':'tahoe'}
 DONOR_TESTS = """dsi_aperture_adapter display13_boot_handoff tgl_aux_native tgl_boot_power tgl_disable_native display13_agdc display13_shutdown dsi_update_dispatch dsi_path_disposal
@@ -49,8 +58,8 @@ display13_retirement display13_port_wait framebuffer_training_registration
 framebuffer_common tgl_hdmi_wiring framebuffer_donor_runtime display13_training_lease
 display13_tc_native display13_ddc tgl_power_fuses display13_aux display13_sst
 display13_combo_clock adls_panel_pwm display13_panel_runtime tgl_panel_timing
-tgl_agdc_port_status tgl_tc_native tgl_tc_mode tgl_mode_native tgl_panel_depth_route
-adls_donor adls_clock_native""".split()
+tgl_agdc_port_status tgl_tc_native tgl_tc_mode tgl_mode_native tgl_panel_depth_route tgl_retained_depth tgl_boot_depth
+adls_donor adls_clock_native dp_training_interval tgl_display_retention""".split()
 ACCELERATOR_TESTS = """xelp_video_irq adlp_video_route tgl_ccs tgl_completion_cache tgl_cps_color_pipe tgl_ff_dop
 tgl_ff_mode tgl_object_preemption tgl_object_selector tgl_render_flush
 dsi_backing_adapter dsi_backing_native tgl_rpcs_native small_gt_urb
@@ -77,21 +86,31 @@ def make_jobs(args, root, output):
             ('compile', ['clang++','-std=c++17','-O1','-g','-fsanitize=address,undefined',
                          '-fno-omit-frame-pointer','-I'+str(root/'WhateverXe'),str(source),'-o',str(exe)]),
             ('execute', [str(exe)])]))
+        if source.stem in {"tgl_csb", "tgl_hang_detail", "tgl_hang_ggtt", "tgl_hang_pending", "tgl_host_map_overlap", "xelp_queue_memory", "xelp_queue_trace", "xelp_video_irq_host", "e6_display_quality", "xelp_flight_recorder"}:
+            release_exe = output/(name+"_ndebug")/"test"
+            jobs.append(Job(name+"_ndebug", 'cpu', [
+                ('compile', ['clang++','-std=c++17','-O1','-g','-DNDEBUG',
+                             '-fsanitize=address,undefined','-fno-omit-frame-pointer',
+                             '-I'+str(root/'WhateverXe'),str(source),'-o',str(release_exe)]),
+                ('execute', [str(release_exe)])]))
     for name in PYTHON_TESTS:
         kind = 'source-lint' if name == 'xelp_forcewake_irq' else 'cpu'
-        jobs.append(Job(name, kind, [('script', [sys.executable,str(root/'tests'/(name+'.py'))])]))
+        jobs.append(Job(name, kind, [('script', [sys.executable,str(root/'tests'/(name+'.py'))])],
+                        ('macos',) if name in MACOS_HOST_TESTS else ()))
     for name in DONOR_TESTS:
         command = [sys.executable,str(root/'tests'/(name+'.py'))]
         if args.donor:
             command.append(str(args.donor))
         label = name if name in {'dsi_apple_timing_native','adls_ddi_power_native'} else name+'_native'
-        jobs.append(Job(label, 'binary-check', [('script', command)], ('donor',)))
+        jobs.append(Job(label, 'binary-check', [('script', command)],
+                        ('donor', 'macos') if name in MACOS_HOST_TESTS or name == 'tgl_display_retention' else ('donor',)))
     for name in ACCELERATOR_TESTS:
         command = [sys.executable,str(root/'tests'/(name+'.py'))]
         if args.accelerator:
             command.append(str(args.accelerator))
         label = name if name in {'dsi_backing_native','tgl_rpcs_native'} else name+'_native'
-        jobs.append(Job(label, 'binary-check', [('script', command)], ('accelerator',)))
+        jobs.append(Job(label, 'binary-check', [('script', command)],
+                        ('accelerator', 'macos') if name in MACOS_HOST_TESTS else ('accelerator',)))
     # Replays with additional evidence or a distinct original input. Their
     # dependencies are visible even when these modes cannot be selected yet.
     for name, requirements, values in [
@@ -131,19 +150,81 @@ def make_jobs(args, root, output):
 
 
 def missing_inputs(job, args):
-    return [key for key in job.requires if not (args.kernels.get(key) if key in FAMILIES else getattr(args,key))]
+    return [key for key in job.requires if not (sys.platform == 'darwin' if key == 'macos' else
+            args.kernels.get(key) if key in FAMILIES else getattr(args,key))]
 
 
-def run_job(job, output):
-    directory = output/job.name
-    directory.mkdir()
+def _stage_argv(stage, command, directory, compiled, allowed_inputs):
+    """Admit only checkout fixtures, the qualified compiler, and this job's build."""
+    if (type(command) is not list or not command or
+            any(type(arg) is not str or '\x00' in arg for arg in command)):
+        raise ValueError("invalid test argument vector")
+    executable = str(directory/'test')
+    if stage == 'compile':
+        source = Path(command[-3]) if len(command) >= 4 else Path()
+        prefix = ['clang++', *COMPILE_FLAGS]
+        suffix = [*SANITIZER_FLAGS, '-I'+str(ROOT/'WhateverXe'), str(source), '-o', executable]
+        if (command not in (prefix+suffix, prefix+['-DNDEBUG']+suffix) or
+                source.parent != ROOT/'tests' or source.suffix != '.cpp' or
+                source.is_symlink() or not source.is_file() or
+                (directory/'test').exists() or (directory/'test').is_symlink()):
+            raise ValueError("unqualified test compilation")
+        return [checked_exec.find_compiler(), *command[1:]]
+    if stage == 'execute':
+        if not compiled or command != [executable]:
+            raise ValueError("execution requires this job's successful compilation")
+        checked_exec._regular(directory/'test', executable=True)
+        return command
+    if stage == 'script' and len(command) >= 2 and command[0] == sys.executable:
+        script = Path(command[1])
+        if (script.parent == ROOT/'tests' and script.suffix == '.py' and
+                not script.is_symlink() and script.is_file() and
+                _replay_arguments_allowed(script, command[2:], directory, allowed_inputs)):
+            return command
+    raise ValueError("unqualified test stage")
+
+
+def _replay_arguments_allowed(script, arguments, directory, allowed_inputs):
+    # Explicitly supplied, validated input paths only. Two fixed replay paths
+    # are generated by make_jobs rather than supplied by the caller.
+    permitted = set(allowed_inputs)
+    if script.name == 'tgl_outer_flush.py':
+        permitted.add(str(ROOT/'WhateverXe/kern_xe.cpp'))
+    if script.name == 'tgl_pcode_edram.py' and directory.name == 'tgl_pcode_edram_native':
+        permitted.add(str(directory/'audit-copy'))
+    return all(arg in REPLAY_FLAGS or arg in permitted for arg in arguments)
+
+
+def run_job(job, output, allowed_inputs=(), *, cancel=None):
+    if not re.fullmatch(r'[A-Za-z0-9_-]+', job.name):
+        raise ValueError("invalid test job name")
+    directory = output.resolve()/job.name
+    directory.mkdir(mode=0o700)
+    compiled = False
     result = {'kind':job.kind,'requires':list(job.requires),'status':'passed','stages':[]}
     start = time.monotonic()
     with (directory/'test.log').open('w') as log:
         for stage, command in job.steps:
             log.write('STAGE '+stage+'\n');log.flush()
             try:
-                rc = subprocess.run(command,stdout=log,stderr=log).returncode
+                argv = _stage_argv(stage, command, directory, compiled, allowed_inputs)
+                rc = checked_exec._run(argv, timeout=STAGE_TIMEOUT_SECONDS,
+                                       capture_output=True, check=False, log=log,
+                                       cancel=cancel, graceful=(stage == 'script')).returncode
+                if stage == 'compile':
+                    compiled = rc == 0
+            except checked_exec.Cancelled as error:
+                log.write(str(error)+'\n')
+                if error.__cause__ is not None:
+                    log.write(f"cleanup not verified: {error.__cause__}\n")
+                rc = 128 + error.signum
+            except subprocess.TimeoutExpired as error:
+                log.write(f"stage timed out after {STAGE_TIMEOUT_SECONDS} seconds\n")
+                if error.__cause__ is not None:
+                    log.write(f"cleanup not verified: {error.__cause__}\n")
+                rc = 124
+            except (ValueError, RuntimeError, checked_exec.OutputLimitError) as error:
+                log.write(str(error)+'\n');rc = 125
             except OSError as error:
                 log.write(str(error)+'\n');rc = 127
             result['stages'].append({'stage':stage,'returncode':rc})
@@ -212,8 +293,15 @@ def main(argv=None):
             if required(job):required_skips.append(job.name)
         else:
             runnable.append(job)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        results.update(pool.map(lambda job:run_job(job,output),runnable))
+    inputs = [getattr(args, key) for key in
+              ('donor','accelerator','ioaccel','hde_source','ccs_records',
+               'outer_source','linux_tables','pcode_donor')]
+    allowed_inputs = frozenset(str(path) for path in
+                               [*inputs, *args.kernels.values(), *args.host] if path is not None)
+    with checked_exec.cancellation_scope() as cancelled:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            results.update(pool.map(lambda job:run_job(job,output,allowed_inputs,cancel=cancelled),runnable))
+        interruption = cancelled()
     failed = [name for name,result in results.items() if result['status']=='failed']
     skipped = {name:result['missing'] for name,result in results.items() if result['status']=='skipped'}
     summary = {'passed':sum(r['status']=='passed' for r in results.values()),'failed':failed,
@@ -223,7 +311,7 @@ def main(argv=None):
     report = {'schema':2,'summary':summary,'jobs':dict(sorted(results.items()))}
     (output/'results.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(dict(summary,output=str(output)),indent=2))
-    return int(bool(failed or required_skips))
+    return 128 + interruption if interruption else int(bool(failed or required_skips))
 
 
 if __name__ == '__main__':

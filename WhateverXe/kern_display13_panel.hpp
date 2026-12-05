@@ -32,6 +32,20 @@ struct State {
   bios[0]=on;bios[1]=off;bios[2]=control;pwm=panel.pwmPresent?selected:XELP::PanelPWM{};aux=useAux;captured=true;return true;
  }
 };
+// Opt-in final-power-off mitigation for a previously captured native PWM
+// panel. Caller owns the panel/owner locks, native workloop and live PW1.
+// Do not acquire power, touch AUX/PPS, or change the cached brightness.
+template<class IO> bool shutdownBlack(IO &io,const State &panel,bool committed,bool owned) {
+ if(!committed || !owned || !panel.captured || panel.aux || !panel.pwm.valid())return false;
+ const auto status=io.read(0xC7200),pps=io.read(0xC7204);
+ if(status==~0U || pps==~0U || !(status&0x80000000U) || !(pps&4U))return false;
+ const auto ctl=io.read(0xC8250);
+ if(ctl==~0U || (ctl&(1U<<29))!=panel.pwm.polarity)return false;
+ constexpr uint32_t enable=1U<<31;
+ if(!(ctl&enable))return true;
+ io.write(0xC8250,ctl&~enable);
+ return io.read(0xC8250)==(ctl&~enable);
+}
 // WA 22019252566 (Display13/14): block PCH DPLS clock gating over panel on.
 // Keep a pre-existing firmware/peer request and unrelated bits. Call finish
 // after every native exit, including timeout. The caller owns PG1 and serializes PPS.

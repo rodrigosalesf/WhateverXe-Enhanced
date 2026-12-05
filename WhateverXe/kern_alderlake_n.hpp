@@ -42,6 +42,18 @@ struct Register { uint32_t offset {}, value {}; };
 enum class GTStatus : uint32_t {
     NotAdmitted, ExistingOwner, AckTimeout, Unavailable, ProfileMismatch, ReleaseFailed, Complete
 };
+inline const char *gtStatusName(GTStatus status) {
+    switch(status) {
+        case GTStatus::NotAdmitted:return "not-admitted";
+        case GTStatus::ExistingOwner:return "existing-owner";
+        case GTStatus::AckTimeout:return "forcewake-timeout";
+        case GTStatus::Unavailable:return "readout-unavailable";
+        case GTStatus::ProfileMismatch:return "profile-mismatch";
+        case GTStatus::ReleaseFailed:return "forcewake-release-failed";
+        case GTStatus::Complete:return "readout-complete";
+    }
+    return "unknown";
+}
 struct GTReadout {
     uint32_t version {1};
     GTStatus status {GTStatus::NotAdmitted};
@@ -53,12 +65,21 @@ struct GTReadout {
     Register registers[16] {};
 };
 static_assert(sizeof(GTReadout)==60*4,"AlderLakeN GT readout layout");
+// Never present capacity from a failed or incomplete ownership transaction.
+inline const char *mobileTopologyDiagnostic(const GTReadout &gt) {
+    if(gt.status!=GTStatus::Complete && gt.status!=GTStatus::ProfileMismatch)return gtStatusName(gt.status);
+    if(gt.requestedMask!=3 || gt.releasedMask!=3 || gt.releaseFailedMask)return "ownership-incomplete";
+    Resources decoded;
+    return XELP::mobileGTStatusName(XELP::inspectMobileGT(gt.fuses,decoded));
+}
 
 // Linux v6.12 gen12 forcewake domains: fuses and BCS are GT, RCS is render.
 // Only acquire an unowned kernel bit0. Never reset domains or alter engines.
 template<class IO> GTReadout readGT(IO &io, bool admitted, uint32_t *edram=nullptr,
     bool (*decode)(const uint32_t *,Resources &)=nullptr) {
     GTReadout out;
+    // Never leave a previous successful EDRAM sample visible on early exit.
+    if(edram)*edram=UINT32_MAX;
     if(!admitted)return out;
     constexpr uint32_t request[] {0xA188,0xA278},ack[] {0x130044,0xD84};
     constexpr uint32_t fuse[] {0x9138,0x913C,0x9134,0x9118,0x9140};
@@ -68,6 +89,7 @@ template<class IO> GTReadout readGT(IO &io, bool admitted, uint32_t *edram=nullp
     for(unsigned d=0;d<2;++d)if(!io.readable(request[d]) || !io.readable(ack[d]))return out;
     for(auto reg:fuse)if(!io.readable(reg))return out;
     for(auto reg:engine)if(!io.readable(reg))return out;
+    if(edram && !io.readable(0x120010))return out;
     for(unsigned d=0;d<2;++d) {
         out.requestBefore[d]=io.read(request[d]);out.ackBefore[d]=io.read(ack[d]);
         if(out.requestBefore[d]==UINT32_MAX || out.ackBefore[d]==UINT32_MAX)return out;
@@ -119,6 +141,13 @@ template<class IO> GTReadout readGT(IO &io, bool admitted, uint32_t *edram=nullp
         else out.releaseFailedMask|=1U<<d;
     }
     if(out.releaseFailedMask)out.status=GTStatus::ReleaseFailed;
+    // Keep raw fuse/engine observations for diagnosis, but never expose a
+    // decoded capacity as qualified after a failed transaction.
+    if(out.status!=GTStatus::Complete)out.resources={};
+    // ProfileMismatch is a balanced raw sample used by the alternate
+    // small-GT decoder. Other failures revoke the optional EDRAM sample.
+    if(edram && out.status!=GTStatus::Complete &&
+       out.status!=GTStatus::ProfileMismatch)*edram=UINT32_MAX;
     return out;
 }
 enum class ReadoutStatus : uint32_t { NotAdmitted, Complete, Unavailable, PowerChanged };
@@ -239,6 +268,8 @@ inline bool dpSource(const DisplayReadout &boot,unsigned pipe,unsigned ddi,const
        !(boot.activePipes&boot.poweredPipes&(1U<<pipe)))return false;
     const auto bank=pipe*0x1000;
     uint32_t trans=0,tp=0,buf=0,clock=0,ctl2=0,dss1=0,dss2=0,dm=0,dn=0,lm=0,ln=0;
+    bool ownershipOptional=false;
+    uint32_t tcClock=0;
     // TC buffer access needs the separate powered TCSS/ownership witness.
     // Do not add every TC register to the unconditional common readout.
     if(typeC) {
@@ -247,6 +278,8 @@ inline bool dpSource(const DisplayReadout &boot,unsigned pipe,unsigned ddi,const
            !value(boot,0x45404,power) || power!=tc->power ||
            !value(boot,0x45454,ddiPower) || ddiPower!=tc->ddiPower)return false;
         buf=tc->buffer;
+        ownershipOptional=tc->ownershipOptional;
+        tcClock=tc->transClock;
     } else if(!value(boot,0x64000+ddi*0x100,buf))return false;
     if(!value(boot,0x60400+bank,trans) || !value(boot,0x60540+bank,tp) ||
        !value(boot,0x46140+4*pipe,clock) ||
@@ -267,9 +300,9 @@ inline bool dpSource(const DisplayReadout &boot,unsigned pipe,unsigned ddi,const
     return (trans&0xFF000000U)==(0x82000000U|((ddi+1)<<27)) && XELPGeometry::rgbLinkDepth(trans) &&
         !(trans&((1U<<15)|(1U<<9))) && (!ctl2 || secondary) &&
         (lanes==1 || lanes==2 || lanes==4) && ((buf>>1)&7)==lanes-1 &&
-        (buf&(typeC && tc->ownershipOptional?0x80000080U:0x800000C0U))==
-            (typeC && !tc->ownershipOptional?0x80000040U:0x80000000U) &&
-        (clock>>28)==ddi+(typeC?3:1) && (!typeC || clock==tc->transClock) &&
+        (buf&(ownershipOptional?0x80000080U:0x800000C0U))==
+            (typeC && !ownershipOptional?0x80000040U:0x80000000U) &&
+        (clock>>28)==ddi+(typeC?3:1) && (!typeC || clock==tcClock) &&
         (tp&~((1U<<18)|(panel?1U<<6:0)))==0x80000300U &&
         !(dss1&0xF0300000U) && !(dss2&0x80008000U) &&
         !(dm&0x81000000U) && (dm&0xFFFFFF) &&
@@ -450,6 +483,9 @@ template<class IO> LinearResult reinitializeLinear(IO &io, const DisplayReadout 
                                                   GOPProtocol protocol=GOPProtocol::TMDS,const Display13TC::Boot *tc=nullptr) {
     LinearResult out;
     if (!admitted) return out;
+    // Inspect pointer presence before passing the optional TC certificate.
+    // Preserve linearPlan's status precedence for malformed snapshots.
+    const bool tcPresent=tc!=nullptr;
     LinearPlan p;
     out.status=linearPlan(r,p,ddi,protocol,tc);
     if(out.status!=LinearStatus::Ready)return out;
@@ -461,11 +497,12 @@ template<class IO> LinearResult reinitializeLinear(IO &io, const DisplayReadout 
     const auto linkStable=[&] {
         if(!bootGeometryUnchanged(io,r,p.pipe))linkChanged=true;
         if(protocol!=GOPProtocol::TMDS && !dpSourceUnchanged(io,r,p.pipe,ddi,0,tc,protocol==GOPProtocol::EDP))linkChanged=true;
-        if(ddi>=3 && (!tc || !tc->unchanged(io)))linkChanged=true;
+        if(ddi>=3 && (!tcPresent || !tc->unchanged(io)))linkChanged=true;
         return !linkChanged;
     };
     // Check all captured words used by the transaction before the first write.
-    uint32_t trans=0;value(r,0x60400+d,trans);
+    uint32_t trans=0;
+    if(!value(r,0x60400+d,trans)){out.status=LinearStatus::StateChanged;return out;}
     const Register expected[] {{0x60400+d,trans},{0x42084,p.chicken},{0x70028+d,p.arb},{ctl,p.control},
         {0x70188+d,p.stride},{0x7018C+d,p.position},{0x70190+d,p.size},
         {0x701A4+d,p.offset},{surf,p.surface}};

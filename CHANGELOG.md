@@ -1,5 +1,107 @@
 # Changelog
 
+## 1.0.13
+
+*Unreleased.*
+
+- Extend Display13 spatial-policy CPU regression coverage for disabled and external outputs, preserving native output depth and unrelated flags; require existing color and visual-model checks and retain owner-only engineering analysis on the visual-continuity development branch. No kernel behavior change.
+
+## 1.0.12
+
+*Unreleased.*
+
+- Consolidate scheduler and memory qualification: require the targeted regressions explicitly in automated host validation, extend only the benchmark job timeout from 10 to 20 minutes, and document the exact-source and physical qualification gates. No kernel behavior change.
+
+- Reduce CSB fatal formatter stack temporaries by selecting the published return suffix or immutable zero backing once. Keep acquire publication checks, diagnostics and the 2048-byte stack budget; add an extracted Darwin-target frame regression and runtime suffix checks.
+
+- Gate CSB return-field diagnostics on their own acquire-published handler-return marker in live/startup exporters and fatal formatting. Preserve all prefix fields and existing wire width, hide unpublished suffixes and add full-slot regression coverage. Native admission, dispatch and recovery unchanged.
+
+- Avoid intermediate GGTT map and completed host IRQ receipt copies in live diagnostics using OSData's documented immediate copy/zero-fill contract. Preserve live schema, staged partial histories, failure propagation and GPU synchronization policy; extend extracted publisher tests.
+
+- Prevent catch-up bursts in the read-only memory collector by requiring a quiet interval after each capture; retain GART used/free observations and gap-aware counter segments to investigate progressive slowdown. Document a matched early/late ordinary-use evidence protocol. No kernel or native allocation policy change.
+
+- Reject short CPS allocations before either native address getter and invalid CPU backing before the GPU getter; retain single-release cleanup and published-buffer reuse. Verify retries and read-only reuse across 4/8 KiB in the actual extracted preparation fixture, and keep context-cache tests active under NDEBUG. Native allocation and retirement policy unchanged.
+
+- Compact CSB, wait and IRQ receipt backing by 744 KiB on x86_64, retaining all slots, live schema 4, startup property limits and existing release/acquire publication. Expand actual-publisher regressions; native allocation and recovery policy unchanged.
+
+- Fix CI503 macOS SDK byte-pointer compatibility in compact GGTT startup publication; retain the mutable record reference and tighten the host fixture to the SDK overloads. No change to storage or output schema.
+
+- Compact 1024 GGTT diagnostic map records from 128 to 16 words each, saving 896 KiB of static backing on x86_64. Preserve ready publication, map count, capacity, startup properties and live schema 4; add extracted publisher regressions. No native mapping or allocation policy change.
+
+- Require the reported native CPS allocation extent to cover the requested 4/8 KiB initialization before writing or publishing it. Preserve existing single-release failure, native reuse and cache publication. Add independent extracted-wrapper tests and update the donor fixture. Reject two unprofitable GGTT lookup experiments; preserve the existing implementation.
+
+- Extend the native CSB admission integration fixture to replay the CI211 historical pair at all twelve ring positions and reject an incorrect default handler, with release-active checks. Document the unresolved native ownership and recovery evidence requirements. No production kernel change.
+
+- Keep recovery fixture checks and semantic mutation verdicts active under C++ NDEBUG and Python optimization; bound subprocess duration and require explicit fixture rejection rather than accepting an arbitrary failure. No change to native recovery policy.
+
+- Keep failed CPU translation outputs unpublished in PPGTT chain diagnostics; preserve prior successful observations and mismatch reporting. Test all four failure levels without changing native mapping or recovery policy.
+
+- Publish CPU virtual-memory diagnostic entries only after complete reads; keep successful observations, existing mapping policy and invalid status. Exercise partial reads at each level with release-active tests.
+
+- Require complete scalar reads and nonwrapping address spans in PPGTT diagnostic walks, preserving successful root observations and native mapping behavior.
+
+- Clear incomplete scalar fields in submit-history diagnostic receipts while preserving invalid status, error accounting and pointer guards. Keep the wire format and native scheduler behavior unchanged.
+
+- Extend the owner-only PVS push allowlist to frame-pacing and scheduler-memory-integrity, with additional submit capture/history and startup GGTT host units. Preserve the exact baseline, opt-in and credential guards; add candidate CodeRabbit base configuration. No kernel behavior change.
+
+- Define scheduler and memory integrity requirements using CI #486 as the development baseline; defer reverse display handoff until the last functional package.
+- Make native submit-capture scalar widths explicit with unsigned conversions and regression cases for adjacent high bytes. Preserve field encoding, admission, copy ordering and ownership checks; clarify the binding development baseline and public quality requirements.
+
+## 1.0.11
+
+*Unreleased.*
+
+- Analyze 3–10 matched presentation captures with `tools/e6_ui_probe.py --repeat`; report per-run ranges and reject incomplete or incompatible evidence. Offline analysis only; no driver change or performance claim.
+- Compare 3–10 ordered A/B pairs with `--repeat` and `--reference-repeat`, reporting per-pair latency, pacing and admission differences without pooling receipts or certifying gains.
+- Separate drawable acquisition, command setup, precommit setup, Metal CPU scheduling interval and completion-lock wait in the bounded presentation probe. Optional timings remain unknown unless complete across comparisons; use the same probe build in both arms. No driver policy change.
+- Preallocate 90 value-type frame receipts in the presentation probe instead of ten growing dictionaries. Snapshot under the existing lock and format JSON outside it; retain optional fields, zero values, callback ordering and the existing command admission policy. Add a GPU-free Swift receipt self-test to CI. No claim of desktop or driver performance gains.
+- Skip already-resolved interior ranges in startup GGTT receipt selection while retaining newest-record semantics, immutable history and native PTE validation. Add overlap oracle cases and synthetic benchmark patterns. No mapping ownership, PTE writes or scheduler policy change.
+
+- Derive pending ring-page mask directly in bounded submit diagnostics, visiting only selected pages in original ascending order, including wrap and empty cases. Preserve copy attempts, partial-copy evidence, native validation and submission ordering; no live scheduler policy change.
+
+- Skip one-shot Alder Lake-N execution/fault observations whose image-lifetime slots are already reserved or published before the existing BAR/ACK lookup. Keep native admission, CAS ownership, release publication, fresh-slot ACK checks and forcewake unchanged. Bypass queue-trace finish on an empty reservation mask. Host regressions exercise extracted native collector code; no measured GPU or Alder Lake-P desktop gain.
+
+## Enhanced E6 — unreleased
+
+- Integrated candidate: retained precision/rounding receipt parity, RPe capture, metadata-only default, revalidate CSB submit generation/sticky state, private adversarial test fixtures. Original CSB root cause and red shutdown logo remain unresolved. See docs/E6-INTEGRATED-CANDIDATE.md.
+
+- Model-scoped optional spatial dithering and truncation, matched conditional register evidence on reference Acer, Metal offscreen RGB8/RGB10A2/FP16 tests; not physical panel precision certification.
+- CSB intake late-DMA fallback, sticky-error boundary checks, null streamer admission, bounded panic formatting and real incident regression fixtures.
+- Improved IORegistry collector and bounded 3–60 minute workload harness with periodic scheduler evidence and baseline rejection.
+- CI #213 passed host tests/build/analyzer; physical CI #211 failed prolonged scheduler test. Same-identity rejection, recovery ABI and red shutdown logo remain unresolved. No final release, merge or claim of sustained stability.
+- EFI/audio frozen; former E7 audio/wake roadmap retired on 30 Nov 2026; Metal 3/media renumbered E7.
+
+## 0.8.6-enhanced-e5.1
+
+- Final candidate: preserves RC2–RC9 CSB admission, reset deadline, sample consistency, recursive drain and reset overlap guards, and opt-in recent receipts.
+- Bounds existing LOAD observer reads and rejects absent input pointers; no additional MMIO, scheduling or recovery policy changes.
+- Flags suspect memory accounting values without rewriting counters; adds a UUID-bound three-minute qualification harness and host regression tests.
+- RC9 short physical evidence is encouraging; final candidate requires its own CI and hardware check. Prior same-identity panics, cross-CPU ownership and deferred recovery remain unresolved. Long-duration stability, frequency gains, media acceleration and battery savings are not certified.
+- Tahoe 4K playback difficulty was also reported with upstream; exact codec/driver A/B remains incomplete. E6 covers Metal 3 and media research; E7 covers HDMI audio and sleep/wake.
+- See [final qualification](docs/E5.1-FINALIZATION.md). Publish only after review and physical gate; do not confuse a draft or CI pass with qualification.
+
+## 0.8.6-enhanced-e5
+
+- Integrates upstream 0.8.6 and the E5 read-only diagnostics, scoped graphics restoration safeguards, Metal validation tools and installation preflight.
+- Adds redacted paired HDMI observations, offline native HDMI payload and transaction preparation, and reference ABI auditing. No active HDMI audio fix or new audio hooks; actual playback remains unresolved.
+- Adds memory-counter anomaly and temporal diagnostics without modifying allocation accounting.
+- See [E5 finalization and deferred qualification](E5-FINALIZATION.md). Publication requires combined CI and artifact verification; no new hardware qualification or performance claim.
+
+## 0.8.6
+
+Use with WhateverXe Graphics 0.4.5.
+
+### Added
+
+- On Tiger Lake laptops whose internal eDP display goes dark when macOS takes over from the boot screen, `-wex-tgl-edp-keep` lets you try keeping the firmware display mode. This can retain a lower color depth.
+
+### Fixed
+
+- Fix a timeout when re-establishing the internal eDP link after display sleep.
+- Fix incorrect color-depth signaling when macOS reuses an existing eDP or DisplayPort link.
+- Fix an unnecessary delay during DisplayPort link training on displays that advertise extended receiver capabilities.
+- Fix a hardware video processing stall that could occur if interrupt retry setup failed at startup.
+
 ## 0.8.5
 
 Update WhateverXe to 0.8.5 and keep WhateverXe Graphics at 0.4.5.

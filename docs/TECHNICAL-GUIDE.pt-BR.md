@@ -1,5 +1,7 @@
 # WhateverXe-Enhanced — Guia técnico
 
+> **Plano atual:** o roadmap numerado abaixo é histórico. O encerramento da E6 em dois blocos, a qualificação delimitada e as limitações estão registrados na [qualificação CI591](E6-CI591-QUALIFICATION.md) e no [plano integrado](V1-INTEGRATED-QUALIFICATION.md). As antigas metas da versão estável não representam funcionalidades comprovadas.
+
 [← Voltar à página inicial](../README.pt-BR.md)
 [English](../README.md) · [日本語](TECHNICAL-GUIDE.ja.md)
 

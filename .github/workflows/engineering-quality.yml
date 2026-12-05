@@ -1,0 +1,435 @@
+name: E6 engineering quality
+on:
+  push:
+    branches: [e6/advanced-display-quality, main, enhanced-e5, v1/code-assurance, v1/frame-pacing, v1/scheduler-memory-integrity, v1/visual-continuity, v1/shutdown-color, v1/integrated-qualification]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engineering-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  codacy-annotations:
+    name: Codacy exact-head findings (read only)
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.repository == 'rodrigosalesf/WhateverXe-Enhanced' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'v1/integrated-qualification'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - name: Recover completed external check and annotations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$REPOSITORY" = rodrigosalesf/WhateverXe-Enhanced
+          mkdir -p quality-results/codacy
+          check=''
+          previous=''
+          stable=false
+          for attempt in $(seq 1 90); do
+            # Fetch all pages, without an exact-name server filter, so a
+            # missing or renamed external check is diagnosable. Never accept
+            # another application, check name or commit as a substitute.
+            if ! response=$(gh api --paginate --slurp --method GET "/repos/$REPOSITORY/commits/$HEAD_SHA/check-runs" \
+                -f filter=all -f per_page=100); then
+              jq -n --arg sha "$HEAD_SHA" --argjson attempt "$attempt" \
+                '{head_sha:$sha,attempt:$attempt,state:"api-error"}' > quality-results/codacy/poll.json
+              printf 'Codacy poll %s: GitHub API request failed\n' "$attempt"
+              previous=''
+              sleep 10
+              continue
+            fi
+            jq -e 'type == "array" and length > 0 and all(.[]; (.check_runs | type) == "array")' <<< "$response" >/dev/null
+            jq -c '[.[].check_runs[] | {id,name,app:.app.slug,head_sha,status,conclusion}]' <<< "$response" > quality-results/codacy/visible-checks.json
+            check=$(jq -c --arg sha "$HEAD_SHA" '[.[].check_runs[] | select(.name == "Codacy Static Code Analysis" and .app.slug == "codacy-production" and .head_sha == $sha)] | sort_by(.id) | last // empty' <<< "$response")
+            snapshot=''
+            if [[ -n "$check" ]]; then
+              jq -c --argjson attempt "$attempt" '{attempt:$attempt,state:"found",id,head_sha,name,status,conclusion,completed_at,output:{title:.output.title,annotations_count:.output.annotations_count}}' <<< "$check" > quality-results/codacy/poll.json
+              if jq -e '.status == "completed"' <<< "$check" >/dev/null; then
+                snapshot=$(jq -c '{id,head_sha,status,conclusion,completed_at,output:{title:.output.title,annotations_count:.output.annotations_count}}' <<< "$check")
+                if [[ "$snapshot" == "$previous" ]]; then stable=true; break; fi
+              fi
+            else
+              jq -n --arg sha "$HEAD_SHA" --argjson attempt "$attempt" '{head_sha:$sha,attempt:$attempt,state:"not-found"}' > quality-results/codacy/poll.json
+            fi
+            printf 'Codacy poll: %s\n' "$(jq -c . quality-results/codacy/poll.json)"
+            previous="$snapshot"
+            sleep 10
+          done
+          if [[ "$stable" != true ]]; then
+            echo "::error::Codacy exact-head check did not reach a stable completed state; inspect codacy-exact-head diagnostic artifact."
+            exit 1
+          fi
+          id=$(jq -er '.id | numbers' <<< "$check")
+          count=$(jq -er '.output.annotations_count | numbers' <<< "$check")
+          [[ "$id" =~ ^[0-9]+$ && "$count" =~ ^[0-9]+$ ]]
+          jq '{id,head_sha,status,conclusion,output:{title:.output.title,annotations_count:.output.annotations_count}}' <<< "$check" > quality-results/codacy/check.json
+          gh api --paginate --slurp "/repos/$REPOSITORY/check-runs/$id/annotations?per_page=100" |
+            jq '[.[][] | {path,start_line,end_line,annotation_level,title,message}]' > quality-results/codacy/annotations.json
+          jq -e --argjson count "$count" 'type == "array" and length == $count' quality-results/codacy/annotations.json >/dev/null
+          jq -c '.[]' quality-results/codacy/annotations.json | while IFS= read -r annotation; do
+            printf 'Codacy annotation: %s\n' "$annotation"
+          done
+          jq -e '.conclusion == "success"' quality-results/codacy/check.json >/dev/null
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: codacy-exact-head
+          path: quality-results/codacy/
+          if-no-files-found: error
+          retention-days: 14
+
+  scorecard-repository:
+    name: OpenSSF Scorecard (default branch assessment)
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'rodrigosalesf/WhateverXe-Enhanced' &&
+      github.actor == 'rodrigosalesf' &&
+      github.triggering_actor == 'rodrigosalesf' &&
+      github.ref == 'refs/heads/v1/integrated-qualification'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Build pinned Scorecard CLI
+        env:
+          GOTOOLCHAIN: local
+          GOPROXY: https://proxy.golang.org
+          GOSUMDB: sum.golang.org
+          GOPRIVATE: ''
+          GONOSUMDB: ''
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/scorecard-bin"
+          GOBIN="$RUNNER_TEMP/scorecard-bin" go install github.com/ossf/scorecard/v5@v5.2.1
+          go version -m "$RUNNER_TEMP/scorecard-bin/scorecard"
+      - name: Assess repository default branch without changing it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$REPOSITORY" = rodrigosalesf/WhateverXe-Enhanced
+          mkdir -p quality-results/scorecard
+          default=$(gh api "/repos/$REPOSITORY" --jq .default_branch)
+          test "$default" = main
+          before=$(gh api "/repos/$REPOSITORY/commits/main" --jq .sha)
+          [[ "$before" =~ ^[0-9a-f]{40}$ ]]
+          "$RUNNER_TEMP/scorecard-bin/scorecard" --repo="github.com/$REPOSITORY" --format=json --show-details > quality-results/scorecard/report.json
+          after=$(gh api "/repos/$REPOSITORY/commits/main" --jq .sha)
+          test "$before" = "$after"
+          jq -e --arg sha "$before" '.repo.commit == $sha and (.checks | type == "array" and length > 0)' quality-results/scorecard/report.json >/dev/null
+          jq -c '{repo,scorecard,score,checks:[.checks[] | {name,score,reason}]}' quality-results/scorecard/report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: scorecard-default-branch
+          path: quality-results/scorecard/
+          if-no-files-found: error
+          retention-days: 14
+
+  codeql:
+    name: CodeQL (source-only C++ and Python)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [c-cpp, python]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: /language:${{ matrix.language }}
+
+  static-host:
+    name: Clang-Tidy and Cppcheck (independent host analysis)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install compiler and analyzers
+        id: install-analyzers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-tidy cppcheck
+      - name: Verify analyzer failure gates
+        run: |
+          set -euo pipefail
+          mkdir -p quality-results
+          fixture=$(mktemp -d)
+          trap 'rm -rf -- "$fixture"' EXIT
+          printf '%s\n' 'int clone(bool b) { if (b) { return 1; } else { return 1; } }' > "$fixture/clone.cpp"
+          printf '%s\n' 'int invalid() { int *p = nullptr; return *p; }' > "$fixture/null.cpp"
+          tidy_status=0
+          clang-tidy "$fixture/clone.cpp" --checks='-*,bugprone-branch-clone' --warnings-as-errors='*' -- -std=c++17 >quality-results/gate-tidy.txt 2>&1 || tidy_status=$?
+          test "$tidy_status" -ne 0
+          grep -F 'bugprone-branch-clone' quality-results/gate-tidy.txt
+          cpp_status=0
+          cppcheck --error-exitcode=1 --enable=warning,performance,portability --std=c++17 --xml --xml-version=2 "$fixture/null.cpp" 2>quality-results/gate-cppcheck.xml || cpp_status=$?
+          test "$cpp_status" -eq 1
+          grep -F 'id="nullPointer"' quality-results/gate-cppcheck.xml
+      - name: Clang-Tidy (all selected units)
+        run: |
+          set -euo pipefail
+          mkdir -p quality-results
+          clang-tidy --version | tee quality-results/clang-tidy-version.txt
+          units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp tests/xelp_video_irq_host.cpp)
+          rc=0
+          for unit in "${units[@]}"; do
+            clang-tidy "$unit" --checks='clang-analyzer-*,bugprone-*,performance-*' --warnings-as-errors='*' -- -std=c++17 -IWhateverXe 2>&1 | tee "quality-results/$(basename "$unit").tidy.txt" || rc=1
+          done
+          exit "$rc"
+      - name: Cppcheck (independent of Clang-Tidy outcome)
+        if: ${{ !cancelled() && steps.install-analyzers.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -p quality-results
+          cppcheck --version | tee quality-results/cppcheck-version.txt
+          units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp tests/xelp_video_irq_host.cpp)
+          rc=0
+          cppcheck --error-exitcode=1 --enable=warning,performance,portability --std=c++17 --language=c++ --inline-suppr -IWhateverXe --xml --xml-version=2 "${units[@]}" 2>quality-results/cppcheck.xml || rc=$?
+          cat quality-results/cppcheck.xml
+          exit "$rc"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: host-static-analysis
+          path: quality-results/
+          if-no-files-found: error
+
+  workflow-audit:
+    name: Actionlint and Zizmor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Actionlint (all workflows)
+        run: |
+          set -euo pipefail
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.11
+          "$(go env GOPATH)/bin/actionlint" -shellcheck= -pyflakes=
+      - name: Zizmor security baseline
+        uses: zizmorcore/zizmor-action@0dce2577a4760a2749d8cfb7a84b7d5585ebcb7d # v0.5.0
+        with:
+          version: v1.21.0
+          advanced-security: 'false'
+          online-audits: 'false'
+          annotations: 'true'
+
+  browser-qualification:
+    name: Browser smoke (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install isolated browser tools
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/wex-browser"
+          "$RUNNER_TEMP/wex-browser/bin/python" -m pip install --disable-pip-version-check --only-binary=:all: --no-deps -r requirements-browser.txt
+          "$RUNNER_TEMP/wex-browser/bin/python" -m pip check
+          "$RUNNER_TEMP/wex-browser/bin/python" -m playwright install --with-deps "$BROWSER"
+      - name: Run offline browser smoke
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/wex-browser/bin/python" tools/ci/browser_smoke.py --browser "$BROWSER"
+
+  scorecard:
+    name: OpenSSF Scorecard (local report only)
+    # Scorecard rejects non-default branches; never misreport an E6 run as a main audit.
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@4eaacf0543bb3f2c246792bd56e8cdeffafb205a # v2.4.3
+        with:
+          results_file: scorecard.json
+          results_format: json
+          publish_results: false
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: openssf-scorecard
+          path: scorecard.json
+          if-no-files-found: error
+
+  benchmark:
+    name: Google Benchmark (CPU-only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install and compile
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends g++ libbenchmark-dev
+          mkdir -p quality-results
+          g++ -O2 -std=c++17 -IWhateverXe tools/ci/host_benchmark.cpp -lbenchmark -pthread -o /tmp/wex-host-benchmark
+      - name: Collect repeated measurements
+        run: |
+          /tmp/wex-host-benchmark --benchmark_repetitions=5 --benchmark_out=quality-results/benchmark.json --benchmark_out_format=json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: host-benchmark
+          path: quality-results/benchmark.json
+          if-no-files-found: error
+
+  thread-sanitizer:
+    name: ThreadSanitizer (concurrent CSB history and serialized recorder)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Instrument and run host concurrency
+        run: |
+          set -euo pipefail
+          mkdir -p quality-results
+          g++ -std=c++17 -O1 -g -fsanitize=thread -fno-omit-frame-pointer -IWhateverXe tools/ci/host_concurrency.cpp -pthread -o /tmp/wex-host-tsan
+          TSAN_OPTIONS=halt_on_error=1 /tmp/wex-host-tsan 2>&1 | tee quality-results/tsan.txt
+          g++ -std=c++17 -O1 -g -DNDEBUG -fsanitize=thread -fno-omit-frame-pointer -IWhateverXe tools/ci/host_concurrency.cpp -pthread -o /tmp/wex-host-tsan-ndebug
+          TSAN_OPTIONS=halt_on_error=1 /tmp/wex-host-tsan-ndebug 2>&1 | tee quality-results/tsan-ndebug.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: thread-sanitizer
+          path: quality-results/
+          if-no-files-found: error
+
+  pvs-studio:
+    name: PVS-Studio (licensed opt-in host analysis)
+    # Owner-only opt-in runs; never expose the license to pull_request events.
+    # This is defense in depth, not a substitute for protected environment secrets.
+    if: >-
+      github.repository == 'rodrigosalesf/WhateverXe-Enhanced' &&
+      github.actor == 'rodrigosalesf' &&
+      github.triggering_actor == 'rodrigosalesf' &&
+      vars.WEX_ENABLE_PVS == 'true' &&
+      ((github.event_name == 'workflow_dispatch' &&
+      (github.ref == 'refs/heads/e6/advanced-display-quality' ||
+      github.ref == 'refs/heads/v1/integrated-qualification')) ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/v1/code-assurance' ||
+      github.ref == 'refs/heads/v1/frame-pacing' ||
+      github.ref == 'refs/heads/v1/scheduler-memory-integrity' ||
+      github.ref == 'refs/heads/v1/visual-continuity' ||
+      github.ref == 'refs/heads/v1/shutdown-color' ||
+      github.ref == 'refs/heads/v1/integrated-qualification')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install vendor analyzer
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location https://wcdn.pvs-studio.com/etc/pubkey.txt | sudo gpg --dearmor -o /etc/apt/trusted.gpg.d/viva64.gpg
+          sudo curl --fail --silent --show-error --location https://wcdn.pvs-studio.com/etc/viva64.list -o /etc/apt/sources.list.d/viva64.list
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pvs-studio g++
+          dpkg-query -W pvs-studio
+      - name: PVS baseline contract
+        run: python3 tests/pvs_gate_test.py
+      - name: Activate and analyze focused units
+        env:
+          PVS_USER: ${{ secrets.PVS_STUDIO_USER }}
+          PVS_KEY: ${{ secrets.PVS_STUDIO_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$PVS_USER" && test -n "$PVS_KEY"
+          pvs-studio-analyzer credentials "$PVS_USER" "$PVS_KEY"
+          unset PVS_USER PVS_KEY
+          mkdir -p quality-results
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path.cwd()
+          paths = ["tests/tgl_csb.cpp", "tests/xelp_queue_memory.cpp", "tests/e6_display_quality.cpp",
+                   "tests/xelp_flight_recorder.cpp", "tests/tgl_submit_capture.cpp",
+                   "tests/tgl_submit_history.cpp", "tests/tgl_host_map_overlap.cpp", "tests/tgl_ppgtt.cpp", "tests/tgl_vm.cpp",
+                   "tests/e6_rps_dispatch.cpp", "tests/tgl_hang_ggtt.cpp", "tests/tgl_panel_depth.cpp",
+                   "tests/display13_scanout_sample.cpp"]
+          entries = [{"directory": str(root), "file": str(root / p), "arguments": ["g++", "-std=c++17", "-I" + str(root / "WhateverXe"), "-c", str(root / p)]} for p in paths]
+          Path("compile_commands.json").write_text(json.dumps(entries))
+          PY
+          # Exit 2 is a license-expiration warning, not a failed analysis.
+          analysis_status=0
+          pvs-studio-analyzer analyze -f compile_commands.json -o quality-results/pvs.log -j 2 || analysis_status=$?
+          case "$analysis_status" in
+            0) ;;
+            2) echo "::warning::PVS-Studio license expires within 30 days; renew before expiration." ;;
+            *) exit "$analysis_status" ;;
+          esac
+          test -s quality-results/pvs.log
+          plog-converter -t sarif -o quality-results/pvs.sarif quality-results/pvs.log
+          test -s quality-results/pvs.sarif
+          # Preserve reviewed false alarms in a separate, unfiltered report.
+          plog-converter -t errorfile --keepFalseAlarms -o quality-results/pvs-all.txt quality-results/pvs.log
+          cat quality-results/pvs-all.txt
+          python3 tools/pvs_gate.py --root . --all quality-results/pvs-all.txt --baseline tests/pvs-baseline.json
+          # Only the exact reviewed inline marks may be excluded; new findings
+          # must fail the job, rather than merely producing a green report.
+          findings_status=0
+          plog-converter -t errorfile -w -o quality-results/pvs.txt quality-results/pvs.log || findings_status=$?
+          cat quality-results/pvs.txt
+          case "$findings_status" in
+            0) ;;
+            2) echo "::error::Unclassified PVS-Studio findings remain."; exit 1 ;;
+            *) exit "$findings_status" ;;
+          esac
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: pvs-studio-host
+          path: quality-results/
+          if-no-files-found: error

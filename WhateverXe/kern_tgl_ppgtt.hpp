@@ -9,6 +9,17 @@ struct Mapping {
  uint64_t rootPhysical {}, pteAddress {}, pte {}, physical {};
  uint32_t status {}, reads {};
 };
+// A failed no-fault read can modify its output. Publish only a complete word.
+// Check the full inclusive byte range before invoking the reader.
+template <typename Read>
+bool loadWord(Read &load,uint64_t base,uint64_t offset,uint64_t &value) {
+ value=0;
+ if(!base || offset>UINT64_MAX-(sizeof(value)-1) ||
+    base>UINT64_MAX-offset-(sizeof(value)-1))return false;
+ uint64_t candidate=0;
+ if(!load(base+offset,candidate))return false;
+ value=candidate;return true;
+}
 // Caller supplies a no-fault reader and owns the page-table lifetime. This
 // inspects software state; it does not prove the GPU's cached translation.
 // Never call native virtual methods, acquire a lock or map physical memory.
@@ -16,7 +27,7 @@ template <typename Read>
 Mapping inspect(uint64_t table, uint64_t gpu, Read read) {
  Mapping out;
  auto get=[&](uint64_t base,uint64_t offset,uint64_t &value)->bool {
-  if (!base || base>UINT64_MAX-offset || !read(base+offset,value)) {
+  if (!loadWord(read,base,offset,value)) {
    out.status=1;return false;
   }
   ++out.reads;return true;
@@ -62,7 +73,7 @@ Chain inspectChain(uint64_t table,uint64_t gpu,Read read,Physical physical) {
  if (m.status) {q[1]=1;return out;}
  const unsigned shifts[] {39,30,21,12};
  auto get=[&](uint64_t base,uint64_t offset,uint64_t &value)->bool {
-  if ((base>>47)!=0x1FFFF || base>UINT64_MAX-offset || !read(base+offset,value)) return false;
+  if ((base>>47)!=0x1FFFF || !loadWord(read,base,offset,value)) return false;
   ++q[2];return true;
  };
  for(unsigned i=0;i<4;++i) {
@@ -70,7 +81,11 @@ Chain inspectChain(uint64_t table,uint64_t gpu,Read read,Physical physical) {
   q[1]=2;
   if (!get(r[0],0x18,r[2]) || !get(r[0],0x20,r[1])) return out;
   q[1]=3;
-  if (!r[2] || (r[2]&4095) || (r[1]&4095) || !physical(r[1],r[3])) return out;
+  if (!r[2] || (r[2]&4095) || (r[1]&4095)) return out;
+  // Publish a CPU translation only when the callback reports success.
+  uint64_t translated=0;
+  if(!physical(r[1],translated))return out;
+  r[3]=translated;
   if(r[2]!=r[3])q[6]|=1ULL<<i;
   q[1]=4;
   if(!get(r[1],r[6]*8,r[5]))return out;

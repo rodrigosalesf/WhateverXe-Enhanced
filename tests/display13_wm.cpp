@@ -1,4 +1,5 @@
 #include "kern_display13_wm.hpp"
+#include "kern_display13_handoff.hpp"
 #include <assert.h>
 #include <map>
 #include <stdio.h>
@@ -90,6 +91,8 @@ struct LatchIO : DisplayIO {
     }
 };
 int main() {
+    for(unsigned bits=0;bits<4;++bits)
+        assert(directCursorReceipt(bits&1,bits&2)==(bits!=0));
     assert(arbitrationControl(0x84001000)==0x94001000);
     assert(arbitrationControl(0x82001000)==0x92001000);
     assert(arbitrationControl(0x94001000)==0x94001000);
@@ -145,6 +148,76 @@ int main() {
     assert(!triggerSurfaces(bad,1,0,0).valid);
     const TriggerPacket allOnes[] {{0x70084,UINT32_MAX,20}};
     assert(!triggerSurfaces(allOnes,1,0,0).valid);
+    // A zero address is not proof of firmware ownership. Only a real
+    // primary transition from a known nonzero surface is a trace candidate.
+    for(unsigned pipe=0;pipe<3;++pipe) {
+        const uint32_t bank=pipe*0x1000;
+        const TriggerPacket zero[] {{0x7019C+bank,0,19}};
+        const auto toZero=triggerSurfaces(zero,1,0x40401000,0,pipe);
+        assert(zeroSurfaceTrace(true,0,0x40401000,toZero));
+        assert(zeroSurfaceTrace(true,3,0x40401000,toZero));
+        assert(!zeroSurfaceTrace(true,4,0x40401000,toZero));
+        assert(zeroSurfaceTransition(true,0x40401000,toZero));
+        assert(!zeroSurfaceTransition(false,0x40401000,toZero));
+        assert(!zeroSurfaceTransition(true,0,toZero));
+        assert(!zeroSurfaceTransition(true,UINT32_MAX,toZero));
+        assert(!zeroSurfaceTransition(true,0x40401001,toZero));
+        assert(!zeroSurfaceTransition(true,0x40401000,cursorOnly));
+        assert(!zeroSurfaceTransition(true,0x40401000,ordinary));
+        assert(!zeroSurfaceTrace(false,0,0x40401000,toZero));
+        assert(!zeroSurfaceTrace(true,0,0,toZero));
+        assert(!zeroSurfaceTrace(true,0,UINT32_MAX,toZero));
+        assert(!zeroSurfaceTrace(true,0,0x40401001,toZero));
+        assert(!zeroSurfaceTrace(true,0,0x40401000,TriggerSurfaces{}));
+        assert(!zeroSurfaceTrace(true,0,0x40401000,ordinary));
+        assert(!zeroSurfaceTrace(true,0,0x40401000,cursorOnly));
+        const TriggerPacket peer[] {{0x7019C+((pipe+1)%3)*0x1000,0,19}};
+        assert(!zeroSurfaceTrace(true,0,0x40401000,triggerSurfaces(peer,1,0x40401000,0,pipe)));
+        DisplayIO io(false,pipe);
+        io.regs[0x45404]=0xFC0F;
+        io.regs[0x70180+bank]=0x84001000;
+        io.regs[0x70188+bank]=15;
+        io.regs[0x70190+bank]=0x0437077F;
+        io.regs[0x7019C+bank]=0;
+        io.regs[0x701AC+bank]=0x40401000;
+        auto observed=zeroSurfaceLayout(io,pipe);
+        assert(observed.sampled && observed.control==0x84001000 && observed.stride==15 &&
+               observed.size==0x0437077F && observed.programmedZero==1 && observed.liveZero==0);
+        assert((io.reads==std::vector<uint32_t>{0x45404,0x70180+bank,0x70188+bank,
+               0x70190+bank,0x7019C+bank,0x701AC+bank}));
+        assert(io.writes.empty());
+        Display13Handoff::RecentHistory<8> recent;
+        uint64_t receipt[8] {},last[8] {};
+        using Latest=Display13Handoff::LatestStatus;
+        assert(recent.latest(last)==Latest::Empty);
+        assert(zeroSurfaceReceipt(observed,pipe,receipt));
+        for(unsigned n=1;n<=12;++n) {
+            assert(recent.append(receipt));
+            assert(receipt[1]==n);
+        }
+        assert(recent.latest(last)==Latest::Observed);
+        assert(last[0]==1 && last[1]==12 && last[2]==pipe &&
+               last[3]==0x84001000 && last[4]==15 && last[5]==0x0437077F &&
+               last[6]==1 && last[7]==0);
+        uint64_t snapshot[decltype(recent)::SnapshotWords] {};
+        assert(recent.snapshot(snapshot));
+        assert(snapshot[0]==1 && snapshot[1]==12);
+        for(unsigned n=5;n<=12;++n) {
+            const auto slot=2+((n-1)%8)*8;
+            assert(snapshot[slot]==1 && snapshot[slot+1]==n && snapshot[slot+2]==pipe);
+            assert(snapshot[slot+3]==0x84001000 && snapshot[slot+4]==15 &&
+                   snapshot[slot+5]==0x0437077F && snapshot[slot+6]==1 && snapshot[slot+7]==0);
+        }
+        assert(!zeroSurfaceReceipt(ZeroSurfaceLayout{},pipe,receipt));
+        assert(!zeroSurfaceReceipt(observed,3,receipt));
+        io.regs[0x7019C+bank]=UINT32_MAX;io.regs[0x701AC+bank]=0;
+        observed=zeroSurfaceLayout(io,pipe);
+        assert(observed.sampled && observed.programmedZero==2 && observed.liveZero==1);
+        io.reads.clear();io.regs[0x45404]=UINT32_MAX;
+        assert(!zeroSurfaceLayout(io,pipe).sampled);
+        assert((io.reads==std::vector<uint32_t>{0x45404}) && io.writes.empty());
+        io.reads.clear();assert(!zeroSurfaceLayout(io,3).sampled && io.reads.empty());
+    }
     assert(writerMapping(0x100000,0x100000,0x4010000000ULL,0x1000000,0x4010000000ULL,0x1000000));
     assert(!writerMapping(0x200000,0x100000,0x4010000000ULL,0x1000000,0x4010000000ULL,0x1000000));
     assert(!writerMapping(0x100000,0x100000,0x4010000000ULL,0x1000000,0x4020000000ULL,0x1000000));
@@ -157,8 +230,35 @@ int main() {
     assert(!directCursorSurface(0x6000000,1,0,0x6000000,0x6040000,0x6000000).valid);
     assert(!directCursorSurface(0x6000000,0,2,0x6000000,0x6040000,0x6000000).valid);
     assert(!directCursorSurface(0xFFFF0000,0,0,0xFFFF0000,0,0xFFFF0000).valid);
+    // Check the ordinary fast path against the old unconditional observation.
+    // A trace or WM owner must retain the full valid/applied receipt.
+    for(unsigned pipe=0;pipe<4;++pipe)for(unsigned index=0;index<3;++index)
+        for(unsigned bad=0;bad<4;++bad) {
+            const uint32_t base=bad==3 ? 0xfffff000U : 0x6000000U;
+            const uint32_t first=(base+pipe*0x80000U)^(bad==1 ? 1U : 0U);
+            const uint32_t second=(base+pipe*0x80000U+0x40000U)^(bad==2 ? 1U : 0U);
+            const uint32_t samples[]{first,second,0,UINT32_MAX,0x6200000U};
+            for(auto baseline:samples)for(auto observed:samples)for(unsigned receipt=0;receipt<2;++receipt) {
+                const auto old=directCursorSurface(base,pipe,index,first,second,observed);
+                auto next=directCursorSurface(base,pipe,index,first,second,UINT32_MAX);
+                unsigned reads=0;
+                const auto intent=directCursorTrigger(nullptr,0,0x41300000,baseline,pipe,next,receipt,
+                    [&] {++reads;return observed;});
+                const bool read=reads==1;
+                assert(reads<=1 && intent.valid==(pipe<3));
+                assert(intent.cursor==(old.valid && old.applied ? old.surface : baseline));
+                if(receipt)assert(read && next.valid==old.valid && next.applied==old.applied && next.surface==old.surface);
+                else assert(read==(next.valid && next.surface!=baseline));
+            }
+        }
+    assert(!directCursorNeedsRead(direct,0x6000000,false));
+    assert(directCursorNeedsRead(direct,0x6040000,false));
+    assert(directCursorNeedsRead(direct,0x6000000,true));
     const TriggerPacket cursorAfterDirect[] {{0x70084,0x6040000,19}};
-    const auto overridden=triggerSurfaces(cursorAfterDirect,1,0x41300000,direct.surface);
+    auto candidate=direct;
+    candidate.applied=false;
+    const auto overridden=directCursorTrigger(cursorAfterDirect,1,0x41300000,0x6040000,0,candidate,false,
+        [] {return 0x6000000U;});
     assert(overridden.valid && overridden.cursor==0x6040000 && overridden.changed==2);
     // Captured native RGB8888/Y-tiled control, not the GOP linear control.
     assert(supportedRGBControl(0x94001008) && supportedRGBControl(0x94000008));

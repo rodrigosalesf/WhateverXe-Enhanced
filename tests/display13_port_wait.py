@@ -3,6 +3,8 @@
 from pathlib import Path
 import hashlib,re,subprocess,sys,tempfile
 r=Path(__file__).resolve().parents[1];s=(r/'WhateverXe/kern_xe.cpp').read_text()
+sys.path.insert(0, str(r/'tools'))
+import checked_exec
 functions='\n'.join(re.search(r'(?:bool|uint32_t|XELP::LinkRequirements) XE::'+n+r'\(.*?\n\}',s,re.S).group() for n in ['framebufferLinkRequirements','framebufferPortWaitPolls','processFramebufferPortWait'])
 assert s.count('processFramebufferPortWait(patcher,index,address,size)')==1
 runtime=re.search(r'bool XE::processFramebufferDonorRuntime\(.*?\n\}',s,re.S).group()
@@ -20,5 +22,5 @@ with tempfile.TemporaryDirectory(prefix='external-link-wait-') as d:
    code=(r/'tests/display13_port_wait_fixture.cpp').read_text().replace('// PRODUCTION_HARNESS',h)
   else:code=h+'\nint main(){checkInstallerAndSelection();}\n'
   (p/'test.cpp').write_text(code)
-  subprocess.run(['clang++','-arch','x86_64','-std=c++17','-O1','-g','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+  checked_exec.compile_host_fixture(p, [*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-g','-I'+str(r/'WhateverXe'),str(p/'test.cpp')])
   subprocess.run([str(p/'test')]+([str(donor)] if native else []),check=True)

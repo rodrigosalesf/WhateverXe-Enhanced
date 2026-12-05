@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Production Combo admission across Display12/13; no inferred TC ownership."""
 from pathlib import Path
-import re,subprocess,tempfile
+import re,sys,tempfile
 r=Path(__file__).resolve().parents[1];s=(r/'WhateverXe/kern_xe.cpp').read_text()
+sys.path.insert(0, str(r/'tools'))
+import checked_exec
 f=re.search(r'bool XE::comboClockTarget\(.*?\n\}',s,re.S).group()
 code=r'''
 #include "kern_display13_fb_topology.hpp"
@@ -35,6 +37,9 @@ int main(){
   for(unsigned d=0;d<2;++d) {
    auto p=ports[d];assert(XE::comboClockTarget(ctl,p,nullptr));assert(XE::comboClockTarget(ctl,p,ports[1-d]));
    assert(!XE::comboClockTarget(nullptr,p,nullptr));assert(!XE::comboClockTarget(access,p,nullptr));
+   // Reject unowned opaque pointers before any field read.
+   assert(!XE::comboClockTarget(reinterpret_cast<void*>(1),p,nullptr));
+   assert(!XE::comboClockTarget(reinterpret_cast<void*>(1),p,ports[1-d]));
    at<void*>(p,0x578)=ctl;assert(!XE::comboClockTarget(ctl,p,nullptr));at<void*>(p,0x578)=access;
    auto config=at<uint32_t*>(p,0x548);uint32_t clone[6];memcpy(clone,config,sizeof(clone));
    at<void*>(p,0x548)=clone;assert(!XE::comboClockTarget(ctl,p,nullptr));at<void*>(p,0x548)=config;
@@ -49,5 +54,5 @@ int main(){
 '''.replace('FUNCTION',f)
 with tempfile.TemporaryDirectory() as d:
  p=Path(d);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-O1','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True)
+ checked_exec.compile_host_fixture(p, ['-std=c++17','-O1','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp')])
+ checked_exec.run_host_fixture(p)

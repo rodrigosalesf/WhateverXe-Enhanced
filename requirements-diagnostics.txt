@@ -1,0 +1,3 @@
+# Host-side Python diagnostic and test dependency; not a kext runtime dependency.
+# Pin the reader lifecycle used by tools/plist_safe.py; requalify before updates.
+defusedxml==0.7.1

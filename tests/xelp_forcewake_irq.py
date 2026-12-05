@@ -2,13 +2,20 @@
 """Execute the real wrapper and exact donor wake code with deterministic IRQ injection.
 MMIO/ACK waits and native spinlocks are modeled; no GPU or kernel execution.
 """
-import argparse,ctypes as C,hashlib,mmap,pathlib,struct,subprocess,tempfile,sys,re
+import argparse,ctypes as C,hashlib,mmap,pathlib,struct,tempfile,sys,re
 r=pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(r/'tools'))
+import checked_exec
 p=argparse.ArgumentParser();p.add_argument('--donor',type=pathlib.Path);a=p.parse_args()
 s=(r/'WhateverXe/kern_xe.cpp').read_text()
 start=s.index('void xelpRegularForceWakeProtected(');end=s.index('bool xelpForceWakeIRQSerialize',start);body=s[start:end]
 # Regression: a shared wrapper must actually be routed for TGL, not only ADL-N.
-route=s[s.index(' const char *wake[]'):s.index(' // r107:',s.index(' const char *wake[]'))]
+# Delimit the actual installer, not the movable r107 comment. Keep the
+# protected entry checks scoped to its wake routing, before capacity writes.
+installer=s[s.index('bool XE::installTGLCSB12('):s.index('bool XE::wrapTGLCSBInit(')]
+route=installer[installer.index(' const char *wake[]'):installer.index('KernelPatcher::LookupPatch modePatch')]
+assert installer.index('!memcmp(modeSite,modeFind,sizeof(modeFind))') < installer.index('patcher.routeMultipleShort(index,&protect')
+assert installer.index('!memcmp(site,find,sizeof(find))') < installer.index('patcher.routeMultipleShort(index,&protect')
 assert 'if(ok) {' in route and 'if(ok && adlnDetected)' not in route
 assert 'protect {wake[0],xelpRegularForceWakeProtected,xelpRegularForceWakeOriginal}' in route
 assert 'WhateverXeForceWakeIRQProtected' in route
@@ -42,8 +49,8 @@ extern "C" uint64_t metric(unsigned i){return xelpForceWakeIRQ[i];}
 '''
 with tempfile.TemporaryDirectory() as tmp:
  tmp=pathlib.Path(tmp);(tmp/'guard.cpp').write_text(prefix+body)
- subprocess.run(['clang++','-I'+str(r/'WhateverXe'),'-std=c++14','-arch','x86_64','-dynamiclib','-O2',str(tmp/'guard.cpp'),'-o',str(tmp/'guard.dylib')],check=True)
- lib=C.CDLL(str(tmp/'guard.dylib'))
+ library = checked_exec.compile_host_fixture(tmp, ['-I'+str(r/'WhateverXe'),'-std=c++14','-arch','x86_64','-dynamiclib','-O2',str(tmp/'guard.cpp')])
+ lib=C.CDLL(str(library))
  mem=mmap.mmap(-1,0x150000,prot=mmap.PROT_READ|mmap.PROT_WRITE|mmap.PROT_EXEC);base=C.addressof(C.c_char.from_buffer(mem))
  for x,y in [(0x28c2a,0x28e1a),(0x2da26,0x2da6e)]:mem[x:y]=data[x:y]
  mem[0x1000:0x1003]=bytes.fromhex('31c0c3')

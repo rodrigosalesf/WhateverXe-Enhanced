@@ -3,6 +3,8 @@
 from pathlib import Path
 import hashlib,os,re,subprocess,tempfile,sys
 r=Path(__file__).resolve().parents[1];s=(r/'WhateverXe/kern_xe.cpp').read_text()
+sys.path.insert(0, str(r/'tools'))
+import checked_exec
 names=['adlsPanelPWMTarget','adlsCapturePanelPWM','wrapADLSLightUpEDP','wrapADLSPanelBacklight','wrapADLSPanelPWMEnable']
 functions='\n'.join(re.search(r'(?:void|bool|uint32_t) XE::'+n+r'\(.*?\n\}',s,re.S).group() for n in names)
 install=s[s.index('    // ADLS_PANEL_PWM_INSTALL:'):s.index('    // ADLS_PANEL_PWM_INSTALL_END')]
@@ -161,13 +163,13 @@ int main(int argc,char**argv){
 '''.replace('INSTALL',install).replace('FUNCTIONS',functions).replace('LIGHT',arrays['lightEntry']).replace('BRIGHT',arrays['brightnessEntry']).replace('ENABLE',arrays['enable'])
 with tempfile.TemporaryDirectory(prefix='adls-panel-pwm-') as d:
  p=Path(d);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-arch','x86_64','-std=c++17','-O1','-g','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ checked_exec.compile_host_fixture(p,[*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-g','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp')])
  subprocess.run([str(p/'test')]+sys.argv[1:],check=True,env=dict(os.environ,UBSAN_OPTIONS='halt_on_error=1'))
 
  with tempfile.TemporaryDirectory(prefix='adls-panel-mode-fault-') as d:
   p=Path(d);before='port+0x550)>1';assert before in code
   (p/'fault.cpp').write_text(code.replace(before,'port+0x550)!=1'))
-  subprocess.run(['clang++','-arch','x86_64','-std=c++17','-O1','-I'+str(r/'WhateverXe'),str(p/'fault.cpp'),'-o',str(p/'fault')],check=True)
-  result=subprocess.run([str(p/'fault')],capture_output=True,text=True)
-  assert result.returncode!=0 and 'Assertion failed:' in result.stderr
+  checked_exec.compile_host_fixture(p,[*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-I'+str(r/'WhateverXe'),str(p/'fault.cpp')])
+  result=checked_exec.run_host_fixture(p,capture=True)
+  assert result.returncode == -6 and b'assertion' in result.stderr.lower() and b'failed' in result.stderr.lower()
   print('PASS rejected semantic fault: initial panel mode requires later native publication')

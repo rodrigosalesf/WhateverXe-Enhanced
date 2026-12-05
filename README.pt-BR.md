@@ -1,5 +1,7 @@
 # WhateverXe-Enhanced
 
+> **Integração E6:** a qualificação física inicial está documentada separadamente; a estabilidade prolongada segue em observação. A E5 continua sendo o download público experimental. [Qualificação e limitações atuais](docs/E6-CI591-QUALIFICATION.md).
+
 [English](README.md) · [日本語](README_ja.md)
 
 **Uma experiência gráfica mais agradável, fluida e confiável para o seu Hackintosh Intel Xe-LP.**

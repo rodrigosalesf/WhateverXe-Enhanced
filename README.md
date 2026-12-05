@@ -1,5 +1,7 @@
 # WhateverXe-Enhanced
 
+> **E6 integration status:** Initial physical qualification is documented separately; prolonged stability remains under observation. E5 remains the public experimental download. [Current qualification and limitations](docs/E6-CI591-QUALIFICATION.md).
+
 [Português (Brasil)](README.pt-BR.md) · [日本語](README_ja.md)
 
 **A smoother, more reliable graphics experience for Intel Xe-LP Hackintosh systems.**
@@ -51,7 +53,7 @@ HDMI audio, prolonged sleep/wake and desktop stability remain qualification targ
 
 **[Download E5 — experimental release](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5)** · [All releases](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases)
 
-Requirements: OpenCore, Lilu 1.7.2 or later, compatible WhateverXe Graphics, AMFIAnchor and its injector. Follow the E5 [installation guide](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#installation) and [configuration guide](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#configuration). Keep AMFI enabled. Keep a bootable EFI backup, and never enable WhateverGreen and WhateverXe together. The main branch is documentation, not a stable binary.
+Requirements: OpenCore, Lilu 1.7.2 or later, compatible WhateverXe Graphics, AMFIAnchor and its injector. Follow the E5 [installation guide](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#installation) and [configuration guide](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#configuration). Keep AMFI enabled. Keep a bootable EFI backup, and never enable WhateverGreen and WhateverXe together. The main branch contains development source and documentation, not a stable binary.
 
 ## For enthusiasts and developers
 
@@ -64,7 +66,7 @@ It includes the E1–E6 history, complete v1.0.0 roadmap, validation criteria, d
 <details>
 <summary>Build and test (advanced)</summary>
 
-For developers, check out the intended [E5 source tag](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.6-enhanced-e5), not the homepage branch. Requires macOS, Xcode command-line tools, Python 3.9+, MacKernelSDK and Lilu 1.7.2 development headers/library.
+For the public E5 release, check out the [E5 source tag](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.6-enhanced-e5). For the integrated development source, see [driver reference](README.driver.md) and the current qualification record. Requires macOS, Xcode command-line tools, Python 3.9+, MacKernelSDK and Lilu 1.7.2 development headers/library.
 
 ```sh
 python3 tools/build.py --release

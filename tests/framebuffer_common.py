@@ -3,6 +3,8 @@
 from pathlib import Path
 import re,subprocess,tempfile,sys
 r=Path(__file__).resolve().parents[1];s=(r/'WhateverXe/kern_xe.cpp').read_text()
+sys.path.insert(0, str(r/'tools'))
+import checked_exec
 names=['processFramebufferKext','processFramebufferCommon','wrapFramebufferStart']
 f='\n'.join(re.search(r'bool XE::'+n+r'\(.*?\n\}',s,re.S).group() for n in names)
 # Ownership and repeated installation are checked below by executing the
@@ -24,6 +26,8 @@ struct IOService {void setProperty(const char*,bool) {}};
 struct IORegistryEntry {
  static IORegistryEntry *getRegistryRoot(){static IORegistryEntry r;return &r;}
  template<class...T>void setProperty(T...){}
+ std::string gate;
+ void setProperty(const char *key,const char *value){if(!strcmp(key,"WEXEnhancedFramebufferGate"))gate=value;}
 };
 bool surfaceOK=true,nvramOK=true,tglSonomaSurfaceFramebufferReady=false;
 uintptr_t offset(const char *s){
@@ -50,6 +54,7 @@ struct KernelPatcher {
 bool tglInstallSonomaSurfaceABI(KernelPatcher&,size_t,uintptr_t,size_t,bool){return surfaceOK;}
 bool xelpInstallNVRAMABI(KernelPatcher&,size_t,uintptr_t,size_t){return nvramOK;}
 unsigned shutdownCalls=0;
+static bool installDPTrainingInterval(KernelPatcher &,size_t,uintptr_t,size_t){return true;}
 struct XE {
  bool framebufferDonorAttempted=false,framebufferDonorCommonReady=false,framebufferBackendInstalled=false;
  bool display13FramebufferRequested=false,tglPlatformNVRAMReady=false,tglProbeReady=false,tglFramebufferInitReady=false;
@@ -88,6 +93,10 @@ int main(int argc,char **argv){
   if(argc>1)assert(!memcmp(image.data()+span.first,span.second.data(),span.second.size()));
   else memcpy(image.data()+span.first,span.second.data(),span.second.size());
  }
+ // A mismatched entry must report its failure without installing hooks.
+ {auto b=image;b[0x3f1fc]^=1;XE x;KernelPatcher p;
+  assert(!x.processFramebufferKext(p,1,(uintptr_t)b.data(),b.size()) && !p.attempts);
+  assert(IORegistryEntry::getRegistryRoot()->gate=="entry-mismatch");}
  for(bool display13:{false,true})for(unsigned failure=0;failure<16;++failure){
   shutdownCalls=0;
   auto b=image;uintptr_t pure=0x1234;memcpy(b.data()+0xccad0+0x188,&pure,sizeof(pure));
@@ -101,6 +110,10 @@ int main(int argc,char **argv){
   bool handled=x.processFramebufferKext(p,1,(uintptr_t)b.data(),b.size());
   assert(shutdownCalls==(display13 && failure!=1?1U:0U));
   assert(handled==(failure!=1));
+  const char *expectedGate=failure==1?"route-failed":
+    (failure>=2 && failure<=8)||failure==10||failure==14||failure==15?"common-failed":
+    failure==9?"backend-failed":"hooks-installed";
+  assert(IORegistryEntry::getRegistryRoot()->gate==expectedGate);
   IOService c;
   if(failure==13){XELPComboClock::ClockSnapshot clocks;clocks.layout=XELPComboClock::Layout::Display13;
    clocks.mux[0]=0xC01;clocks.enable[1]=0xCC000000;
@@ -124,5 +137,5 @@ for key,name in [('START','entry'),('INIT','initEntry'),('LANE','laneEntry'),('C
  code=code.replace(key,re.search(r'\b'+name+r'\[\]\s*=\s*\{([^}]+)',f).group(1))
 with tempfile.TemporaryDirectory(prefix='wex-common-') as d:
  p=Path(d);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-O1','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ checked_exec.compile_host_fixture(p, ['-std=c++17','-O1','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp')])
  subprocess.run([str(p/'test')]+sys.argv[1:],check=True)

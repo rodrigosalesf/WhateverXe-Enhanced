@@ -1,0 +1,6 @@
+# Browser-only toolchain; separate from kernel/diagnostic dependencies.
+# Match the locally exercised Playwright version; exact package versions.
+playwright==1.57.0
+pyee==13.0.1
+greenlet==3.5.1
+typing-extensions==4.16.0

@@ -1,5 +1,7 @@
 # WhateverXe-Enhanced — Technical guide
 
+> **Current plan:** the earlier numbered roadmap below is historical. The active two-block E6 closure, scoped qualification, exact artifact and remaining release limits are documented in [CI591 qualification](E6-CI591-QUALIFICATION.md) and [integrated qualification](V1-INTEGRATED-QUALIFICATION.md). The earlier full stable-release ambitions are not evidence of completed hardware support.
+
 [← Back to homepage](../README.md)
 [Português (Brasil)](TECHNICAL-GUIDE.pt-BR.md) · [日本語](TECHNICAL-GUIDE.ja.md)
 

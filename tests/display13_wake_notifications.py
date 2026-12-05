@@ -6,7 +6,10 @@ identified framebuffer donor. This fixture does not emulate native MMIO or
 IOGraphics thread scheduling; those remain live validation requirements.
 """
 from pathlib import Path
-import re, subprocess, tempfile
+import re, tempfile
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from checked_exec import compile_host_fixture, run_host_fixture
 
 root = Path(__file__).resolve().parents[1]
 source = (root/'WhateverXe/kern_display13_framebuffer_power.inc').read_text()
@@ -14,11 +17,13 @@ function = re.search(r'bool XE::finishDisplay13SystemWake\([^;{]*\{.*?\n\}', sou
 code = r'''
 #include "kern_display13_fb_memory.hpp"
 #include <cassert>
+#include <sanitizer/asan_interface.h>
 #include <cstdio>
 struct IOService {
  alignas(8) uint8_t bytes[0x4B90]{}; unsigned refs=1;
  IOService *getMetaClass(){return this;}
- unsigned getClassSize(){return sizeof(bytes);}
+ unsigned reportedSize=sizeof(bytes);
+ unsigned getClassSize(){return reportedSize;}
  void retain(){++refs;} void release(){assert(refs>1);--refs;}
 };
 using IOLock=int; unsigned held=0;
@@ -37,18 +42,21 @@ struct XE {
  struct {bool dsi=true;}adlnOutputWiring;
  uint32_t displayWakeEventBusy=0,displayWakeEventEpoch=0,displayWakeEventErrors=0;
  uint32_t displayWakeEventPhase[3]{};
- bool restoreDisplay13Ports(IOService*){assert(!held);return true;}
+ bool changeDuringRestore=false;
+ bool restoreDisplay13Ports(IOService*){assert(!held);if(changeDuringRestore)++display13FBPower.restoreEpoch;return true;}
  bool finishDisplay13SystemWake(IOService*,bool=false);
 };
 FUNCTION
 template<class T> void put(IOService &fb,unsigned offset,T value){memcpy(fb.bytes+offset,&value,sizeof(value));}
 unsigned wakes[3]{},ons[3]{}; bool powerThread=true;
+XE *changeOwner=nullptr;int changeEvent=0;
 uint32_t event(IOService *fb,int what,void *arg){
  assert(!held);
  if(!powerThread)return 0; // handleEvent's successful no-delivery path
  const auto i=Display13FBMemory::field<uint32_t>(fb,0x1DC);
  if(what==4){assert(arg==reinterpret_cast<void*>(1));++wakes[i];fb->bytes[0x199]|=0x20;}
  else {assert(what==8 && !arg);++ons[i];}
+ if(changeOwner && what==changeEvent){++changeOwner->display13FBPower.restoreEpoch;changeOwner=nullptr;}
  return 0;
 }
 int main(){
@@ -62,6 +70,14 @@ int main(){
   put(fb[0],0x4284,2U);put(fb[1],0x4284,0U);put(fb[2],0x4284,1U);
   if(nativeFirst){event(&fb[1],4,reinterpret_cast<void*>(1));event(&fb[1],8,nullptr);put(fb[1],0x4284,2U);}
  };
+ // Reject undersized callers before interpreting donor-private fields.
+ reset(false);fb[0].reportedSize=0x1d0;
+ // ASan must reject even a speculative donor-private read before admission.
+ // Keep metadata outside the poisoned backing bytes readable.
+ __asan_poison_memory_region(fb[0].bytes+0x1d0,sizeof(fb[0].bytes)-0x1d0);
+ assert(!xe.finishDisplay13SystemWake(&fb[0]) && !wakes[0] && !held && !xe.displayWakeEventBusy);
+ __asan_unpoison_memory_region(fb[0].bytes+0x1d0,sizeof(fb[0].bytes)-0x1d0);
+ fb[0].reportedSize=sizeof(fb[0].bytes);
  // Same topology, either callback order: each client receives one wake.
  // FB2 is parked in Doze; native Doze -> Wake emits no DidWake.
  for(bool nativeFirst:{false,true}){
@@ -84,10 +100,28 @@ int main(){
  assert(!xe.finishDisplay13SystemWake(&fb[0]));assert(!wakes[0]);
  powerThread=true;assert(xe.finishDisplay13SystemWake(&fb[0]));assert(wakes[0]==1);
  assert(!xe.displayWakeEventBusy && !held);
+ // A superseding generation during unlocked port restore must not deliver
+ // any notifications using the earlier epoch. Claim/release must balance.
+ reset(false);xe.changeDuringRestore=true;
+ assert(!xe.finishDisplay13SystemWake(&fb[0]));
+ for(unsigned i=0;i<3;++i)assert(!wakes[i] && !ons[i] && fb[i].refs==1);
+ assert(!xe.displayWakeEventBusy && !held);
+ xe.changeDuringRestore=false;
+ assert(xe.finishDisplay13SystemWake(&fb[0]));
+ // A callback can change the epoch. An already entered event cannot be
+ // recalled, but the old attempt must not send further events or peers.
+ for(int changed:{4,8}) {
+  reset(false);changeOwner=&xe;changeEvent=changed;
+  assert(!xe.finishDisplay13SystemWake(&fb[0]));
+  assert(wakes[0]==1 && ons[0]==unsigned(changed==8));
+  assert(!wakes[1] && !wakes[2] && !ons[1] && !ons[2]);
+  assert(!xe.displayWakeEventBusy && !held);
+  for(auto &peer:fb)assert(peer.refs==1);
+ }
  puts("production wake notification ownership: OK");
 }
 '''.replace('FUNCTION',function).replace('#include <cstdio>', '#include <cstdio>\n#include <initializer_list>')
 with tempfile.TemporaryDirectory() as temp:
     path=Path(temp);(path/'fixture.cpp').write_text(code)
-    subprocess.run(['clang++','-std=c++17','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(path/'fixture.cpp'),'-o',str(path/'fixture')],check=True)
-    subprocess.run([path/'fixture'],check=True)
+    compile_host_fixture(path, ['-std=c++17','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(path/'fixture.cpp')])
+    run_host_fixture(path)

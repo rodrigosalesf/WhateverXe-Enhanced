@@ -6,6 +6,65 @@
 
 namespace Display13Handoff {
 using Display13FBMemory::field;
+// Single writer serialized by the existing display owner lock. Registry
+// serialization must not acquire that lock (registry/owner lock inversion).
+// All shared words are atomic; a single bounded read rejects concurrent
+// publication rather than spinning or returning a mixed-generation snapshot.
+enum class LatestStatus : unsigned {Empty,Observed,Overlap};
+template<unsigned RecordWords> struct RecentHistory {
+    static_assert(RecordWords>=2 && RecordWords<=64,"bounded observation schema");
+    static constexpr unsigned Capacity=8, Words=RecordWords, SnapshotWords=2+Capacity*Words;
+private:
+    uint64_t generation {}, slots[Capacity][Words] {};
+public:
+    bool append(uint64_t (&receipt)[Words]) {
+        const auto before=__atomic_load_n(&generation,__ATOMIC_SEQ_CST);
+        if((before&1) || before>=UINT64_MAX-1)return false;
+        const auto sequence=before/2+1;
+        receipt[1]=sequence;
+        __atomic_store_n(&generation,before+1,__ATOMIC_SEQ_CST);
+        auto &slot=slots[(sequence-1)%Capacity];
+        for(unsigned i=0;i<Words;++i)__atomic_store_n(&slot[i],receipt[i],__ATOMIC_SEQ_CST);
+        __atomic_store_n(&generation,before+2,__ATOMIC_SEQ_CST);
+        return true;
+    }
+    LatestStatus latest(uint64_t (&out)[Words]) const {
+        const auto before=__atomic_load_n(&generation,__ATOMIC_SEQ_CST);
+        if(before&1)return LatestStatus::Overlap;
+        if(!before)return LatestStatus::Empty;
+        const auto sequence=before/2;
+        const auto &slot=slots[(sequence-1)%Capacity];
+        for(unsigned i=0;i<Words;++i)out[i]=__atomic_load_n(&slot[i],__ATOMIC_SEQ_CST);
+        if(before!=__atomic_load_n(&generation,__ATOMIC_SEQ_CST))return LatestStatus::Overlap;
+        return LatestStatus::Observed;
+    }
+    bool snapshot(uint64_t (&out)[SnapshotWords]) const {
+        const auto before=__atomic_load_n(&generation,__ATOMIC_SEQ_CST);
+        if(before&1)return false;
+        out[0]=1;out[1]=before/2;
+        for(unsigned slot=0;slot<Capacity;++slot)
+            for(unsigned i=0;i<Words;++i)
+                out[2+slot*Words+i]=__atomic_load_n(&slots[slot][i],__ATOMIC_SEQ_CST);
+        return before==__atomic_load_n(&generation,__ATOMIC_SEQ_CST);
+    }
+};
+using ResourceHistory=RecentHistory<14>;
+// A full native modeset copies the request even if the old hardware is
+// unreadable. Derive the RGB notification from the request before consulting
+// live registers. VSC and non-RGB color signaling belong to their own modeset.
+struct RGBStreamDepth {
+    uint32_t code, msa;
+    uint32_t notification(uint32_t misc) const {return (misc&~0xe0U)|msa;}
+    static bool requested(const uint32_t *mode,unsigned ddi,RGBStreamDepth &out) {
+        if(!mode)return false;
+        const auto link=mode[1], code=(link>>20)&7;
+        if (ddi>=9 || (link&0xff000000U)!=(0x82000000U|((ddi+1)<<27)) ||
+            code>=4 || (mode[3]&0xc006) || (mode[12]&0x08000800U)) return false;
+        constexpr unsigned msa[]={0x20,0x40,0,0x60};
+        out={code,msa[code]};
+        return true;
+    }
+};
 // setupPlane prepares the next scanout before hwRegsNeedUpdate. A queued
 // native layout can already differ while PLANE_SURFLIVE still shows the GOP.
 inline bool samePlane(const Display13FBMemory::Readout &boot,const void *plane) {
@@ -67,9 +126,15 @@ struct Receiver {
     bool enhanced {}, alternateReset {};
 };
 template<class Read> bool receiver(Read read,unsigned lanes,bool panel,Receiver &sink) {
+    // Only DP lane counts defined by the current SST backend are valid.
+    // Reject before indexing the two lane-status bytes or issuing AUX reads.
+    // A failed re-probe must not expose a previous receiver's qualification.
+    sink={};
+    if(lanes!=1 && lanes!=2 && lanes!=4)return false;
     uint8_t config[3] {},status[3] {},compression=0;
     if(!read(0x100,config,sizeof(config)) || !read(0x202,status,sizeof(status)) ||
-       (config[1]&31)!=lanes || (config[2]&0x2f) || !(status[2]&1))return false;
+       (config[1]&31)!=lanes || (config[2]&0x2f) || !(status[2]&1) ||
+       (status[0]==0xff && status[1]==0xff && status[2]==0xff))return false;
     for(unsigned i=0;i<lanes;++i)
         if(((status[i/2]>>(4*(i%2)))&7)!=7)return false;
     // DSC_ENABLE is optional. Only query the enable register if supported.
@@ -105,6 +170,13 @@ inline bool normalize(const Stream &s,const Receiver &sink,const void *timing,ui
     const auto depth=(s.func>>20)&7;
     if(!hz || hz>UINT32_MAX || high>UINT32_MAX || depth>3 || !s.linkN || !s.dataN ||
        (low && low>hz) || (high && high<hz) || field<uint16_t>(timing,0x90))return false;
+    // The retained RGB path must never normalize invalid 24-bit link
+    // ratios or YUV signaling into a successful RGB handoff. DATA_M also
+    // carries TU size in upper bits; preserve the existing TGL capture mask.
+    if(((s.pipeMisc|params[12])&0x08000800U) ||
+       !s.linkM || (s.linkM&0xff000000U) || (s.linkN&0xff000000U) ||
+       (s.dataM&0x81000000U) || !(s.dataM&0xffffffU) ||
+       (s.dataN&0xff000000U) || (s.dataM&0xffffffU)>s.dataN)return false;
     const unsigned bpc[]={8,10,6,12}, pipeDepth[]={0,1,2,4}, requestedDepth[]={2,4,1,8};
     const auto encoding=field<uint16_t>(timing,0x88), component=field<uint16_t>(timing,0x8a);
     if((encoding && encoding!=1) || (component && !(component&requestedDepth[depth])) ||

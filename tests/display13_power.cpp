@@ -192,7 +192,8 @@ int main() {
      assert(ok(restore(io,s)) && io.writes.empty() && !s.owned);
      assert(ok(suspend(io,s)));io.regs[Driver]=io.regs[DDI]=0;
      assert(ok(restore(io,s)) && s.owned==0x25 && s.refs[0]==1 && io.writes.size()==3);
-     assert(ok(release(io,s,a)));empty(s);}
+     assert(s.borrowed==0x1a && !(s.owned&s.borrowed));
+     assert(ok(release(io,s,a)) && s.borrowed==0x1a);empty(s);}
     {IO io;State s;Lease a;assert(initialize(io,s) && ok(acquire(io,s,a,BootHDMIB)) && ok(suspend(io,s)));
      io.failedEnable=0x400;auto r=restore(io,s);
      assert(r.status==Status::StateTimeout && s.faulted && s.suspended && a.owner==&s && s.refs[0]==1 && s.owned==5);}
@@ -210,6 +211,13 @@ int main() {
       assert(ok(suspend(io,s)) && s.suspended && !s.owned && a.domains==0x41);
       assert(io.writes[2].first==0x45444 && !(io.regs[0x45444]&8));
       assert(ok(restore(io,s)) && s.refs[6]==1 && s.owned==0x41 && ok(release(io,s,a)));empty(s); }
+    // A predecessor request can disappear with no logical consumer. The
+    // next acquire owns the new request exclusively, and its final put
+    // must not leave a stale borrowed marker for the hotplug policy.
+    {IO io;io.regs[DDI]=0xc;State s;Lease a;assert(initialize(io,s) && s.borrowed==0x20);
+     io.regs[DDI]=0;assert(ok(acquire(io,s,a,BootHDMIB)));
+     assert(s.owned==0x25 && !s.borrowed && s.refs[0]==1);
+     assert(ok(release(io,s,a)) && !s.borrowed);empty(s);}
     // A pre-existing AUX driver request stays borrowed. BIOS/debug request
     // ownership is independent and never mutated, including final release.
     { IO io; io.regs[0x45404]=0xFC0F; io.regs[0x45444]=0xC;

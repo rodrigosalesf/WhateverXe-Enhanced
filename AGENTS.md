@@ -48,6 +48,24 @@ prose. CHANGELOG describes the affected behavior and OS range; applications used
 for validation are not the scope of a general fix. Credit reference repositories
 when their work informed a change.
 
+## Enhanced quality gate
+
+The existing `Test and build` job also enforces a scoped quality baseline:
+Ruff for E5 Python modules/tests, actionlint for the CI workflow and Clang-Tidy
+plus strict compiler warnings for the standalone Flight Recorder fixture.
+All E5 CPU test modes are required; original-input modes remain distinct.
+Extend lint and analysis coverage alongside new E6+ modules; do not interpret
+the initial host-only scope as whole-kernel static analysis.
+
+Use .clang-format and the Ruff formatting settings for newly authored code.
+Keep formatting-only changes separate from behavioral changes. Do not apply
+automatic fixes or whole-tree reformatting to donor-sensitive hooks, assembly,
+MMIO, ABI contracts or kernel code. Review every proposed change against the
+actual owner, OS and hardware contract. Record new analysis warnings and
+resolve them or justify a narrowly scoped exception with evidence.
+Do not disable checks to merge a failing PR. Preserve the existing build flags,
+version floors and trust chain. A green quality gate is not hardware validation.
+
 ## Build and test
 
 Before implementation or test changes, read and apply the
@@ -74,3 +92,40 @@ break requires coordinated Graphics client updates and final-pkg validation.
 Lilu.kext and MacKernelSDK are local ignored dependencies. Optional native replay
 requires the exact Apple drivers accepted by the tests. Do not commit generated
 payloads, Apple driver files, credentials or local machine state.
+
+## Supplemental engineering methods
+
+Use selected Grimoire's Tome concepts (https://github.com/MindGoblinStudios/grim-tome)
+as a review checklist alongside CodeFarm: requirements and scope, implementation,
+adversarial review, test evidence, documentation and integration. These are
+maintainer/assistant responsibilities, not independent AI reviewer approvals.
+Do not install or execute external prompt packs, plugins, scripts or agents
+automatically, or disclose source, credentials or machine state to them.
+Repository contracts and the existing qualification gates take precedence.
+
+Playwright is a separate browser smoke-test tool, not a kernel dependency or
+proof of GPU acceleration. See [engineering quality](docs/E6-ENGINEERING-QUALITY.md).
+Do not start physical browser workloads without the maintainer's explicit
+qualification request. Keep experimental i915 research paused.
+
+## E6 completion discipline
+
+Follow the owner-approved two-block completion plan in
+[Integrated Qualification](docs/V1-INTEGRATED-QUALIFICATION.md#owner-approved-completion-plan--2026-12-04).
+Prioritize grouped, evidence-backed functional improvements and a consolidated
+candidate, then one focused physical qualification and final publication gate.
+Former numbered lots are historical, not a reason to restart work. Reuse existing
+coverage; add tests when behavior changes or a specific defect/safety gap demands
+it. Keep mandatory gates, exact native ownership/lifetime guards and rollback.
+Document unsupported or unproved improvements as limitations rather than
+extending E6 indefinitely. No speculative changes to native allocation or
+scheduler policy, no stable-release claim without physical evidence, and no
+activation of the paused i915 or E7 research tracks.
+
+## RC security and stability gate
+
+The owner requires the [RC security gate](docs/E6-RC-SECURITY-GATE.md) before
+Block 2. Do not advance with skipped required analyses, unresolved Codacy
+findings or an unreviewed CodeRabbit report. Keep license secrets restricted to
+trusted owner events, preserve scanner thresholds and distinguish default-branch
+Scorecard assessment from exact candidate qualification.

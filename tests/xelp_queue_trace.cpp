@@ -1,5 +1,5 @@
 #include "../WhateverXe/kern_xelp_queue_trace.hpp"
-#include <cassert>
+#include "test_check.hpp"
 #include <map>
 int main() {
  using namespace XELPQueueTrace;
@@ -9,14 +9,26 @@ int main() {
   {ctx+0x89,0x1746651019ULL},{ctx+0x58,task}};
  auto read=[&](uint64_t p,uint64_t &v){auto i=mem.find(p);if(i==mem.end())return false;v=i->second;return true;};
  Target t;
- assert(identify(queue,owner,t,read));assert(t.pid==0x1234 && t.id==0x17 && t.task==task);
- assert(matches(t,ctx,owner,read));assert(!matches(t,ctx+0x100,owner,read));
- mem[ctx+0x89]^=4;assert(matches(t,ctx,owner,read));
- mem[ctx+0x89]^=0x1000;assert(!matches(t,ctx,owner,read));mem[ctx+0x89]^=0x1004;
- mem[ctx+0x58]=task+8;assert(!matches(t,ctx,owner,read));mem[ctx+0x58]=task;
- mem[ctx+0x7C]++;assert(!matches(t,ctx,owner,read));mem[ctx+0x7C]--;
- assert(!identify(queue,owner+8,t,read));assert(!matches(t,ctx,owner+8,read));
- mem[queue+0x578]=0;assert(!identify(queue,owner,t,read));mem[queue+0x578]=0x1234;
- mem[ctx+0x89]&=~1ULL;assert(!identify(queue,owner,t,read));mem[ctx+0x89]|=1;
- mem.erase(ctx+0x58);assert(!identify(queue,owner,t,read));assert(!matches(t,ctx,owner,read));
+ TEST_REQUIRE(identify(queue,owner,t,read));TEST_REQUIRE(t.pid==0x1234 && t.id==0x17 && t.task==task);
+ TEST_REQUIRE(matches(t,ctx,owner,read));TEST_REQUIRE(!matches(t,ctx+0x100,owner,read));
+ mem[ctx+0x89]^=4;TEST_REQUIRE(matches(t,ctx,owner,read));
+ mem[ctx+0x89]^=0x1000;TEST_REQUIRE(!matches(t,ctx,owner,read));mem[ctx+0x89]^=0x1004;
+ mem[ctx+0x58]=task+8;TEST_REQUIRE(!matches(t,ctx,owner,read));mem[ctx+0x58]=task;
+ mem[ctx+0x7C]++;TEST_REQUIRE(!matches(t,ctx,owner,read));mem[ctx+0x7C]--;
+ TEST_REQUIRE(!identify(queue,owner+8,t,read));TEST_REQUIRE(!matches(t,ctx,owner+8,read));
+ mem[queue+0x578]=0;TEST_REQUIRE(!identify(queue,owner,t,read));mem[queue+0x578]=0x1234;
+ mem[ctx+0x89]&=~1ULL;TEST_REQUIRE(!identify(queue,owner,t,read));mem[ctx+0x89]|=1;
+ mem.erase(ctx+0x58);TEST_REQUIRE(!identify(queue,owner,t,read));TEST_REQUIRE(!matches(t,ctx,owner,read));
+ unsigned reads=0;
+ auto counted=[&](uint64_t, uint64_t &v){++reads;v=1;return true;};
+ TEST_REQUIRE(!identify(UINT64_MAX-0x577,owner,t,counted) && reads==0);
+ TEST_REQUIRE(!identify(queue,0,t,counted) && reads==0);
+ Target invalid=t;invalid.context=UINT64_MAX-0x4f;
+ TEST_REQUIRE(!matches(invalid,invalid.context,owner,counted) && reads==0);
+ TEST_REQUIRE(!matches(t,ctx,0,counted) && reads==0);
+ mem[ctx+0x58]=task;
+ mem[queue+0x6A8]=UINT64_MAX-0x4f;
+ const auto saved=t;
+ TEST_REQUIRE(!identify(queue,owner,t,read));
+ TEST_REQUIRE(t.queue==saved.queue && t.context==saved.context && t.task==saved.task);
 }

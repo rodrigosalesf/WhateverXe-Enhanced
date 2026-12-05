@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Execute the production guarded metadata replacement with null/non-null FBs."""
 from pathlib import Path
-import re, subprocess, tempfile, sys
+import re, tempfile, sys
 r=Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(r/'tools'))
+import checked_exec
 s=(r/'WhateverXe/kern_xe.cpp').read_text()
 begin=s.index('\t\t\t\t// Both power-on and power-off converge')
 end=s.index('\n }\n // DONOR_PANEL_PROPERTY_END',begin)
@@ -86,7 +88,7 @@ values=re.search(r'expected\[\] \{([^}]+)\}',install).group(1)
 code=code.replace('ORIGINAL',values)
 with tempfile.TemporaryDirectory(prefix='tgl-panel-power-') as d:
     d=Path(d);(d/'test.cpp').write_text(code)
-    subprocess.run(['clang++','-arch','x86_64','-std=c++17','-O1','-g',
-                    str(d/'test.cpp'),'-o',str(d/'test')],check=True)
-    subprocess.run([str(d/'test')],check=True)
+    checked_exec.compile_host_fixture(d, [*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-g',
+                    str(d/'test.cpp')])
+    checked_exec.run_host_fixture(d)
 print('PASS: exact guarded call-site execution; null/on/off/property failure; bad bytes/size/symbol/write rejected')

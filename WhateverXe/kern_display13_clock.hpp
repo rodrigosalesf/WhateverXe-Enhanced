@@ -17,7 +17,7 @@ constexpr Variant variantForPCI(uint32_t identity) {
     }
 }
 struct Entry {
-    uint32_t ref,frequency,ratio;
+    uint32_t ref {},frequency {},ratio {};
     bool rpluOnly {};
     bool available(uint32_t reference,Variant variant) const {
         return ref==reference && (!rpluOnly || variant==Variant::RPLU);
@@ -101,6 +101,7 @@ struct Change {
     uint32_t version {1};
     ChangeStatus status {ChangeStatus::NotReady};
     uint32_t writes {}, delayUs {}, mailboxReply {}, mailboxStatus {};
+    bool clockRegistersWritten {};
     uint64_t requestedHz {};
     Readout before,after;
 };
@@ -138,15 +139,18 @@ template<class IO> bool value(IO &io,uint32_t reg,uint32_t &v) {
 }
 template<class IO> void write(IO &io,Change &r,uint32_t reg,uint32_t v) {
     io.write(reg,v);++r.writes;
+    if (reg==PLL || reg==Control) r.clockRegistersWritten=true;
 }
 template<class IO> void delay(IO &io,Change &r,unsigned us) {io.delayUs(us);r.delayUs+=us;}
 template<class IO> bool wait(IO &io,Change &r,uint32_t reg,uint32_t mask,uint32_t expected,unsigned timeoutUs) {
-    for(unsigned elapsed=0;;elapsed+=10) {
+    for(unsigned elapsed=0;;) {
         uint32_t v;
         if(!value(io,reg,v)) {r.status=ChangeStatus::Unavailable;return false;}
         if((v&mask)==expected)return true;
         if(elapsed>=timeoutUs)return false;
-        delay(io,r,10);
+        const auto remaining=timeoutUs-elapsed;
+        const auto step=remaining<10 ? remaining : 10U;
+        delay(io,r,step);elapsed+=step;
     }
 }
 template<class IO> bool mailbox(IO &io,Change &r,uint32_t data,unsigned budgetUs=1000) {
@@ -157,8 +161,10 @@ template<class IO> bool mailbox(IO &io,Change &r,uint32_t data,unsigned budgetUs
         if(r.status!=ChangeStatus::Unavailable)r.status=ChangeStatus::MailboxBusy;
         return false;
     }
+    const auto spent=r.delayUs-start;
+    if(spent && spent>=budgetUs) {r.status=ChangeStatus::MailboxTimeout;return false;}
     write(io,r,Data,data);write(io,r,Data1,0);write(io,r,Mailbox,0x80000007);
-    const auto remaining=budgetUs-(r.delayUs-start);
+    const auto remaining=budgetUs-spent;
     if(!wait(io,r,Mailbox,1U<<31,0,remaining<500 ? remaining:500)) {
         if(r.status!=ChangeStatus::Unavailable)r.status=ChangeStatus::MailboxTimeout;
         return false;
@@ -168,6 +174,17 @@ template<class IO> bool mailbox(IO &io,Change &r,uint32_t data,unsigned budgetUs
     }
     if(r.mailboxStatus&0xFF) {r.status=ChangeStatus::MailboxError;return false;}
     return true;
+}
+template<class IO> bool prepare(IO &io,Change &r) {
+    const auto start=r.delayUs;
+    for(;;) {
+        const auto remaining=53000-(r.delayUs-start);
+        if(!mailbox(io,r,3,remaining))return false;
+        if(r.mailboxReply&1)return true;
+        if(r.delayUs-start>=53000) {r.status=ChangeStatus::PrepareTimeout;return false;}
+        const auto retryBudget=53000-(r.delayUs-start);
+        delay(io,r,retryBudget<10 ? retryBudget : 10U);
+    }
 }
 template<class IO> Change set(IO &io,uint64_t nativeHz,Conditions conditions,Variant variant=Variant::ADLP) {
     Change r;r.requestedHz=nativeHz;r.before=read(io,variant);
@@ -189,14 +206,7 @@ template<class IO> Change set(IO &io,uint64_t nativeHz,Conditions conditions,Var
     for(auto reg:registers) {uint32_t v;if(!value(io,reg,v)) {r.status=ChangeStatus::Unavailable;return r;}}
     // Linux uses a 3ms base plus a 50ms bounded retry. Include mailbox waits
     // in this budget; never disable preemption for a long firmware poll here.
-    const auto start=r.delayUs;
-    for(;;) {
-        const auto remaining=53000-(r.delayUs-start);
-        if(!mailbox(io,r,3,remaining))return r;
-        if(r.mailboxReply&1)break;
-        if(r.delayUs-start>=53000) {r.status=ChangeStatus::PrepareTimeout;return r;}
-        delay(io,r,10);
-    }
+    if(!prepare(io,r))return r;
     const auto prepared=read(io,variant);
     if(prepared.status!=r.before.status || prepared.dssm!=r.before.dssm || prepared.pll!=r.before.pll ||
        prepared.control!=r.before.control || prepared.squash!=r.before.squash) {
@@ -248,14 +258,7 @@ template<class IO> Change stop(IO &io,Conditions conditions,Variant variant=Vari
     }
     const uint32_t registers[] {Mailbox,Data,Data1,PLL,Control};
     for(auto reg:registers) {uint32_t v;if(!value(io,reg,v)) {r.status=ChangeStatus::Unavailable;return r;}}
-    const auto start=r.delayUs;
-    for(;;) {
-        const auto remaining=53000-(r.delayUs-start);
-        if(!mailbox(io,r,3,remaining))return r;
-        if(r.mailboxReply&1)break;
-        if(r.delayUs-start>=53000) {r.status=ChangeStatus::PrepareTimeout;return r;}
-        delay(io,r,10);
-    }
+    if(!prepare(io,r))return r;
     const auto prepared=read(io,variant);
     if(prepared.status!=r.before.status || prepared.dssm!=r.before.dssm || prepared.pll!=r.before.pll ||
        prepared.control!=r.before.control || prepared.squash!=r.before.squash) {

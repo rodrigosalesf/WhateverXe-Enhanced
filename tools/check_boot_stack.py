@@ -31,7 +31,7 @@ LIMITS = {
     '_ZN2XE27wrapAlderLakeNSetupWorkLoopEP9IOServiceP10IOWorkLoop': 1536,
     '_ZN12_GLOBAL__N_124display13FBInspectMemoryEP9IOServicebjb': 1536,
     '_ZN2XE19wrapDisplay13TCModeEP8OSObjectj': 1024,
-    '_ZL15tglHostCSBFatalPKcPKjPv': 2048,
+    '_ZL15tglHostCSBFatalPKcPKjPvj': 2048,
     '_ZN2XE21wrapTGLGuCHeaderPanicEPv': 1024,
 }
 TEMPLATE_LIMITS = {

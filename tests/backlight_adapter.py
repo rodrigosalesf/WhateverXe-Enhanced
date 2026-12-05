@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Replay the actual panel adapter, including initialization before parameters exist."""
 from pathlib import Path
-import subprocess,tempfile
+import tempfile
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from checked_exec import compile_host_fixture, run_host_fixture
 r=Path(__file__).resolve().parents[1]
 s=(r/'WhateverXe/kern_host.cpp').read_text()
 body=s[s.index('bool XeHost::wrapPanelSetDisplay'):s.index('void XeHost::wrapFramebufferInit')]
@@ -13,6 +16,7 @@ code=r'''
 #include <map>
 #include <string>
 #include <vector>
+#include <memory>
 #include "kern_backlight_profile.hpp"
 struct Object {
  unsigned refs=1;bool alive=true;
@@ -20,23 +24,26 @@ struct Object {
  void retain(){assert(alive && refs);++refs;}
  void release(){assert(alive && refs);if(!--refs){alive=false;dispose();}}
 };
+// Quarantine fixture allocations until logical retain/release assertions finish.
+static std::vector<std::unique_ptr<Object>> heap;
+template<class T,class... A> T *allocate(A&&... a){auto v=std::make_unique<T>(std::forward<A>(a)...);auto p=v.get();heap.push_back(std::move(v));return p;}
 struct OSString:Object {std::string value;explicit OSString(const char *s):value(s){}bool isEqualTo(const char *s){return value==s;}};
 struct OSNumber:Object {unsigned value;explicit OSNumber(unsigned v):value(v){}unsigned unsigned32BitValue(){return value;}};
-struct OSData:Object {std::vector<uint8_t> data;OSData(const void *p,size_t n):data((const uint8_t*)p,(const uint8_t*)p+n){}static OSData *withBytes(const void *p,size_t n){return new OSData(p,n);}};
+struct OSData:Object {std::vector<uint8_t> data;OSData(const void *p,size_t n):data((const uint8_t*)p,(const uint8_t*)p+n){}static OSData *withBytes(const void *p,size_t n){return allocate<OSData>(p,n);}};
 struct OSDictionary:Object {
  std::map<std::string,Object*> entries;
  Object *getObject(const char *key){auto it=entries.find(key);return it==entries.end()?nullptr:it->second;}
  bool setObject(const char *key,Object *o){assert(alive);o->retain();auto old=getObject(key);entries[key]=o;if(old)old->release();return true;}
  void removeObject(const char *key){auto old=getObject(key);entries.erase(key);if(old)old->release();}
  void dispose() override {for(auto &e:entries)e.second->release();entries.clear();}
- static OSDictionary *withDictionary(OSDictionary *o){auto copy=new OSDictionary;for(auto &e:o->entries)copy->setObject(e.first.c_str(),e.second);return copy;}
+ static OSDictionary *withDictionary(OSDictionary *o){auto copy=allocate<OSDictionary>();for(auto &e:o->entries)copy->setObject(e.first.c_str(),e.second);return copy;}
 };
 struct IOService:Object {
  IOService *parent=nullptr;bool internal=false;OSDictionary props;
  IOService *getProvider(){return parent;}Object *getProperty(const char *s){return props.getObject(s);}
  bool setProperty(const char *s,Object *v){return props.setObject(s,v);}
- bool setProperty(const char *s,const char *v){return props.setObject(s,new OSString(v));}
- bool setProperty(const char *s,const void *v,unsigned n){return props.setObject(s,new OSData(v,n));}
+ bool setProperty(const char *s,const char *v){auto o=allocate<OSString>(v);bool ok=props.setObject(s,o);o->release();return ok;}
+ bool setProperty(const char *s,const void *v,unsigned n){auto o=allocate<OSData>(v,n);bool ok=props.setObject(s,o);o->release();return ok;}
  virtual IOService *metaCast(const char *s){return internal && !strcmp(s,"AppleBacklightDisplay")?this:nullptr;}
 };
 using IOPCIDevice=IOService;
@@ -59,7 +66,7 @@ bool native(IOService *panel,IOService *){
   // AppleBacklight's actual order: remove the candidate dictionary, then
   // retain the previously borrowed curve in the selected profile.
   assert(selected->alive);
-  auto chosen=new OSDictionary;chosen->setObject("F19T1234",selected);
+  auto chosen=allocate<OSDictionary>();chosen->setObject("F19T1234",selected);
   panel->setProperty("ApplePanel",chosen);chosen->release();
  }
  return true;
@@ -77,7 +84,7 @@ int main(){
   if(test==7)profiles.setObject("F19T1234",&custom);
   if(test==8)profiles.setObject("F19",&custom);
   if(test==9)panel.props.setObject("ApplePanel",&profiles);
-  if(test==10)pnlf.props.entries.clear();if(test==11)display.props.entries.clear();
+  if(test==10)pnlf.props.removeObject("_UID");if(test==11)display.props.removeObject("DisplayProductID");
   calls=0;consume=test==0;selected=nullptr;assert(XeHost::wrapPanelSetDisplay(&panel,&display));assert(calls==1);
   auto result=dynamic_cast<OSDictionary*>(panel.getProperty("ApplePanels"));
   if(test==0) {
@@ -88,11 +95,14 @@ int main(){
    assert(panel.getProperty("WhateverXeBacklightProfile"));
   } else {assert(result==&profiles);assert(!panel.getProperty("WhateverXeBacklightProfile"));}
   if(test==1 || test==2)assert(!fb.queries);
+  panel.props.dispose();profiles.dispose();pnlf.props.dispose();display.props.dispose();
+  for(const auto &o:heap)assert(!o->alive && o->refs==0);
+  selected=nullptr;heap.clear();
  }
  puts("PASS: actual backlight adapter before IODisplayParameters, ownership, external/UID/range exclusions, native ownership handoff, custom profile preservation");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='wex-backlight-') as d:
  p=Path(d);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True)
+ compile_host_fixture(p, ['-std=c++17','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp')])
+ run_host_fixture(p)

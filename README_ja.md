@@ -1,5 +1,7 @@
 # WhateverXe-Enhanced
 
+> **E6統合状況:** 初期実機検証の詳細は別途記録しています。長時間の安定性は観察中です。公開ダウンロードは引き続き試験版E5です。[検証結果と制限事項](docs/E6-CI591-QUALIFICATION.md)。
+
 [English](README.md) · [Português (Brasil)](README.pt-BR.md)
 
 **Intel Xe-LP搭載Hackintoshで、より快適で信頼性の高いグラフィックス体験を目指します。**
@@ -53,7 +55,7 @@ OpenCore、Lilu 1.7.2以降、互換性のあるWhateverXe Graphics、AMFIAnchor
 <details>
 <summary>ビルドとテスト（開発者向け）</summary>
 
-ホームページのブランチではなく、[E5ソースタグ](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.6-enhanced-e5)を使用します。macOS、Xcode Command Line Tools、Python 3.9以上、MacKernelSDK、Lilu 1.7.2開発用ヘッダー／ライブラリが必要です。
+公開E5のソースは[E5ソースタグ](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.6-enhanced-e5)を参照してください。統合開発ソースの詳細は[ドライバー資料](README.driver.ja.md)を参照してください。macOS、Xcode Command Line Tools、Python 3.9以上、MacKernelSDK、Lilu 1.7.2開発用ヘッダー／ライブラリが必要です。
 
 ```sh
 python3 tools/build.py --release

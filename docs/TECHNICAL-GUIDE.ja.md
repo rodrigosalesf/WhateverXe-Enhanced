@@ -1,5 +1,7 @@
 # WhateverXe-Enhanced — 技術ガイド
 
+> **現在の計画:** 以下の旧ロードマップは履歴です。現行のE6統合計画、検証済みの候補と制限事項は[CI591検証](E6-CI591-QUALIFICATION.md)と[統合計画](V1-INTEGRATED-QUALIFICATION.md)を参照してください。以前の安定版の目標は検証完了を意味しません。
+
 [← ホームへ](../README_ja.md)
 [English](../README.md) · [Português (Brasil)](TECHNICAL-GUIDE.pt-BR.md)
 
