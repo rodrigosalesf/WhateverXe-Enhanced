@@ -268,6 +268,8 @@ inline bool dpSource(const DisplayReadout &boot,unsigned pipe,unsigned ddi,const
        !(boot.activePipes&boot.poweredPipes&(1U<<pipe)))return false;
     const auto bank=pipe*0x1000;
     uint32_t trans=0,tp=0,buf=0,clock=0,ctl2=0,dss1=0,dss2=0,dm=0,dn=0,lm=0,ln=0;
+    bool ownershipOptional=false;
+    uint32_t tcClock=0;
     // TC buffer access needs the separate powered TCSS/ownership witness.
     // Do not add every TC register to the unconditional common readout.
     if(typeC) {
@@ -276,6 +278,8 @@ inline bool dpSource(const DisplayReadout &boot,unsigned pipe,unsigned ddi,const
            !value(boot,0x45404,power) || power!=tc->power ||
            !value(boot,0x45454,ddiPower) || ddiPower!=tc->ddiPower)return false;
         buf=tc->buffer;
+        ownershipOptional=tc->ownershipOptional;
+        tcClock=tc->transClock;
     } else if(!value(boot,0x64000+ddi*0x100,buf))return false;
     if(!value(boot,0x60400+bank,trans) || !value(boot,0x60540+bank,tp) ||
        !value(boot,0x46140+4*pipe,clock) ||
@@ -296,9 +300,9 @@ inline bool dpSource(const DisplayReadout &boot,unsigned pipe,unsigned ddi,const
     return (trans&0xFF000000U)==(0x82000000U|((ddi+1)<<27)) && XELPGeometry::rgbLinkDepth(trans) &&
         !(trans&((1U<<15)|(1U<<9))) && (!ctl2 || secondary) &&
         (lanes==1 || lanes==2 || lanes==4) && ((buf>>1)&7)==lanes-1 &&
-        (buf&(typeC && tc->ownershipOptional?0x80000080U:0x800000C0U))==
-            (typeC && !tc->ownershipOptional?0x80000040U:0x80000000U) &&
-        (clock>>28)==ddi+(typeC?3:1) && (!typeC || clock==tc->transClock) &&
+        (buf&(ownershipOptional?0x80000080U:0x800000C0U))==
+            (typeC && !ownershipOptional?0x80000040U:0x80000000U) &&
+        (clock>>28)==ddi+(typeC?3:1) && (!typeC || clock==tcClock) &&
         (tp&~((1U<<18)|(panel?1U<<6:0)))==0x80000300U &&
         !(dss1&0xF0300000U) && !(dss2&0x80008000U) &&
         !(dm&0x81000000U) && (dm&0xFFFFFF) &&
@@ -479,6 +483,9 @@ template<class IO> LinearResult reinitializeLinear(IO &io, const DisplayReadout 
                                                   GOPProtocol protocol=GOPProtocol::TMDS,const Display13TC::Boot *tc=nullptr) {
     LinearResult out;
     if (!admitted) return out;
+    // Inspect pointer presence before passing the optional TC certificate.
+    // Preserve linearPlan's status precedence for malformed snapshots.
+    const bool tcPresent=tc!=nullptr;
     LinearPlan p;
     out.status=linearPlan(r,p,ddi,protocol,tc);
     if(out.status!=LinearStatus::Ready)return out;
@@ -490,11 +497,12 @@ template<class IO> LinearResult reinitializeLinear(IO &io, const DisplayReadout 
     const auto linkStable=[&] {
         if(!bootGeometryUnchanged(io,r,p.pipe))linkChanged=true;
         if(protocol!=GOPProtocol::TMDS && !dpSourceUnchanged(io,r,p.pipe,ddi,0,tc,protocol==GOPProtocol::EDP))linkChanged=true;
-        if(ddi>=3 && (!tc || !tc->unchanged(io)))linkChanged=true;
+        if(ddi>=3 && (!tcPresent || !tc->unchanged(io)))linkChanged=true;
         return !linkChanged;
     };
     // Check all captured words used by the transaction before the first write.
-    uint32_t trans=0;value(r,0x60400+d,trans);
+    uint32_t trans=0;
+    if(!value(r,0x60400+d,trans)){out.status=LinearStatus::StateChanged;return out;}
     const Register expected[] {{0x60400+d,trans},{0x42084,p.chicken},{0x70028+d,p.arb},{ctl,p.control},
         {0x70188+d,p.stride},{0x7018C+d,p.position},{0x70190+d,p.size},
         {0x701A4+d,p.offset},{surf,p.surface}};

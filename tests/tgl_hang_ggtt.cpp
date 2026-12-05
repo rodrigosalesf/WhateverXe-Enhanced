@@ -50,7 +50,7 @@ int main() {
  // All ones can satisfy the valid bit and max physical page mask.
  {Capture inaccessible{};
   auto maxPhysical=[](uint64_t,uint64_t &v){v=0x7ffffff000ULL;return true;};
-  auto allOnes=[](uint64_t){return UINT64_MAX;};
+  auto allOnes=[](uint64_t)->uint64_t{return UINT64_MAX;};
   page(inaccessible,0,0,cpu,gpu,0x7ffffff000ULL,true,maxPhysical,allOnes);
   TEST_REQUIRE(inaccessible.q[6]==1 && inaccessible.q[5]==1 && inaccessible.rows[0][7]==5);
  }

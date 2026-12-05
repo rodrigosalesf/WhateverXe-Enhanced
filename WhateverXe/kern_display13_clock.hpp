@@ -17,7 +17,7 @@ constexpr Variant variantForPCI(uint32_t identity) {
     }
 }
 struct Entry {
-    uint32_t ref,frequency,ratio;
+    uint32_t ref {},frequency {},ratio {};
     bool rpluOnly {};
     bool available(uint32_t reference,Variant variant) const {
         return ref==reference && (!rpluOnly || variant==Variant::RPLU);

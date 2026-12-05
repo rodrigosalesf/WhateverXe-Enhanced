@@ -314,7 +314,7 @@ template<class IO> SurfaceReadout inspectSurfaceRecord(IO &io,const void *contro
     if(!columns || !rows || columns>8192 || rows>8192) {r.status=SurfaceStatus::Shape;return r;}
     r.bytes=field<uint32_t>(snapshot,0x28);
     if(!r.bytes)r.bytes=uint64_t(columns)*rows*4096;
-    if(!r.map || !r.memory || !columns || !rows || !r.refs || (r.kind!=1 && r.kind!=2) ||
+    if(!r.map || !r.memory || !r.refs || (r.kind!=1 && r.kind!=2) ||
        (r.flags&1) || !io.memoryReady(r.map,r.memory,owner,r.bytes)) {
         r.status=SurfaceStatus::Shape;return r;
     }

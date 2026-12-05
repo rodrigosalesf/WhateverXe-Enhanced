@@ -17,6 +17,108 @@ defaults:
     shell: bash
 
 jobs:
+  codacy-annotations:
+    name: Codacy exact-head findings (read only)
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.repository == 'rodrigosalesf/WhateverXe-Enhanced' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'v1/integrated-qualification'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - name: Recover completed external check and annotations
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$REPOSITORY" = rodrigosalesf/WhateverXe-Enhanced
+          mkdir -p quality-results/codacy
+          check=''
+          for attempt in $(seq 1 24); do
+            response=$(gh api --method GET "/repos/$REPOSITORY/commits/$HEAD_SHA/check-runs" \
+              -f check_name='Codacy Static Code Analysis' -f filter=latest -f per_page=100)
+            check=$(jq -c --arg sha "$HEAD_SHA" '[.check_runs[] | select(.app.slug == "codacy-production" and .head_sha == $sha and .status == "completed")] | sort_by(.id) | last // empty' <<< "$response")
+            if [[ -n "$check" ]]; then break; fi
+            sleep 10
+          done
+          test -n "$check"
+          id=$(jq -er '.id | numbers' <<< "$check")
+          count=$(jq -er '.output.annotations_count | numbers' <<< "$check")
+          [[ "$id" =~ ^[0-9]+$ && "$count" =~ ^[0-9]+$ ]]
+          jq '{id,head_sha,status,conclusion,output:{title:.output.title,annotations_count:.output.annotations_count}}' <<< "$check" > quality-results/codacy/check.json
+          gh api --paginate --slurp "/repos/$REPOSITORY/check-runs/$id/annotations?per_page=100" |
+            jq '[.[][] | {path,start_line,end_line,annotation_level,title,message}]' > quality-results/codacy/annotations.json
+          jq -e --argjson count "$count" 'type == "array" and length == $count' quality-results/codacy/annotations.json >/dev/null
+          jq -c '.[]' quality-results/codacy/annotations.json | while IFS= read -r annotation; do
+            printf 'Codacy annotation: %s\n' "$annotation"
+          done
+          jq -e '.conclusion == "success"' quality-results/codacy/check.json >/dev/null
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: codacy-exact-head
+          path: quality-results/codacy/
+          if-no-files-found: error
+          retention-days: 14
+
+  scorecard-repository:
+    name: OpenSSF Scorecard (default branch assessment)
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'rodrigosalesf/WhateverXe-Enhanced' &&
+      github.actor == 'rodrigosalesf' &&
+      github.triggering_actor == 'rodrigosalesf' &&
+      github.ref == 'refs/heads/v1/integrated-qualification'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Build pinned Scorecard CLI
+        env:
+          GOTOOLCHAIN: local
+          GOPROXY: https://proxy.golang.org
+          GOSUMDB: sum.golang.org
+          GOPRIVATE: ''
+          GONOSUMDB: ''
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/scorecard-bin"
+          GOBIN="$RUNNER_TEMP/scorecard-bin" go install github.com/ossf/scorecard/v5@v5.2.1
+          go version -m "$RUNNER_TEMP/scorecard-bin/scorecard"
+      - name: Assess repository default branch without changing it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$REPOSITORY" = rodrigosalesf/WhateverXe-Enhanced
+          mkdir -p quality-results/scorecard
+          default=$(gh api "/repos/$REPOSITORY" --jq .default_branch)
+          test "$default" = main
+          before=$(gh api "/repos/$REPOSITORY/commits/main" --jq .sha)
+          [[ "$before" =~ ^[0-9a-f]{40}$ ]]
+          "$RUNNER_TEMP/scorecard-bin/scorecard" --repo="github.com/$REPOSITORY" --format=json --show-details > quality-results/scorecard/report.json
+          after=$(gh api "/repos/$REPOSITORY/commits/main" --jq .sha)
+          test "$before" = "$after"
+          jq -e --arg sha "$before" '.repo.commit == $sha and (.checks | type == "array" and length > 0)' quality-results/scorecard/report.json >/dev/null
+          jq -c '{repo,scorecard,score,checks:[.checks[] | {name,score,reason}]}' quality-results/scorecard/report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: scorecard-default-branch
+          path: quality-results/scorecard/
+          if-no-files-found: error
+          retention-days: 14
+
   codeql:
     name: CodeQL (source-only C++ and Python)
     runs-on: ubuntu-24.04
