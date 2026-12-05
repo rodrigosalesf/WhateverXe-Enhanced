@@ -6,7 +6,10 @@ identified framebuffer donor. This fixture does not emulate native MMIO or
 IOGraphics thread scheduling; those remain live validation requirements.
 """
 from pathlib import Path
-import re, subprocess, tempfile
+import re, tempfile
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from checked_exec import compile_host_fixture, run_host_fixture
 
 root = Path(__file__).resolve().parents[1]
 source = (root/'WhateverXe/kern_display13_framebuffer_power.inc').read_text()
@@ -115,5 +118,5 @@ int main(){
 '''.replace('FUNCTION',function).replace('#include <cstdio>', '#include <cstdio>\n#include <initializer_list>')
 with tempfile.TemporaryDirectory() as temp:
     path=Path(temp);(path/'fixture.cpp').write_text(code)
-    subprocess.run(['clang++','-std=c++17','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(path/'fixture.cpp'),'-o',str(path/'fixture')],check=True)
-    subprocess.run([path/'fixture'],check=True)
+    compile_host_fixture(path, ['-std=c++17','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(path/'fixture.cpp')])
+    run_host_fixture(path)
