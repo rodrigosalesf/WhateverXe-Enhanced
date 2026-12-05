@@ -65,6 +65,32 @@ class CheckedExec(unittest.TestCase):
                  str(fixture), '--reference', str(fixture)],
                 timeout=30, capture_output=True, check=False)
 
+    def test_offline_audio_memory_and_preflight_operations(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(x, '_run') as run:
+            root = Path(directory).resolve()
+            a, b = root / 'a.bin', root / 'b.bin'
+            a.write_bytes(b'fixture')
+            b.write_bytes(b'fixture')
+            link = root / 'link.bin'
+            link.symlink_to(a)
+            for action in (
+                    lambda: x.offline_probe('gpu_rc6_probe', a, registry_text=True),
+                    lambda: x.offline_probe('gpu_memory_probe', a, registry_text='yes'),
+                    lambda: x.offline_install_preflight(a, darwin='--help'),
+                    lambda: x.offline_install_preflight(a, darwin='24.6.0', backup=link),
+                    lambda: x.offline_hdmi_audio(a, link)):
+                with self.assertRaises(ValueError):
+                    action()
+            run.assert_not_called()
+            x.offline_probe('gpu_memory_probe', a, registry_text=True)
+            self.assertEqual(run.call_args.args[0][-2:], ['--registry-text', str(a)])
+            x.offline_install_preflight(a, darwin='24.6.0', backup=b)
+            self.assertEqual(run.call_args.args[0][-5:],
+                             [str(a), '--darwin', '24.6.0', '--backup-config', str(b)])
+            x.offline_hdmi_audio(a, b)
+            self.assertEqual(run.call_args.args[0][-4:],
+                             ['--eld-file', str(a), '--edid-file', str(b)])
+
     def test_fixed_operations(self):
         with patch.object(x, '_run') as run:
             for bad in ([], 'ioreg', ['/bin/sh', '-c', 'true'], ['/usr/bin/xcrun', 'clang'],
