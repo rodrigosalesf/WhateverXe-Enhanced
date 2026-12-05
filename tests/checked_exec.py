@@ -312,6 +312,45 @@ class CheckedExec(unittest.TestCase):
         with self.assertRaises(subprocess.TimeoutExpired):
             x._run(command, timeout=0.25, capture_output=True, check=True)
 
+    def test_successful_leader_with_live_descendant_fails(self):
+        script = ('import os,sys,time\n'
+                  'if os.fork()==0:\n'
+                  '    with open(sys.argv[1],"w") as marker: marker.write(str(os.getpid()))\n'
+                  '    os.closerange(0,3)\n'
+                  '    time.sleep(30)\n')
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory)/'descendant.pid'
+            with self.assertRaises(x.SurvivingProcessError):
+                x._run([sys.executable, '-c', script, str(marker)], timeout=10,
+                       capture_output=True, check=True)
+            pid = int(marker.read_text())
+            for _ in range(200):
+                status = x._run(['/bin/ps', '-o', 'stat=', '-p', str(pid)],
+                                timeout=3, capture_output=True, check=False,
+                                cancel=lambda: 0, inspect_darwin=False)
+                if status.returncode == 1 or status.stdout.strip().startswith(b'Z'):
+                    break
+                self.assertEqual(status.returncode, 0)
+                x.time.sleep(0.01)
+            else:
+                self.fail('descendant survived group cleanup')
+
+    def test_successful_empty_group_is_accepted(self):
+        result = x._run([sys.executable, '-c', 'print("ok")'], timeout=5,
+                        capture_output=True, check=True)
+        self.assertEqual(result.stdout, b'ok\n')
+
+    def test_group_inspection_failure_after_success_fails_closed(self):
+        with patch.object(x, '_darwin_group_exited', return_value=False):
+            with self.assertRaises(x.SurvivingProcessError):
+                x._run([sys.executable, '-c', 'pass'], timeout=5, capture_output=True, check=True)
+
+    def test_inspection_launch_does_not_inspect_itself(self):
+        with patch.object(x, '_darwin_group_exited') as inspect:
+            x._run([sys.executable, '-c', 'pass'], timeout=5, capture_output=True,
+                   check=True, cancel=lambda: 0, inspect_darwin=False)
+            inspect.assert_not_called()
+
     def test_darwin_graceful_cleanup_accepts_zombie_only_group(self):
         proc = SimpleNamespace(pid=42123, returncode=None)
         denied = PermissionError(errno.EPERM, 'Operation not permitted')

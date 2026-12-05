@@ -2,14 +2,20 @@
 """Persist Q6 workload progress locally. Process completion is not a hardware PASS."""
 import argparse
 import datetime
+import errno
 import json
 import os
 from pathlib import Path
 import platform
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from unittest.mock import patch
+
+import checked_exec
 
 
 def utc_now():
@@ -44,11 +50,58 @@ def checkpoint(path, data):
             os.unlink(name)
 
 
+def observe_exit(process):
+    """Observe exit while the unreaped leader still owns its group identity."""
+    status = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    if status is None or status.si_pid != process.pid:
+        return None
+    return status.si_status if status.si_code == os.CLD_EXITED else -status.si_status
+
+
+def sync_log(log, record):
+    try:
+        os.fsync(log.fileno())
+    except OSError as error:
+        record.setdefault("log_sync_error", f"errno {error.errno}")
+        return False
+    return True
+
+
+def finish_worker(process, record, *, ownership_lost=False):
+    """Terminate owned live work, reap with a deadline, and record uncertainty."""
+    if process.returncode is not None:
+        return
+    if ownership_lost:
+        record["cleanup_error"] = "worker ownership lost; group not signaled"
+        return
+    try:
+        leader_done = observe_exit(process) is not None
+    except ChildProcessError:
+        record["cleanup_error"] = "worker ownership lost; group not signaled"
+        return
+    except (OSError, RuntimeError) as error:
+        record["cleanup_error"] = f"exit observation failed: {type(error).__name__}"
+        return
+    try:
+        if not leader_done or not checked_exec._darwin_group_exited(process.pid):
+            record["group_cleanup_required"] = True
+            checked_exec._terminate_group(process, graceful=True, leader_exited=leader_done)
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        record["cleanup_error"] = f"group cleanup failed: {type(error).__name__}"
+    try:
+        process.wait(timeout=5)
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        record["cleanup_error"] = f"worker reap failed: {type(error).__name__}"
+
+
 def execute(output, label, metadata, command, interval):
     if not isinstance(metadata, dict):
         raise ValueError("metadata must be a JSON object")
     if not command or not 0.1 <= interval <= 10:
         raise ValueError("command required; interval must be 0.1 to 10 seconds")
+    if not all(hasattr(os, name) for name in
+               ("waitid", "P_PID", "WEXITED", "WNOHANG", "WNOWAIT", "CLD_EXITED")):
+        raise RuntimeError("Q6 requires POSIX waitid/WNOWAIT (Python 3.13+ on macOS)")
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     path = output / "checkpoint.json"
     start = time.monotonic()
@@ -64,35 +117,59 @@ def execute(output, label, metadata, command, interval):
         record["elapsed_seconds"] = round(time.monotonic() - start, 3)
         checkpoint(path, record)
 
-    persist()
-    with (output / "workload.log").open("wb", buffering=0) as log:
-        process = None
+    exit_code = 1
+    process = None
+    ownership_lost = False
+    # A second SIGINT/SIGTERM records cancellation without interrupting
+    # group termination, reaping or the terminal checkpoint.
+    with checked_exec.cancellation_scope() as cancelled:
+        persist()
         try:
-            process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
-            while process.poll() is None:
-                time.sleep(interval)
-                os.fsync(log.fileno())
-                persist()
-            record["returncode"] = process.returncode
-            record["state"] = "completed" if process.returncode == 0 else "workload_failed"
-        except KeyboardInterrupt:
-            record["state"] = "interrupted"
-            return 130
-        except OSError as error:
+            with (output / "workload.log").open("wb", buffering=0) as log:
+                try:
+                    if not cancelled():
+                        process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
+                                                   start_new_session=True)
+                        next_sync = time.monotonic() + interval
+                        while not cancelled() and observe_exit(process) is None:
+                            time.sleep(min(0.1, max(0, next_sync - time.monotonic())))
+                            if time.monotonic() >= next_sync:
+                                if not sync_log(log, record):
+                                    record["state"] = "wrapper_error"
+                                    break
+                                persist()
+                                next_sync = time.monotonic() + interval
+                except ChildProcessError:
+                    ownership_lost = True
+                    record["state"] = "wrapper_error"
+                    record["error"] = "worker ownership lost"
+                except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                    record["state"] = "wrapper_error"
+                    record["error"] = str(error)
+                finally:
+                    try:
+                        if process is not None:
+                            finish_worker(process, record, ownership_lost=ownership_lost)
+                            if not ownership_lost:
+                                record["returncode"] = process.returncode
+                    finally:
+                        sync_log(log, record)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             record["state"] = "wrapper_error"
             record["error"] = str(error)
-            return 1
         finally:
-            if process is not None and process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
-            os.fsync(log.fileno())
+            if cancelled():
+                record["state"] = "interrupted"
+                exit_code = 128 + cancelled()
+            elif (record["state"] == "wrapper_error" or "log_sync_error" in record or
+                  "cleanup_error" in record or record.get("group_cleanup_required") or
+                  record["returncode"] is None):
+                record["state"] = "wrapper_error"
+            else:
+                record["state"] = "completed" if record["returncode"] == 0 else "workload_failed"
+                exit_code = 0 if record["returncode"] == 0 else 1
             persist()
-    return 0 if record["returncode"] == 0 else 1
+    return exit_code
 
 
 def inspect(path):
@@ -105,6 +182,92 @@ def inspect(path):
     else:
         record["interpretation"] = "Process outcome only; inspect physical evidence separately"
     return record
+
+
+def assert_descendant_stopped(pid):
+    for _ in range(200):
+        result = checked_exec._run(['/bin/ps', '-o', 'stat=', '-p', str(pid)], timeout=3,
+                                   capture_output=True, check=False, cancel=lambda: 0,
+                                   inspect_darwin=False)
+        if result.returncode == 1 or result.stdout.strip().startswith(b'Z'):
+            return
+        assert result.returncode == 0
+        time.sleep(0.01)
+    raise AssertionError("descendant survived group cleanup")
+
+
+def check_group_ownership(root):
+    spawn = ("import subprocess,sys,time\n"
+             "c=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)'])\n"
+             "open(sys.argv[1],'w').write(str(c.pid))\n")
+    output, marker = root / "interrupt", root / "interrupt.pid"
+    # Wait for the real descendant before requesting cancellation. Both
+    # signals must be handled without aborting cleanup.
+    finished = threading.Event()
+
+    def interrupt():
+        deadline = time.monotonic() + 10
+        while not marker.exists() and time.monotonic() < deadline:
+            if finished.wait(0.02):
+                return
+        if not finished.is_set():
+            os.kill(os.getpid(), signal.SIGTERM)
+            if not finished.wait(0.2):
+                os.kill(os.getpid(), signal.SIGINT)
+
+    sender = threading.Thread(target=interrupt)
+    sender.start()
+    try:
+        code = execute(output, "interrupt", {}, [sys.executable, "-c",
+                       spawn + "time.sleep(60)\n", str(marker)], 0.1)
+    finally:
+        finished.set()
+        sender.join()
+    record = json.loads((output / "checkpoint.json").read_text())
+    assert code == 128 + signal.SIGTERM and record["state"] == "interrupted"
+    assert "cleanup_error" not in record
+    assert_descendant_stopped(int(marker.read_text()))
+
+    output, marker = root / "orphan", root / "orphan.pid"
+    code = execute(output, "orphan", {}, [sys.executable, "-c", spawn, str(marker)], 0.1)
+    record = json.loads((output / "checkpoint.json").read_text())
+    assert code == 1 and record["state"] == "wrapper_error"
+    assert record.get("group_cleanup_required") and "cleanup_error" not in record
+    assert_descendant_stopped(int(marker.read_text()))
+
+    # A single earlier fsync failure cannot be erased by a successful
+    # final sync; also exercise persistent failures.
+    for persistent in (False, True):
+        output = root / f"logsync-{persistent}"
+        log = output / "workload.log"
+        real = os.fsync
+        failures = 0
+
+        def failing(fd):
+            nonlocal failures
+            if log.exists() and os.fstat(fd).st_ino == log.stat().st_ino:
+                if persistent or failures == 0:
+                    failures += 1
+                    raise OSError(errno.EIO, "injected")
+            return real(fd)
+
+        with patch.object(os, "fsync", side_effect=failing):
+            code = execute(output, "logsync", {}, [sys.executable, "-c",
+                           "import time; time.sleep(0.5)"], 0.1)
+        record = json.loads((output / "checkpoint.json").read_text())
+        assert failures and code == 1 and record["state"] == "wrapper_error"
+        assert record["log_sync_error"] == f"errno {errno.EIO}"
+
+    # A reaped or externally lost leader must never be used to signal a
+    # numeric group that might already have been reassigned.
+    with patch.object(sys.modules[__name__], "observe_exit", side_effect=ChildProcessError), \
+            patch.object(checked_exec, "_terminate_group") as terminate:
+        record = {}
+        worker = subprocess.CompletedProcess([], 0)
+        worker.returncode = None
+        finish_worker(worker, record)
+        assert "cleanup_error" in record
+        terminate.assert_not_called()
 
 
 def self_test():
@@ -121,6 +284,7 @@ def self_test():
             assert record["state"] == ("completed" if rc == 0 else "workload_failed")
             assert record["hardware_verdict"] == "UNASSESSED"
             assert b"marker" in (output / "workload.log").read_bytes()
+        check_group_ownership(root)
         path = root / "interrupted.json"
         checkpoint(path, {"state": "running", "boot_session": None})
         assert inspect(path)["interpretation"].startswith("INCONCLUSIVE")

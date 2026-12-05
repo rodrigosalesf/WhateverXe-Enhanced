@@ -33,6 +33,10 @@ class OutputLimitError(SubprocessError):
     """The combined stdout/stderr budget was exceeded."""
 
 
+class SurvivingProcessError(SubprocessError):
+    """A successful leader left live or unverified members of its process group."""
+
+
 class Cancelled(SubprocessError):
     """A cooperative termination request interrupted a qualified launch."""
 
@@ -256,10 +260,16 @@ def _run_checked(command, timeout, capture_output, check, limit, log, cancelled,
                                inspect_darwin=inspect_darwin)
         raise
     else:
+        survivors = False
         try:
             if observed:
                 # A failed parent may have closed its pipes. Clean the group
                 # while the unreaped leader still pins the numeric identity.
+                _terminate_group(proc, leader_exited=True, inspect_darwin=inspect_darwin)
+            elif inspect_darwin and not _darwin_group_exited(proc.pid):
+                # The unreaped leader still pins the group identity. A zero
+                # exit and closed pipes do not prove the group has stopped.
+                survivors = True
                 _terminate_group(proc, leader_exited=True, inspect_darwin=inspect_darwin)
         finally:
             code = proc.wait(timeout=5)
@@ -268,6 +278,8 @@ def _run_checked(command, timeout, capture_output, check, limit, log, cancelled,
         signum = cancelled()
         if signum:
             raise Cancelled(signum)
+        if survivors:
+            raise SurvivingProcessError("process group was not verified empty after successful exit; cleanup requested")
     finally:
         proc.stdout.close()
         proc.stderr.close()
