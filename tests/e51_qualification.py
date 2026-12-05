@@ -3,6 +3,7 @@
 import contextlib
 import io
 import copy
+import plistlib
 from pathlib import Path
 import sys
 import tempfile
@@ -17,12 +18,26 @@ def sample():
     engines = [dict(engine_index=i, hardware_ready=i < 4, error=int(i == 4),
                     consumed=100 if i < 4 else 0, resets=int(i < 4),
                     retries=0, mmio_fallback=0) for i in range(6)]
-    return {"csb": [{"status": "observed-nonatomic", "engines": engines}],
+    return {"single_accelerator_matches": True, "csb": [{"status": "observed-nonatomic", "engines": engines}],
             "recovery": [{"status": "observed-nonatomic", "calls": 0, "returns": 0}],
             "noccs_configured": []}
 
 
 class QualificationTests(unittest.TestCase):
+    def test_global_scheduler_requires_exact_single_accelerator(self):
+        for nodes, expected in (
+                ([{"IORegistryEntryID": 0x123}], True),
+                ([{"IORegistryEntryID": 0x124}], False),
+                ([{"IORegistryEntryID": 0x123}, {"IORegistryEntryID": 0x124}], False),
+                ([{}], False), ([{"IORegistryEntryID": True}], False)):
+            self.assertEqual(probe.single_accelerator_matches(plistlib.dumps(nodes), "0x123"), expected)
+        old, new = sample(), sample()
+        new["csb"][0]["engines"][0]["consumed"] += 1
+        new["single_accelerator_matches"] = False
+        self.assertIn("unverified-or-ambiguous-scheduler-device", probe.compare(old, new))
+        del old["single_accelerator_matches"]
+        self.assertTrue(probe.preflight(old))
+
     def test_duration_bounds(self):
         for value in ("180", "900", "1800", "3600"):
             self.assertEqual(probe.duration_seconds(value), int(value))

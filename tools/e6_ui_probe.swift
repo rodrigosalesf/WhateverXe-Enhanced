@@ -65,6 +65,24 @@ func testReceipts() -> Bool {
         last["presented_s"] as? Double == 42 && receipts[0].presented == 99
 }
 
+private struct CaptureMode: Equatable {
+    let id: Int32
+    let width: Int
+    let height: Int
+    let refresh: Double
+    init(_ mode: CGDisplayMode) {
+        id = mode.ioDisplayModeID
+        width = mode.pixelWidth
+        height = mode.pixelHeight
+        refresh = mode.refreshRate
+    }
+}
+
+private let displayChanged: CGDisplayReconfigurationCallBack = { changed, _, context in
+    guard let context = context else { return }
+    Unmanaged<Probe>.fromOpaque(context).takeUnretainedValue().invalidateDisplay(changed)
+}
+
 final class Probe: NSObject, MTKViewDelegate {
     private let lock = NSLock()
     // Allocate all frame slots once. All receipt mutations use the existing lock.
@@ -83,6 +101,22 @@ final class Probe: NSObject, MTKViewDelegate {
     private var stopped = false
     private var window: NSWindow?
     private var display: CGDirectDisplayID = 0
+    private var initialMode: CaptureMode?
+    private var displayInvalidated = false
+    private var screenObserver: NSObjectProtocol?
+    private var registeredDisplayCallback = false
+
+    fileprivate func invalidateDisplay(_ changed: CGDirectDisplayID) {
+        lock.lock()
+        if changed == display { displayInvalidated = true }
+        lock.unlock()
+    }
+
+    private func invalidateWindowScreen() {
+        lock.lock()
+        displayInvalidated = true
+        lock.unlock()
+    }
     private var refreshNumerator: Int32 = 0
     private var refreshDenominator: Int64 = 0
 
@@ -104,6 +138,17 @@ final class Probe: NSObject, MTKViewDelegate {
             return false
         }
         display = number.uint32Value
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        guard CGDisplayRegisterReconfigurationCallback(displayChanged, context) == .success else {
+            return false
+        }
+        registeredDisplayCallback = true
+        guard let mode = CGDisplayCopyDisplayMode(display) else {
+            CGDisplayRemoveReconfigurationCallback(displayChanged, context)
+            registeredDisplayCallback = false
+            return false
+        }
+        initialMode = CaptureMode(mode)
         var link: CVDisplayLink?
         if CVDisplayLinkCreateWithCGDisplay(display, &link) == kCVReturnSuccess, let link = link {
             let period = CVDisplayLinkGetNominalOutputVideoRefreshPeriod(link)
@@ -124,6 +169,8 @@ final class Probe: NSObject, MTKViewDelegate {
         view.delegate = self
         w.contentView = view
         window = w
+        screenObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeScreenNotification,
+            object: w, queue: nil) { [weak self] _ in self?.invalidateWindowScreen() }
         w.makeKeyAndOrderFront(nil)
         NSApplication.shared.activate(ignoringOtherApps: true)
         view.isPaused = false
@@ -226,10 +273,23 @@ final class Probe: NSObject, MTKViewDelegate {
             guard let stamp = $0.presented else { return false }
             return stamp.isFinite && stamp >= configured && stamp > 0
         }.count
-        let sameDisplay = window?.screen.flatMap {
+        let sameScreen = window?.screen.flatMap {
             ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
         } == display
-        let mode = CGDisplayCopyDisplayMode(display)
+        let finalMode = CGDisplayCopyDisplayMode(display).map(CaptureMode.init)
+        // End callback observation at export, after taking the final mode.
+        if let observer = screenObserver {
+            NotificationCenter.default.removeObserver(observer)
+            screenObserver = nil
+        }
+        if registeredDisplayCallback {
+            CGDisplayRemoveReconfigurationCallback(displayChanged, Unmanaged.passUnretained(self).toOpaque())
+            registeredDisplayCallback = false
+        }
+        lock.lock()
+        let sameDisplay = sameScreen && !displayInvalidated && initialMode != nil && initialMode == finalMode
+        lock.unlock()
+        let mode = initialMode
         let output: [String: Any] = [
             "schema": 1, "workload": "windowed-clear-v1", "started_s": started,
             "queue_ready_s": configured, "attempts": attempts, "submitted": submitted,
@@ -237,8 +297,8 @@ final class Probe: NSObject, MTKViewDelegate {
             "max_in_flight": maxInFlight, "peak_in_flight": peak,
             "pending_commands": pending, "admission_skips": admissionSkips,
             "registry_id": String(registry), "vendor": CGDisplayVendorNumber(display),
-            "product": CGDisplayModelNumber(display), "width": mode?.pixelWidth ?? 0,
-            "height": mode?.pixelHeight ?? 0, "refresh_hz": mode?.refreshRate ?? 0,
+            "product": CGDisplayModelNumber(display), "width": mode?.width ?? 0,
+            "height": mode?.height ?? 0, "refresh_hz": mode?.refresh ?? 0,
             "refresh": ["numerator": Int64(refreshNumerator), "denominator": refreshDenominator],
             "rows": rows
         ]

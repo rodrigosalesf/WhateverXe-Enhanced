@@ -10477,7 +10477,9 @@ void XE::display13WMArmUpdate(IOService *fb) {
 	const auto pipe=Display13FBMemory::boundPipe(c.pipe,fb);
 	Display13WM::TriggerSurfaces intent;OSObject *path=nullptr;uint32_t packetCount=0;
 	uint64_t trigger[12] {1};
-	uint64_t directCursor[14] {1};
+	// The cursor receipt is published before native dispatch; reuse its backing
+	// for the later color observation, not for a simultaneous snapshot.
+	uint64_t directCursor[64] {1};
 	auto mutex=fb && pipe<3 && fb->getMetaClass()->getClassSize()>=0x4B90 ?
 		Display13FBMemory::field<IORecursiveLock *>(fb,0x4220) : nullptr;
 	// Native writers use this recursive mutex. Keep their layout stable across
@@ -10541,7 +10543,7 @@ void XE::display13WMArmUpdate(IOService *fb) {
 		IOLockUnlock(c.lock);
 	}
     if(mutex && pipe<3 && recordDirectCursor) {
-        adlnPublishMemory("N97FBDirectCursorIntent",pipe,directCursor,sizeof(directCursor));
+        adlnPublishMemory("N97FBDirectCursorIntent",pipe,directCursor,14*sizeof(uint64_t));
     }
 	// This entry's 14-byte donor prologue contains no RIP-relative operand.
 	// Keep the actual FlushTriggerPackets / sendPush body and all native callers.
@@ -10549,7 +10551,8 @@ void XE::display13WMArmUpdate(IOService *fb) {
 	// Bounded, read-only color/scanout observation. No indexed LUT reads or
 	// gamma/CSC policy changes. Preserve the native recursive mutex ordering.
 	static uint32_t observations[3] {};
-	uint64_t color[64] {};bool colorRecorded=false;
+	auto &color=directCursor;
+	bzero(color,sizeof(color));bool colorRecorded=false;
 	if(display13TraceEnabled && mutex && c.lock && pipe<3 && observations[pipe]<32) {
 		IOLockLock(c.lock);
 		if(observations[pipe]<32 && c.engineEnabled && c.map && adlnWriterMappingBound()) {

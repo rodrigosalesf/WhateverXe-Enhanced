@@ -10,6 +10,7 @@ import time
 
 import checked_exec
 import gpu_telemetry_probe as telemetry
+import plist_safe
 import q6_checkpoint as checkpoint
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,15 +47,32 @@ def system_text(*args):
     return result.stdout.decode()
 
 
-def snapshot():
+def single_accelerator_matches(raw, registry):
+    roots = plist_safe.loads(raw)
+    if not isinstance(roots, list) or len(roots) != 1 or not isinstance(roots[0], dict):
+        return False
+    identity = roots[0].get("IORegistryEntryID")
+    return type(identity) is int and 0 < identity < 2**64 and hex(identity) == registry
+
+
+def snapshot(registry):
+    # The live CSB receipt is global, not attached to an accelerator. Do not
+    # certify a multi-accelerator machine from ambiguous scheduler evidence.
+    before = checked_exec.accelerator_snapshot(xml=True, timeout=15)
     result = checked_exec.system(["/usr/sbin/ioreg", "-a", "-r", "-d", "1",
                                   "-k", "TGLCSB12Live"], timeout=15)
     result.check_returncode()
-    raw = result.stdout
-    return telemetry.analyze_scheduler(raw)
+    after = checked_exec.accelerator_snapshot(xml=True, timeout=15)
+    report = telemetry.analyze_scheduler(result.stdout)
+    report["single_accelerator_matches"] = (
+        single_accelerator_matches(before.stdout, registry) and
+        single_accelerator_matches(after.stdout, registry))
+    return report
 
 
 def preflight(report):
+    if report.get("single_accelerator_matches") is not True:
+        return ["unverified-or-ambiguous-scheduler-device"]
     if (len(report.get("csb", [])) != 1 or len(report.get("recovery", [])) != 1 or
             report["csb"][0].get("status") != "observed-nonatomic" or
             report["recovery"][0].get("status") != "observed-nonatomic"):
@@ -79,7 +97,8 @@ def preflight(report):
 
 def compare(before, after):
     findings = sorted(set(preflight(before) + preflight(after)))
-    if any(item in findings for item in ("missing-or-ambiguous-scheduler-evidence",
+    if any(item in findings for item in ("unverified-or-ambiguous-scheduler-device",
+                                        "missing-or-ambiguous-scheduler-evidence",
                                         "unexpected-engine-layout")):
         return findings
     old, new = before["csb"][0]["engines"], after["csb"][0]["engines"]
@@ -125,6 +144,8 @@ def worker(probe, registry, duration=DURATION, sample_dir=None):
     previous = None
     if sample_dir is not None:
         previous = json.loads((sample_dir / "scheduler-before.json").read_text())
+        if preflight(previous):
+            return 1
     while time.monotonic() - start < duration:
         print(f"Stress GPU: {int(time.monotonic() - start)} / {duration}", flush=True)
         if sample_dir is not None:
@@ -144,7 +165,7 @@ def worker(probe, registry, duration=DURATION, sample_dir=None):
         cycles += 1
         now = time.monotonic()
         if previous is not None:
-            current = snapshot()
+            current = snapshot(registry)
             findings = compare(previous, current)
             checkpoint.checkpoint(sample_dir / "scheduler-live.json",
                                   {"elapsed_seconds": round(now-start, 3), "cycles": cycles,
@@ -182,7 +203,7 @@ def run(args):
     subprocess.run(["/usr/bin/xcrun", "swiftc", "-swift-version", "5",
                     str(ROOT / "tools/metal_probe.swift"), "-o", str(probe)],
                    check=True, timeout=120)
-    before = snapshot()
+    before = snapshot(args.registry_id)
     checkpoint.checkpoint(output / "scheduler-before.json", before)
     initial_findings = preflight(before)
     if initial_findings:
@@ -202,7 +223,7 @@ def run(args):
         checkpoint.checkpoint(output / "summary.json", {"status": "workload-failed",
                               "metadata": meta, "long_duration_verified": False})
         return rc
-    after = snapshot()
+    after = snapshot(args.registry_id)
     checkpoint.checkpoint(output / "scheduler-after.json", after)
     findings = compare(before, after)
     if checkpoint.boot_identity() != boot:
