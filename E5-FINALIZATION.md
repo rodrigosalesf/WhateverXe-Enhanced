@@ -2,7 +2,9 @@
 
 **Maintainer decision (2026-11-27):** close E5 on reviewed engineering deliverables and a successful integrated CI, without requiring new physical hardware tests; defer unresolved functional fixes and hardware qualification. This is not authorization to activate unverified audio, power or Metal paths. E6 may begin after the E5 experimental release gate, not after a claim of full physical qualification.
 
-## Current milestone decision (2026-11-28)
+## Historical milestone decision (2026-11-28)
+
+This records the decision at that date, not the current roadmap. See the [current E6 qualification record](docs/E6-CI591-QUALIFICATION.md).
 
 - **E5 — experimental graphics baseline.** Close against the integrated baseline and release checks below. Preserve the existing HDMI picture and include external video in regression checks. HDMI sound, reconnect audio and HDMI wake recovery are E7 deliverables. Prior HDMI investigations remain historical evidence.
 - **E6 — Metal 3.** Start from the CI-approved experimental E5 baseline, without implying new hardware qualification. Record the current Metal capabilities and run reproducible on-device workloads before enabling or advertising additional features.

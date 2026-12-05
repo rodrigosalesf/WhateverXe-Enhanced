@@ -2,7 +2,7 @@
 
 Host diagnostics and tests that import `plist_safe` require the pinned Python
 reader. From the repository root, use a virtual environment (no kernel or
-Graphics package dependency):
+Graphics package dependency). On macOS, select Python 3.13 or later before creating the environment because the checked executor requires `os.waitid`. Use the same configured interpreter for standalone native eDP and GT2 donor replays (`.venv/bin/python tests/tgl_edp_transcoder.py <donor>` and `.venv/bin/python tests/tgl_gt2_urb.py <donor>`):
 
 ```sh
 python3 -m venv .venv
@@ -139,7 +139,7 @@ export only the relevant kernel messages and recover matched markers:
 
 ```sh
 /usr/bin/log show --last 1h --info --debug --style json --predicate 'process == "kernel" AND eventMessage CONTAINS "WEX shutdown phase v1 "' > shutdown-markers.json
-python3 tools/e6_qualification.py shutdown-log --checkpoint checkpoint/checkpoint.json --log-json shutdown-markers.json
+.venv/bin/python tools/e6_qualification.py shutdown-log --checkpoint checkpoint/checkpoint.json --log-json shutdown-markers.json
 ```
 
 The fixed decoder limits input size, validates the checkpoint boot-session
@@ -386,7 +386,7 @@ within the same record and are not proof of memory corruption or physical VRAM.
 Fixtures cover bounds, multiple accelerators, privacy, malformed input and
 bounded offline files. No counter is rewritten or synthesized.
 
-`python3 tools/gpu_telemetry_probe.py --snapshot snapshot.plist` parses offline
+`.venv/bin/python tools/gpu_telemetry_probe.py --snapshot snapshot.plist` parses offline
 fixtures. Without that argument it performs a read-only IOAccelerator registry
 query on macOS. The tool does not measure frequency or activity independently;
 zero, missing and opaque values cannot establish GPU inactivity. No live
