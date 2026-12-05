@@ -11,6 +11,15 @@ MAX_DURATION_NS = 24 * 60 * 60 * 10**9
 SOURCES = {"presentation", "vblank", "synthetic"}
 
 
+def _unique_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON field")
+        result[key] = value
+    return result
+
+
 def analyze(trace):
     if not isinstance(trace, dict) or set(trace) != {"source", "refresh", "timestamps_ns"}:
         raise ValueError("invalid trace schema")
@@ -87,7 +96,7 @@ def load(path):
         data = f.read(MAX_INPUT + 1)
     if len(data) > MAX_INPUT:
         raise ValueError("input exceeds limit")
-    return analyze(json.loads(data))
+    return analyze(json.loads(data, object_pairs_hook=_unique_pairs))
 
 
 def main():
