@@ -22,5 +22,5 @@ if len(sys.argv)>1:
 code=(r/'tests/display13_panel_runtime_fixture.cpp').read_text().replace('// PRODUCTION_IO',io).replace('// METHODS',methods)
 with tempfile.TemporaryDirectory(prefix='display13-panel-') as d:
  p=Path(d);(p/'test.cpp').write_text(code)
- subprocess.run([checked_exec.find_compiler(),*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-g','-fsanitize=address,undefined','-fno-sanitize-recover=all','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ checked_exec.compile_host_fixture(p,[*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-g','-fsanitize=address,undefined','-fno-sanitize-recover=all','-I'+str(r/'WhateverXe'),str(p/'test.cpp')])
  subprocess.run([str(p/'test')]+sys.argv[1:],check=True)
