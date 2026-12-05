@@ -353,9 +353,15 @@ class CheckedExec(unittest.TestCase):
         self.assertEqual(result.stdout, b'ok\n')
 
     def test_group_inspection_failure_after_success_fails_closed(self):
-        with patch.object(x, '_darwin_group_exited', return_value=False):
+        # Inject only the failed initial inspection. Darwin may return EPERM
+        # when signaling an exited leader; the real follow-up inspection must
+        # still be able to establish that no live group members remain.
+        inspect = x._darwin_group_exited
+        with patch.object(x, '_darwin_group_exited', side_effect=[False, True]) as inspection:
             with self.assertRaises(x.SurvivingProcessError):
                 x._run([sys.executable, '-c', 'pass'], timeout=5, capture_output=True, check=True)
+            self.assertGreaterEqual(inspection.call_count, 1)
+        self.assertIs(x._darwin_group_exited, inspect)
 
     def test_inspection_launch_does_not_inspect_itself(self):
         with patch.object(x, '_darwin_group_exited') as inspect:

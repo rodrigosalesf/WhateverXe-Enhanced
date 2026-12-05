@@ -28,7 +28,7 @@ int main() {
   assert(!io.read(UINT32_MAX,guard,2) && !io.read(0x702,guard,2));
   assert(guard[0]==0xaa && guard[1]==0xbb && guard[2]==0xcc);
   assert(!io.write(0x722,guard,3) && !io.write(0x722,nullptr,1));
-  assert(!io.write(UINT32_MAX,guard,2) && !io.write(0x723,guard,2));
+  assert(!io.write(UINT32_MAX,guard,2) && !io.write(0x724,guard,2));
   assert(io.regs==before);
  }
  for(bool wide:{false,true})for(unsigned bits=0;bits<32;++bits) {
