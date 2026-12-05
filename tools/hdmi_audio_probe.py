@@ -3,15 +3,13 @@
 import argparse
 import json
 import plistlib
-import subprocess
+import checked_exec
+import plist_safe
 import sys
 import platform
 import time
-from xml.parsers.expat import ExpatError
 
-CLASSES = ("AppleIntelFramebuffer", "AppleDisplay", "IODisplayConnect",
-           "AppleHDAController", "IOHDACodecDevice", "AppleGFXHDA",
-           "IOAudioEngine", "IOPCIDevice")
+CLASSES = checked_exec.AUDIO_CLASSES
 HEADER = bytes.fromhex("00ffffffffffff00")
 
 
@@ -280,9 +278,10 @@ def hda_gfx_association(gpu_values, audio_values, service_status,
 
 def command(args, timeout=15):
     try:
-        p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                           timeout=timeout, check=False)
-    except (OSError, subprocess.TimeoutExpired):
+        p = checked_exec.system(args, timeout)
+    except checked_exec.Cancelled as error:
+        raise KeyboardInterrupt from error
+    except (OSError, checked_exec.SubprocessError):
         return None
     return p.stdout if p.returncode == 0 else None
 
@@ -294,8 +293,8 @@ def registry_class(cls, run=command):
     if not raw:
         return {"status": "invalid-response", "reason": "empty-response"}
     try:
-        decoded = plistlib.loads(raw)
-    except (ValueError, TypeError, OverflowError, plistlib.InvalidFileException, ExpatError):
+        decoded = plist_safe.loads(raw)
+    except (ValueError, TypeError, OverflowError, plistlib.InvalidFileException):
         return {"status": "invalid-response", "reason": "malformed-plist"}
     if not isinstance(decoded, list):
         return {"status": "invalid-response", "reason": "unexpected-root-type"}

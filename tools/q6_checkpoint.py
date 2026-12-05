@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+from unittest import TestCase
 from unittest.mock import patch
 
 import checked_exec
@@ -25,8 +26,8 @@ def utc_now():
 def boot_identity():
     if sys.platform == "darwin":
         command = ["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"]
-        result = subprocess.run(command, capture_output=True, text=True, check=False)
-        return result.stdout.strip() or None if result.returncode == 0 else None
+        result = checked_exec.system(command)
+        return result.stdout.decode("ascii").strip() or None if result.returncode == 0 else None
     return None
 
 
@@ -201,7 +202,7 @@ def assert_descendant_stopped(pid):
     raise AssertionError("descendant survived group cleanup")
 
 
-def check_group_ownership(root):
+def check_group_ownership(root, check):
     spawn = ("import subprocess,sys,time,os\n"
              "c=subprocess.Popen([sys.executable,'-c','import time;time.sleep(60)'])\n"
              "tmp=sys.argv[1]+'.tmp'\n"
@@ -231,15 +232,15 @@ def check_group_ownership(root):
         finished.set()
         sender.join()
     record = json.loads((output / "checkpoint.json").read_text())
-    assert code == 128 + signal.SIGTERM and record["state"] == "interrupted"
-    assert "cleanup_error" not in record
+    check.assertTrue(code == 128 + signal.SIGTERM and record["state"] == "interrupted")
+    check.assertNotIn("cleanup_error", record)
     assert_descendant_stopped(int(marker.read_text()))
 
     output, marker = root / "orphan", root / "orphan.pid"
     code = execute(output, "orphan", {}, [sys.executable, "-c", spawn, str(marker)], 0.1)
     record = json.loads((output / "checkpoint.json").read_text())
-    assert code == 1 and record["state"] == "wrapper_error"
-    assert record.get("group_cleanup_required") and "cleanup_error" not in record
+    check.assertTrue(code == 1 and record["state"] == "wrapper_error")
+    check.assertTrue(record.get("group_cleanup_required") and "cleanup_error" not in record)
     assert_descendant_stopped(int(marker.read_text()))
 
     # A single earlier fsync failure cannot be erased by a successful
@@ -266,14 +267,14 @@ def check_group_ownership(root):
             code = execute(output, "logsync", {}, [sys.executable, "-c",
                            "import time; time.sleep(5)"], 0.1)
         record = json.loads((output / "checkpoint.json").read_text())
-        assert failures and code == 1 and record["state"] == "wrapper_error"
-        assert record["log_sync_error"] == f"errno {errno.EIO}"
-        assert record["returncode"] is not None and record["returncode"] < 0
-        assert record.get("group_cleanup_required") and "cleanup_error" not in record
+        check.assertTrue(failures and code == 1 and record["state"] == "wrapper_error")
+        check.assertEqual(record["log_sync_error"], f"errno {errno.EIO}")
+        check.assertTrue(record["returncode"] is not None and record["returncode"] < 0)
+        check.assertTrue(record.get("group_cleanup_required") and "cleanup_error" not in record)
         if persistent:
-            assert failures >= 2 and successes == 0
+            check.assertTrue(failures >= 2 and successes == 0)
         else:
-            assert failures == 1 and successes >= 1
+            check.assertTrue(failures == 1 and successes >= 1)
 
     # Simulate a group that remains live after signals. A clean checkpoint
     # is not allowed, and the PID remains reserved until inspection finishes.
@@ -285,8 +286,8 @@ def check_group_ownership(root):
         record = {}
         finish_worker(worker, record)
         terminate.assert_called_once()
-        assert record["cleanup_error"] == "group exit not confirmed"
-    assert worker.returncode == 0
+        check.assertEqual(record["cleanup_error"], "group exit not confirmed")
+    check.assertEqual(worker.returncode, 0)
 
     # A reaped or externally lost leader must never be used to signal a
     # numeric group that might already have been reassigned.
@@ -296,29 +297,30 @@ def check_group_ownership(root):
         worker = subprocess.CompletedProcess([], 0)
         worker.returncode = None
         finish_worker(worker, record)
-        assert "cleanup_error" in record
+        check.assertIn("cleanup_error", record)
         terminate.assert_not_called()
 
 
 def self_test():
+    check = TestCase()
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         for rc in (0, 7):
             output = root / str(rc)
             expected = 0 if rc == 0 else 1
-            assert execute(output, "host-test", {}, [
+            check.assertEqual(execute(output, "host-test", {}, [
                 sys.executable, "-c", f"print('marker'); raise SystemExit({rc})"
-            ], 0.1) == expected
+            ], 0.1), expected)
             record = inspect(output / "checkpoint.json")
-            assert record["returncode"] == rc
-            assert record["state"] == ("completed" if rc == 0 else "workload_failed")
-            assert record["hardware_verdict"] == "UNASSESSED"
-            assert b"marker" in (output / "workload.log").read_bytes()
-        check_group_ownership(root)
+            check.assertEqual(record["returncode"], rc)
+            check.assertEqual(record["state"], "completed" if rc == 0 else "workload_failed")
+            check.assertEqual(record["hardware_verdict"], "UNASSESSED")
+            check.assertIn(b"marker", (output / "workload.log").read_bytes())
+        check_group_ownership(root, check)
         path = root / "interrupted.json"
         checkpoint(path, {"state": "running", "boot_session": None})
-        assert inspect(path)["interpretation"].startswith("INCONCLUSIVE")
-        assert not list(root.glob(".checkpoint-*"))
+        check.assertTrue(inspect(path)["interpretation"].startswith("INCONCLUSIVE"))
+        check.assertFalse(list(root.glob(".checkpoint-*")))
     print("Q6 checkpoint host self-test passed (no GPU execution)")
     return 0
 

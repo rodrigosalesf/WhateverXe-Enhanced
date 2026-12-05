@@ -6,11 +6,12 @@ import mmap
 import platform
 from pathlib import Path
 import struct
-import subprocess
 import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root/'tools'))
+import checked_exec
 source = (root / "WhateverXe/kern_xe.cpp").read_text()
 wrapper = source[source.index("bool XE::wrapTGLRetainedMode"):source.index("// Successful base reads")]
 # Only the native mode-change caller enters the mutation path.
@@ -95,9 +96,9 @@ extern "C" unsigned replay(bool full, uint32_t liveLink, uint32_t requestedLink,
 }
 """
 with tempfile.TemporaryDirectory() as d:
-    cpp, lib = Path(d)/"replay.cpp", Path(d)/"replay.dylib"
+    cpp = Path(d)/"replay.cpp"
     cpp.write_text(harness.replace("WRAPPER", wrapper))
-    subprocess.run(["clang++","-std=c++17","-I"+str(root/"WhateverXe"),"-shared","-fPIC",str(cpp),"-o",str(lib)],check=True)
+    lib = checked_exec.compile_host_fixture(Path(d), ["-std=c++17","-I"+str(root/"WhateverXe"),"-shared","-fPIC",str(cpp)])
     dll = ctypes.CDLL(str(lib))
     replay = dll.replay
     dll.enableE6.argtypes = [ctypes.c_bool]

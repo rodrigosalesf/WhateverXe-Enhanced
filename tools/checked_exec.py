@@ -80,14 +80,19 @@ PROBES = frozenset(("e6_color_profile", "e6_color_benchmark"))
 # sample per pipe anchors the existing root query, including sibling samples.
 SCANOUT_ANCHORS = tuple(f"N97FBColorScanoutPipe{pipe}Sample1" for pipe in range(3))
 RESOURCE_TRACE_ANCHOR = "WEXBootResourceTrace1"
-IOREG_KEYS = frozenset(("TGLPanelDepthLast", "TGLRetainedDepthLast",
+IOREG_KEYS = frozenset(("TGLCSB12Live", "TGLPanelDepthLast", "TGLRetainedDepthLast",
                        "WEXE6SpatialPlan", "WEXE6Display13Observed", "WEXE6RoundingPlan",
                        "WEXE6RoundingObserved", "WEXE6ExperimentPlan", "WEXE6ExperimentObserved",
                        "IODisplayEDID", "TGLWEGPort0DDCBase", "TGLWEGPort1DDCBase")) | frozenset(
     f"N97FB{kind}Pipe{pipe}{suffix}" for pipe in range(3)
     for kind, suffix in (("PreGamma", "UploadLast"), ("GammaUpload", "DataLast"))) | frozenset((*SCANOUT_ANCHORS, RESOURCE_TRACE_ANCHOR, "WEXBootResourceRecent", "WEXScanoutZeroRecent")) | frozenset((
         "WEXBootResourceHookReady", "WEXDisplay13ShutdownReady", "WEXBootResourceDecision"))
+AUDIO_CLASSES = ("AppleIntelFramebuffer", "AppleDisplay", "IODisplayConnect",
+                "AppleHDAController", "IOHDACodecDevice", "AppleGFXHDA",
+                "IOAudioEngine", "IOPCIDevice")
 SYSTEM_COMMANDS = frozenset((('/usr/bin/kmutil', 'showloaded'),
+                             ('/usr/bin/kmutil', 'showloaded', '--list-only'),
+                             ('/usr/sbin/system_profiler', 'SPAudioDataType', '-json'),
                              ('/usr/sbin/sysctl', '-n', 'kern.bootargs'),
                              ('/usr/sbin/sysctl', '-n', 'kern.bootsessionuuid'),
                              ('/usr/bin/sw_vers', '-buildVersion')))
@@ -324,7 +329,9 @@ def system(args, timeout=30):
     cmd = tuple(args)
     if cmd not in SYSTEM_COMMANDS and not (
             len(cmd) == 7 and cmd[:-1] == ('/usr/sbin/ioreg', '-a', '-r', '-d', '1', '-k')
-            and cmd[-1] in IOREG_KEYS):
+            and cmd[-1] in IOREG_KEYS) and not (
+            len(cmd) == 7 and cmd[:-1] == ('/usr/sbin/ioreg', '-a', '-r', '-d', '1', '-c')
+            and cmd[-1] in AUDIO_CLASSES):
         raise ValueError("unqualified system operation")
     return _run(list(cmd), capture_output=True, timeout=_timeout(timeout), check=False)
 

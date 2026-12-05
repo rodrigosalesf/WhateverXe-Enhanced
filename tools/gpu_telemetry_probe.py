@@ -5,7 +5,6 @@ import checked_exec
 import json
 import plist_safe
 import struct
-import subprocess
 import sys
 
 MAX_INPUT = 16 * 1024 * 1024
@@ -205,7 +204,7 @@ def main():
     except checked_exec.Cancelled as error:
         return 128 + error.signum
     except (OSError, ValueError, TypeError, OverflowError, RuntimeError,
-            subprocess.SubprocessError):
+            checked_exec.SubprocessError):
         parser.exit(2, "Invalid or unavailable accelerator snapshot.\n")
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0

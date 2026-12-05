@@ -3,6 +3,8 @@
 from pathlib import Path
 import hashlib,os,re,struct,subprocess,sys,tempfile
 r=Path(__file__).resolve().parents[1];s=(r/'WhateverXe/kern_xe.cpp').read_text()
+sys.path.insert(0, str(r/'tools'))
+import checked_exec
 guard=s[s.index('    // DISPLAY13_COMBO_FRACTION:'):s.index('    // DISPLAY13_COMBO_FRACTION_END')]
 guard=guard.replace('reinterpret_cast<uintptr_t>(__builtin_return_address(0))','caller')
 install=s[s.index('bool XE::processDisplay13FramebufferOutput('):s.index('uint32_t XE::wrapDisplay13GMBus(')]
@@ -161,5 +163,5 @@ with tempfile.TemporaryDirectory(prefix='display13-combo-clock-') as d:
   assert list(struct.unpack_from('<6Q',b,0x9a0e8))==array('before')
   assert b[0x6d95d:0x6d973]==bytes(array('fractionWrite'))
   struct.pack_into('<6Q',b,0x9a0e8,*array('after'));(p/'donor').write_bytes(b);args=[str(p/'donor')]
- subprocess.run(['clang++',*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-g','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ checked_exec.compile_host_fixture(p, [*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-g','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp')])
  subprocess.run([str(p/'test')]+args,check=True,env=dict(os.environ,UBSAN_OPTIONS='halt_on_error=1'))

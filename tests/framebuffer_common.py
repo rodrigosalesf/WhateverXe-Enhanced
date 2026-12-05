@@ -137,5 +137,5 @@ for key,name in [('START','entry'),('INIT','initEntry'),('LANE','laneEntry'),('C
  code=code.replace(key,re.search(r'\b'+name+r'\[\]\s*=\s*\{([^}]+)',f).group(1))
 with tempfile.TemporaryDirectory(prefix='wex-common-') as d:
  p=Path(d);(p/'test.cpp').write_text(code)
- subprocess.run([checked_exec.find_compiler(),'-std=c++17','-O1','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ checked_exec.compile_host_fixture(p, ['-std=c++17','-O1','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp')])
  subprocess.run([str(p/'test')]+sys.argv[1:],check=True)

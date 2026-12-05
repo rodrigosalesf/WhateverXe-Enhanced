@@ -2,6 +2,8 @@
 """Validate native pointer consumer + candidate allocation/lifetime contract on CPU."""
 from pathlib import Path
 import hashlib,re,subprocess,sys,tempfile,struct
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools'))
+import checked_exec
 s=(Path(__file__).resolve().parents[1]/'WhateverXe/kern_xe.cpp').read_text()
 d=Path(sys.argv[1]).read_bytes()
 assert hashlib.sha256(d).hexdigest()=='bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0'
@@ -106,6 +108,6 @@ int main(int argc,char**argv){
 """.replace('HELPER',helper)
 with tempfile.TemporaryDirectory(prefix='tgl-cps-context-') as t:
  p=Path(t);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-arch','x86_64','-std=c++14','-O2','-I'+str(Path(__file__).resolve().parents[1]/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ checked_exec.compile_host_fixture(p, ['-arch','x86_64','-std=c++14','-O2','-I'+str(Path(__file__).resolve().parents[1]/'WhateverXe'),str(p/'test.cpp')])
  subprocess.run([str(p/'test'),sys.argv[1]],check=True)
 print('CPU contract validation; GPU execution and pixel effects are not established by this test.')

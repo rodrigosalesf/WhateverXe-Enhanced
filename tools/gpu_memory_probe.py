@@ -9,7 +9,6 @@ import checked_exec
 from datetime import datetime, timedelta, timezone
 import json
 import re
-import subprocess
 import sys
 import time
 
@@ -355,7 +354,7 @@ def collect_registry_series(duration_seconds, interval_seconds, run_capture=None
                     text = candidate
             except checked_exec.Cancelled:
                 raise
-            except (OSError, subprocess.SubprocessError, UnicodeError):
+            except (OSError, checked_exec.SubprocessError, UnicodeError):
                 pass
             finished = monotonic_ns()
             # Never catch up by launching consecutive expensive registry reads.

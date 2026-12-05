@@ -6,7 +6,7 @@ import plistlib
 import re
 import sys
 from pathlib import Path
-from xml.parsers.expat import ExpatError
+import plist_safe
 
 MAX_INPUT = 4 * 1024 * 1024
 MAX_ENTRIES = 4096
@@ -125,7 +125,7 @@ def read_config(path):
         data = f.read(MAX_INPUT + 1)
     if len(data) > MAX_INPUT:
         raise ValueError("input exceeds limit")
-    return mapping(plistlib.loads(data))
+    return mapping(plist_safe.loads(data))
 
 
 def main():
@@ -146,7 +146,7 @@ def main():
                 "limitations": "Only this separate config file was read; a complete EFI backup was not checked or created."
             }
     except (OSError, ValueError, TypeError, OverflowError, RecursionError,
-            ExpatError, plistlib.InvalidFileException):
+            plistlib.InvalidFileException):
         parser.exit(2, "Invalid or unavailable configuration snapshot.\n")
     print(json.dumps(report, indent=2, sort_keys=True))
     return 1 if report["blocking_findings"] or report.get("backup", {}).get("blocking_findings") else 0

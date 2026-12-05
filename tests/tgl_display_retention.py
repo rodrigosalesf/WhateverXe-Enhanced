@@ -5,6 +5,8 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root/'tools'))
+import checked_exec
 donor = Path(sys.argv[1]).read_bytes()
 for site, expected in ((0x474a3, 'e85a080000'), (0x474fc, 'e8530b0000'),
                        (0x480a9, '83e0fc'), (0x5a8b7, 'be08500400')):
@@ -174,9 +176,9 @@ int main(int argc,char **argv){
 with tempfile.TemporaryDirectory() as directory:
     d = Path(directory)
     (d/'fixture.cpp').write_text(fixture.replace('FIELDS',fields).replace('BODY',body))
-    subprocess.run(['xcrun','clang++','-I',root/'WhateverXe','-std=c++17','-arch','x86_64','-O1',d/'fixture.cpp','-o',d/'check'], check=True)
+    checked_exec.compile_host_fixture(d, ['-I',str(root/'WhateverXe'),'-std=c++17','-arch','x86_64','-O1',str(d/'fixture.cpp')])
     verified = d/'verified-donor'
     with verified.open('xb') as stream:
         stream.write(donor)
     verified.chmod(0o400)
-    subprocess.run([d/'check',verified],check=True,timeout=30)
+    subprocess.run([d/'test',verified],check=True,timeout=30)

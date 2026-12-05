@@ -128,9 +128,9 @@ with tempfile.TemporaryDirectory() as temp:
     path = Path(temp)
     (path/'check.cpp').write_text(fixture.replace('INSTALLER', installer))
     (path/'call.s').write_text(assembly)
-    subprocess.run([checked_exec.find_compiler(),'-std=c++17',str(path/'check.cpp'),str(path/'call.s'),'-o',str(path/'check')],check=True)
+    checked_exec.compile_host_fixture(path, ['-std=c++17',str(path/'check.cpp'),str(path/'call.s')])
     verified = path/'verified-donor'
     with verified.open('xb') as stream:
         stream.write(donor)
     verified.chmod(0o400)
-    subprocess.run([str(path/'check'),str(verified)],check=True,timeout=30)
+    subprocess.run([str(path/'test'),str(verified)],check=True,timeout=30)

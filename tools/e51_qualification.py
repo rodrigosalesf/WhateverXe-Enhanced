@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 
+import checked_exec
 import gpu_telemetry_probe as telemetry
 import q6_checkpoint as checkpoint
 
@@ -39,9 +40,17 @@ def command(*args, timeout=30):
     return subprocess.check_output(args, stderr=subprocess.STDOUT, timeout=timeout, text=True)
 
 
+def system_text(*args):
+    result = checked_exec.system(args)
+    result.check_returncode()
+    return result.stdout.decode()
+
+
 def snapshot():
-    raw = subprocess.check_output(["/usr/sbin/ioreg", "-a", "-r", "-d", "1",
-                                   "-k", "TGLCSB12Live"], timeout=15)
+    result = checked_exec.system(["/usr/sbin/ioreg", "-a", "-r", "-d", "1",
+                                  "-k", "TGLCSB12Live"], timeout=15)
+    result.check_returncode()
+    raw = result.stdout
     return telemetry.analyze_scheduler(raw)
 
 
@@ -159,13 +168,13 @@ def run(args):
     expected = args.expected_uuid.upper()
     if not UUID_RE.fullmatch(expected):
         raise ValueError("invalid expected CI package UUID")
-    before_uuid = loaded_uuid(command("/usr/bin/kmutil", "showloaded"))
+    before_uuid = loaded_uuid(system_text("/usr/bin/kmutil", "showloaded"))
     if before_uuid != expected:
         raise ValueError("loaded UUID does not match expected CI artifact")
     boot = checkpoint.boot_identity()
     if not boot:
         raise ValueError("boot session unavailable")
-    if "-wex-noccs" in command("/usr/sbin/sysctl", "-n", "kern.bootargs").split():
+    if "-wex-noccs" in system_text("/usr/sbin/sysctl", "-n", "kern.bootargs").split():
         raise ValueError("disable experimental NoCCS before baseline")
     output = args.out.resolve()
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -181,9 +190,9 @@ def run(args):
                               {"status": "baseline-rejected", "findings": initial_findings,
                                "long_duration_verified": False})
         return 1
-    meta = {"commit": command("git", "-C", str(ROOT), "rev-parse", "HEAD").strip(),
+    meta = {"commit": command("/usr/bin/git", "-C", str(ROOT), "rev-parse", "HEAD").strip(),
             "loaded_uuid": before_uuid,
-            "macos_build": command("/usr/bin/sw_vers", "-buildVersion").strip(),
+            "macos_build": system_text("/usr/bin/sw_vers", "-buildVersion").strip(),
             "registry_id": args.registry_id, "requested_seconds": args.duration}
     rc = checkpoint.execute(output / "stress", "E5.1-bounded", meta,
                             [sys.executable, str(Path(__file__).resolve()), "worker",
@@ -198,7 +207,7 @@ def run(args):
     findings = compare(before, after)
     if checkpoint.boot_identity() != boot:
         findings.append("boot-session-changed")
-    if loaded_uuid(command("/usr/bin/kmutil", "showloaded")) != before_uuid:
+    if loaded_uuid(system_text("/usr/bin/kmutil", "showloaded")) != before_uuid:
         findings.append("loaded-uuid-changed")
     record = {"status": "review-required" if findings else (
                   "short-workload-pass" if args.duration == DURATION else "extended-workload-pass"),
