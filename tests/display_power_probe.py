@@ -2,13 +2,13 @@
 """Host-only tests of the offline DMC entry-counter decoder and CLI."""
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import display_power_probe as probe
+from checked_exec import offline_probe
 
 
 def pair(before, after, elapsed=1000, epoch=1):
@@ -56,17 +56,16 @@ class DisplayPowerTests(unittest.TestCase):
     def test_cli(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "snapshot.json"
-            cmd = [sys.executable, probe.__file__, str(path)]
             path.write_text(json.dumps(pair({"dc5": 0}, {"dc5": 1})))
-            result = subprocess.run(cmd, capture_output=True)
+            result = offline_probe("display_power_probe", path)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)["counters"]["dc5"]["entry_count_delta"], 1)
             path.write_text(json.dumps({"private": "SECRET"}))
-            result = subprocess.run(cmd, capture_output=True)
+            result = offline_probe("display_power_probe", path)
             self.assertEqual(result.returncode, 2)
             self.assertNotIn(b"SECRET", result.stderr)
             path.write_bytes(b" " * (probe.MAX_INPUT + 1))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(offline_probe("display_power_probe", path).returncode, 2)
 
 
 if __name__ == "__main__":
