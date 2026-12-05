@@ -343,24 +343,47 @@ def run_host_fixture(directory, *, capture=False, case=None):
     return _run(args, timeout=15, capture_output=capture, check=not capture)
 
 
-def offline_probe(name, fixture, *, reference=None):
+def _offline_fixture(value):
+    path = Path(value)
+    return str(_regular(_private(path.parent) / path.name))
+
+
+def offline_probe(name, fixture, *, reference=None, registry_text=False):
     """Run a fixed offline CLI against private test data; no arbitrary argv."""
     if name not in ("display_power_probe", "frame_pacing_probe",
-                    "gpu_frequency_probe", "gpu_rc6_probe", "gpu_telemetry_probe"):
+                    "gpu_frequency_probe", "gpu_rc6_probe", "gpu_telemetry_probe",
+                    "gpu_memory_probe", "hdmi_hotplug_replay"):
         raise ValueError("unknown offline probe")
     if reference is not None and name != "frame_pacing_probe":
         raise ValueError("unexpected reference fixture")
-
-    def fixture_path(value):
-        path = Path(value)
-        return str(_regular(_private(path.parent) / path.name))
-
+    if type(registry_text) is not bool or (registry_text and name != "gpu_memory_probe"):
+        raise ValueError("unexpected registry text mode")
     args = [sys.executable, str(ROOT / "tools" / (name + ".py"))]
     if name == "gpu_telemetry_probe":
         args.append("--snapshot")
-    args.append(fixture_path(fixture))
+    if registry_text:
+        args.append("--registry-text")
+    args.append(_offline_fixture(fixture))
     if reference is not None:
-        args.extend(("--reference", fixture_path(reference)))
+        args.extend(("--reference", _offline_fixture(reference)))
+    return _run(args, timeout=30, capture_output=True, check=False)
+
+
+def offline_install_preflight(config, *, darwin, backup=None):
+    """Exercise only the read-only install preflight with private fixtures."""
+    if type(darwin) is not str or re.fullmatch(r"[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,2}", darwin) is None:
+        raise ValueError("invalid Darwin version argument")
+    args = [sys.executable, str(ROOT / "tools" / "install_preflight.py"),
+            _offline_fixture(config), "--darwin", darwin]
+    if backup is not None:
+        args.extend(("--backup-config", _offline_fixture(backup)))
+    return _run(args, timeout=30, capture_output=True, check=False)
+
+
+def offline_hdmi_audio(eld, edid):
+    """Exercise the fixed file-only HDMI audio CLI; no live device commands."""
+    args = [sys.executable, str(ROOT / "tools" / "hdmi_audio_probe.py"),
+            "--eld-file", _offline_fixture(eld), "--edid-file", _offline_fixture(edid)]
     return _run(args, timeout=30, capture_output=True, check=False)
 
 
