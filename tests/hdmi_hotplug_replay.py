@@ -2,13 +2,13 @@
 """Exercise the real offline lifecycle replay and CLI, not kernel callbacks."""
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import hdmi_hotplug_replay as tool
+from checked_exec import offline_probe
 
 # ELD version 2, six baseline dwords, one 2-channel LPCM SAD,
 # 44.1/48 kHz and 16-bit support. 28 bytes incl. header and padding.
@@ -79,17 +79,16 @@ class HotplugReplayTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "events.json"
             path.write_text(json.dumps([event("connect"), sample(1)]))
-            cmd = [sys.executable, tool.__file__, str(path)]
-            result = subprocess.run(cmd, capture_output=True)
+            result = offline_probe("hdmi_hotplug_replay", path)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)["epoch"], 1)
             self.assertNotIn(VALID.encode(), result.stdout)
             path.write_text(json.dumps([{"event": "private-secret"}]))
-            result = subprocess.run(cmd, capture_output=True)
+            result = offline_probe("hdmi_hotplug_replay", path)
             self.assertEqual(result.returncode, 2)
             self.assertNotIn(b"private-secret", result.stderr)
             path.write_bytes(b" " * (tool.MAX_INPUT + 1))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(offline_probe("hdmi_hotplug_replay", path).returncode, 2)
 
 
 if __name__ == "__main__":
