@@ -1,5 +1,7 @@
 # E6 integrated experimental candidate — 2026-12-01
 
+> Historical record. Current candidate, ST1 recommendation and closure criteria: [CI591 qualification](E6-CI591-QUALIFICATION.md). Prior ST2 recommendations and experimental test instructions below are superseded for the reference panel.
+
 Single candidate across E6.1–E6.10.8, based on 3f7b5b558a7ce1a94dae6a3845b9d01bae3db256 (CI317/318 and engineering51/52 passed, GitLab32 15/15). Preserve ST2, existing RPe and Metal 2, no EFI/audio/HDMI recovery or E7 activation. Not a stable release.
 
 ## Actual changes

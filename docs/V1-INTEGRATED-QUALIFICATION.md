@@ -2,6 +2,10 @@
 
 Development baseline: PR55 source `ffc59c69ada3dab414f8b4d5e3e70aee62ee6f45`. GitHub comparison against original stacked base cac1d967: 116 commits ahead, zero behind, 78 changed files. PR50 -> PR51 -> PR52 -> PR54 -> PR55 exact base/head chain, all open. Keep stack unmerged until final gates. No kernel change in this stage's initial batch.
 
+## Current closure status — 2026-12-04
+
+Block 1 exact-source gates passed; Block 2 initial physical qualification accepted with ST1 on CI591. See [the current candidate and release handoff](E6-CI591-QUALIFICATION.md) for the exact identity, configuration, remaining limits and release decision. Earlier candidate settings, numbered lots and qualification commands below are historical, not new requirements.
+
 ## Owner-approved completion plan — 2026-12-04
 
 This two-block plan supersedes the former numbered development lots as the
@@ -10,7 +14,7 @@ evidence and technical contracts, not fresh tasks or repeated exit gates.
 Preserve the established E1–E6 improvements. The goal is a usable, efficient
 graphics release for the reference hardware, not unlimited research.
 
-### Block 1 — Integrated graphics development (active)
+### Block 1 — Integrated graphics development (completed for CI591)
 
 Consolidate the existing stacked changes and review the actual source delta
 against the bootable reference. Work together on connected functional areas:
