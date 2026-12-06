@@ -5,7 +5,9 @@
 #include <cassert>
 #include <map>
 #include <vector>
+#include <array>
 #include <cstdio>
+#include <cstring>
 using namespace XELP;
 struct IO {
  std::map<uint32_t,uint32_t> r;
@@ -22,11 +24,15 @@ int main() {
   auto &p=v.panel;p.valid=p.backlightValid=p.pwmPresent=true;p.ddi=ddi;p.backlightType=2;p.pwmHz=200;
   assert(PanelPower::nativePPS0(v,family));
   auto w=VBT::display13Fixed(v,0x7b,family);assert(w.panel==(1U<<ddi) && !w.dp && !w.hdmi);
-  alignas(8) uint8_t src[0x1c0]{},dst[0x1c0]{};src[0x12]=9;
-  for(unsigned d=0;d<9;++d) {uint32_t c[]={d,d<3?d+1:d+6,1,d<3?0U:1U,0x400,0x201};memcpy(src+0x20+24*d,c,24);}
-  const uint32_t panel[]={0,0,0,0,2,0x18};memcpy(src+0x20,panel,24);
-  assert(Display13FBTopology::apply(dst,sizeof(dst),src,w));
-  auto *cfg=reinterpret_cast<uint32_t *>(dst+0x20+24*ddi);
+  std::array<uint8_t,0x1c0> src{},dst{};src[0x12]=9;
+  for(unsigned d=0;d<9;++d) {
+   const std::array<uint32_t,6> config{d,d<3?d+1:d+6,1,d<3?0U:1U,0x400,0x201};
+   memcpy(src.data()+0x20+size_t{24}*d,config.data(),config.size()*sizeof(config[0]));
+  }
+  const std::array<uint32_t,6> panel{0,0,0,0,2,0x18};
+  memcpy(src.data()+0x20,panel.data(),panel.size()*sizeof(panel[0]));
+  assert(Display13FBTopology::apply(dst.data(),dst.size(),src.data(),w));
+  auto *cfg=reinterpret_cast<uint32_t *>(dst.data()+0x20+size_t{24}*ddi);
   assert(cfg[0]==ddi && !cfg[1] && !cfg[2] && cfg[4]==2 && cfg[5]==0x18 && w.matches(cfg));
   assert(Display13FBTopology::supportedWiring(w,true) && Display13FBTopology::deferredBootPrepare(w,false));
   assert(Display13FBTopology::bootDDI(w,0x82000000|((ddi+1)<<27),true)==ddi);
@@ -46,7 +52,7 @@ int main() {
    assert(VBT::display13Fixed(aux,0x7b,family).panel==(1U<<ddi));
   }
   auto overlap=w;overlap.dp=w.panel;assert(!overlap.described());overlap=w;overlap.panel=3;assert(!overlap.described());
-  ProbeBinding binding;binding.controller=1;binding.access=2;binding.platform=reinterpret_cast<uintptr_t>(dst);
+  ProbeBinding binding;binding.controller=1;binding.access=2;binding.platform=reinterpret_cast<uintptr_t>(dst.data());
   binding.config.profile=identify(family==Family::AlderLakeN?0x46D28086:0xA7A88086,4);
   binding.config.combo=w.panel;binding.config.comboBackend=3;
   IO io;assert(probeMode(io,binding,2,reinterpret_cast<uintptr_t>(cfg),cfg)==1);
