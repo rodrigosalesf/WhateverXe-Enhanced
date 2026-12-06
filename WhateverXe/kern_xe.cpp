@@ -478,7 +478,13 @@ struct TGLHostObservation {
  volatile uint32_t irqCount[3] {};
  TGLHostRecord irq[3][32];
 } tglHost;
-static uint32_t tglHostCSBCount32() {
+// Take one atomic snapshot before indexing an immutable history prefix.
+// A second read after the comparison could exceed the array capacity.
+uint32_t tglHostHistoryLimit(const volatile uint32_t &counter,uint32_t capacity) {
+ const auto observed=__atomic_load_n(&counter,__ATOMIC_ACQUIRE);
+ return observed<capacity ? observed : capacity;
+}
+uint32_t tglHostCSBCount32() {
  const auto count=__atomic_load_n(&tglHost.csbs,__ATOMIC_ACQUIRE);
  return count>UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(count);
 }
@@ -3813,7 +3819,7 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
  if (before) {
   const auto n=__sync_fetch_and_add(&tglHost.loads,1);if (n>=arrsize(tglHost.load)) return;
   auto &record=tglHost.load[n];auto q=record.q;tglHostClock(q+90);q[0]=q[90];q[76]=2;
-  for (uint32_t i=tglHost.submits<arrsize(tglHost.submit) ? tglHost.submits : arrsize(tglHost.submit);i;--i) {
+  for (uint32_t i=tglHostHistoryLimit(tglHost.submits,arrsize(tglHost.submit));i;--i) {
    const auto &s=tglHost.submit[i-1];
    if (!__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE) || s.q[46]!=thread) continue;
    auto x=reinterpret_cast<uint8_t *>(s.q[1]);
@@ -3844,7 +3850,7 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
  // Native per-streamer serialization prevents overlapping submissions to the
  // same descriptor on one thread. Other engines/threads have separate keys.
  TGLHostRecord *record=nullptr;
- for (uint32_t i=tglHost.loads<arrsize(tglHost.load) ? tglHost.loads : arrsize(tglHost.load);i;--i) {
+ for (uint32_t i=tglHostHistoryLimit(tglHost.loads,arrsize(tglHost.load));i;--i) {
   auto &r=tglHost.load[i-1];auto q=r.q;
   if (__atomic_load_n(q+92,__ATOMIC_ACQUIRE)==1 && q[1]==thread &&
    q[2]==reinterpret_cast<uintptr_t>(owner) && q[3]==reinterpret_cast<uintptr_t>(d)) {record=&r;break;}
@@ -3858,7 +3864,7 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
   q[8+i]=static_cast<uint64_t>(hi)<<32|lo;
  }
  q[17]=q[30]=q[32]=UINT64_MAX;
- for (uint32_t i=tglHost.submits<arrsize(tglHost.submit) ? tglHost.submits : arrsize(tglHost.submit);i;--i) {
+ for (uint32_t i=tglHostHistoryLimit(tglHost.submits,arrsize(tglHost.submit));i;--i) {
   const auto &s=tglHost.submit[i-1];if (!__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE)) continue;
   if (s.q[46]!=q[1] || s.q[3]!=q[4]) continue;
   auto x=reinterpret_cast<uint8_t *>(s.q[1]);
@@ -17126,7 +17132,7 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
  }
  auto &loads=tglFatalLogStorage.bytes.csb.loads;size_t loadUsed=0;unsigned keptLoads=0;
  const TGLHostRecord *latestLoad=nullptr;
- for (uint32_t i=tglHost.loads<arrsize(tglHost.load) ? tglHost.loads : arrsize(tglHost.load);i && keptLoads<1;--i) {
+ for (uint32_t i=tglHostHistoryLimit(tglHost.loads,arrsize(tglHost.load));i && keptLoads<1;--i) {
   const auto &r=tglHost.load[i-1];if (!__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)) continue;
   const auto q=r.q;if (q[16]!=streamer) continue;
   if (!latestLoad) latestLoad=&r;
@@ -17143,7 +17149,7 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
  // stack buffers. They precede older history to survive panic-text truncation.
  const auto q=latestLoad ? latestLoad->q : tglHost.load[0].q;
  const uint64_t *wake=nullptr;
- for (uint32_t i=tglHost.submits<arrsize(tglHost.submit) ? tglHost.submits : arrsize(tglHost.submit);i;--i) {
+ for (uint32_t i=tglHostHistoryLimit(tglHost.submits,arrsize(tglHost.submit));i;--i) {
   const auto &s=tglHost.submit[i-1];
   if (__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE) && s.q[1]==streamer && s.q[47]==97) {wake=s.q;break;}
  }
