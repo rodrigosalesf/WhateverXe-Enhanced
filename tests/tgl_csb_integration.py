@@ -200,3 +200,37 @@ with tempfile.TemporaryDirectory(prefix="wex-csb-integrated-") as directory:
                     "-I" + str(ROOT / "WhateverXe"), str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 print("PASS native CSB admission, error schema and one-shot observation fast paths (host-only)")
+
+# History ordinals must not wrap at the legacy 32-bit property boundary.
+# Exercise the actual field declaration and both reservation expressions.
+counter = re.search(r"volatile uint64_t csbs \{\};", source)
+assert counter, "CSB history ordinal must retain 64-bit precision"
+clamp = native_function("static uint32_t tglHostCSBCount32(")
+assert wrapper.count("__sync_fetch_and_add(&tglHost.csbs,1)") == 1
+legacy = native_function("void XE::wrapTGLHostCSB(")
+assert "uint64_t n=arrsize(tglHost.csb)" in legacy
+assert "__sync_fetch_and_add(&tglHost.csbs,1)" in legacy
+assert 'setProperty("TGLHostCSBCount",tglHostCSBCount32(),32)' in source
+history_fixture = r'''
+#include <stdint.h>
+#include <cassert>
+struct { COUNTER } tglHost;
+CLAMP
+int main() {
+ tglHost.csbs=UINT32_MAX-1ULL;
+ assert(__sync_fetch_and_add(&tglHost.csbs,1)==UINT32_MAX-1ULL);
+ assert(tglHostCSBCount32()==UINT32_MAX);
+ assert(__sync_fetch_and_add(&tglHost.csbs,1)==UINT32_MAX);
+ assert(__sync_fetch_and_add(&tglHost.csbs,1)==UINT32_MAX+1ULL);
+ assert(tglHostCSBCount32()==UINT32_MAX);
+ assert(tglHost.csbs==UINT32_MAX+2ULL);
+}
+'''.replace("COUNTER", counter[0]).replace("CLAMP", clamp)
+with tempfile.TemporaryDirectory(prefix="wex-csb-ordinal-") as directory:
+    out = Path(directory)
+    cpp, exe = out / "test.cpp", out / "test"
+    cpp.write_text(history_fixture)
+    subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
+                    str(cpp), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+print("PASS CSB history ordinal survives 32-bit boundary; legacy count saturates")
