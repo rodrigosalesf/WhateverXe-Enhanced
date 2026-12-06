@@ -55,13 +55,14 @@ jobs:
       - name: Run Qodana Community
         uses: JetBrains/qodana-action@ee2ce5353bfcb711e840eed041a1eca338939f97 # v2026.2
         with:
-          args: --image jetbrains/qodana-clang:2026.3 --compile-commands build/compile_commands.json
+          args: --image jetbrains/qodana-clang:2026.3 --compile-commands build/compile_commands.json --fail-threshold 0
           pr-mode: false
           post-pr-comment: false
           use-annotations: false
           use-caches: false
           push-fixes: none
       - name: Verify report exists
+        if: ${{ !cancelled() }}
         run: test -s "${RUNNER_TEMP}/qodana/results/qodana.sarif.json"
       - name: Retain Qodana evidence
         if: ${{ !cancelled() }}
@@ -75,7 +76,7 @@ jobs:
   publish-sarif:
     name: Publish Qodana SARIF to Code Scanning
     needs: cpp-host
-    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
