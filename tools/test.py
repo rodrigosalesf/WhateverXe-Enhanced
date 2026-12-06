@@ -101,22 +101,28 @@ def _add_python_jobs(jobs, root):
                         ('macos',) if name in MACOS_HOST_TESTS else ()))
 
 
+def _add_native_jobs(jobs, args, root, names, requirement, native_names):
+    for name in names:
+        command = [sys.executable,str(root/'tests'/(name+'.py'))]
+        if getattr(args, requirement):
+            command.append(str(getattr(args, requirement)))
+        label = name if name in native_names else name+'_native'
+        jobs.append(Job(label, 'binary-check', [('script', command)], (requirement,)))
+
+
+def _replay_command(root, name, values):
+    script = 'display13_boot_handoff' if name == 'display13_boot_resource' else name
+    return [sys.executable,str(root/'tests'/(script+'.py'))]+[str(v) for v in values if v is not None]
+
+
 def make_jobs(args, root, output):
     jobs = []
     _add_cpp_jobs(jobs, root, output)
     _add_python_jobs(jobs, root)
-    for name in DONOR_TESTS:
-        command = [sys.executable,str(root/'tests'/(name+'.py'))]
-        if args.donor:
-            command.append(str(args.donor))
-        label = name if name in {'dsi_apple_timing_native','adls_ddi_power_native'} else name+'_native'
-        jobs.append(Job(label, 'binary-check', [('script', command)], ('donor',)))
-    for name in ACCELERATOR_TESTS:
-        command = [sys.executable,str(root/'tests'/(name+'.py'))]
-        if args.accelerator:
-            command.append(str(args.accelerator))
-        label = name if name in {'dsi_backing_native','tgl_rpcs_native'} else name+'_native'
-        jobs.append(Job(label, 'binary-check', [('script', command)], ('accelerator',)))
+    _add_native_jobs(jobs, args, root, DONOR_TESTS, 'donor',
+                     {'dsi_apple_timing_native','adls_ddi_power_native'})
+    _add_native_jobs(jobs, args, root, ACCELERATOR_TESTS, 'accelerator',
+                     {'dsi_backing_native','tgl_rpcs_native'})
     # Replays with additional evidence or a distinct original input. Their
     # dependencies are visible even when these modes cannot be selected yet.
     for name, requirements, values in [
@@ -125,7 +131,7 @@ def make_jobs(args, root, output):
         ('tgl_dkl_signal',('donor','linux_tables'),[args.donor,'--linux-tables',args.linux_tables]),
         ('display13_boot_resource',('donor','accelerator'),[args.donor,args.accelerator]),
         ('tgl_pcode_edram',('pcode_donor',),[args.pcode_donor,'--audit-copy',output/'tgl_pcode_edram_native/audit-copy'])]:
-        command = [sys.executable,str(root/'tests'/(('display13_boot_handoff' if name=='display13_boot_resource' else name)+'.py'))]+[str(v) for v in values if v is not None]
+        command = _replay_command(root, name, values)
         jobs.append(Job(name+'_native','binary-check',[('script',command)],requirements))
     command = [sys.executable,str(root/'tests/xelp_forcewake_irq.py')]
     if args.accelerator:
@@ -189,7 +195,13 @@ def _stage_argv(stage, command, directory, compiled, allowed_inputs):
         return _compile_stage_argv(command, directory, executable)
     if stage == 'execute':
         return _execute_stage_argv(command, directory, compiled, executable)
-    if stage == 'script' and len(command) >= 2 and command[0] == sys.executable:
+    if stage == 'script':
+        return _script_stage_argv(command, directory, allowed_inputs)
+    raise ValueError("unqualified test stage")
+
+
+def _script_stage_argv(command, directory, allowed_inputs):
+    if len(command) >= 2 and command[0] == sys.executable:
         script = Path(command[1])
         if (script.parent == ROOT/'tests' and script.suffix == '.py' and
                 not script.is_symlink() and script.is_file() and
