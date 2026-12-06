@@ -205,7 +205,7 @@ print("PASS native CSB admission, error schema and one-shot observation fast pat
 # Exercise the actual field declaration and both reservation expressions.
 counter = re.search(r"volatile uint64_t csbs \{\};", source)
 assert counter, "CSB history ordinal must retain 64-bit precision"
-clamp = native_function("static uint32_t tglHostCSBCount32(")
+clamp = native_function("uint32_t tglHostCSBCount32(")
 assert wrapper.count("__sync_fetch_and_add(&tglHost.csbs,1)") == 1
 legacy = native_function("void XE::wrapTGLHostCSB(")
 assert "uint64_t n=arrsize(tglHost.csb)" in legacy
@@ -234,3 +234,46 @@ with tempfile.TemporaryDirectory(prefix="wex-csb-ordinal-") as directory:
                     str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 print("PASS CSB history ordinal survives 32-bit boundary; legacy count saturates")
+
+# A live writer can advance the counter between the comparison and a second
+# volatile read. Every reverse scan must use a single bounded snapshot.
+assert not re.search(
+    r"tglHost\.(submits|loads)<arrsize\(tglHost\.(submit|load)\) \? "
+    r"tglHost\.\1 : arrsize\(tglHost\.\2\)", source)
+bound = native_function("uint32_t tglHostHistoryLimit(")
+assert source.count("tglHostHistoryLimit(tglHost.submits,arrsize(tglHost.submit))") == 3
+assert source.count("tglHostHistoryLimit(tglHost.loads,arrsize(tglHost.load))") == 2
+bound_fixture = r'''
+#include <stdint.h>
+#include <cassert>
+#include <thread>
+BOUND
+int main() {
+ volatile uint32_t counter=0;
+ assert(tglHostHistoryLimit(counter,128)==0);
+ counter=127;
+ assert(tglHostHistoryLimit(counter,128)==127);
+ counter=128;
+ assert(tglHostHistoryLimit(counter,128)==128);
+ counter=UINT32_MAX;
+ assert(tglHostHistoryLimit(counter,128)==128);
+ assert(tglHostHistoryLimit(counter,0)==0);
+ __atomic_store_n(&counter,0,__ATOMIC_RELAXED);
+ std::thread writer([&] {
+  for(unsigned i=0;i<100000;++i)
+   __atomic_fetch_add(&counter,1,__ATOMIC_RELAXED);
+ });
+ for(unsigned i=0;i<100000;++i)
+  assert(tglHostHistoryLimit(counter,128)<=128);
+ writer.join();
+ assert(tglHostHistoryLimit(counter,128)==128);
+}
+'''.replace("BOUND", bound)
+with tempfile.TemporaryDirectory(prefix="wex-host-history-bound-") as directory:
+    out = Path(directory)
+    cpp, exe = out / "test.cpp", out / "test"
+    cpp.write_text(bound_fixture)
+    subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
+                    "-pthread", str(cpp), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+print("PASS history scans use one atomic, capacity-limited snapshot")
