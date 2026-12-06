@@ -1,4 +1,5 @@
 // Host fixtures for the measured profile and Display 13 powered-pipe boundary.
+#include <array>
 #include <cassert>
 #include <map>
 #include <vector>
@@ -39,7 +40,7 @@ struct GTIO : IO {
     std::vector<AlderLakeN::Register> writes;
     bool failGT=false,failReleaseGT=false,missingEDRAM=false;
     bool readable(uint32_t offset) const {
-        return !(missingEDRAM && offset==0x120010) && IO::readable(offset);
+        return (!missingEDRAM || offset!=0x120010) && IO::readable(offset);
     }
     uint32_t read(uint32_t offset) {
         if(offset!=0xA188 && offset!=0xA278 && offset!=0x130044 && offset!=0xD84)
@@ -51,8 +52,8 @@ struct GTIO : IO {
         const uint32_t mask=value>>16;
         regs[offset]=((regs[offset]&0xFFFF)&~mask)|(value&mask)|(mask<<16);
         const auto ack=offset==0xA188 ? 0x130044 : 0xD84;
-        if((value&1) && !(offset==0xA188 && failGT))regs[ack]|=1;
-        if(!(value&1) && !(offset==0xA188 && failReleaseGT))regs[ack]&=~1U;
+        if((value&1)!=0 && (offset!=0xA188 || !failGT))regs[ack]|=1;
+        if((value&1)==0 && (offset!=0xA188 || !failReleaseGT))regs[ack]&=~1U;
     }
     void delay() {}
 };
@@ -74,7 +75,7 @@ struct ScanIO : LinearIO {
     uint64_t readPTE(uint32_t off) {return ptes[off];}
     void writePTE(uint32_t off,uint64_t v) {
         ++pteWrites;
-        if(failPTE && v) {failPTE=false;return;}
+        if(failPTE && v!=0) {failPTE=false;return;}
         if(failRestorePTE && pteWrites>AlderLakeN::ScanoutPages && v>=0x7A800001 && v<0x80800000) {
             failRestorePTE=false;return;
         }
@@ -84,7 +85,7 @@ struct ScanIO : LinearIO {
         LinearIO::write(off,v);
         if(off==0x7019c) {
             ++planeWrites;pending=v;at=ticks+2;
-            if((failFlip && v) || (failRestore && !v))at=UINT32_MAX;
+            if((failFlip && v!=0) || (failRestore && v==0))at=UINT32_MAX;
         }
     }
     void delay() {
@@ -124,7 +125,7 @@ struct GPUIO : ScanIO {
             ++loads;assert(value==1);
             for(unsigned slot=1;slot<8;++slot)assert(!(regs[0x22510+slot*8]&1));
             if(!execute)return;
-            auto ring=reinterpret_cast<uint32_t *>(memory+3*4096);
+            auto *ring=reinterpret_cast<uint32_t *>(memory+3ULL*4096);
             // Interpret the two actual packets, including opcode/address space
             // and ordered completion location; never use cpu-created results.
             assert(ring[0]==0x10400002 && ring[4]==0x13004002);
@@ -141,32 +142,32 @@ struct GPUIO : ScanIO {
 static GPUIO gpuFirmware(uint8_t *memory) {
     GPUIO io;io.memory=memory;io.regs[0x2209c]=0x200;io.regs[0x22234]=1;
     for(unsigned p=0;p<AlderLakeN::GPUPages;++p)
-        io.ptes[0x800000+(AlderLakeN::GPUBase>>9)+p*8]=(0x7A800000ULL+AlderLakeN::GPUBase+p*4096)|1;
+        io.ptes[0x800000+(AlderLakeN::GPUBase>>9)+p*8]=(0x7A800000ULL+AlderLakeN::GPUBase+uint64_t{p}*4096)|1;
     return io;
 }
 int main() {
     std::vector<uint8_t> gpuMemory(AlderLakeN::GPUBytes);
-    uint64_t gpuDMA[AlderLakeN::GPUPages],gpuPrevious[AlderLakeN::GPUPages];
+    std::array<uint64_t,AlderLakeN::GPUPages> gpuDMA{},gpuPrevious{};
     for(unsigned p=0;p<AlderLakeN::GPUPages;++p) {
-        gpuDMA[p]=0x100000000ULL+p*8192;gpuPrevious[p]=(0x7A800000ULL+AlderLakeN::GPUBase+p*4096)|1;
+        gpuDMA[p]=0x100000000ULL+uint64_t{p}*8192;gpuPrevious[p]=(0x7A800000ULL+AlderLakeN::GPUBase+uint64_t{p}*4096)|1;
     }
     auto gpu=gpuFirmware(gpuMemory.data());
-    auto completed=AlderLakeN::testGPU(gpu,gpuMemory.data(),gpuDMA,gpuPrevious,true);
+    auto completed=AlderLakeN::testGPU(gpu,gpuMemory.data(),gpuDMA.data(),gpuPrevious.data(),true);
     assert(completed.status==uint64_t(AlderLakeN::GPUStatus::Complete) && completed.retained && completed.fwReleased);
     assert(completed.result==AlderLakeN::GPUValue && completed.token==AlderLakeN::GPUToken && gpu.loads==1 && completed.head==32);
     auto cpuOnly=gpuFirmware(gpuMemory.data());cpuOnly.execute=false;
-    auto timeoutGPU=AlderLakeN::testGPU(cpuOnly,gpuMemory.data(),gpuDMA,gpuPrevious,true);
+    auto timeoutGPU=AlderLakeN::testGPU(cpuOnly,gpuMemory.data(),gpuDMA.data(),gpuPrevious.data(),true);
     assert(timeoutGPU.status==uint64_t(AlderLakeN::GPUStatus::TimedOut) && timeoutGPU.retained && !timeoutGPU.result && !timeoutGPU.token);
     auto occupied=gpuFirmware(gpuMemory.data());occupied.regs[0x22510+7*8]=1;
-    auto refusal=AlderLakeN::testGPU(occupied,gpuMemory.data(),gpuDMA,gpuPrevious,true);
+    auto refusal=AlderLakeN::testGPU(occupied,gpuMemory.data(),gpuDMA.data(),gpuPrevious.data(),true);
     assert(refusal.status==uint64_t(AlderLakeN::GPUStatus::EngineBusy) && !refusal.engineWrites && !refusal.pteWrites && refusal.fwReleased);
     auto irqOwned=gpuFirmware(gpuMemory.data());irqOwned.regs[0x190030]=1;
-    assert(AlderLakeN::testGPU(irqOwned,gpuMemory.data(),gpuDMA,gpuPrevious,true).status==uint64_t(AlderLakeN::GPUStatus::EngineBusy));
+    assert(AlderLakeN::testGPU(irqOwned,gpuMemory.data(),gpuDMA.data(),gpuPrevious.data(),true).status==uint64_t(AlderLakeN::GPUStatus::EngineBusy));
     auto invalidDMA=gpuFirmware(gpuMemory.data());gpuDMA[0]=1;
-    assert(AlderLakeN::testGPU(invalidDMA,gpuMemory.data(),gpuDMA,gpuPrevious,true).status==uint64_t(AlderLakeN::GPUStatus::BadMemory) && invalidDMA.reads.empty());
+    assert(AlderLakeN::testGPU(invalidDMA,gpuMemory.data(),gpuDMA.data(),gpuPrevious.data(),true).status==uint64_t(AlderLakeN::GPUStatus::BadMemory) && invalidDMA.reads.empty());
     gpuDMA[0]=0x100000000ULL;
     auto noGPU=gpuFirmware(gpuMemory.data());
-    assert(AlderLakeN::testGPU(noGPU,gpuMemory.data(),gpuDMA,gpuPrevious,false).status==0 && noGPU.reads.empty());
+    assert(AlderLakeN::testGPU(noGPU,gpuMemory.data(),gpuDMA.data(),gpuPrevious.data(),false).status==0 && noGPU.reads.empty());
     std::puts("AlderLakeN BCS context/packet encoding, CPU-only timeout, ownership refusal and retained memory fixtures passed");
     auto gt=firmwareGT();gt.regs[0xA188]=8;gt.regs[0x130044]=8;
     auto ready=AlderLakeN::readGT(gt,true);
@@ -189,15 +190,15 @@ int main() {
         if(failure==4)p.regs[0x9140]=0xe00ff;
         auto a=AlderLakeN::readGT(p,true,nullptr,XELP::decodeMobileGT);
         using S=AlderLakeN::GTStatus;
-        const S expected[]={S::Complete,S::AckTimeout,S::ReleaseFailed,S::Unavailable,S::ProfileMismatch};
+        const std::array<S,5> expected{S::Complete,S::AckTimeout,S::ReleaseFailed,S::Unavailable,S::ProfileMismatch};
         assert(a.status==expected[failure]);
-        const char *labels[]={"capacity-decoded","forcewake-timeout","forcewake-release-failed","readout-unavailable","media-mismatch"};
+        const std::array<const char *,5> labels{"capacity-decoded","forcewake-timeout","forcewake-release-failed","readout-unavailable","media-mismatch"};
         assert(!strcmp(AlderLakeN::mobileTopologyDiagnostic(a),labels[failure]));
-        if(!failure) {
+        if(failure==0) {
             auto incomplete=a;incomplete.releasedMask=1;
             assert(!strcmp(AlderLakeN::mobileTopologyDiagnostic(incomplete),"ownership-incomplete"));
         }
-        if(!failure)assert(a.resources.eus==96 && a.resources.nativeSubslices==12 &&
+        if(failure==0)assert(a.resources.eus==96 && a.resources.nativeSubslices==12 &&
             a.resources.l3Banks==8 && a.resources.urbKiB==512 && a.releasedMask==3);
     }
     // Capacity and EDRAM are qualified outputs, not merely raw observations.
@@ -211,12 +212,12 @@ int main() {
         uint32_t edram=123;
         const auto r=AlderLakeN::readGT(io,true,&edram);
         using S=AlderLakeN::GTStatus;
-        const S expected[]={S::Complete,S::ReleaseFailed,S::Unavailable,S::Unavailable,S::ProfileMismatch};
+        const std::array<S,5> expected{S::Complete,S::ReleaseFailed,S::Unavailable,S::Unavailable,S::ProfileMismatch};
         assert(r.status==expected[failure] && r.count==16 && r.fuses[0]==1);
-        if(!failure)assert(r.resources.eus==24 && r.resources.urbKiB==256);
+        if(failure==0)assert(r.resources.eus==24 && r.resources.urbKiB==256);
         else assert(!r.resources.slices && !r.resources.dss && !r.resources.nativeSubslices &&
                     !r.resources.eus && !r.resources.l3Banks && !r.resources.urbKiB);
-        assert(edram==((!failure || failure==4)?0U:UINT32_MAX));
+        assert(edram==((failure==0 || failure==4)?0U:UINT32_MAX));
     }
     // Output belongs to this sample only, including non-admission and preflight refusal.
     {auto io=firmwareGT();uint32_t edram=0;
@@ -366,7 +367,7 @@ int main() {
     std::puts("AlderLakeN identity/resource and powered Display13 readout fixtures passed");
     std::puts("Display13 linear reinitialization, exclusion, vblank and rollback fixtures passed");
     std::vector<uint64_t> dma(AlderLakeN::ScanoutPages);
-    for(unsigned i=0;i<dma.size();++i)dma[i]=0x100000000ULL+i*4096;
+    for(unsigned i=0;i<dma.size();++i)dma[i]=0x100000000ULL+uint64_t{i}*4096;
     auto scan=scanFirmware();auto state=AlderLakeN::readDisplay(scan,true);
     auto mapped=scanFirmware();mapped.ptes[0x800000]=1;mapped.ptes[0x800008]=2;
     auto ggtt=AlderLakeN::readGGTT(mapped,true);
@@ -408,7 +409,7 @@ int main() {
     assert(unsafe.status==uint64_t(AlderLakeN::ScanoutStatus::RestoreFailed) && unsafe.retained && !unsafe.ptesRestored);
     for(auto pte:pinned.ptes)assert(pte.second);
     auto leased=scanFirmware();
-    for(unsigned i=0;i<0x6000000/4096;++i)leased.ptes[0x800000+8*i]=(0x7A800000ULL+4096*i)|1;
+    for(unsigned i=0;i<0x6000000/4096;++i)leased.ptes[0x800000+8*i]=(0x7A800000ULL+4096ULL*i)|1;
     auto baseline=leased.ptes;
     std::vector<uint64_t> predecessor(AlderLakeN::ScanoutPages);
     auto lease=AlderLakeN::leaseGOPGGTT(leased,state,predecessor.data(),true,XELPMemory::decode(0x03C1,0x7A800001,0));

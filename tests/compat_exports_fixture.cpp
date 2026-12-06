@@ -229,7 +229,7 @@ int main(int argc,char **argv) {
     else if(!strcmp(mode,"mmio64"))mmio64(false);
     else if(!strcmp(mode,"external64"))mmio64(true);
     else if(!strcmp(mode,"gates"))gates();
-    else if(!strcmp(mode,"binding-guards"))bindingGuards();
+    else if(strcmp(mode,"binding-guards")==0)bindingGuards();
     else if(!strcmp(mode,"dsb"))dsbSuccess(0x4000000,0x100000);
     else if(!strcmp(mode,"dsb-last"))dsbSuccess(0x100000000ULL-0x12000,0x800000);
     else if(!strcmp(mode,"dsb-last-small"))dsbSuccess(0x20000000ULL-0x12000,0x100000);
