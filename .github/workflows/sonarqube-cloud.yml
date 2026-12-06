@@ -28,6 +28,33 @@ jobs:
       SONAR_HOST_URL: https://sonarcloud.io
       BUILD_WRAPPER_OUT_DIR: build/sonar-wrapper
     steps:
+      - name: Verify Cloud configuration
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for setting in SONAR_TOKEN SONAR_ORGANIZATION SONAR_PROJECT_KEY; do
+            if [[ -z "${!setting}" ]]; then
+              echo "::error::$setting is missing or unavailable to this workflow."
+              missing=1
+            else
+              echo "$setting is configured."
+            fi
+          done
+          if [[ "$missing" -ne 0 ]]; then
+            exit 1
+          fi
+          if [[ ! "$SONAR_ORGANIZATION" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::SONAR_ORGANIZATION has an invalid format."
+            exit 1
+          fi
+          if [[ ! "$SONAR_PROJECT_KEY" =~ ^[A-Za-z0-9_.:-]+$ ]]; then
+            echo "::error::SONAR_PROJECT_KEY has an invalid format."
+            exit 1
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
@@ -84,19 +111,6 @@ jobs:
               raise SystemExit("Missing translation units: " + ", ".join(str(p.relative_to(root)) for p in missing))
           print(f"Captured {len(expected)} production C++ translation units")
           PY
-      - name: Verify Cloud configuration
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
-          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
-        run: |
-          set -euo pipefail
-          if [[ -z "$SONAR_TOKEN" || -z "$SONAR_ORGANIZATION" || -z "$SONAR_PROJECT_KEY" ]]; then
-            echo "::error::Configure SONAR_TOKEN in Actions secrets and SONAR_ORGANIZATION / SONAR_PROJECT_KEY in Actions variables using the imported SonarQube Cloud project."
-            exit 1
-          fi
-          [[ "$SONAR_ORGANIZATION" =~ ^[A-Za-z0-9_-]+$ ]]
-          [[ "$SONAR_PROJECT_KEY" =~ ^[A-Za-z0-9_.:-]+$ ]]
       - name: Analyze CFamily and wait for Quality Gate
         uses: SonarSource/sonarqube-scan-action@d209202bc7d53ff1cc128f7f907dac145c9d6ae9 # v8.3.0
         env:
