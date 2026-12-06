@@ -73,8 +73,7 @@ class Job:
     requires: tuple = ()
 
 
-def make_jobs(args, root, output):
-    jobs = []
+def _add_cpp_jobs(jobs, root, output):
     for source in sorted((root/'tests').glob('*.cpp')):
         if source.stem.endswith('_fixture'):
             continue
@@ -93,10 +92,19 @@ def make_jobs(args, root, output):
                              '-fsanitize=address,undefined','-fno-omit-frame-pointer',
                              '-I'+str(root/'WhateverXe'),str(source),'-o',str(release_exe)]),
                 ('execute', [str(release_exe)])]))
+
+
+def _add_python_jobs(jobs, root):
     for name in PYTHON_TESTS:
         kind = 'source-lint' if name == 'xelp_forcewake_irq' else 'cpu'
         jobs.append(Job(name, kind, [('script', [sys.executable,str(root/'tests'/(name+'.py'))])],
                         ('macos',) if name in MACOS_HOST_TESTS else ()))
+
+
+def make_jobs(args, root, output):
+    jobs = []
+    _add_cpp_jobs(jobs, root, output)
+    _add_python_jobs(jobs, root)
     for name in DONOR_TESTS:
         command = [sys.executable,str(root/'tests'/(name+'.py'))]
         if args.donor:
@@ -152,6 +160,25 @@ def missing_inputs(job, args):
             args.kernels.get(key) if key in FAMILIES else getattr(args,key))]
 
 
+def _compile_stage_argv(command, directory, executable):
+    source = Path(command[-3]) if len(command) >= 4 else Path()
+    prefix = ['clang++', *COMPILE_FLAGS]
+    suffix = [*SANITIZER_FLAGS, '-I'+str(ROOT/'WhateverXe'), str(source), '-o', executable]
+    if (command not in (prefix+suffix, prefix+['-DNDEBUG']+suffix) or
+            source.parent != ROOT/'tests' or source.suffix != '.cpp' or
+            source.is_symlink() or not source.is_file() or
+            (directory/'test').exists() or (directory/'test').is_symlink()):
+        raise ValueError("unqualified test compilation")
+    return [checked_exec.find_compiler(), *command[1:]]
+
+
+def _execute_stage_argv(command, directory, compiled, executable):
+    if not compiled or command != [executable]:
+        raise ValueError("execution requires this job's successful compilation")
+    checked_exec._regular(directory/'test', executable=True)
+    return command
+
+
 def _stage_argv(stage, command, directory, compiled, allowed_inputs):
     """Admit only checkout fixtures, the qualified compiler, and this job's build."""
     if (type(command) is not list or not command or
@@ -159,20 +186,9 @@ def _stage_argv(stage, command, directory, compiled, allowed_inputs):
         raise ValueError("invalid test argument vector")
     executable = str(directory/'test')
     if stage == 'compile':
-        source = Path(command[-3]) if len(command) >= 4 else Path()
-        prefix = ['clang++', *COMPILE_FLAGS]
-        suffix = [*SANITIZER_FLAGS, '-I'+str(ROOT/'WhateverXe'), str(source), '-o', executable]
-        if (command not in (prefix+suffix, prefix+['-DNDEBUG']+suffix) or
-                source.parent != ROOT/'tests' or source.suffix != '.cpp' or
-                source.is_symlink() or not source.is_file() or
-                (directory/'test').exists() or (directory/'test').is_symlink()):
-            raise ValueError("unqualified test compilation")
-        return [checked_exec.find_compiler(), *command[1:]]
+        return _compile_stage_argv(command, directory, executable)
     if stage == 'execute':
-        if not compiled or command != [executable]:
-            raise ValueError("execution requires this job's successful compilation")
-        checked_exec._regular(directory/'test', executable=True)
-        return command
+        return _execute_stage_argv(command, directory, compiled, executable)
     if stage == 'script' and len(command) >= 2 and command[0] == sys.executable:
         script = Path(command[1])
         if (script.parent == ROOT/'tests' and script.suffix == '.py' and
