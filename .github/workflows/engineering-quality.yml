@@ -202,6 +202,8 @@ jobs:
 
   pvs-studio:
     name: PVS-Studio (licensed host analysis)
+    outputs:
+      sarif_artifact_id: ${{ steps.retain-pvs.outputs.artifact-id }}
     # Maintainer authorized CI486 pushes; never expose the license to pull_request events.
     # This is defense in depth, not a substitute for protected environment secrets.
     if: >-
@@ -282,8 +284,13 @@ jobs:
             2) echo "::error::Unclassified PVS-Studio findings remain."; exit 1 ;;
             *) exit "$findings_status" ;;
           esac
+      - name: Verify PVS SARIF is nonempty
+        id: verify-pvs
+        if: ${{ !cancelled() }}
+        run: test -s quality-results/pvs.sarif
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: ${{ !cancelled() && hashFiles('quality-results/pvs.sarif') != '' }}
+        id: retain-pvs
+        if: ${{ !cancelled() && steps.verify-pvs.outcome == 'success' }}
         with:
           name: pvs-studio-host
           path: quality-results/
@@ -292,7 +299,7 @@ jobs:
   pvs-publish-sarif:
     name: Publish PVS-Studio SARIF (isolated)
     needs: pvs-studio
-    if: ${{ !cancelled() && (needs.pvs-studio.result == 'success' || needs.pvs-studio.result == 'failure') }}
+    if: ${{ !cancelled() && needs.pvs-studio.outputs.sarif_artifact_id != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

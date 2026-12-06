@@ -3164,7 +3164,10 @@ void tglHostPublish() {
   const auto capacity=arrsize(records);
   for (uint32_t i=0;i<count && i<limit && i<capacity;++i) {
    const auto ready=__atomic_load_n(&records[i].ready,__ATOMIC_ACQUIRE); if (ready==0) continue;
-   char key[40];snprintf(&key[0],sizeof(key),"TGLHost%s%u",name,i);
+   // Fixed-length, bounded kernel formatting; do not allocate a container here.
+   char key[40]; // skipcq: CXX-W2066
+   const int n=snprintf(&key[0],sizeof(key),"TGLHost%s%u",name,i);
+   if (n<0 || static_cast<size_t>(n)>=sizeof(key)) continue;
    root->setProperty(&key[0],&records[i].q[0],words*sizeof(uint64_t)*(ready==2 && extended ? 2 : 1));
   }
  };

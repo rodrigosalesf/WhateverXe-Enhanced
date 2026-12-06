@@ -15,10 +15,64 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  host-coverage:
+    name: Measured host coverage (no secrets)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install coverage tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends g++ clang gcovr
+      - name: Validate exact-source mapping contract
+        run: python3 tests/host_replay_coverage_test.py
+      - name: Measure native-source host replays and standalone units
+        env:
+          WEX_COVERAGE_DIR: ${{ github.workspace }}/build/sonar-coverage/objects
+        run: |
+          set -euo pipefail
+          mkdir -p "$WEX_COVERAGE_DIR"
+          python3 tests/tgl_csb_integration.py
+          for unit in xelp_queue_memory xelp_flight_recorder tgl_csb e6_display_quality tgl_submit_history display13_fb_irq display13_wm; do
+            g++ -std=c++17 -O0 -g --coverage -I WhateverXe -c "tests/$unit.cpp" -o "$WEX_COVERAGE_DIR/$unit.o"
+            g++ --coverage "$WEX_COVERAGE_DIR/$unit.o" -o "$WEX_COVERAGE_DIR/$unit"
+            "$WEX_COVERAGE_DIR/$unit"
+          done
+          gcovr --root . --gcov-executable gcov --filter 'WhateverXe/' --sonarqube -o build/sonar-coverage/coverage.xml "$WEX_COVERAGE_DIR"
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          report = Path("build/sonar-coverage/coverage.xml")
+          root = ET.parse(report).getroot()
+          native = [f for f in root.findall("file") if f.attrib.get("path") == "WhateverXe/kern_xe.cpp"]
+          if not native or not any(line.attrib.get("covered") == "true" for f in native for line in f.findall("lineToCover")):
+              raise SystemExit("No measured native replay coverage; refuse empty/stub-only report")
+          print("Native-source replay coverage present; unexecuted code remains uncovered")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sonar-host-coverage
+          path: build/sonar-coverage/coverage.xml
+          if-no-files-found: error
   cfamily:
+    needs: host-coverage
     name: SonarQube Cloud CFamily
-    # Never expose analysis credentials to a fork or Dependabot.
-    if: github.repository == 'rodrigosalesf/WhateverXe-Enhanced' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    # Explicit maintainer trust boundary; no other actor or fork receives credentials.
+    # A protected environment is recommended as an additional independent gate.
+    if: >-
+      github.repository == 'rodrigosalesf/WhateverXe-Enhanced' &&
+      github.actor == 'rodrigosalesf' &&
+      github.triggering_actor == 'rodrigosalesf' &&
+      ((github.event_name == 'pull_request' &&
+        github.event.pull_request.user.login == 'rodrigosalesf' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.head.ref == 'dev/ci486-integrated') ||
+       (github.event_name != 'pull_request' &&
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev/ci486-integrated')))
     runs-on: macos-15-intel
     timeout-minutes: 40
     defaults:
@@ -111,6 +165,10 @@ jobs:
               raise SystemExit("Missing translation units: " + ", ".join(str(p.relative_to(root)) for p in missing))
           print(f"Captured {len(expected)} production C++ translation units")
           PY
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sonar-host-coverage
+          path: build/sonar-coverage
       - name: Analyze CFamily and wait for Quality Gate
         uses: SonarSource/sonarqube-scan-action@d209202bc7d53ff1cc128f7f907dac145c9d6ae9 # v8.3.0
         env:
@@ -121,5 +179,6 @@ jobs:
             -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
             -Dsonar.sources=WhateverXe,AppleIntelTGLCompat
             -Dsonar.cfamily.compile-commands=build/sonar-wrapper/compile_commands.json
+            -Dsonar.coverageReportPaths=build/sonar-coverage/coverage.xml
             -Dsonar.qualitygate.wait=true
             -Dsonar.qualitygate.timeout=300

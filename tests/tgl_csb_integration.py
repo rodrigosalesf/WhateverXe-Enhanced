@@ -9,6 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from gpu_telemetry_probe import CSB_ERRORS
+from host_replay_coverage import record_fixture
 
 source = (ROOT / "WhateverXe/kern_xe.cpp").read_text()
 header = (ROOT / "WhateverXe/kern_tgl_csb.hpp").read_text()
@@ -199,6 +200,7 @@ with tempfile.TemporaryDirectory(prefix="wex-csb-integrated-") as directory:
     subprocess.run(["clang++", "-std=c++17", "-O1", "-g", "-fsanitize=address,undefined",
                     "-I" + str(ROOT / "WhateverXe"), str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+    record_fixture(ROOT, "admission", fixture, source, [readiness, guard, execution_regs, native_function("static void tglExecutionSample("), native_function("static void tglFaultSample(")])
 print("PASS native CSB admission, error schema and one-shot observation fast paths (host-only)")
 
 # History ordinals must not wrap at the legacy 32-bit property boundary.
@@ -233,6 +235,7 @@ with tempfile.TemporaryDirectory(prefix="wex-csb-ordinal-") as directory:
     subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
                     str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+    record_fixture(ROOT, "ordinal", history_fixture, source, [clamp])
 print("PASS CSB history ordinal survives 32-bit boundary; legacy count saturates")
 
 # A live writer can advance the counter between the comparison and a second
@@ -276,6 +279,7 @@ with tempfile.TemporaryDirectory(prefix="wex-host-history-bound-") as directory:
     subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
                     "-pthread", str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+    record_fixture(ROOT, "bound", bound_fixture, source, [bound])
 print("PASS history scans use one atomic, capacity-limited snapshot")
 
 # Behavioral replay: execute the real legacy wrapper and admitted CSB consume
@@ -353,6 +357,7 @@ with tempfile.TemporaryDirectory(prefix="wex-csb-production-ordinal-") as direct
     subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
                     "-I" + str(ROOT / "WhateverXe"), str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+    record_fixture(ROOT, "dispatch", dispatch_fixture, source, [record_type, legacy, clamp, consume])
 print("PASS production CSB recording and native dispatch preserve slots across rollover")
 
 # Execute each of the five real loop bodies, including their index arithmetic
@@ -454,6 +459,7 @@ with tempfile.TemporaryDirectory(prefix="wex-host-production-scans-") as directo
     subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
                     "-pthread", str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+    record_fixture(ROOT, "scans", scan_fixture, source, [record_type, bound, *scans])
 print("PASS five production history scans select published records under counter advancement")
 
 
@@ -468,6 +474,7 @@ publish_fixture = r'''
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdarg>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -484,7 +491,20 @@ struct IORegistryEntry {
  }
 };
 static void tglFBIRQPublish() {}
+static int formatFault=0;
+static int fixtureSnprintf(char *out,size_t size,const char *format,...) {
+ if (formatFault!=0 && strcmp(format,"TGLHost%s%u")==0) {
+  const int result=formatFault<0?-1:static_cast<int>(size);
+  formatFault=0;
+  return result;
+ }
+ va_list args;va_start(args,format);
+ const int result=vsnprintf(out,size,format,args);
+ va_end(args);return result;
+}
+#define snprintf fixtureSnprintf
 PUBLISH
+#undef snprintf
 int main() {
  auto &props=IORegistryEntry::getRegistryRoot()->props;
  tglHost.maps=tglHost.submits=tglHost.waits=tglHost.loads=UINT32_MAX;
@@ -508,6 +528,11 @@ int main() {
  assert(props[11].name=="TGLHostWait15" && props[11].value==4 && props[11].width==512);
  assert(props[12].name=="TGLHostCSB255" && props[12].value==5 && props[12].width==512);
  assert(props[13].name=="TGLHostLoad15" && props[13].value==6 && props[13].width==768);
+ for(int fault:{-1,1}) {
+  props.clear();formatFault=fault;tglHostPublish();
+  assert(props.size()==13 && props[9].name=="TGLHostSubmit15");
+  assert(formatFault==0 && props.back().name=="TGLHostLoad15");
+ }
  tglHost.startupDone=true;props.clear();tglHostPublish();assert(props.empty());
 }
 '''.replace("STATE", host_state).replace("CLAMP", clamp).replace("PUBLISH", publish)
@@ -518,4 +543,5 @@ with tempfile.TemporaryDirectory(prefix="wex-host-publish-") as directory:
     subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
                     str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
+    record_fixture(ROOT, "publish", publish_fixture, source, [host_state, clamp, publish])
 print("PASS production host diagnostic publication preserves order, widths and limits")
