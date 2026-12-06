@@ -354,3 +354,104 @@ with tempfile.TemporaryDirectory(prefix="wex-csb-production-ordinal-") as direct
                     "-I" + str(ROOT / "WhateverXe"), str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 print("PASS production CSB recording and native dispatch preserve slots across rollover")
+
+# Execute each of the five real loop bodies, including their index arithmetic
+# and record selection. A CPU fixture supplies immutable published records;
+# only the live hardware boundary is stubbed.
+def history_loop(start):
+    opening = source.index("{", start)
+    depth = 1
+    end = opening + 1
+    while depth:
+        depth += (source[end] == "{") - (source[end] == "}")
+        end += 1
+    return source[start:end]
+
+scans = [history_loop(m.start()) for m in re.finditer(
+    r"for \(uint32_t i=tglHostHistoryLimit\(tglHost\.(?:submits|loads),", source)]
+assert len(scans) == 5
+scan_fixture = r'''
+#include <stdint.h>
+#include <cstddef>
+#include <cassert>
+#include <cstdio>
+#include <thread>
+template<class T, size_t N> constexpr size_t arrsize(const T (&)[N]) {return N;}
+RECORD
+static struct {
+ volatile uint32_t submits{},loads{};
+ TGLHostRecord submit[128],load[128];
+} tglHost;
+BOUND
+static void tglHostBanks(uint8_t *,uint64_t *q){for(unsigned i=0;i<12;++i)q[i]=i;}
+static void check(uint8_t *target,uint8_t *owner,const uint8_t *d,bool found) {
+ const uint64_t thread=123,streamer=reinterpret_cast<uintptr_t>(target);
+ const auto expected=found?streamer:0;
+ {
+  uint64_t q[128]{};
+  SCAN0
+  assert(q[16]==expected);
+ }
+ {
+  TGLHostRecord *record=nullptr;
+  SCAN1
+  assert(record==(found?&tglHost.load[126]:nullptr));
+ }
+ {
+  uint64_t q[128]{};q[1]=thread;q[4]=d[0];
+  SCAN2
+  assert(q[16]==expected);
+  if(found)assert(q[17]==7 && q[30]==9);
+ }
+ {
+  char loads[4096]{};size_t loadUsed=0;unsigned keptLoads=0;
+  const TGLHostRecord *latestLoad=nullptr;
+  SCAN3
+  assert(latestLoad==(found?&tglHost.load[126]:nullptr));
+  assert(keptLoads==unsigned(found));
+ }
+ {
+  const uint64_t *wake=nullptr;
+  SCAN4
+  assert(wake==(found?&tglHost.submit[126].q[0]:nullptr));
+ }
+}
+int main(){
+ alignas(8) uint8_t target[0x1C08]{},owner[8]{},descriptor[1]{5};
+ *reinterpret_cast<const uint8_t **>(target+0x28)=descriptor;
+ *reinterpret_cast<uint32_t *>(target+0x50)=7;
+ *reinterpret_cast<uint32_t *>(target+0x1C04)=9;
+ auto &s=tglHost.submit[126];s.ready=1;s.q[1]=reinterpret_cast<uintptr_t>(target);
+ s.q[46]=123;s.q[3]=5;s.q[47]=97;
+ auto &r=tglHost.load[126];r.ready=1;r.q[1]=123;
+ r.q[2]=reinterpret_cast<uintptr_t>(owner);r.q[3]=reinterpret_cast<uintptr_t>(descriptor);
+ r.q[16]=reinterpret_cast<uintptr_t>(target);r.q[92]=1;
+ // A matching but unpublished slot must not displace the published one.
+ tglHost.submit[127].q[1]=s.q[1];tglHost.submit[127].q[46]=123;
+ tglHost.submit[127].q[3]=5;tglHost.submit[127].q[47]=97;
+ tglHost.load[127].q[1]=123;tglHost.load[127].q[2]=r.q[2];
+ tglHost.load[127].q[3]=r.q[3];tglHost.load[127].q[16]=r.q[16];
+ check(target,owner,descriptor,false);
+ tglHost.submits=tglHost.loads=128;
+ check(target,owner,descriptor,true);
+ std::thread writer([]{
+  for(unsigned i=0;i<100000;++i){
+   __atomic_fetch_add(&tglHost.submits,1,__ATOMIC_RELAXED);
+   __atomic_fetch_add(&tglHost.loads,1,__ATOMIC_RELAXED);
+  }
+ });
+ for(unsigned i=0;i<1000;++i)check(target,owner,descriptor,true);
+ writer.join();
+ check(target,owner,descriptor,true);
+}
+'''.replace("RECORD", record_type).replace("BOUND", bound)
+for i, scan in enumerate(scans):
+    scan_fixture = scan_fixture.replace(f"SCAN{i}", scan)
+with tempfile.TemporaryDirectory(prefix="wex-host-production-scans-") as directory:
+    out = Path(directory)
+    cpp, exe = out / "test.cpp", out / "test"
+    cpp.write_text(scan_fixture)
+    subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
+                    "-pthread", str(cpp), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+print("PASS five production history scans select published records under counter advancement")
