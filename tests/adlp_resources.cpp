@@ -1,45 +1,48 @@
 #include "kern_xelp_gt_resources.hpp"
 #include "kern_display13_firmware.hpp"
 #include "kern_display13_fb_topology.hpp"
+#include <array>
 #include <cassert>
+#include <cstring>
 #include <cstdio>
 #include <initializer_list>
 #include "gen12_resource_cases.hpp"
 using namespace XELP;
 int main() {
     // Hardware captures: 46A6, six DSS, 96 EU, eight L3 banks, VCS0/2.
-    uint32_t f[]={1,0x3f,0,0,0xe00fa};GTResources r;
-    assert(decodeMobileGT(f,r) && r.dss==6 && r.nativeSubslices==12 && r.eus==96 && r.l3Banks==8 && r.urbKiB==512);
-    assert(!decodeSmallGT(f,r));
+    std::array<uint32_t,5> f{1,0x3f,0,0,0xe00fa};GTResources r;
+    assert(decodeMobileGT(f.data(),r) && r.dss==6 && r.nativeSubslices==12 && r.eus==96 && r.l3Banks==8 && r.urbKiB==512);
+    assert(!decodeSmallGT(f.data(),r));
     // Same 4 DSS, 64 EU and 6 banks. Only the video fuse changes.
     for (uint32_t video : {1U,4U,5U}) {
-        const uint32_t media[] {1,15,0,0xc0,0xe00ffU ^ video};
-        assert(decodeMobileGT(media,r) && r.dss==4 && r.eus==64 &&
+        const std::array<uint32_t,5> media{1,15,0,0xc0,0xe00ffU ^ video};
+        assert(decodeMobileGT(media.data(),r) && r.dss==4 && r.eus==64 &&
                r.nativeSubslices==8 && r.l3Banks==6 && r.urbKiB==384);
     }
     ResourceCases::check(decodeMobileGT);
     // Each reason is an independent change to an accepted 48-EU capacity.
     using S=MobileGTStatus;
-    const uint32_t accepted[]={1,7,0,0xc0,0xe00fe};
-    const struct {unsigned word;uint32_t value;S status;const char *label;} rejected[]={
+    const std::array<uint32_t,5> accepted{1,7,0,0xc0,0xe00fe};
+    struct Rejected {unsigned word;uint32_t value;S status;const char *label;};
+    const std::array<Rejected,6> rejected{{
         {0,UINT32_MAX,S::Unavailable,"fuses-unavailable"},
         {0,2,S::SliceMismatch,"slice-mismatch"}, {1,0,S::NoDSS,"no-dss"},
         {4,0xe00ff,S::MediaMismatch,"media-mismatch"},
         {2,0x01,S::EUMismatch,"eu-mismatch"}, {3,0x80,S::L3Mismatch,"l3-mismatch"}
-    };
+    }};
     for(const auto &bad:rejected) {
-        uint32_t sample[5];memcpy(sample,accepted,sizeof(sample));
-        assert(inspectMobileGT(sample,r)==S::Complete && r.eus==48);
+        auto sample=accepted;
+        assert(inspectMobileGT(sample.data(),r)==S::Complete && r.eus==48);
         sample[bad.word]=bad.value;
-        assert(inspectMobileGT(sample,r)==bad.status && !r.eus && !r.l3Banks);
+        assert(inspectMobileGT(sample.data(),r)==bad.status && !r.eus && !r.l3Banks);
         assert(!strcmp(mobileGTStatusName(bad.status),bad.label));
-        assert(!decodeMobileGT(sample,r) && !r.eus);
+        assert(!decodeMobileGT(sample.data(),r) && !r.eus);
     }
     assert(!strcmp(mobileGTStatusName(S::Complete),"capacity-decoded"));
     assert(!decodeMobileGT(nullptr,r));
-    for(unsigned i=0;i<5;++i){auto save=f[i];f[i]=~0U;assert(!decodeMobileGT(f,r));f[i]=save;}
-    for(unsigned bad:{0U,2U,3U}){f[0]=bad;assert(!decodeMobileGT(f,r));}f[0]=1;
-    f[4]=0xfffff;assert(!decodeMobileGT(f,r));
+    for(unsigned i=0;i<5;++i){auto save=f[i];f[i]=~0U;assert(!decodeMobileGT(f.data(),r));f[i]=save;}
+    for(unsigned bad:{0U,2U,3U}){f[0]=bad;assert(!decodeMobileGT(f.data(),r));}f[0]=1;
+    f[4]=0xfffff;assert(!decodeMobileGT(f.data(),r));
     VBT::Ports ports;ports.status=VBT::Status::Valid;ports.present=0x3a;
     ports.port[1]={0x68c6,7,0,0x10,0xc0,0};
     ports.port[3]={0x60d2,13,3,0,0xc0,3};
@@ -55,17 +58,18 @@ int main() {
         assert(VBT::ddi(Family::AlderLakeP,13+2*(d-3))==d);
         auto p=ports;p.present=1U<<d;p.port[d]={0x60d2,13+2*(d-3),d,0,0xc0,3};
         auto v=VBT::display13HDMI(p,0x7b);assert(v.described() && v.ddc[d]==d+6);
-        alignas(uint64_t) uint8_t native[0x1c0] {},out[0x1c0] {};native[0x12]=9;
+        alignas(uint64_t) std::array<uint8_t,0x1c0> native{},out{};native[0x12]=9;
         for(unsigned k=0;k<9;++k) {
-            uint32_t rec[]={k,k<3?k+1:k+6,1,k>=3?1U:0U,0x400,0x201};
-            const uint32_t panel[]={0,0,0,0,2,0x18};
-            memcpy(native+0x20+24*k,k?rec:panel,24);
+            const std::array<uint32_t,6> rec{k,k<3?k+1:k+6,1,k>=3?1U:0U,0x400,0x201};
+            const std::array<uint32_t,6> panel{0,0,0,0,2,0x18};
+            std::memcpy(native.data()+0x20+size_t{24}*k,(k!=0?rec:panel).data(),24);
         }
-        assert(Display13FBTopology::apply(out,sizeof(out),native,v));
-        const auto c=reinterpret_cast<uint32_t *>(out+0x20+24*d);
-        assert(v.matchesHDMI(c) && c[3]==1 && c[1]==d+6);
-        assert(Display13FBTopology::boundPorts(out,v).selected==(1U<<d));
-        assert(Display13FBTopology::excludedHotplug(out,sizeof(out),v)==((0x3f000000&~(1U<<(21+d)))|0x70000));
+        assert(Display13FBTopology::apply(out.data(),static_cast<uint32_t>(out.size()),native.data(),v));
+        std::array<uint32_t,6> c{};
+        std::memcpy(c.data(),out.data()+0x20+size_t{24}*d,24);
+        assert(v.matchesHDMI(c.data()) && c[3]==1 && c[1]==d+6);
+        assert(Display13FBTopology::boundPorts(out.data(),v).selected==(1U<<d));
+        assert(Display13FBTopology::excludedHotplug(out.data(),static_cast<uint32_t>(out.size()),v)==((0x3f000000&~(1U<<(21+d)))|0x70000));
         assert(Display13FBTopology::bootDDI(v,0x80030100|((d+1)<<27))==d);
         for(unsigned flag:{1U,2U,4U,0x10U}) {p.port[d].flags|=flag;assert(!VBT::display13HDMI(p,0x7b).hdmi);p.port[d].flags=0xc0;}
         p.port[d].type|=4;assert(!VBT::display13HDMI(p,0x7b).hdmi);

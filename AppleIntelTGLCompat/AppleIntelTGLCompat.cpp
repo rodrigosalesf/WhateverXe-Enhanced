@@ -27,8 +27,8 @@ static uint32_t probeBindingState; // 0 unbound, 1 publishing, 2 immutable/pinne
 // Generic register/DSB operations belong to the qualified Display12 families.
 // The separately bound Display13 port probe never opens this gate.
 static bool hardwareAllowed(void *controller) {
-    if (!controller) return false;
-    auto service = static_cast<IOService *>(controller);
+    if (controller == nullptr) return false;
+    auto *service = static_cast<IOService *>(controller);
     auto pci = OSDynamicCast(IOPCIDevice, service->getProvider());
     const auto profile=XELP::deviceProfile(pci);
     const auto adapter=XELP::displayAdapter(profile.family);
@@ -56,16 +56,16 @@ extern "C" uint32_t xelpProbeCapabilities(uint32_t schema,uint32_t configABI) {
     return schema==XELP::ProbeCapabilityABI && configABI==XELP::ProbeABI ? XELP::ProbeDisplay13ComboDP|XELP::ProbeDisplay13FixedTC|XELP::ProbeDisplay13FixedDP|XELP::ProbeDisplay13Panel|XELP::ProbeDisplay13DPAlt : 0;
 }
 extern "C" bool xelpConfigureDisplay(void *controller,const XELP::ProbeConfig *config) {
-    if(!controller || !config || !config->valid())return false;
-    auto service=static_cast<IOService *>(controller);
+    if(controller==nullptr || config==nullptr || !config->valid())return false;
+    auto *service=static_cast<IOService *>(controller);
     if(service->getMetaClass()->getClassSize()<0x1C20)return false;
     auto pci=OSDynamicCast(IOPCIDevice,service->getProvider());
-    if(!pci || !XELP::same(config->profile,XELP::deviceProfile(pci)))return false;
-    auto access=static_cast<OSObject *>(manager(controller));
+    if(pci==nullptr || !XELP::same(config->profile,XELP::deviceProfile(pci)))return false;
+    auto *access=static_cast<OSObject *>(manager(controller));
     auto platform=field<uint8_t *>(controller,0xD40);
     auto map=OSDynamicCast(IOMemoryMap,field<OSObject *>(controller,0xC70));
-    if(!access || access->getMetaClass()->getClassSize()<0x68 || !platform || platform[0x12]!=9 ||
-        !map || !map->getLength() || !map->getVirtualAddress() ||
+    if(access==nullptr || access->getMetaClass()->getClassSize()<0x68 || platform==nullptr || platform[0x12]!=9 ||
+        map==nullptr || map->getLength()==0 || map->getVirtualAddress()==0 ||
         field<uintptr_t>(access,0x50)!=map->getVirtualAddress() || field<uint32_t>(access,0x60)!=map->getLength())return false;
     // Binding needs an honest retained mapping, not an observed BAR size.
     // ProbeIO checks the range of each generation-specific register read.
@@ -81,11 +81,11 @@ extern "C" bool xelpConfigureDisplay(void *controller,const XELP::ProbeConfig *c
 // Retain the ABI1 export for preceding WEG builds. New callers use the shared
 // typed contract; both entries publish the same owner and implementation.
 extern "C" bool xelpConfigurePortProbe(void *controller,uint32_t abi,uint32_t selected,uint32_t backend) {
-    if(abi!=1 || !controller)return false;
-    auto service=static_cast<IOService *>(controller);
+    if(abi!=1 || controller==nullptr)return false;
+    auto *service=static_cast<IOService *>(controller);
     if(service->getMetaClass()->getClassSize()<0x1C20)return false;
     auto pci=OSDynamicCast(IOPCIDevice,service->getProvider());
-    if(!pci)return false;
+    if(pci==nullptr)return false;
     XELP::ProbeConfig config;config.profile=XELP::deviceProfile(pci);
     if(config.profile.family!=XELP::Family::AlderLakeN)return false;
     config.combo=selected;config.comboBackend=backend;
@@ -113,7 +113,7 @@ extern "C" void tglWrite32(void *, unsigned long, uint32_t)
 extern "C" void tglWrite32(void *controller, unsigned long offset, uint32_t value) {
     if (!hardwareAllowed(controller)) return;
     // Preserve virtual dispatch to AppleIntelDSBAccessManager when selected.
-    auto access = manager(controller);
+    auto *access = manager(controller);
     method<void (*)(void *, unsigned long, uint32_t)>(access, 0x130)(access, offset, value);
 }
 
@@ -121,7 +121,7 @@ extern "C" uint64_t tglRead64(void *, volatile void *, unsigned long)
     asm("__ZN31AppleIntelFramebufferController14ReadRegister64EPVvm");
 extern "C" uint64_t tglRead64(void *controller, volatile void *base, unsigned long offset) {
     if (!hardwareAllowed(controller)) return 0;
-    auto access = manager(controller);
+    auto *access = manager(controller);
     const auto size = field<uint32_t>(access, 0x60);
     if (base == field<volatile void *>(access, 0x50) && (size < 8 || offset > size - 8)) {
         IOLog("AppleIntelTGLCompat: invalid MMIO read64 offset=%lx\n", offset);
@@ -135,7 +135,7 @@ extern "C" void tglWrite64(void *, volatile void *, unsigned long, unsigned long
 extern "C" void tglWrite64(void *controller, volatile void *base, unsigned long offset,
                            unsigned long long value) {
     if (!hardwareAllowed(controller)) return;
-    auto access = manager(controller);
+    auto *access = manager(controller);
     if (base == field<volatile void *>(access, 0x50)) {
         method<void (*)(void *, unsigned long, uint64_t)>(access, 0x138)(access, offset, value);
         return;
@@ -171,7 +171,7 @@ extern "C" IOReturn tglSetupDSB(void *controller) {
     const auto size = field<uint32_t>(controller, 0xdcc);
     const auto ggtt = field<uint64_t>(controller, 0xc50);
     auto ptes = field<volatile uint8_t *>(controller, 0xca0);
-    auto access = manager(controller);
+    auto *access = manager(controller);
     const auto mmioSize = field<uint32_t>(access, 0x60);
     const auto mmioBase = field<uintptr_t>(access, 0x50);
     const auto pteBytes = field<uint32_t>(controller, 0xcec);
@@ -215,14 +215,14 @@ extern "C" IOReturn tglSetupDSB(void *controller) {
 extern "C" uint32_t tglProbePort(void *)
     asm("__ZN17AppleIntelPortHAL13probePortModeEv");
 extern "C" uint32_t tglProbePort(void *port) {
-    if (!port) return 0;
+    if (port == nullptr) return 0;
     if(__atomic_load_n(&probeBindingState,__ATOMIC_ACQUIRE)==2) {
         if(static_cast<OSObject *>(port)->getMetaClass()->getClassSize()<0x6B0)return 0;
         auto access=field<void *>(port,0x578);
         auto config=field<const uint32_t *>(port,0x548);
         const auto pointer=reinterpret_cast<uintptr_t>(config);
-        if(pointer<probeBinding.platform+0x20 || pointer>=probeBinding.platform+0x20+9*24 ||
-            (pointer-probeBinding.platform-0x20)%24 || access!=reinterpret_cast<void *>(probeBinding.access))return 0;
+        if(pointer<probeBinding.platform+0x20 || pointer>=probeBinding.platform+0x20+uintptr_t{9}*24 ||
+            (pointer-probeBinding.platform-0x20)%24!=0 || access!=reinterpret_cast<void *>(probeBinding.access))return 0;
         ProbeIO io {access};
         return XELP::probeMode(io,probeBinding,reinterpret_cast<uintptr_t>(access),pointer,config);
     }

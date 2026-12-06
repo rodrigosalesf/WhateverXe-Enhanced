@@ -1,3 +1,4 @@
+#include <array>
 #include <cstring>
 #include <cassert>
 #include <map>
@@ -14,25 +15,25 @@ struct IO {
   writes.push_back(r);
   for(unsigned p=0;p<3;++p){
    auto b=p*0x1000;
-   if(r==0x70008+b && !(v&0x80000000)){
-    assert(!(m[0x70180+b]&0x80000000) && ticks>=2);
+   if(r==0x70008+b && (v&0x80000000)==0){
+    assert((m[0x70180+b]&0x80000000)==0 && ticks>=2);
     if(!stallPipe)v&=~0x40000000U;
    }
-   if(r==0x60400+b && !(v&0x80000000)){
+   if(r==0x60400+b && (v&0x80000000)==0){
     auto encoding=(m[r]>>27)&15;
-    if(encoding && !stallBuffer)m[0x64000+0x100*(encoding-1)]|=0x80;
-    if(encoding && driftConfig)m[0x64000+0x100*(encoding-1)]^=1; // live idle indication after transport consumer stops
+    if(encoding!=0 && !stallBuffer)m[0x64000+0x100*(encoding-1)]|=0x80;
+    if(encoding!=0 && driftConfig)m[0x64000+0x100*(encoding-1)]^=1; // live idle indication after transport consumer stops
    }
-   if(r==0x46140+4*p && !(v&0xf0000000)){
-    assert(!(m[0x70008+b]&0xc0000000) && !(m[0x60400+b]&0x80000000) && !(m[0x60540+b]&0x80000000));
+   if(r==0x46140+4*p && (v&0xf0000000)==0){
+    assert((m[0x70008+b]&0xc0000000)==0 && (m[0x60400+b]&0x80000000)==0 && (m[0x60540+b]&0x80000000)==0);
    }
   }
-  if((r==0x64000 || r==0x64300 || r==0x64400) && !(v&0x80000000)){
+  if((r==0x64000 || r==0x64300 || r==0x64400) && (v&0x80000000)==0){
    if(!stallBuffer)v|=0x80;
   }
   m[r]=v;
  }
- void delay(){++ticks;for(unsigned p=0;p<3;++p)if(!stallFrames && (m[0x70008+0x1000*p]&0x80000000))++m[0x70040+0x1000*p];
+ void delay(){++ticks;for(unsigned p=0;p<3;++p)if(!stallFrames && (m[0x70008+0x1000*p]&0x80000000)!=0)++m[0x70040+0x1000*p];
   if(drift && !writes.empty())m[0x70188]^=1;
  }
  IO(){m[0x45404]=0xff;m[0x164280]=0x01e07c00;m[0x1642bc]=0x30;for(unsigned d:{0U,3U,4U,5U,6U})m[0x64000+0x100*d]=0x80;}
@@ -61,13 +62,13 @@ int main(){
   auto before=io.m;auto r=Boot::prepare(io,true,wiring());
   assert(r.status==Boot::Status::Complete && r.primary==first && r.parked==(((1U<<count)-2)<<first));
   protectedState(io,before,first);
-  for(unsigned p=first+1;p<first+count;++p)assert(!(io.m[0x70008+0x1000*p]&0xc0000000) && !io.m[0x46140+4*p]);
+  for(unsigned p=first+1;p<first+count;++p)assert((io.m[0x70008+0x1000*p]&0xc0000000)==0 && io.m[0x46140+4*p]==0);
   // No PLL/mux/power write: native ownership handles them after consumer stop.
   for(auto reg:io.writes)assert(reg!=0x45404 && reg!=0x164280 && reg!=0x1642bc && !(reg>=0x46010&&reg<=0x46030));
   ++cases;
  }
  // Physical output order is independent of pipe order, including a DP primary.
- const unsigned orders[][3] {{0,3,4},{0,4,3},{3,0,4},{3,4,0},{4,0,3},{4,3,0}};
+ constexpr std::array<std::array<unsigned,3>,6> orders{{{0,3,4},{0,4,3},{3,0,4},{3,4,0},{4,0,3},{4,3,0}}};
  for(const auto &ports:orders){IO io;for(unsigned p=0;p<3;++p)io.gop(p,ports[p],ports[p]!=3);
   const auto before=io.m;auto r=Boot::prepare(io,true,wiring());
   assert(r.status==Boot::Status::Complete && r.primary==0 && r.parked==6);protectedState(io,before,0);++cases;
@@ -76,7 +77,7 @@ int main(){
  for(unsigned f=0;f<5;++f){IO io;io.gop(0,3,false);io.gop(1,4,true);
   io.stallFrames=f==0;io.stallPipe=f==1;io.stallBuffer=f==2;io.drift=f==3;io.driftConfig=f==4;
   auto before=io.m;auto r=Boot::prepare(io,true,wiring());assert(r.status==Boot::Status::Timeout || r.status==Boot::Status::Drift);
-  assert(!r.parked);if(f!=3)protectedState(io,before,0);
+  assert(r.parked==0);if(f!=3)protectedState(io,before,0);
   assert(io.m[0x46144]==0x50000000);++cases;
  }
  // Reject foreign/ambiguous firmware before any write.
