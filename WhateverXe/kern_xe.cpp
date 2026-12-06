@@ -3145,11 +3145,11 @@ void tglHostPublish() {
  root->setProperty("TGLHostCSBCount",tglHostCSBCount32(),32);
  root->setProperty("TGLHostLoadCount",tglHost.loads,32);
  struct Group {const char *name; TGLHostRecord *r; uint32_t count,limit,words;};
- const Group groups[] {{"Map",tglHost.map,tglHost.maps,256,16},
-  {"Submit",tglHost.submit,tglHost.submits,16,64},{"Wait",tglHost.wait,tglHost.waits,16,32},
-  {"CSB",tglHost.csb,tglHostCSBCount32(),256,64},{"Load",tglHost.load,tglHost.loads,16,96}};
+ const Group groups[] {{"Map",&tglHost.map[0],tglHost.maps,256,16},
+  {"Submit",&tglHost.submit[0],tglHost.submits,16,64},{"Wait",&tglHost.wait[0],tglHost.waits,16,32},
+  {"CSB",&tglHost.csb[0],tglHostCSBCount32(),256,64},{"Load",&tglHost.load[0],tglHost.loads,16,96}};
  for (const auto &g:groups) for (uint32_t i=0;i<g.count && i<g.limit;++i) {
-  const auto ready=__atomic_load_n(&g.r[i].ready,__ATOMIC_ACQUIRE); if (!ready) continue;
+  const auto ready=__atomic_load_n(&g.r[i].ready,__ATOMIC_ACQUIRE); if (ready==0) continue;
   char key[40];snprintf(key,sizeof(key),"TGLHost%s%u",g.name,i);
   root->setProperty(key,g.r[i].q,g.words*sizeof(uint64_t)*(ready==2 && (g.r==tglHost.submit || g.r==tglHost.wait) ? 2 : 1));
  }
@@ -17029,8 +17029,8 @@ void XE::wrapTGLFastCopy(void *context,void *params,const void *rects,void *work
 // pointers/entries. Memory mode only for raw pre/post reads; MMIO mode is marked
 // unknown to avoid an extra forcewake or read of a status register here.
 void XE::wrapTGLHostCSB(void *streamer,uint32_t *entry,uint32_t *index) {
- auto x=static_cast<uint8_t *>(streamer);uint64_t n=arrsize(tglHost.csb);
- if (tglHost.owner && *reinterpret_cast<void **>(x+0x10)==tglHost.owner && entry && index)
+ auto *x=static_cast<uint8_t *>(streamer);uint64_t n=arrsize(tglHost.csb);
+ if (tglHost.owner!=nullptr && *reinterpret_cast<void **>(x+0x10)==tglHost.owner && entry!=nullptr && index!=nullptr)
   n=__sync_fetch_and_add(&tglHost.csbs,1);
  volatile uint32_t *raw=nullptr;
  if (n<arrsize(tglHost.csb)) {
@@ -17090,21 +17090,21 @@ static void tglCSBFormatRecent(unsigned e) {
  }
 }
 static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *failedStreamer,unsigned failedEngine) {
- if(!tglFatalLogStorage.claim())PANIC("igfx","concurrent CSB fatal: %s entry=%x:%x",reason,entry?entry[1]:0,entry?entry[0]:0);
+ if(!tglFatalLogStorage.claim())PANIC("igfx","concurrent CSB fatal: %s entry=%x:%x",reason,entry!=nullptr?entry[1]:0,entry!=nullptr?entry[0]:0);
  uint64_t before=0,writes=0,immediate=0,finalBad=0;
  for (uint32_t i=0;i<tglHost.maps && i<arrsize(tglHost.map);++i) {
-  const auto &r=tglHost.map[i];if (!__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)) continue;
+  const auto &r=tglHost.map[i];if (__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)==0) continue;
   before+=r.q[5];writes+=r.q[10];immediate+=r.q[11];finalBad+=r.q[12];
  }
  auto &trail=tglFatalLogStorage.bytes.csb.trail;size_t used=0;uint32_t kept=0;uint64_t streamer=reinterpret_cast<uintptr_t>(failedStreamer);
  // Locate this failure's streamer, then retain its history across interrupt
  // threads. Fixed records are read only here, after the native fatal decision.
  const auto csbCount=tglHostCSBCount32();
- for (uint32_t i=csbCount<arrsize(tglHost.csb) ? csbCount : arrsize(tglHost.csb);i && kept<6;--i) {
-  const auto &r=tglHost.csb[i-1];if (!__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)) continue;
-  const auto q=r.q;
-  if (!streamer && q[1]==reinterpret_cast<uintptr_t>(current_thread())) streamer=q[2];
-  if (!streamer || q[2]!=streamer) continue;
+ for (uint32_t i=csbCount<arrsize(tglHost.csb) ? csbCount : arrsize(tglHost.csb);i!=0 && kept<6;--i) {
+  const auto &r=tglHost.csb[i-1];if (__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)==0) continue;
+  const auto *const q=&r.q[0];
+  if (streamer==0 && q[1]==reinterpret_cast<uintptr_t>(current_thread())) streamer=q[2];
+  if (streamer==0 || q[2]!=streamer) continue;
   const int count=snprintf(trail+used,sizeof(trail)-used,
    " #%u t=%llu s=%llx e=%llu i=%llu a=%llu ids=%llx,%llx,%llx,%llx mode=%llu tail=%llx/%llx raw=%llx:%llx/%llx:%llx out=%llx:%llx src=%llu retry=%llu kind=%llu done=%llu handler=%llu post=%llx,%llx,%llx,%llx",
    i-1,q[0],q[2],q[3],q[4],q[5],q[21],q[22],q[23],q[24],q[10],q[12],q[17],
@@ -17133,7 +17133,7 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
  auto &loads=tglFatalLogStorage.bytes.csb.loads;size_t loadUsed=0;unsigned keptLoads=0;
  const TGLHostRecord *latestLoad=nullptr;
  for (uint32_t i=tglHostHistoryLimit(tglHost.loads,arrsize(tglHost.load));i && keptLoads<1;--i) {
-  const auto &r=tglHost.load[i-1];if (!__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)) continue;
+  const auto &r=tglHost.load[i-1];if (__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)==0) continue;
   const auto q=r.q;if (q[16]!=streamer) continue;
   if (!latestLoad) latestLoad=&r;
   const int count=snprintf(loads+loadUsed,sizeof(loads)-loadUsed,
@@ -17154,10 +17154,10 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
   if (__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE) && s.q[1]==streamer && s.q[47]==97) {wake=s.q;break;}
  }
  PANIC("igfx","r113 %s recentCSB=%s entry=%x:%x maps=%u before=%llu writes=%llu immediateBad=%llu finalBad=%llu submits=%u waits=%u csbs=%u loads=%u irq=%u,%u,%u firstContextBad=%llu,%llu firstHWSBad=%llu wakeRefs=%llu/%llu/%llu lastLoadValid=%u lastHWS=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx lastMMIO=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx trail(early-retained)=%s preLOAD(early-retained)=%s VM(firstLOAD)=%s",
-  reason,tglFatalLogStorage.bytes.csb.recent,entry ? entry[1] : 0,entry ? entry[0] : 0,tglHost.maps,before,writes,immediate,finalBad,
+  reason,tglFatalLogStorage.bytes.csb.recent,entry!=nullptr ? entry[1] : 0,entry!=nullptr ? entry[0] : 0,tglHost.maps,before,writes,immediate,finalBad,
   tglHost.submits,tglHost.waits,tglHostCSBCount32(),tglHost.loads,tglHost.irqCount[0],tglHost.irqCount[1],tglHost.irqCount[2],submitted ? submit.q[28] : UINT64_MAX,
   submitted ? submit.q[35] : UINT64_MAX,submitted ? submit.q[42] : UINT64_MAX,
-  wake ? wake[48] : UINT64_MAX,wake ? wake[49] : UINT64_MAX,wake ? wake[114] : UINT64_MAX,latestLoad!=nullptr,
+  wake!=nullptr ? wake[48] : UINT64_MAX,wake!=nullptr ? wake[49] : UINT64_MAX,wake!=nullptr ? wake[114] : UINT64_MAX,latestLoad!=nullptr,
   q[34],q[35],q[36],q[37],q[38],q[39],q[40],q[41],q[42],q[43],q[44],q[45],
   q[46],q[47],q[48],q[49],q[50],q[51],q[52],q[53],q[54],q[55],q[56],q[57],trail,loads,vm);
 }
