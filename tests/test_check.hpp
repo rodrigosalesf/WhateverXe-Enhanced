@@ -2,9 +2,13 @@
 #pragma once
 #include <cstdio>
 #include <cstdlib>
-#define TEST_REQUIRE(expr) do { \
-    if (!(expr)) { \
-        std::fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, #expr); \
-        std::abort(); \
-    } \
-} while (0)
+
+namespace TestCheck {
+[[noreturn]] inline void fail(const char *file, int line, const char *expression) {
+    static_cast<void>(std::fprintf(stderr, "%s:%d: check failed: %s\n", file, line, expression));
+    std::abort();
+}
+}
+
+#define TEST_REQUIRE(expr) \
+    ((expr) ? static_cast<void>(0) : ::TestCheck::fail(__FILE__, __LINE__, #expr))
