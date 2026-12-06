@@ -1,7 +1,7 @@
 name: E6 engineering quality
 on:
   push:
-    branches: [e6/advanced-display-quality, main, enhanced-e5, v1/code-assurance]
+    branches: [e6/advanced-display-quality, main, enhanced-e5, v1/code-assurance, dev/ci486-integrated]
   pull_request:
   workflow_dispatch:
 
@@ -19,6 +19,8 @@ defaults:
 jobs:
   codeql:
     name: CodeQL (source-only C++ and Python)
+    # The candidate push is reserved for licensed PVS; other jobs run on its PR.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev/ci486-integrated'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -42,6 +44,8 @@ jobs:
 
   static-host:
     name: Clang-Tidy and Cppcheck (independent host analysis)
+    # The candidate push is reserved for licensed PVS; other jobs run on its PR.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev/ci486-integrated'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -100,6 +104,8 @@ jobs:
 
   workflow-audit:
     name: Actionlint and Zizmor
+    # The candidate push is reserved for licensed PVS; other jobs run on its PR.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev/ci486-integrated'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -121,8 +127,10 @@ jobs:
 
   scorecard:
     name: OpenSSF Scorecard (local report only)
-    # Scorecard rejects non-default branches; never misreport an E6 run as a main audit.
-    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    # PR support is experimental upstream; retain local reports only.
+    if: >-
+      (github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -144,6 +152,8 @@ jobs:
 
   benchmark:
     name: Google Benchmark (CPU-only)
+    # The candidate push is reserved for licensed PVS; other jobs run on its PR.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev/ci486-integrated'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -167,6 +177,8 @@ jobs:
 
   thread-sanitizer:
     name: ThreadSanitizer (concurrent CSB history and serialized recorder)
+    # The candidate push is reserved for licensed PVS; other jobs run on its PR.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/dev/ci486-integrated'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -189,25 +201,34 @@ jobs:
           if-no-files-found: error
 
   pvs-studio:
-    name: PVS-Studio (licensed opt-in host analysis)
-    # Owner-only opt-in runs; never expose the license to pull_request events.
+    name: PVS-Studio (licensed host analysis)
+    # Maintainer authorized CI486 pushes; never expose the license to pull_request events.
     # This is defense in depth, not a substitute for protected environment secrets.
     if: >-
       github.repository == 'rodrigosalesf/WhateverXe-Enhanced' &&
       github.actor == 'rodrigosalesf' &&
       github.triggering_actor == 'rodrigosalesf' &&
-      vars.WEX_ENABLE_PVS == 'true' &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/e6/advanced-display-quality') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/v1/code-assurance'))
+      (((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev/ci486-integrated') ||
+      (vars.WEX_ENABLE_PVS == 'true' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/e6/advanced-display-quality') ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/v1/code-assurance'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
-      security-events: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Verify license configuration
+        env:
+          PVS_USER: ${{ secrets.PVS_STUDIO_USER }}
+          PVS_KEY: ${{ secrets.PVS_STUDIO_KEY }}
+        run: |
+          set -euo pipefail
+          missing=0
+          if [[ -z "$PVS_USER" ]]; then echo "::error::PVS_STUDIO_USER is missing or unavailable."; missing=1; fi
+          if [[ -z "$PVS_KEY" ]]; then echo "::error::PVS_STUDIO_KEY is missing or unavailable."; missing=1; fi
+          test "$missing" -eq 0
       - name: Install vendor analyzer
         run: |
           set -euo pipefail
@@ -261,16 +282,32 @@ jobs:
             2) echo "::error::Unclassified PVS-Studio findings remain."; exit 1 ;;
             *) exit "$findings_status" ;;
           esac
-      - name: Publish PVS-Studio SARIF
-        if: ${{ !cancelled() && hashFiles('quality-results/pvs.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
-        with:
-          sarif_file: quality-results/pvs.sarif
-          category: pvs-studio-host
-          wait-for-processing: true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
+        if: ${{ !cancelled() && hashFiles('quality-results/pvs.sarif') != '' }}
         with:
           name: pvs-studio-host
           path: quality-results/
           if-no-files-found: error
+
+  pvs-publish-sarif:
+    name: Publish PVS-Studio SARIF (isolated)
+    needs: pvs-studio
+    if: ${{ !cancelled() && (needs.pvs-studio.result == 'success' || needs.pvs-studio.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: pvs-studio-host
+          path: ${{ runner.temp }}/pvs-import
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          sarif_file: ${{ runner.temp }}/pvs-import/pvs.sarif
+          category: pvs-studio-host
+          wait-for-processing: true
