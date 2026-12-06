@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <fstream>
+#include "native_image_input.hpp"
 #include <map>
 #include <vector>
 #include <sys/mman.h>
@@ -60,8 +60,13 @@ void redirectCall(unsigned site,uintptr_t target,unsigned stub){
  assert(image[site]==0xe8);jump(image+stub,target);int32_t d=stub-site-5;memcpy(image+site+1,&d,4);
 }
 int main(int argc,char **argv){
- assert(argc==2);std::ifstream f(argv[1],std::ios::binary);std::vector<char> bytes((std::istreambuf_iterator<char>(f)),{});
- image=static_cast<uint8_t *>(mmap(nullptr,0x400000,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0));assert(image!=MAP_FAILED);
+ // The Python runner authenticates the original donor before patching it.
+ std::vector<char> bytes;
+ if(argc!=2 || !NativeImageInput::load(argv[1],0xCD3D8,bytes)) {
+  std::fputs("invalid donor input\n",stderr);return 2;
+ }
+ image=static_cast<uint8_t *>(mmap(nullptr,NativeImageInput::MappingBytes,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0));
+ if(image==MAP_FAILED){std::perror("mmap donor");return 2;}
  memcpy(image,bytes.data(),bytes.size());
  // Rebase only the four native profiling-pointer tables used on these paths.
  for(auto table: {std::pair<unsigned,unsigned>{0xcd330,3},{0xcd348,6},{0xcd378,3},{0xcd3c0,3}})
@@ -193,6 +198,6 @@ int main(int argc,char **argv){
   assert(result==(pin<13?0x12345678U:0xe00002c2U));assert(at<uint32_t>(request.data(),0x1c)==result);
  }
  at<uint32_t>(request.data(),0x38)=0x200;assert(bus(ctl.data(),9,3,request.data())==0xe00002c2);
- munmap(image,0x400000);
+ munmap(image,NativeImageInput::MappingBytes);
  printf("PASS %u real donor Combo PLL enable/disable cases: physical A/TC1/TC2 preserved, PHY A/B/C selection, reference fraction, voltage/power order; 2 bounded timeout paths. MMIO and power hardware mocked.\n",cases);
 }
