@@ -1,6 +1,7 @@
 #include "kern_alderlake_s.hpp"
 #include "kern_xelp_donor.hpp"
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdio>
 #include <fstream>
@@ -62,7 +63,7 @@ void setup(unsigned assignment){
  assert(state.adlsWiring.valid && state.adlsWiring.hdmi==hdmi && state.adlsWiring.dp==dp && !state.adlsWiring.excluded);
  events.clear();requested=ackMissing=delays=errors=reads=0;
 }
-unsigned expectedRequest(){unsigned out=0;for(unsigned d:{0u,3u,4u})if(at<uint32_t>(power,0x30+4*d))out|=2U<<(2*d);return out;}
+unsigned expectedRequest(){unsigned out=0;for(unsigned d:{0U,3U,4U})if(at<uint32_t>(power,0x30+4*d))out|=2U<<(2*d);return out;}
 int main(int argc,char **argv){
  assert(argc==2);std::ifstream f(argv[1],std::ios::binary);std::vector<char>b((std::istreambuf_iterator<char>(f)),{});
  image=static_cast<uint8_t*>(mmap(nullptr,0x400000,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0));assert(image!=MAP_FAILED);memcpy(image,b.data(),b.size());
@@ -90,7 +91,7 @@ int main(int argc,char **argv){
  memcpy(image+XELPDonor::DDIReleaseOffset,XELPDonor::DDIReleaseAfter,sizeof(XELPDonor::DDIReleaseAfter));
  // TGL uses the same native producer with no ADL-S wrapper correction.
  // Real C refs must remain represented on layouts that provide C.
- for(unsigned mode:{0u,1u,2u,4u})for(bool realC:{false,true}) {
+ for(unsigned mode:{0U,1U,2U,4U})for(bool realC:{false,true}) {
   setup(26);physicalMask=0x1FF;at<uint32_t>(ports[3],0x550)=mode;
   if(realC)get(power,2);
   get(power,3);get(power,4);put(power,4);
@@ -103,11 +104,11 @@ int main(int argc,char **argv){
  unsigned assignments=0,sequences=0,operations=0;
  for(unsigned assignment=1;assignment<27;++assignment){
   setup(assignment);std::vector<unsigned> acquire;
-  for(unsigned d:{0u,3u,4u})if(state.adlsWiring.selected()&(1U<<d))acquire.push_back(d);
+  for(unsigned d:{0U,3U,4U})if(state.adlsWiring.selected()&(1U<<d))acquire.push_back(d);
   ++assignments;
   do{auto release=acquire;std::sort(release.begin(),release.end());
-   do{for(unsigned holds:{1u,3u}){
-    setup(assignment);unsigned expectedRefs[9]{};
+   do{for(unsigned holds:{1U,3U}){
+    setup(assignment);std::array<unsigned, 9> expectedRefs{};
     auto check=[&](unsigned d,bool on){
      const auto before=at<uint32_t>(power,0x30+4*d);events.clear();
      if(on){get(power,d);++expectedRefs[d];}else{put(power,d);--expectedRefs[d];}
@@ -117,7 +118,7 @@ int main(int argc,char **argv){
      if(!transition)assert(events.empty());
      else {
       assert(events.size()==3);bool lane=requested&0x280;
-      assert(events[lane?0:2].kind==0 && events[lane?0:2].value==(lane?0x2Au:0u));
+      assert(events[lane?0:2].kind==0 && events[lane?0:2].value==(lane?0x2AU:0U));
       assert(events[lane?1:0].kind==0x45450 && events[lane?2:1].kind==0x45454);
       assert(events[lane?1:0].value==requested && events[lane?2:1].value==requested);
      }
@@ -130,7 +131,7 @@ int main(int argc,char **argv){
   }while(std::next_permutation(acquire.begin(),acquire.end()));
  }
  // The real native ACK loop must still detect a missing physical ACK.
- for(unsigned d:{0u,3u,4u}){setup(26);ackMissing=1U<<d;get(power,d);
+ for(unsigned d:{0U,3U,4U}){setup(26);ackMissing=1U<<d;get(power,d);
   assert(requested==(2U<<(2*d)) && delays==20 && errors==2 && reads==20);
  }
  setup(26);get(power,3);get(power,4);ackMissing=1U<<3;reads=0;

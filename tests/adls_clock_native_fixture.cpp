@@ -1,4 +1,5 @@
 #include <cassert>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -42,8 +43,8 @@ void writeReg(void *p,unsigned long reg,uint32_t v){
   // Model hardware ACK/LOCK independently from request bits. Failure cases
   // exercise the donor's bounded waits, not successful hardware operation.
   v&=~0x44000000U;
-  if((v&0x08000000U) && fault!=1)v|=0x04000000U;
-  if((v&0x80000000U) && fault!=2)v|=0x40000000U;
+  if(((v&0x08000000U)!=0) && fault!=1)v|=0x04000000U;
+  if(((v&0x80000000U)!=0) && fault!=2)v|=0x40000000U;
  }
  mmio[reg]=v;
 }
@@ -65,15 +66,15 @@ int main(int argc,char **argv){
   for(unsigned i=0;i<table.second;++i){auto &v=at<uint64_t>(image,table.first+8*i);assert(v>=0xd0000 && v<0x160000);v+=reinterpret_cast<uintptr_t>(image);}
  jump(image+0x5e344,(uintptr_t)readReg);jump(image+0x4691e,(uintptr_t)mailbox);
  jump(image+0x6bf6e,(uintptr_t)voltage);jump(image+0x1fefe,(uintptr_t)getDDI);jump(image+0x1ff54,(uintptr_t)putDDI);
- for(unsigned site:{0x6d081u,0x6d9ecu,0x6dd6du,0x6de16u})redirectCall(site,(uintptr_t)delay,0x300000);
- for(unsigned site:{0x6d54cu,0x6dda6u})redirectCall(site,(uintptr_t)error,0x300020);
+ for(unsigned site:{0x6d081U,0x6d9ecU,0x6dd6dU,0x6de16U})redirectCall(site,(uintptr_t)delay,0x300000);
+ for(unsigned site:{0x6d54cU,0x6dda6U})redirectCall(site,(uintptr_t)error,0x300020);
  vtable[0x130/8]=(uintptr_t)writeReg;at<void *>(access,0)=vtable;at<void *>(ctl,0xc40)=access;
  at<uint32_t *>(port,0x548)=config;
  auto enable=(void(*)(void*,void*,void*,uint32_t*))(image+0x6ce10);
  auto disable=(void(*)(void*,void*,void*))(image+0x6dae6);
  unsigned cases=0;
- for(unsigned ddi:{0u,3u,4u})for(unsigned ref=0;ref<=2;++ref)for(unsigned p:{2u,3u,5u,7u})for(unsigned k:{1u,2u,3u})for(unsigned q:{1u,3u}) {
-  config[0]=ddi;config[1]=config[2]==0?0:ddi?ddi+6:1;
+ for(unsigned ddi:{0U,3U,4U})for(unsigned ref=0;ref<=2;++ref)for(unsigned p:{2U,3U,5U,7U})for(unsigned k:{1U,2U,3U})for(unsigned q:{1U,3U}) {
+  config[0]=ddi;config[1]=config[2]==0?0:(ddi!=0?ddi+6:1);
   AlderLakeS::Port route;AlderLakeS::PLL pll;assert(AlderLakeS::Port::resolve(ddi,route));assert(AlderLakeS::PLL::resolve(route.phy,pll));
   fault=0;events.clear();delays=errors=0;at<uint32_t>(ctl,0xea8)=ref;
   mmio={{pll.enable,0},{pll.cfg0,0},{pll.cfg1,0},{0x164280,0x01e07400}};
@@ -96,10 +97,10 @@ int main(int argc,char **argv){
  // Real external DP Combo C uses physical TC2, dedicated DPLL2 and selector2.
  config[0]=4;config[1]=10;config[2]=1;config[4]=0x400;config[5]=0x201;
  at<uint8_t>(port,0x114)=1;
- for(unsigned kind:{0u,1u})for(unsigned ddi:{0u,3u,4u})for(unsigned ref=0;ref<=2;++ref)for(unsigned rate:{6u,10u,20u,30u}) {
+ for(unsigned kind:{0U,1U})for(unsigned ddi:{0U,3U,4U})for(unsigned ref=0;ref<=2;++ref)for(unsigned rate:{6U,10U,20U,30U}) {
   if(kind==0 && ddi!=0)continue;config[2]=kind;
-  config[4]=kind?0x400:2;config[5]=kind?0x201:0x18;
-  config[0]=ddi;config[1]=config[2]==0?0:ddi?ddi+6:1;
+  config[4]=kind!=0?0x400:2;config[5]=kind!=0?0x201:0x18;
+  config[0]=ddi;config[1]=config[2]==0?0:(ddi!=0?ddi+6:1);
   AlderLakeS::Port route;AlderLakeS::PLL pll;assert(AlderLakeS::Port::resolve(ddi,route));assert(AlderLakeS::PLL::resolve(route.phy,pll));
   fault=0;events.clear();delays=errors=0;at<uint32_t>(ctl,0xea8)=ref;at<uint32_t>(port,0x128)=rate;
   mmio={{pll.enable,0},{pll.cfg0,0},{pll.cfg1,0},{0x164280,0x01e07400}};
@@ -129,7 +130,7 @@ int main(int argc,char **argv){
   mmio[r.cfg0]=0x1234+pll;mmio[r.cfg1]=0x5678+pll;
  };
  auto run=[&](unsigned phy,bool on) {
-  config[0]=phy?phy+2:0;config[2]=1;at<uint8_t>(port,0x114)=1;at<uint32_t>(port,0x128)=20;
+  config[0]=phy!=0?phy+2:0;config[2]=1;at<uint8_t>(port,0x114)=1;at<uint32_t>(port,0x128)=20;
   AlderLakeS::Port p;AlderLakeS::Port::resolve(config[0],p);
   auto choice=allocation.choose(p,snapshot(),on);assert(choice.valid);
   translation={phy,choice.pll,on};managed=true;
@@ -149,7 +150,7 @@ int main(int argc,char **argv){
   AlderLakeS::Port targetPort;AlderLakeS::Port::resolve(target?target+2:0,targetPort);
   uint32_t lastMux=before.at(0x164280);
   for(auto e:events)if(e.kind==1 && e.reg==0x164280) {
-   if((e.value^lastMux)&(3U<<targetPort.clockShift))assert((lastMux&targetPort.clockOff)&&(e.value&targetPort.clockOff));
+   if(((e.value^lastMux)&(3U<<targetPort.clockShift))!=0)assert((lastMux&targetPort.clockOff)!=0&&(e.value&targetPort.clockOff)!=0);
    lastMux=e.value;
   }
   AlderLakeS::PLL active;AlderLakeS::PLL::resolve(occupied,active);
@@ -180,16 +181,16 @@ int main(int argc,char **argv){
  printf("PASS %u firmware-peer native clock cases, shared detach, partial-enable teardown, exhaustion and helper isolation.\n",sharedCases);
  // Stop immediately after native GMBUS parameter validation, before MMIO.
  // Native request validation and its original return/status path execute.
- const uint8_t accepted[]={0x41,0xbc,0x78,0x56,0x34,0x12,0xe9};
- memcpy(image+0x53b96,accepted,sizeof(accepted));
+ const std::array<uint8_t, 7> accepted={0x41,0xbc,0x78,0x56,0x34,0x12,0xe9};
+ memcpy(image+0x53b96,accepted.data(),accepted.size());
  int32_t back=0x53b79-(0x53b96+11);memcpy(image+0x53b96+7,&back,4);
  auto bus=(uint32_t(*)(void*,uint32_t,uint32_t,void*))(image+0x53a7c);
- alignas(8) uint8_t request[0x80] {};
- for(unsigned pin:{1u,7u,9u,10u,11u,12u,13u,UINT32_MAX}) {
-  const auto result=bus(ctl,pin,3,request);
-  assert(result==(pin<13?0x12345678u:0xe00002c2u));assert(at<uint32_t>(request,0x1c)==result);
+ alignas(8) std::array<uint8_t, 0x80> request{};
+ for(unsigned pin:{1U,7U,9U,10U,11U,12U,13U,UINT32_MAX}) {
+  const auto result=bus(ctl,pin,3,request.data());
+  assert(result==(pin<13?0x12345678U:0xe00002c2U));assert(at<uint32_t>(request.data(),0x1c)==result);
  }
- at<uint32_t>(request,0x38)=0x200;assert(bus(ctl,9,3,request)==0xe00002c2);
+ at<uint32_t>(request.data(),0x38)=0x200;assert(bus(ctl,9,3,request.data())==0xe00002c2);
  munmap(image,0x400000);
  printf("PASS %u real donor Combo PLL enable/disable cases: physical A/TC1/TC2 preserved, PHY A/B/C selection, reference fraction, voltage/power order; 2 bounded timeout paths. MMIO and power hardware mocked.\n",cases);
 }
