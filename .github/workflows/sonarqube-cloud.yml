@@ -27,9 +27,14 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends g++ clang gcovr python3-venv
+          sudo apt-get install -y --no-install-recommends g++-14 clang python3-venv
           python3 -m venv build/coverage-venv
           build/coverage-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps -r requirements-diagnostics.txt
+          build/coverage-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: gcovr==8.4
+          /usr/bin/g++-14 --version
+          /usr/bin/gcov-14 --version
+          build/coverage-venv/bin/gcovr --version
+          build/coverage-venv/bin/python -m pip check
       - name: Validate exact-source mapping and real GCC coverage contract
         env:
           WEX_REQUIRE_GCOV: "1"
@@ -42,11 +47,11 @@ jobs:
           mkdir -p "$WEX_COVERAGE_DIR"
           build/coverage-venv/bin/python tests/tgl_csb_integration.py
           for unit in xelp_queue_memory xelp_flight_recorder tgl_csb e6_display_quality tgl_submit_history display13_fb_irq display13_wm; do
-            g++ -std=c++17 -O0 -g --coverage -I WhateverXe -c "tests/$unit.cpp" -o "$WEX_COVERAGE_DIR/$unit.o"
-            g++ --coverage "$WEX_COVERAGE_DIR/$unit.o" -o "$WEX_COVERAGE_DIR/$unit"
+            /usr/bin/g++-14 -std=c++17 -O0 -g --coverage -I WhateverXe -c "tests/$unit.cpp" -o "$WEX_COVERAGE_DIR/$unit.o"
+            /usr/bin/g++-14 --coverage "$WEX_COVERAGE_DIR/$unit.o" -o "$WEX_COVERAGE_DIR/$unit"
             "$WEX_COVERAGE_DIR/$unit"
           done
-          gcovr --root . --gcov-executable gcov --filter 'WhateverXe/' --sonarqube -o build/sonar-coverage/coverage.xml "$WEX_COVERAGE_DIR"
+          build/coverage-venv/bin/gcovr --root . --gcov-executable /usr/bin/gcov-14 --filter 'WhateverXe/' --sonarqube -o build/sonar-coverage/coverage.xml "$WEX_COVERAGE_DIR"
           build/coverage-venv/bin/python - <<'PY'
           from defusedxml import ElementTree as ET
           from pathlib import Path
@@ -66,7 +71,9 @@ jobs:
     needs: host-coverage
     name: SonarQube Cloud CFamily
     # Explicit maintainer trust boundary; no other actor or fork receives credentials.
-    # A protected environment is recommended as an additional independent gate.
+    # Configure branch/reviewer protection and SONAR_ENV_TOKEN in this environment.
+    # Do not retain the old repository-level SONAR_TOKEN after migration.
+    environment: sonar-analysis
     if: >-
       github.repository == 'rodrigosalesf/WhateverXe-Enhanced' &&
       github.actor == 'rodrigosalesf' &&
@@ -88,12 +95,15 @@ jobs:
     steps:
       - name: Verify Cloud configuration
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_ENV_TOKEN }}
           SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
           SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
         run: |
           set -euo pipefail
           missing=0
+          if [[ -z "$SONAR_TOKEN" ]]; then
+            echo "::error::Configure SONAR_ENV_TOKEN in the protected sonar-analysis environment."
+          fi
           for setting in SONAR_TOKEN SONAR_ORGANIZATION SONAR_PROJECT_KEY; do
             if [[ -z "${!setting}" ]]; then
               echo "::error::$setting is missing or unavailable to this workflow."
@@ -176,7 +186,7 @@ jobs:
       - name: Analyze CFamily and wait for Quality Gate
         uses: SonarSource/sonarqube-scan-action@d209202bc7d53ff1cc128f7f907dac145c9d6ae9 # v8.3.0
         env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_ENV_TOKEN }}
         with:
           args: >
             -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}

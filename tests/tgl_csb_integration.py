@@ -387,7 +387,18 @@ static struct {
  volatile uint32_t submits{},loads{};
  TGLHostRecord submit[128],load[128];
 } tglHost;
+// Host-only controlled load boundary: production helper text remains unchanged.
+static const volatile uint32_t *crossingCounter=nullptr;
+static unsigned crossingReads=0;
+static uint32_t controlledLoad(const volatile uint32_t *p,int order) {
+ const uint32_t value=__atomic_load_n(p,order);
+ if(p==crossingCounter && ++crossingReads==1)
+  __atomic_store_n(&tglHost.loads,129U,__ATOMIC_RELEASE);
+ return value;
+}
+#define __atomic_load_n(p,order) controlledLoad(p,order)
 BOUND
+#undef __atomic_load_n
 static void tglHostBanks(uint8_t *,uint64_t *q){for(unsigned i=0;i<12;++i)q[i]=i;}
 static void check(uint8_t *target,uint8_t *owner,const uint8_t *d,bool found) {
  const uint64_t thread=123,streamer=reinterpret_cast<uintptr_t>(target);
@@ -442,6 +453,17 @@ int main(){
  tglHost.load[127].q[1]=123;tglHost.load[127].q[2]=r.q[2];
  tglHost.load[127].q[3]=r.q[3];tglHost.load[127].q[16]=r.q[16];
  check(target,owner,descriptor,false);
+ // Drive the actual helper across the boundary before any possible invalid index.
+ tglHost.loads=127;crossingCounter=&tglHost.loads;crossingReads=0;
+ const auto captured=tglHostHistoryLimit(tglHost.loads,arrsize(tglHost.load));
+ if(captured!=127 || crossingReads!=1 || tglHost.loads!=129) {
+  std::fputs("capacity crossing violated\n",stderr);return 41;
+ }
+ // Exercise the five original scan bodies with the same controlled transition.
+ tglHost.submits=128;tglHost.loads=127;crossingReads=0;
+ check(target,owner,descriptor,true);
+ assert(crossingReads>=1 && tglHost.loads==129);
+ crossingCounter=nullptr;
  tglHost.submits=tglHost.loads=128;
  check(target,owner,descriptor,true);
  alignas(8) uint8_t hws[0xC0]{};
@@ -471,6 +493,21 @@ with tempfile.TemporaryDirectory(prefix="wex-host-production-scans-") as directo
                     "-pthread", str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
     record_fixture(ROOT, "scans", scan_fixture, source, [record_type, bound, *scans])
+    # Negative control: mutate only the helper in a separate executable.
+    # Never import coverage from the mutant.
+    old_return = "return observed<capacity ? observed : capacity;"
+    assert bound.count(old_return) == 1
+    mutant_bound = bound.replace(
+        old_return,
+        "return observed<capacity ? __atomic_load_n(&counter,__ATOMIC_ACQUIRE) : capacity;")
+    assert scan_fixture.count(bound) == 1
+    cpp.write_text(scan_fixture.replace(bound, mutant_bound))
+    subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
+                    "-pthread", str(cpp), "-o", str(exe)], check=True)
+    mutant_result = subprocess.run([str(exe)], capture_output=True, text=True, check=False)
+    assert mutant_result.returncode == 41, mutant_result.stderr
+    assert "capacity crossing violated" in mutant_result.stderr
+print("PASS controlled 127-to-129 capacity crossing rejects the two-read mutant")
 print("PASS five production history scans select published records under counter advancement")
 
 

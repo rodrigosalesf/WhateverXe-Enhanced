@@ -63,7 +63,7 @@ def mapped_source(fixture, source, fragments, production_path, fixture_path):
 
 def qualified_gxx():
     """Use the system GCC installed by the Linux coverage job, not PATH."""
-    path = Path("/usr/bin/g++")
+    path = Path("/usr/bin/g++-14")
     target = path.resolve(strict=True)
     for item in (path.parent, target, *target.parents):
         info = item.stat()

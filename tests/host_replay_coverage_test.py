@@ -44,7 +44,7 @@ class MappingContract(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("WEX_REQUIRE_GCOV") == "1",
                          "Real GCC/GCOV witness runs in the dedicated Linux coverage job")
     def test_measured_gcov_excludes_host_and_unexecuted_branch(self):
-        self.assertEqual(qualified_gxx(), "/usr/bin/g++")
+        self.assertEqual(qualified_gxx(), "/usr/bin/g++-14")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "WhateverXe").mkdir()
@@ -54,12 +54,15 @@ class MappingContract(unittest.TestCase):
             out = root / "objects"
             with patch.dict(os.environ, {"WEX_COVERAGE_DIR": str(out)}):
                 record_fixture(root, "proof", fixture, source, [source])
-            subprocess.run(["/usr/bin/gcov", "--json-format", "-b",
+            subprocess.run(["/usr/bin/gcov-14", "--json-format", "-b",
                             str(out / "replay-proof.gcno")],
                            cwd=root, check=True, capture_output=True)
-            report = next(root.glob("*.gcov.json.gz"))
-            data = json.loads(gzip.decompress(report.read_bytes()))
-            native = next(f for f in data["files"] if f["file"].endswith("WhateverXe/kern_xe.cpp"))
+            reports = list(root.glob("*.gcov.json.gz"))
+            self.assertEqual(len(reports), 1, "Expected exactly one GCOV JSON report")
+            data = json.loads(gzip.decompress(reports[0].read_bytes()))
+            matches = [f for f in data["files"] if f["file"].endswith("WhateverXe/kern_xe.cpp")]
+            self.assertEqual(len(matches), 1, "Expected exactly one production source entry")
+            native = matches[0]
             counts = {line["line_number"]: line["count"] for line in native["lines"]}
             self.assertGreater(counts[3], 0)
             self.assertEqual(counts[5], 0)

@@ -204,15 +204,16 @@ jobs:
     name: PVS-Studio (licensed host analysis)
     outputs:
       sarif_artifact_id: ${{ steps.retain-pvs.outputs.artifact-id }}
-    # Maintainer authorized CI486 pushes; never expose the license to pull_request events.
+    # Explicit operator opt-in on every route; never expose the license to pull_request events.
     # This is defense in depth, not a substitute for protected environment secrets.
     if: >-
       github.repository == 'rodrigosalesf/WhateverXe-Enhanced' &&
       github.actor == 'rodrigosalesf' &&
       github.triggering_actor == 'rodrigosalesf' &&
+      vars.WEX_ENABLE_PVS == 'true' &&
       (((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/dev/ci486-integrated') ||
-      (vars.WEX_ENABLE_PVS == 'true' && ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/e6/advanced-display-quality') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/v1/code-assurance'))))
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/e6/advanced-display-quality') ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/v1/code-assurance'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
