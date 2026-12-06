@@ -477,10 +477,19 @@ struct TGLHostObservation {
  // Fixed kernel storage: no STL dependency or allocation on submission/IRQ.
  // The shared observation state is updated by native callbacks and atomic
  // reservations; published history slots retain their existing layout.
- TGLHostRecord map[1024], submit[128], wait[128], csb[1024], load[128];
- volatile uint32_t irqCount[3] {};
- TGLHostRecord irq[3][32];
-} tglHost;
+ // Fixed in-place record banks; this kext cannot rely on a userspace STL.
+ TGLHostRecord map[1024], submit[128], wait[128], csb[1024], load[128]; // skipcq: CXX-W2066
+ // Atomic builtins require stable, aligned, writable counter addresses.
+ volatile uint32_t irqCount[3] {}; // skipcq: CXX-W2066
+ // Fixed per-engine IRQ banks, allocated before any native callback.
+ TGLHostRecord irq[3][32]; // skipcq: CXX-W2066
+ // Shared callback lifetime is intentional; this does not assert race freedom.
+} tglHost; // skipcq: CXX-W2009
+static_assert(arrsize(tglHost.map)==1024 && arrsize(tglHost.submit)==128 &&
+ arrsize(tglHost.wait)==128 && arrsize(tglHost.csb)==1024 && arrsize(tglHost.load)==128,
+ "Host history capacities must match the existing diagnostic contract");
+static_assert(arrsize(tglHost.irqCount)==3 && arrsize(tglHost.irq)==3 &&
+ arrsize(tglHost.irq[0])==32, "Per-engine IRQ history contract");
 // Take one atomic snapshot before indexing an immutable history prefix.
 // A second read after the comparison could exceed the array capacity.
 uint32_t tglHostHistoryLimit(const volatile uint32_t &counter,uint32_t capacity) {
@@ -3147,15 +3156,23 @@ void tglHostPublish() {
  root->setProperty("TGLHostWaitCount",tglHost.waits,32);
  root->setProperty("TGLHostCSBCount",tglHostCSBCount32(),32);
  root->setProperty("TGLHostLoadCount",tglHost.loads,32);
- struct Group {const char *name; TGLHostRecord *r; uint32_t count,limit,words;};
- const Group groups[] {{"Map",&tglHost.map[0],tglHost.maps,256,16},
-  {"Submit",&tglHost.submit[0],tglHost.submits,16,64},{"Wait",&tglHost.wait[0],tglHost.waits,16,32},
-  {"CSB",&tglHost.csb[0],tglHostCSBCount32(),256,64},{"Load",&tglHost.load[0],tglHost.loads,16,96}};
- for (const auto &g:groups) for (uint32_t i=0;i<g.count && i<g.limit;++i) {
-  const auto ready=__atomic_load_n(&g.r[i].ready,__ATOMIC_ACQUIRE); if (ready==0) continue;
-  char key[40];snprintf(&key[0],sizeof(key),"TGLHost%s%u",g.name,i);
-  root->setProperty(&key[0],&g.r[i].q[0],g.words*sizeof(uint64_t)*(ready==2 && (g.r==&tglHost.submit[0] || g.r==&tglHost.wait[0]) ? 2 : 1));
- }
+ // Snapshot the counts before publishing, preserving the original ordering.
+ const uint32_t maps=tglHost.maps,submits=tglHost.submits,waits=tglHost.waits,
+  csbs=tglHostCSBCount32(),loads=tglHost.loads;
+ const auto publishGroup=[root](const char *name,auto &records,uint32_t count,
+  uint32_t limit,uint32_t words,bool extended) {
+  const auto capacity=arrsize(records);
+  for (uint32_t i=0;i<count && i<limit && i<capacity;++i) {
+   const auto ready=__atomic_load_n(&records[i].ready,__ATOMIC_ACQUIRE); if (ready==0) continue;
+   char key[40];snprintf(&key[0],sizeof(key),"TGLHost%s%u",name,i);
+   root->setProperty(&key[0],&records[i].q[0],words*sizeof(uint64_t)*(ready==2 && extended ? 2 : 1));
+  }
+ };
+ publishGroup("Map",tglHost.map,maps,256,16,false);
+ publishGroup("Submit",tglHost.submit,submits,16,64,true);
+ publishGroup("Wait",tglHost.wait,waits,16,32,true);
+ publishGroup("CSB",tglHost.csb,csbs,256,64,false);
+ publishGroup("Load",tglHost.load,loads,16,96,false);
 }
 
 // First DMA only: immediately after all six native writes, then on return.

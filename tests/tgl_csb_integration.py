@@ -455,3 +455,67 @@ with tempfile.TemporaryDirectory(prefix="wex-host-production-scans-") as directo
                     "-pthread", str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 print("PASS five production history scans select published records under counter advancement")
+
+
+# Replay actual startup diagnostic publication with an in-memory IOKit boundary.
+# Check ordering, record widths, unpublished slots, and fixed export limits.
+state_start = source.index("struct TGLHostRecord {")
+state_end = source.index("// Take one atomic snapshot", state_start)
+host_state = source[state_start:state_end]
+publish = native_function("void tglHostPublish()")
+publish_fixture = r'''
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+template<class T, size_t N> constexpr size_t arrsize(const T (&)[N]) {return N;}
+STATE
+CLAMP
+struct Property {std::string name; uint64_t value; size_t width;};
+struct IORegistryEntry {
+ std::vector<Property> props;
+ static IORegistryEntry *getRegistryRoot() {static IORegistryEntry root;return &root;}
+ void setProperty(const char *name,uint32_t v,unsigned n) {props.push_back({name,v,n});}
+ void setProperty(const char *name,const void *p,size_t n) {
+  uint64_t value=0;memcpy(&value,p,sizeof(value));props.push_back({name,value,n});
+ }
+};
+static void tglFBIRQPublish() {}
+PUBLISH
+int main() {
+ auto &props=IORegistryEntry::getRegistryRoot()->props;
+ tglHost.maps=tglHost.submits=tglHost.waits=tglHost.loads=UINT32_MAX;
+ tglHost.csbs=UINT32_MAX+1ULL;
+ tglHost.irqCount[0]=33;
+ auto set=[](TGLHostRecord &r,uint64_t id,uint32_t ready){r.q[0]=id;r.ready=ready;};
+ set(tglHost.irq[0][31],1,1);
+ set(tglHost.map[0],99,0);set(tglHost.map[255],2,1);set(tglHost.map[256],98,1);
+ set(tglHost.submit[15],3,2);set(tglHost.submit[16],98,1);
+ set(tglHost.wait[15],4,2);set(tglHost.wait[16],98,1);
+ set(tglHost.csb[255],5,2);set(tglHost.csb[256],98,1);
+ set(tglHost.load[15],6,2);set(tglHost.load[16],98,1);
+ tglHostPublish();
+ assert(props.size()==14);
+ assert(props[0].name=="TGLHostIRQCount0" && props[0].value==33);
+ assert(props[1].name=="TGLHostIRQ0_31" && props[1].width==128);
+ assert(props[4].name=="TGLHostMapCount" && props[4].value==UINT32_MAX);
+ assert(props[7].name=="TGLHostCSBCount" && props[7].value==UINT32_MAX);
+ assert(props[9].name=="TGLHostMap255" && props[9].value==2 && props[9].width==128);
+ assert(props[10].name=="TGLHostSubmit15" && props[10].value==3 && props[10].width==1024);
+ assert(props[11].name=="TGLHostWait15" && props[11].value==4 && props[11].width==512);
+ assert(props[12].name=="TGLHostCSB255" && props[12].value==5 && props[12].width==512);
+ assert(props[13].name=="TGLHostLoad15" && props[13].value==6 && props[13].width==768);
+ tglHost.startupDone=true;props.clear();tglHostPublish();assert(props.empty());
+}
+'''.replace("STATE", host_state).replace("CLAMP", clamp).replace("PUBLISH", publish)
+with tempfile.TemporaryDirectory(prefix="wex-host-publish-") as directory:
+    out = Path(directory)
+    cpp, exe = out / "test.cpp", out / "test"
+    cpp.write_text(publish_fixture)
+    subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
+                    str(cpp), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+print("PASS production host diagnostic publication preserves order, widths and limits")
