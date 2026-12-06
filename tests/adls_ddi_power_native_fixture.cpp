@@ -47,7 +47,9 @@ void setup(unsigned assignment){
  at<void*>(power,0x10)=controller;at<void*>(controller,0xC8)=power;
  at<void*>(power,0x78)=access;at<void*>(controller,0xC40)=access;
  XELP::VBT::Ports fw;fw.status=XELP::VBT::Status::Valid;
- const unsigned physical[]={0,3,4},hdmiDVO[]={0,1,2},dpDVO[]={10,7,8};
+ const std::array<unsigned,3> physical{0,3,4};
+ const std::array<unsigned,3> hdmiDVO{0,1,2};
+ const std::array<unsigned,3> dpDVO{10,7,8};
  unsigned hdmi=0,dp=0;
  for(unsigned n=0;n<3;++n){unsigned d=physical[n],kind=assignment%3;assignment/=3;
   if(kind != 0U){
@@ -137,5 +139,5 @@ int main(int argc,char **argv){
  setup(26);get(power,3);get(power,4);ackMissing=1U<<3;reads=0;
  put(power,4);assert(requested==0x80 && delays==20 && errors==2 && reads==20);
  munmap(image,0x400000);
- printf("PASS exact donor DDI get/put and production wrapper: %u HDMI/DP/absent assignments, %u acquisition/release sequences, %u operations; baseline reproduced; 4 modeled physical-ACK faults retained. MMIO/parent hardware mocked.\n",assignments,sequences,operations);
+ printf("PASS exact donor DDI get/put and production wrapper: %u HDMI/DP/absent assignments, %u acquisition/release sequences, %u operations; baseline reproduced; 4 modeled physical-ACK faults rejected\n",assignments,sequences,operations);
 }

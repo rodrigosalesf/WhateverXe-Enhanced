@@ -4,6 +4,7 @@
 #include <vector>
 #include <cstring>
 #include <random>
+#include <array>
 int main() {
  // Same owner claim/retirement primitives as the synchronous wrapper.
  uintptr_t owner=0;
@@ -30,19 +31,19 @@ int main() {
  // Reuse dirty CPU receipt storage; compare against clear-on-claim for
  // every possible partial/full upload length and the first overflow.
  std::mt19937 rng(0x46a3);
- uint32_t previous[1024],baseline[1024];
+ std::array<uint32_t,1024> previous{},baseline{};
  for(unsigned i=0;i<1024;++i)previous[i]=rng();
- const unsigned indices[]{0,1,63,64,127,128,254,255,256,257,511,512,767,768,1022,1023,1024,UINT32_MAX};
+ const std::array<unsigned,18> indices{0,1,63,64,127,128,254,255,256,257,511,512,767,768,1022,1023,1024,UINT32_MAX};
  for(unsigned count=0;count<=1025;++count) {
-  memset(baseline,0,sizeof(baseline));
+  baseline.fill(0);
   for(unsigned i=0;i<count && i<1024;++i)baseline[i]=previous[i]=rng();
   for(auto i:indices)
-   assert(Display13Color::receiptWord(previous,count,i)==(i<1024?baseline[i]:0));
+   assert(Display13Color::receiptWord(previous.data(),count,i)==(i<1024?baseline[i]:0));
  }
- uint32_t preWords[35];for(auto &v:preWords)v=0xdeadbeef;
+ std::array<uint32_t,35> preWords{};for(auto &v:preWords)v=0xdeadbeef;
  for(unsigned count=0;count<=35;++count)
   for(unsigned index=0;index<36;++index)
-   assert(Display13Color::receiptWord(preWords,count,index)==(index<count?0xdeadbeefU:0U));
+   assert(Display13Color::receiptWord(preWords.data(),count,index)==(index<count?0xdeadbeefU:0U));
  assert(Display13Color::observationRegister(1,0x49010)==0x49110);
  assert(Display13Color::observationRegister(1,0x4A480)==0x4AC80);
  assert(Display13Color::observationRegister(1,0x70180)==0x71180);
@@ -57,7 +58,7 @@ int main() {
    assert(!Display13Color::registerPair(pipe,Display13Color::preIndex(peer),Display13Color::preIndex(peer)+4,true));
    assert(Display13Color::maxChannel(post,Display13Color::postIndex(peer)+0x20)==6);
   }
-  for(unsigned j=0;j<6;++j)assert(Display13Color::maxChannel(post,post+(j<3 ? 0x20 : 0x30)+4*(j%3))==j);
+  for(unsigned j=0;j<6;++j)assert(Display13Color::maxChannel(post,post+(j<3 ? 0x20 : 0x30)+uint64_t{4}*(j%3))==j);
   assert(Display13Color::maxChannel(post,post+0x2C)==6 && Display13Color::maxChannel(post,post+0x21)==6);
   assert(!Display13Color::registerPair(pipe,pre,pre+8,true));
  }
@@ -68,7 +69,7 @@ int main() {
    const uint64_t reg=uint64_t(index)+offset;
    unsigned expected=6;
    for(unsigned group=0;group<2;++group)for(unsigned ch=0;ch<3;++ch)
-    if(reg==uint64_t(index)+((group != 0U)?0x30:0x20)+4*ch)expected=group*3+ch;
+    if(reg==uint64_t(index)+((group != 0U)?0x30:0x20)+uint64_t{4}*ch)expected=group*3+ch;
    assert(Display13Color::maxChannel(index,reg)==expected);
   }
   assert(Display13Color::maxChannel(index,UINT64_MAX)==6);
@@ -82,7 +83,7 @@ int main() {
    pre|=reg==Display13Color::preIndex(p) || reg==Display13Color::preIndex(p)+4;
    post|=reg==Display13Color::postIndex(p) || reg==Display13Color::postIndex(p)+4;
    for(unsigned i=0;i<6;++i)
-    endpoint|=reg==Display13Color::postIndex(p)+(i<3?0x20:0x30)+4*(i%3);
+    endpoint|=reg==Display13Color::postIndex(p)+(i<3?0x20:0x30)+uint64_t{4}*(i%3);
   }
   assert(Display13Color::preGammaRegister(reg)==pre);
   assert(Display13Color::postGammaRegister(reg)==post);
@@ -90,7 +91,7 @@ int main() {
   preCount+=pre;postCount+=post;endpointCount+=endpoint;
  }
  assert(preCount==6 && postCount==6 && endpointCount==18);
- const uint64_t invalidRegisters[]={UINT64_MAX,0x10004A484ULL,0x10004A400ULL,0x10004A420ULL};
+ const std::array<uint64_t,4> invalidRegisters{UINT64_MAX,0x10004A484ULL,0x10004A400ULL,0x10004A420ULL};
  for(auto reg:invalidRegisters)
   assert(!Display13Color::preGammaRegister(reg) && !Display13Color::postGammaRegister(reg) &&
          !Display13Color::gammaEndpointRegister(reg));
