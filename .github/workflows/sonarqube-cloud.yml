@@ -27,24 +27,28 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends g++ clang gcovr
-      - name: Validate exact-source mapping contract
-        run: python3 tests/host_replay_coverage_test.py
+          sudo apt-get install -y --no-install-recommends g++ clang gcovr python3-venv
+          python3 -m venv build/coverage-venv
+          build/coverage-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps -r requirements-diagnostics.txt
+      - name: Validate exact-source mapping and real GCC coverage contract
+        env:
+          WEX_REQUIRE_GCOV: "1"
+        run: build/coverage-venv/bin/python tests/host_replay_coverage_test.py
       - name: Measure native-source host replays and standalone units
         env:
           WEX_COVERAGE_DIR: ${{ github.workspace }}/build/sonar-coverage/objects
         run: |
           set -euo pipefail
           mkdir -p "$WEX_COVERAGE_DIR"
-          python3 tests/tgl_csb_integration.py
+          build/coverage-venv/bin/python tests/tgl_csb_integration.py
           for unit in xelp_queue_memory xelp_flight_recorder tgl_csb e6_display_quality tgl_submit_history display13_fb_irq display13_wm; do
             g++ -std=c++17 -O0 -g --coverage -I WhateverXe -c "tests/$unit.cpp" -o "$WEX_COVERAGE_DIR/$unit.o"
             g++ --coverage "$WEX_COVERAGE_DIR/$unit.o" -o "$WEX_COVERAGE_DIR/$unit"
             "$WEX_COVERAGE_DIR/$unit"
           done
           gcovr --root . --gcov-executable gcov --filter 'WhateverXe/' --sonarqube -o build/sonar-coverage/coverage.xml "$WEX_COVERAGE_DIR"
-          python3 - <<'PY'
-          import xml.etree.ElementTree as ET
+          build/coverage-venv/bin/python - <<'PY'
+          from defusedxml import ElementTree as ET
           from pathlib import Path
           report = Path("build/sonar-coverage/coverage.xml")
           root = ET.parse(report).getroot()

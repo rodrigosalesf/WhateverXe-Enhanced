@@ -151,6 +151,7 @@ jobs:
           --require checked_exec
           --require plist_safe
           --require test_runner_contract
+          --require host_replay_coverage_test
           --require pvs_gate_test
           --require xelp_video_irq_host
           --require xelp_video_irq_host_ndebug

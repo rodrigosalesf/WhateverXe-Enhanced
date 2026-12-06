@@ -406,7 +406,12 @@ static void check(uint8_t *target,uint8_t *owner,const uint8_t *d,bool found) {
   uint64_t q[128]{};q[1]=thread;q[4]=d[0];
   SCAN2
   assert(q[16]==expected);
-  if(found)assert(q[17]==7 && q[30]==9);
+  if(found) {
+   assert(q[17]==7 && q[30]==9);
+   auto *hws=*reinterpret_cast<volatile uint8_t **>(target+0x68);
+   assert(q[31]==reinterpret_cast<uintptr_t>(hws));
+   if(hws!=nullptr)assert(q[32]==123 && q[34]==456 && q[45]==789);
+  }
  }
  {
   char loads[4096]{};size_t loadUsed=0;unsigned keptLoads=0;
@@ -438,6 +443,12 @@ int main(){
  tglHost.load[127].q[3]=r.q[3];tglHost.load[127].q[16]=r.q[16];
  check(target,owner,descriptor,false);
  tglHost.submits=tglHost.loads=128;
+ check(target,owner,descriptor,true);
+ alignas(8) uint8_t hws[0xC0]{};
+ *reinterpret_cast<uint32_t *>(hws+0xBC)=123;
+ *reinterpret_cast<uint64_t *>(hws+0x40)=456;
+ *reinterpret_cast<uint64_t *>(hws+0x98)=789;
+ *reinterpret_cast<volatile uint8_t **>(target+0x68)=hws;
  check(target,owner,descriptor,true);
  std::thread writer([]{
   for(unsigned i=0;i<100000;++i){
@@ -492,10 +503,12 @@ struct IORegistryEntry {
 };
 static void tglFBIRQPublish() {}
 static int formatFault=0;
+static const char *faultFormat="TGLHost%s%u";
 static int fixtureSnprintf(char *out,size_t size,const char *format,...) {
- if (formatFault!=0 && strcmp(format,"TGLHost%s%u")==0) {
+ if (formatFault!=0 && strcmp(format,faultFormat)==0) {
   const int result=formatFault<0?-1:static_cast<int>(size);
   formatFault=0;
+  out[0]='\0';
   return result;
  }
  va_list args;va_start(args,format);
@@ -532,6 +545,16 @@ int main() {
   props.clear();formatFault=fault;tglHostPublish();
   assert(props.size()==13 && props[9].name=="TGLHostSubmit15");
   assert(formatFault==0 && props.back().name=="TGLHostLoad15");
+ }
+ for(const char *target:{"TGLHostIRQCount%u","TGLHostIRQ%u_%u"}) {
+  faultFormat=target;
+  for(int fault:{-1,1}) {
+   props.clear();formatFault=fault;tglHostPublish();
+   assert(formatFault==0);
+   assert(props.size()==(strcmp(target,"TGLHostIRQCount%u")==0?12U:13U));
+   for(const auto &property:props)assert(!property.name.empty() && property.name!="TGLHostIRQ0_31");
+   assert(props.back().name=="TGLHostLoad15");
+  }
  }
  tglHost.startupDone=true;props.clear();tglHostPublish();assert(props.empty());
 }

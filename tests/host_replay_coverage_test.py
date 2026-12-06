@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 """Fail closed when replay coverage cannot be tied to exact production text."""
 from pathlib import Path
+import gzip
+import json
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from host_replay_coverage import mapped_source
+from host_replay_coverage import mapped_source, qualified_gxx, record_fixture
 
 
 class MappingContract(unittest.TestCase):
@@ -29,6 +35,35 @@ class MappingContract(unittest.TestCase):
     def test_modified_fragment_rejected(self):
         with self.assertRaises(ValueError):
             mapped_source("return 2;", "return 1;", ["return 1;"], "native.cpp", "host.cpp")
+
+
+    def test_partial_fixture_line_not_attributed(self):
+        with self.assertRaises(ValueError):
+            mapped_source("if (true) f();", "f();", ["f();"], "native.cpp", "host.cpp")
+
+    @unittest.skipUnless(os.environ.get("WEX_REQUIRE_GCOV") == "1",
+                         "Real GCC/GCOV witness runs in the dedicated Linux coverage job")
+    def test_measured_gcov_excludes_host_and_unexecuted_branch(self):
+        self.assertEqual(qualified_gxx(), "/usr/bin/g++")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "WhateverXe").mkdir()
+            source = "int f(bool yes) {\n if (yes) {\n  return 7;\n }\n return 9;\n}\n"
+            (root / "WhateverXe/kern_xe.cpp").write_text(source)
+            fixture = source + "int main() { return f(true)==7?0:1; }\n"
+            out = root / "objects"
+            with patch.dict(os.environ, {"WEX_COVERAGE_DIR": str(out)}):
+                record_fixture(root, "proof", fixture, source, [source])
+            subprocess.run(["/usr/bin/gcov", "--json-format", "-b",
+                            str(out / "replay-proof.gcno")],
+                           cwd=root, check=True, capture_output=True)
+            report = next(root.glob("*.gcov.json.gz"))
+            data = json.loads(gzip.decompress(report.read_bytes()))
+            native = next(f for f in data["files"] if f["file"].endswith("WhateverXe/kern_xe.cpp"))
+            counts = {line["line_number"]: line["count"] for line in native["lines"]}
+            self.assertGreater(counts[3], 0)
+            self.assertEqual(counts[5], 0)
+            self.assertNotIn(7, counts)
 
 
 if __name__ == "__main__":

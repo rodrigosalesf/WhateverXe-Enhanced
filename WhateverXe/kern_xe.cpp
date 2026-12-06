@@ -3142,12 +3142,16 @@ void tglHostPublish() {
  tglFBIRQPublish();
  auto root=IORegistryEntry::getRegistryRoot();
  for (unsigned k=0;k<3;++k) {
-  char key[40];snprintf(&key[0],sizeof(key),"TGLHostIRQCount%u",k);
+  // Fixed-size kernel diagnostic key; no dynamic allocation required.
+  char key[40]; // skipcq: CXX-W2066
+  const int countLength=snprintf(&key[0],sizeof(key),"TGLHostIRQCount%u",k);
+  if (countLength<0 || static_cast<size_t>(countLength)>=sizeof(key)) continue;
   root->setProperty(&key[0],tglHost.irqCount[k],32);
   for (unsigned i=0;i<tglHost.irqCount[k] && i<32;++i) {
    auto &r=tglHost.irq[k][i];
    if (__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)==0) continue;
-   snprintf(&key[0],sizeof(key),"TGLHostIRQ%u_%u",k,i);
+   const int recordLength=snprintf(&key[0],sizeof(key),"TGLHostIRQ%u_%u",k,i);
+   if (recordLength<0 || static_cast<size_t>(recordLength)>=sizeof(key)) continue;
    root->setProperty(&key[0],&r.q[0],16*sizeof(uint64_t));
   }
  }
@@ -3882,8 +3886,8 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
  auto &r=*record;auto *q=&r.q[0];tglHostClock(q);q[91]=q[0];
  q[93]=intended[0];q[94]=intended[1];
  for (unsigned i=0;i<8;++i) {
-  const auto lo=*reinterpret_cast<volatile uint32_t *>(base+sq+i*8);
-  const auto hi=*reinterpret_cast<volatile uint32_t *>(base+sq+i*8+4);
+  const auto lo=*reinterpret_cast<volatile uint32_t *>(base+sq+static_cast<size_t>(i)*8);
+  const auto hi=*reinterpret_cast<volatile uint32_t *>(base+sq+static_cast<size_t>(i)*8+4);
   q[8+i]=static_cast<uint64_t>(hi)<<32|lo;
  }
  q[17]=q[30]=q[32]=UINT64_MAX;
@@ -3894,8 +3898,8 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
   if (x==nullptr || *reinterpret_cast<const uint8_t **>(x+0x28)!=d) continue;
   q[16]=s.q[1];q[17]=*reinterpret_cast<uint32_t *>(x+0x50);
   tglHostBanks(x,q+18);q[30]=*reinterpret_cast<uint32_t *>(x+0x1C04);
-  auto hws=*reinterpret_cast<volatile uint8_t **>(x+0x68);q[31]=reinterpret_cast<uintptr_t>(hws);
-  if (hws) {
+  auto *hws=*reinterpret_cast<volatile uint8_t **>(x+0x68);q[31]=reinterpret_cast<uintptr_t>(hws);
+  if (hws!=nullptr) {
    q[32]=*reinterpret_cast<volatile uint32_t *>(hws+0xBC);
    for (unsigned j=0;j<12;++j) q[34+j]=*reinterpret_cast<volatile uint64_t *>(hws+0x40+j*8);
   }

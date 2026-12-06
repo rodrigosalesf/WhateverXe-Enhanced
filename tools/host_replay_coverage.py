@@ -10,27 +10,46 @@ from pathlib import Path
 import subprocess
 
 
-def mapped_source(fixture, source, fragments, production_path, fixture_path):
+def unique_line(text, fragment):
+    """Reject absent or ambiguous fragment occurrences."""
+    if not fragment or text.count(fragment) != 1:
+        raise ValueError("Replay fragment must be unique in production and fixture")
+    return text.count("\n", 0, text.index(fragment))
+
+
+def fragment_locations(fragment, source, fixture, source_lines, fixture_lines):
+    """Yield only complete lines that match both source and fixture."""
+    original = unique_line(source, fragment)
+    generated = unique_line(fixture, fragment)
+    for offset, line in enumerate(fragment.splitlines()):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        src, dst = original + offset, generated + offset
+        if stripped != source_lines[src].strip():
+            continue
+        if stripped != fixture_lines[dst].strip():
+            continue
+        yield dst, src + 1
+
+
+def matching_locations(fixture, source, fragments):
+    """Reject conflicting locations and refuse an empty mapping."""
     locations = {}
-    fixture_lines = fixture.splitlines()
-    source_lines = source.splitlines()
+    fixture_lines, source_lines = fixture.splitlines(), source.splitlines()
     for fragment in fragments:
-        if not fragment or source.count(fragment) != 1 or fixture.count(fragment) != 1:
-            raise ValueError("Replay fragment must be unique in production and fixture")
-        original = source[:source.index(fragment)].count("\n")
-        generated = fixture[:fixture.index(fragment)].count("\n")
-        for offset, line in enumerate(fragment.splitlines()):
-            if not line.strip():
-                continue
-            src, dst = original + offset, generated + offset
-            # Do not attribute a partial source line or an altered stub line.
-            if line.strip() != source_lines[src].strip() or line.strip() != fixture_lines[dst].strip():
-                continue
-            if dst in locations and locations[dst] != src + 1:
+        for dst, src in fragment_locations(fragment, source, fixture, source_lines, fixture_lines):
+            if locations.setdefault(dst, src) != src:
                 raise ValueError("Conflicting production source mapping")
-            locations[dst] = src + 1
     if not locations:
         raise ValueError("No exact production source lines mapped")
+    return locations
+
+
+def mapped_source(fixture, source, fragments, production_path, fixture_path):
+    """Emit line directives, restoring the fixture path outside mapped code."""
+    locations = matching_locations(fixture, source, fragments)
+    fixture_lines = fixture.splitlines()
     output = []
     previous = None
     for i, line in enumerate(fixture_lines):
@@ -42,7 +61,21 @@ def mapped_source(fixture, source, fragments, production_path, fixture_path):
     return "\n".join(output) + "\n"
 
 
+def qualified_gxx():
+    """Use the system GCC installed by the Linux coverage job, not PATH."""
+    path = Path("/usr/bin/g++")
+    target = path.resolve(strict=True)
+    for item in (path.parent, target, *target.parents):
+        info = item.stat()
+        if info.st_uid != 0 or info.st_mode & 0o022:
+            raise ValueError("Untrusted GCC installation permissions")
+    if not target.is_file() or not os.access(path, os.X_OK):
+        raise ValueError("GCC is not executable")
+    return str(path)
+
+
 def record_fixture(root, name, fixture, source, fragments):
+    """Execute instrumented host code with an absolute compiler and clean environment."""
     destination = os.environ.get("WEX_COVERAGE_DIR")
     if not destination:
         return
@@ -54,9 +87,11 @@ def record_fixture(root, name, fixture, source, fragments):
     exe = out / f"replay-{name}"
     cpp.write_text(mapped_source(fixture, source, fragments,
                                 root / "WhateverXe/kern_xe.cpp", cpp), encoding="utf-8")
-    subprocess.run(["g++", "-std=c++17", "-O0", "-g", "--coverage", "-pthread",
+    compiler = qualified_gxx()
+    safe_env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C"}
+    subprocess.run([compiler, "-std=c++17", "-O0", "-g", "--coverage", "-pthread",
                     "-I" + str(root / "WhateverXe"), "-c", str(cpp), "-o", str(obj)],
-                   cwd=root, check=True)
-    subprocess.run(["g++", "--coverage", "-pthread", str(obj), "-o", str(exe)],
-                   cwd=root, check=True)
-    subprocess.run([str(exe)], cwd=root, check=True)
+                   cwd=root, env=safe_env, check=True)
+    subprocess.run([compiler, "--coverage", "-pthread", str(obj), "-o", str(exe)],
+                   cwd=root, env=safe_env, check=True)
+    subprocess.run([str(exe)], cwd=root, env=safe_env, check=True)
