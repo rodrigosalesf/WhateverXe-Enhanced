@@ -1,0 +1,125 @@
+name: SonarQube Cloud
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sonar-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cfamily:
+    name: SonarQube Cloud CFamily
+    # Never expose analysis credentials to a fork or Dependabot.
+    if: github.repository == 'rodrigosalesf/WhateverXe-Enhanced' && github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      SONAR_HOST_URL: https://sonarcloud.io
+      BUILD_WRAPPER_OUT_DIR: build/sonar-wrapper
+    steps:
+      - name: Verify Cloud configuration
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for setting in SONAR_TOKEN SONAR_ORGANIZATION SONAR_PROJECT_KEY; do
+            if [[ -z "${!setting}" ]]; then
+              echo "::error::$setting is missing or unavailable to this workflow."
+              missing=1
+            else
+              echo "$setting is configured."
+            fi
+          done
+          if [[ "$missing" -ne 0 ]]; then
+            exit 1
+          fi
+          if [[ ! "$SONAR_ORGANIZATION" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::SONAR_ORGANIZATION has an invalid format."
+            exit 1
+          fi
+          if [[ ! "$SONAR_PROJECT_KEY" =~ ^[A-Za-z0-9_.:-]+$ ]]; then
+            echo "::error::SONAR_PROJECT_KEY has an invalid format."
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: acidanthera/MacKernelSDK
+          ref: 05094e5e88cec7caedbfb35e8449ed0db94bf95b
+          path: MacKernelSDK
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: acidanthera/Lilu
+          ref: e4748cc081bf060302c7d3c44a643ce1d11b7e1d # 1.7.2
+          path: build/dependencies/Lilu
+          persist-credentials: false
+      - name: Prepare Lilu development files
+        run: |
+          set -euo pipefail
+          mkdir -p Lilu.kext/Contents/Resources
+          ln -s "$GITHUB_WORKSPACE/build/dependencies/Lilu/Lilu/Headers" Lilu.kext/Contents/Resources/Headers
+          ln -s "$GITHUB_WORKSPACE/build/dependencies/Lilu/Lilu/Library" Lilu.kext/Contents/Resources/Library
+      - name: Install Build Wrapper
+        uses: SonarSource/sonarqube-scan-action/install-build-wrapper@d209202bc7d53ff1cc128f7f907dac145c9d6ae9 # v8.3.0
+      - name: Capture real DEBUG kernel compilation
+        run: |
+          set -euo pipefail
+          build-wrapper-macosx-x86 --out-dir "$BUILD_WRAPPER_OUT_DIR" python3 tools/build.py --output build/sonar-debug
+      - name: Require complete production translation unit coverage
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path.cwd().resolve()
+          expected = {
+              p.resolve()
+              for directory in ("WhateverXe", "AppleIntelTGLCompat")
+              for p in (root / directory).glob("*.cpp")
+          }
+          database = Path(os.environ["BUILD_WRAPPER_OUT_DIR"]) / "compile_commands.json"
+          entries = json.loads(database.read_text())
+          if not isinstance(entries, list) or not entries or not expected:
+              raise SystemExit("Empty or invalid CFamily compilation database")
+          captured = {
+              (Path(entry["directory"]) / entry["file"]).resolve()
+              for entry in entries
+              if entry.get("arguments") or entry.get("command")
+          }
+          missing = sorted(expected - captured)
+          if missing:
+              raise SystemExit("Missing translation units: " + ", ".join(str(p.relative_to(root)) for p in missing))
+          print(f"Captured {len(expected)} production C++ translation units")
+          PY
+      - name: Analyze CFamily and wait for Quality Gate
+        uses: SonarSource/sonarqube-scan-action@d209202bc7d53ff1cc128f7f907dac145c9d6ae9 # v8.3.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+            -Dsonar.sources=WhateverXe,AppleIntelTGLCompat
+            -Dsonar.cfamily.compile-commands=build/sonar-wrapper/compile_commands.json
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=300
