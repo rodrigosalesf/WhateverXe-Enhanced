@@ -46,21 +46,24 @@ jobs:
           set -euo pipefail
           mkdir -p "$WEX_COVERAGE_DIR"
           build/coverage-venv/bin/python tests/tgl_csb_integration.py
+          build/coverage-venv/bin/python tests/compat_exports.py
+          build/coverage-venv/bin/python tests/compat_producer.py
           for unit in xelp_queue_memory xelp_flight_recorder tgl_csb e6_display_quality tgl_submit_history display13_fb_irq display13_wm; do
             /usr/bin/g++-14 -std=c++17 -O0 -g --coverage -I WhateverXe -c "tests/$unit.cpp" -o "$WEX_COVERAGE_DIR/$unit.o"
             /usr/bin/g++-14 --coverage "$WEX_COVERAGE_DIR/$unit.o" -o "$WEX_COVERAGE_DIR/$unit"
             "$WEX_COVERAGE_DIR/$unit"
           done
-          build/coverage-venv/bin/gcovr --root . --gcov-executable /usr/bin/gcov-14 --filter 'WhateverXe/' --sonarqube -o build/sonar-coverage/coverage.xml "$WEX_COVERAGE_DIR"
+          build/coverage-venv/bin/gcovr --root . --gcov-executable /usr/bin/gcov-14 --filter 'WhateverXe/' --filter 'AppleIntelTGLCompat/' --sonarqube -o build/sonar-coverage/coverage.xml "$WEX_COVERAGE_DIR"
           build/coverage-venv/bin/python - <<'PY'
           from defusedxml import ElementTree as ET
           from pathlib import Path
           report = Path("build/sonar-coverage/coverage.xml")
           root = ET.parse(report).getroot()
-          native = [f for f in root.findall("file") if f.attrib.get("path") == "WhateverXe/kern_xe.cpp"]
-          if not native or not any(line.attrib.get("covered") == "true" for f in native for line in f.findall("lineToCover")):
-              raise SystemExit("No measured native replay coverage; refuse empty/stub-only report")
-          print("Native-source replay coverage present; unexecuted code remains uncovered")
+          for path in ("WhateverXe/kern_xe.cpp", "AppleIntelTGLCompat/AppleIntelTGLCompat.cpp"):
+              measured = [f for f in root.findall("file") if f.attrib.get("path") == path]
+              if not any(line.attrib.get("covered") == "true" for f in measured for line in f.findall("lineToCover")):
+                  raise SystemExit(f"No measured production replay coverage for {path}")
+          print("Measured native and Compat source coverage present; unexecuted code remains uncovered")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
