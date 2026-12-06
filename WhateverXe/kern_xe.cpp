@@ -474,6 +474,9 @@ struct TGLHostObservation {
  volatile uint32_t maps {}, submits {}, waits {}, loads {};
  // The history ordinal must never wrap at the legacy 32-bit export boundary.
  volatile uint64_t csbs {};
+ // Fixed kernel storage: no STL dependency or allocation on submission/IRQ.
+ // The shared observation state is updated by native callbacks and atomic
+ // reservations; published history slots retain their existing layout.
  TGLHostRecord map[1024], submit[128], wait[128], csb[1024], load[128];
  volatile uint32_t irqCount[3] {};
  TGLHostRecord irq[3][32];
@@ -3130,13 +3133,13 @@ void tglHostPublish() {
  tglFBIRQPublish();
  auto root=IORegistryEntry::getRegistryRoot();
  for (unsigned k=0;k<3;++k) {
-  char key[40];snprintf(key,sizeof(key),"TGLHostIRQCount%u",k);
-  root->setProperty(key,tglHost.irqCount[k],32);
+  char key[40];snprintf(&key[0],sizeof(key),"TGLHostIRQCount%u",k);
+  root->setProperty(&key[0],tglHost.irqCount[k],32);
   for (unsigned i=0;i<tglHost.irqCount[k] && i<32;++i) {
    auto &r=tglHost.irq[k][i];
-   if (!__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)) continue;
-   snprintf(key,sizeof(key),"TGLHostIRQ%u_%u",k,i);
-   root->setProperty(key,r.q,16*sizeof(uint64_t));
+   if (__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)==0) continue;
+   snprintf(&key[0],sizeof(key),"TGLHostIRQ%u_%u",k,i);
+   root->setProperty(&key[0],&r.q[0],16*sizeof(uint64_t));
   }
  }
  root->setProperty("TGLHostMapCount",tglHost.maps,32);
@@ -3150,8 +3153,8 @@ void tglHostPublish() {
   {"CSB",&tglHost.csb[0],tglHostCSBCount32(),256,64},{"Load",&tglHost.load[0],tglHost.loads,16,96}};
  for (const auto &g:groups) for (uint32_t i=0;i<g.count && i<g.limit;++i) {
   const auto ready=__atomic_load_n(&g.r[i].ready,__ATOMIC_ACQUIRE); if (ready==0) continue;
-  char key[40];snprintf(key,sizeof(key),"TGLHost%s%u",g.name,i);
-  root->setProperty(key,g.r[i].q,g.words*sizeof(uint64_t)*(ready==2 && (g.r==tglHost.submit || g.r==tglHost.wait) ? 2 : 1));
+  char key[40];snprintf(&key[0],sizeof(key),"TGLHost%s%u",g.name,i);
+  root->setProperty(&key[0],&g.r[i].q[0],g.words*sizeof(uint64_t)*(ready==2 && (g.r==&tglHost.submit[0] || g.r==&tglHost.wait[0]) ? 2 : 1));
  }
 }
 
@@ -3818,12 +3821,12 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
  const uint32_t wakeRegs[] {0xA188,0x130044,0xA278,0xD84,0xA540,0xD50,0xA560,0xD70};
  if (before) {
   const auto n=__sync_fetch_and_add(&tglHost.loads,1);if (n>=arrsize(tglHost.load)) return;
-  auto &record=tglHost.load[n];auto q=record.q;tglHostClock(q+90);q[0]=q[90];q[76]=2;
+  auto &record=tglHost.load[n];auto *q=&record.q[0];tglHostClock(q+90);q[0]=q[90];q[76]=2;
   for (uint32_t i=tglHostHistoryLimit(tglHost.submits,arrsize(tglHost.submit));i!=0;--i) {
    const auto &s=tglHost.submit[i-1];
-   if (!__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE) || s.q[46]!=thread) continue;
-   auto x=reinterpret_cast<uint8_t *>(s.q[1]);
-   if (x && *reinterpret_cast<const uint8_t **>(x+0x28)==d) {q[16]=s.q[1];break;}
+   if (__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE)==0 || s.q[46]!=thread) continue;
+   auto *x=reinterpret_cast<uint8_t *>(s.q[1]);
+   if (x!=nullptr && *reinterpret_cast<const uint8_t **>(x+0x28)==d) {q[16]=s.q[1];break;}
   }
   q[1]=thread;q[2]=reinterpret_cast<uintptr_t>(owner);q[3]=reinterpret_cast<uintptr_t>(d);
   q[4]=d[0];q[5]=sq;q[6]=load;q[7]=reinterpret_cast<uintptr_t>(base);
@@ -3851,12 +3854,12 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
  // same descriptor on one thread. Other engines/threads have separate keys.
  TGLHostRecord *record=nullptr;
  for (uint32_t i=tglHostHistoryLimit(tglHost.loads,arrsize(tglHost.load));i!=0;--i) {
-  auto &r=tglHost.load[i-1];auto q=r.q;
+  auto &r=tglHost.load[i-1];auto *q=&r.q[0];
   if (__atomic_load_n(q+92,__ATOMIC_ACQUIRE)==1 && q[1]==thread &&
    q[2]==reinterpret_cast<uintptr_t>(owner) && q[3]==reinterpret_cast<uintptr_t>(d)) {record=&r;break;}
  }
- if (!record) return;
- auto &r=*record;auto q=r.q;tglHostClock(q);q[91]=q[0];
+ if (record==nullptr) return;
+ auto &r=*record;auto *q=&r.q[0];tglHostClock(q);q[91]=q[0];
  q[93]=intended[0];q[94]=intended[1];
  for (unsigned i=0;i<8;++i) {
   const auto lo=*reinterpret_cast<volatile uint32_t *>(base+sq+i*8);
@@ -3865,10 +3868,10 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
  }
  q[17]=q[30]=q[32]=UINT64_MAX;
  for (uint32_t i=tglHostHistoryLimit(tglHost.submits,arrsize(tglHost.submit));i!=0;--i) {
-  const auto &s=tglHost.submit[i-1];if (!__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE)) continue;
+  const auto &s=tglHost.submit[i-1];if (__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE)==0) continue;
   if (s.q[46]!=q[1] || s.q[3]!=q[4]) continue;
-  auto x=reinterpret_cast<uint8_t *>(s.q[1]);
-  if (!x || *reinterpret_cast<const uint8_t **>(x+0x28)!=d) continue;
+  auto *x=reinterpret_cast<uint8_t *>(s.q[1]);
+  if (x==nullptr || *reinterpret_cast<const uint8_t **>(x+0x28)!=d) continue;
   q[16]=s.q[1];q[17]=*reinterpret_cast<uint32_t *>(x+0x50);
   tglHostBanks(x,q+18);q[30]=*reinterpret_cast<uint32_t *>(x+0x1C04);
   auto hws=*reinterpret_cast<volatile uint8_t **>(x+0x68);q[31]=reinterpret_cast<uintptr_t>(hws);
@@ -17105,7 +17108,7 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
   const auto *const q=&r.q[0];
   if (streamer==0 && q[1]==reinterpret_cast<uintptr_t>(current_thread())) streamer=q[2];
   if (streamer==0 || q[2]!=streamer) continue;
-  const int count=snprintf(trail+used,sizeof(trail)-used,
+  const int count=snprintf(&trail[used],sizeof(trail)-used,
    " #%u t=%llu s=%llx e=%llu i=%llu a=%llu ids=%llx,%llx,%llx,%llx mode=%llu tail=%llx/%llx raw=%llx:%llx/%llx:%llx out=%llx:%llx src=%llu retry=%llu kind=%llu done=%llu handler=%llu post=%llx,%llx,%llx,%llx",
    i-1,q[0],q[2],q[3],q[4],q[5],q[21],q[22],q[23],q[24],q[10],q[12],q[17],
    q[14],q[13],q[16],q[15],q[19],q[18],q[29],q[30],q[31],
@@ -17134,9 +17137,9 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
  const TGLHostRecord *latestLoad=nullptr;
  for (uint32_t i=tglHostHistoryLimit(tglHost.loads,arrsize(tglHost.load));i!=0 && keptLoads<1;--i) {
   const auto &r=tglHost.load[i-1];if (__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)==0) continue;
-  const auto q=r.q;if (q[16]!=streamer) continue;
-  if (!latestLoad) latestLoad=&r;
-  const int count=snprintf(loads+loadUsed,sizeof(loads)-loadUsed,
+  const auto *const q=&r.q[0];if (q[16]!=streamer) continue;
+  if (latestLoad==nullptr) latestLoad=&r;
+  const int count=snprintf(&loads[loadUsed],sizeof(loads)-loadUsed,
    " #%u t=%llu thread=%llx e=%llu regs=%llx/%llx s=%llx a=%llu ids=%llx,%llx,%llx,%llx sq=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx ptr=%llx/%llx intended=%llx,%llx flags=%llx,%llx fw=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx pre=%llx,%llx preFW=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx dt=%llu phase=%llu unchanged=%u status=%llx/%llx ctrl=%llx/%llx",
    i-1,q[0],q[1],q[4],q[5],q[6],q[16],q[17],q[22],q[23],q[24],q[25],
    q[8],q[9],q[10],q[11],q[12],q[13],q[14],q[15],q[32],q[33],
@@ -17147,11 +17150,11 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
  }
  // Persist already-sampled arrays, without new MMIO/HWSP reads or large extra
  // stack buffers. They precede older history to survive panic-text truncation.
- const auto q=latestLoad ? latestLoad->q : tglHost.load[0].q;
+ const auto *const q=latestLoad!=nullptr ? &latestLoad->q[0] : &tglHost.load[0].q[0];
  const uint64_t *wake=nullptr;
  for (uint32_t i=tglHostHistoryLimit(tglHost.submits,arrsize(tglHost.submit));i!=0;--i) {
   const auto &s=tglHost.submit[i-1];
-  if (__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE) && s.q[1]==streamer && s.q[47]==97) {wake=s.q;break;}
+  if (__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE)!=0 && s.q[1]==streamer && s.q[47]==97) {wake=&s.q[0];break;}
  }
  PANIC("igfx","r113 %s recentCSB=%s entry=%x:%x maps=%u before=%llu writes=%llu immediateBad=%llu finalBad=%llu submits=%u waits=%u csbs=%u loads=%u irq=%u,%u,%u firstContextBad=%llu,%llu firstHWSBad=%llu wakeRefs=%llu/%llu/%llu lastLoadValid=%u lastHWS=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx lastMMIO=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx trail(early-retained)=%s preLOAD(early-retained)=%s VM(firstLOAD)=%s",
   reason,tglFatalLogStorage.bytes.csb.recent,entry!=nullptr ? entry[1] : 0,entry!=nullptr ? entry[0] : 0,tglHost.maps,before,writes,immediate,finalBad,
