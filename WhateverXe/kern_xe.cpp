@@ -3901,7 +3901,7 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
   auto *hws=*reinterpret_cast<volatile uint8_t **>(x+0x68);q[31]=reinterpret_cast<uintptr_t>(hws);
   if (hws!=nullptr) {
    q[32]=*reinterpret_cast<volatile uint32_t *>(hws+0xBC);
-   for (unsigned j=0;j<12;++j) q[34+j]=*reinterpret_cast<volatile uint64_t *>(hws+0x40+j*8);
+   for (unsigned j=0;j<12;++j) q[34+j]=*reinterpret_cast<volatile uint64_t *>(hws+0x40+static_cast<size_t>(j)*8);
   }
   break;
  }
