@@ -1,5 +1,6 @@
 #include "kern_display13_fb_topology.hpp"
 #include <assert.h>
+#include <array>
 #include <stdio.h>
 using namespace Display13FBTopology;
 struct Platform {
@@ -131,7 +132,7 @@ int main() {
         assert(excludedHotplug(out.data(),Bytes,w)==(0x3f000000|((7U&~w.selected())<<16)));
         auto reloaded=w;reloaded=wiring;assert(!reloaded.dp && reloaded.hdmi==2);
         auto bad=w;bad.dp|=bad.hdmi; // Empty HDMI in DP-only: inject explicit overlap.
-        if(bad.hdmi == 0U){bad.hdmi=bad.dp;for(unsigned d=0;d<2;++d)if(bad.hdmi&(1U<<d))bad.ddc[d]=d+1;}
+        if(bad.hdmi == 0U){bad.hdmi=bad.dp;for(unsigned d=0;d<2;++d)if((bad.hdmi&(1U<<d))!=0U)bad.ddc[d]=d+1;}
         auto saved=out;assert(!apply(out.data(),Bytes,in.data(),bad) && !memcmp(out.data(),saved.data(),Bytes));
         bad=w;bad.dp|=4;assert(!apply(out.data(),Bytes,in.data(),bad) && !memcmp(out.data(),saved.data(),Bytes));
         auto corrupted=out;
@@ -188,8 +189,8 @@ int main() {
         assert(!boundPorts(bad.data(),w).valid());
         // Native bytes may be unaligned in an offline snapshot; decoding
         // must not perform unaligned uint32_t reads (UBSan checks this).
-        alignas(uint64_t) uint8_t raw[Bytes+1];
-        auto *bytes=raw+1;memcpy(bytes,out.data(),Bytes);
+        alignas(uint64_t) std::array<uint8_t,Bytes+1> raw{};
+        auto *bytes=raw.data()+1;memcpy(bytes,out.data(),Bytes);
         assert(boundPorts(bytes,w).valid());
         assert(excludedHotplug(bytes,Bytes,w)==excludedHotplug(out.data(),Bytes,w));
     }

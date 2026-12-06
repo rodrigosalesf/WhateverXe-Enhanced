@@ -164,7 +164,7 @@ struct Runtime : IO {
     bool retainedOwned(unsigned d){return owned(d);}
     bool owned(unsigned d){return d==port.ddi && mode.phase==Display13TC::Mode::Phase::Active && mode.ownership.active && native==4;}
     bool quiescent(unsigned d){return d==port.ddi && ((read(port.buffer)&0x80000000U) == 0U);}
-    bool quiescent(uintptr_t,uintptr_t,unsigned d){return quiescent(d) && ((read(port.pll)&0xcc000000U) == 0U) && !ddi.owner;}
+    bool quiescent(uintptr_t,uintptr_t,unsigned d){return quiescent(d) && ((read(port.pll)&0xcc000000U) == 0U) && ddi.owner==nullptr;}
     bool linkPower(bool enable) {
         if(!enable && !ddi.owner)return true;
         return (enable?acquireDomains(ddi,Display13Power::ddiDomain(port.ddi)):releaseDomains(ddi)).status==Display13Power::Status::Complete;

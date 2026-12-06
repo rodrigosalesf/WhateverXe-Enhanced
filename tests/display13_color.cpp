@@ -31,19 +31,21 @@ int main() {
  // Reuse dirty CPU receipt storage; compare against clear-on-claim for
  // every possible partial/full upload length and the first overflow.
  std::mt19937 rng(0x46a3);
- std::array<uint32_t,1024> previous{},baseline{};
+ // receiptWord deduces the storage bound from its C-array reference.
+ uint32_t previous[1024]{};
+ std::array<uint32_t,1024> baseline{};
  for(unsigned i=0;i<1024;++i)previous[i]=rng();
  const std::array<unsigned,18> indices{0,1,63,64,127,128,254,255,256,257,511,512,767,768,1022,1023,1024,UINT32_MAX};
  for(unsigned count=0;count<=1025;++count) {
   baseline.fill(0);
   for(unsigned i=0;i<count && i<1024;++i)baseline[i]=previous[i]=rng();
   for(auto i:indices)
-   assert(Display13Color::receiptWord(previous.data(),count,i)==(i<1024?baseline[i]:0));
+   assert(Display13Color::receiptWord(previous,count,i)==(i<1024?baseline[i]:0));
  }
- std::array<uint32_t,35> preWords{};for(auto &v:preWords)v=0xdeadbeef;
+ uint32_t preWords[35]{};for(auto &v:preWords)v=0xdeadbeef;
  for(unsigned count=0;count<=35;++count)
   for(unsigned index=0;index<36;++index)
-   assert(Display13Color::receiptWord(preWords.data(),count,index)==(index<count?0xdeadbeefU:0U));
+   assert(Display13Color::receiptWord(preWords,count,index)==(index<count?0xdeadbeefU:0U));
  assert(Display13Color::observationRegister(1,0x49010)==0x49110);
  assert(Display13Color::observationRegister(1,0x4A480)==0x4AC80);
  assert(Display13Color::observationRegister(1,0x70180)==0x71180);

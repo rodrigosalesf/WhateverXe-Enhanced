@@ -13,7 +13,7 @@ struct IO {
     unsigned completionPolls {}, pollsLeft {};
     bool readable(uint32_t reg) const {return regs.count(reg) != 0U;}
     uint32_t read(uint32_t reg) {
-        if(reg==Mailbox && (pollsLeft != 0U) && !--pollsLeft)regs[Mailbox]=mailboxError ? 1:0;
+        if(reg==Mailbox && (pollsLeft != 0U) && --pollsLeft==0U)regs[Mailbox]=mailboxError ? 1:0;
         return regs.at(reg);
     }
     void delayUs(unsigned us) {delays+=us;}

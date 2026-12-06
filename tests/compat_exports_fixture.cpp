@@ -1,6 +1,7 @@
 #include <array>
 #include <cstdio>
 #include <climits>
+#include <cstddef>
 #include <cstdlib>
 #include <limits>
 #include <type_traits>
@@ -10,7 +11,10 @@ extern "C" const char version[]="Darwin Kernel Version 25.6.9: synthetic; root:x
 
 // No fake vtable selection: the real export must deliver the receiver,
 // offset and value to the manager's DSB-aware virtual slot.
-struct RawAccess {uintptr_t *vtable;alignas(8) uint8_t fields[0x70]{};};
+struct RawAccess {uintptr_t *vtable;alignas(8) std::array<uint8_t,0x70> fields{};};
+static_assert(std::is_standard_layout_v<RawAccess>);
+static_assert(offsetof(RawAccess,fields)==8 && sizeof(RawAccess)==0x78);
+static_assert(alignof(RawAccess)==8);
 struct ObservedAccess {
     RawAccess raw{};
     void *receiver{};
@@ -19,6 +23,7 @@ struct ObservedAccess {
     uint64_t writtenValue{};
 };
 static_assert(std::is_standard_layout_v<ObservedAccess>);
+static_assert(offsetof(ObservedAccess,raw)==0);
 static void write64(void *address,unsigned long offset,uint64_t value) {
     auto &access=*static_cast<ObservedAccess *>(address);
     access.receiver=address;
