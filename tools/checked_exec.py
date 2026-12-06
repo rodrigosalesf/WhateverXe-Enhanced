@@ -295,6 +295,11 @@ def _regular(path, *, executable=False):
     return path
 
 
+def validate_executable(path):
+    """Validate a private, caller-owned executable without following symlinks."""
+    return _regular(path, executable=True)
+
+
 def find_compiler():
     # Do not use arbitrary PATH entries. Keep argv[0] clang++ even when the
     # qualified installation is a symlink to the versioned clang driver.

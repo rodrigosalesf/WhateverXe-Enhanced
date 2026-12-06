@@ -5,6 +5,7 @@ import contextlib
 import fcntl
 import io
 import json
+import os
 from pathlib import Path
 import signal
 import sys
@@ -231,6 +232,46 @@ class RunnerContract(unittest.TestCase):
             self.assertTrue(ready.is_file())
             self.assertTrue(self.descendant_exited(witness))
 
+
+    def test_public_executable_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp)/'test'
+            executable.touch(mode=0o700)
+            self.assertEqual(runner.checked_exec.validate_executable(executable), executable)
+            executable.chmod(0o600)
+            with self.assertRaises(ValueError):
+                runner.checked_exec.validate_executable(executable)
+            executable.chmod(0o722)
+            with self.assertRaises(ValueError):
+                runner.checked_exec.validate_executable(executable)
+            executable.chmod(0o700)
+            alias = executable.with_name('alias')
+            alias.symlink_to(executable)
+            with self.assertRaises(ValueError):
+                runner.checked_exec.validate_executable(alias)
+            alias.unlink()
+            os.link(executable, alias)
+            with self.assertRaises(ValueError):
+                runner.checked_exec.validate_executable(executable)
+
+    def test_optional_replay_arguments_preserve_order(self):
+        args = self.args()
+        args.accelerator = Path('/approved/accelerator')
+        args.donor = Path('/approved/donor')
+        args.linux_tables = Path('/approved/linux')
+        args.kernels = {'Tahoe': Path('/approved/kernel')}
+        args.hde_source = Path('/approved/hde')
+        args.host = [Path('/approved/host-a'), Path('/approved/host-b')]
+        jobs = {j.name: j for j in runner.make_jobs(args, ROOT, Path('unused'))}
+        expected = {
+            'tgl_dkl_signal_native': [str(args.donor), '--linux-tables', str(args.linux_tables)],
+            'xelp_forcewake_irq_native': ['--donor', str(args.accelerator)],
+            'tahoe_pmap_native': ['--kernel', str(args.kernels['Tahoe']), '--hde-source', str(args.hde_source)],
+            'host_power_native': ['--hde-source', str(args.hde_source),
+                                  '--host', str(args.host[0]), '--host', str(args.host[1])],
+        }
+        for name, arguments in expected.items():
+            self.assertEqual(jobs[name].steps[0][1][2:], arguments, name)
 
     def test_execution_failure_is_distinguished(self):
         with tempfile.TemporaryDirectory() as tmp:

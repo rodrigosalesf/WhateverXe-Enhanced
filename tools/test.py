@@ -115,14 +115,7 @@ def _replay_command(root, name, values):
     return [sys.executable,str(root/'tests'/(script+'.py'))]+[str(v) for v in values if v is not None]
 
 
-def make_jobs(args, root, output):
-    jobs = []
-    _add_cpp_jobs(jobs, root, output)
-    _add_python_jobs(jobs, root)
-    _add_native_jobs(jobs, args, root, DONOR_TESTS, 'donor',
-                     {'dsi_apple_timing_native','adls_ddi_power_native'})
-    _add_native_jobs(jobs, args, root, ACCELERATOR_TESTS, 'accelerator',
-                     {'dsi_backing_native','tgl_rpcs_native'})
+def _add_special_replays(jobs, args, root, output):
     # Replays with additional evidence or a distinct original input. Their
     # dependencies are visible even when these modes cannot be selected yet.
     for name, requirements, values in [
@@ -142,6 +135,9 @@ def make_jobs(args, root, output):
         ('tgl_recovery_native',('accelerator','ioaccel'),[args.accelerator,args.ioaccel])]:
         command=[sys.executable,str(root/'tests'/(name+'.py'))]+[str(v) for v in values if v is not None]
         jobs.append(Job(name,'binary-check',[('script',command)],requirements))
+
+
+def _add_kernel_replays(jobs, args, root):
     for family, prefix in FAMILIES.items():
         command = [sys.executable,str(root/'tests'/(prefix+'_pmap.py'))]
         if family in args.kernels:
@@ -149,12 +145,28 @@ def make_jobs(args, root, output):
         if args.hde_source:
             command += ['--hde-source',str(args.hde_source)]
         jobs.append(Job(prefix+'_pmap_native','binary-check',[('script',command)],(family,'hde_source')))
+
+
+def _add_host_power_replay(jobs, args, root):
     command = [sys.executable,str(root/'tests/host_power_contract.py')]
     if args.hde_source:
         command += ['--hde-source',str(args.hde_source)]
     for host in args.host:
         command += ['--host',str(host)]
     jobs.append(Job('host_power_native','binary-check',[('script',command)],('host','hde_source')))
+
+
+def make_jobs(args, root, output):
+    jobs = []
+    _add_cpp_jobs(jobs, root, output)
+    _add_python_jobs(jobs, root)
+    _add_native_jobs(jobs, args, root, DONOR_TESTS, 'donor',
+                     {'dsi_apple_timing_native','adls_ddi_power_native'})
+    _add_native_jobs(jobs, args, root, ACCELERATOR_TESTS, 'accelerator',
+                     {'dsi_backing_native','tgl_rpcs_native'})
+    _add_special_replays(jobs, args, root, output)
+    _add_kernel_replays(jobs, args, root)
+    _add_host_power_replay(jobs, args, root)
     names = [job.name for job in jobs]
     if len(set(names)) != len(names):
         raise ValueError('duplicate test job names')
@@ -181,15 +193,19 @@ def _compile_stage_argv(command, directory, executable):
 def _execute_stage_argv(command, directory, compiled, executable):
     if not compiled or command != [executable]:
         raise ValueError("execution requires this job's successful compilation")
-    checked_exec._regular(directory/'test', executable=True)
+    checked_exec.validate_executable(directory/'test')
     return command
+
+
+def _validate_stage_command(command):
+    if (type(command) is not list or not command or
+            any(type(arg) is not str or '\x00' in arg for arg in command)):
+        raise ValueError("invalid test argument vector")
 
 
 def _stage_argv(stage, command, directory, compiled, allowed_inputs):
     """Admit only checkout fixtures, the qualified compiler, and this job's build."""
-    if (type(command) is not list or not command or
-            any(type(arg) is not str or '\x00' in arg for arg in command)):
-        raise ValueError("invalid test argument vector")
+    _validate_stage_command(command)
     executable = str(directory/'test')
     if stage == 'compile':
         return _compile_stage_argv(command, directory, executable)
