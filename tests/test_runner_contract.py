@@ -36,7 +36,7 @@ class RunnerContract(unittest.TestCase):
                     scripts.add(path.name)
         # Shared source/ABI helpers are exercised by registered callers.
         helpers = {'production_source.py', 'pmap_kernel_contract.py', 'compat_test_support.py',
-                   'native_macho.py', 'tgl_recovery_adapter.py'}
+                   'native_macho.py', 'tgl_recovery_adapter.py', 'native_image_input_checks.py'}
         self.assertEqual({p.name for p in (ROOT/'tests').glob('*.py')}, scripts | helpers)
 
     def test_registered_gate_and_replay_contracts(self):
