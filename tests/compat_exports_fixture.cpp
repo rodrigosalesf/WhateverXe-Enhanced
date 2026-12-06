@@ -1,3 +1,4 @@
+#include <array>
 #include <cstdio>
 #include <climits>
 #include <cstdlib>
@@ -105,6 +106,100 @@ static void dsbFailure(const char *mode) {
     page_size=4096;m.setup(0x4000000,0x100000);
     assert(tglSetupDSB(&m.controller)==kIOReturnSuccess);
 }
+// Exercise each rejection independently before a valid, immutable binding.
+// These are real Compat entry points; only IOKit and MMIO storage are mocked.
+static void bindingGuards() {
+    IOService controller;
+    IOPCIDevice pci;
+    OSObject access,port,foreign;
+    IOMemoryMap map;
+    alignas(8) std::array<uint8_t,0x1C0> platform{};
+    std::array<uint64_t,8> mmio{};
+    pci.identity=0x46D28086;
+    controller.provider=&pci;
+    XELP::ProbeConfig config;
+    config.profile=XELP::deviceProfile(&pci);
+    config.combo=2;
+    config.comboBackend=3;
+    assert(config.valid());
+    const auto address=reinterpret_cast<uintptr_t>(mmio.data());
+    const auto bytes=static_cast<uint32_t>(mmio.size()*sizeof(uint64_t));
+    map.address=address;map.bytes=bytes;
+    platform[0x12]=9;
+    access.meta.size=0x68;
+    port.meta.size=0x6B0;
+    field<void *>(&controller,0xC40)=&access;
+    field<void *>(&controller,0xD40)=platform.data();
+    field<OSObject *>(&controller,0xC70)=&map;
+    field<uintptr_t>(&access,0x50)=address;
+    field<uint32_t>(&access,0x60)=bytes;
+    field<void *>(&port,0x578)=&access;
+    const auto unbound=[&] {
+        assert(probeBindingState==0);
+        assert(controller.retains==0 && access.retains==0 && map.retains==0);
+        assert(mmio[0]==0);
+    };
+    const auto reject=[&] {
+        assert(!xelpConfigureDisplay(&controller,&config));
+        unbound();
+    };
+    assert(tglRead32(nullptr,0)==0);
+    assert(tglProbePort(nullptr)==0);
+    assert(!xelpConfigureDisplay(nullptr,&config));unbound();
+    assert(!xelpConfigureDisplay(&controller,nullptr));unbound();
+    config.abi=0;reject();config.abi=XELP::ProbeABI;
+    controller.meta.size=0x1C1F;reject();
+    assert(!xelpConfigurePortProbe(&controller,1,2,3));unbound();
+    controller.meta.size=0x1C20;
+    controller.provider=nullptr;reject();
+    assert(!xelpConfigurePortProbe(&controller,1,2,3));unbound();
+    controller.provider=&foreign;reject();
+    controller.provider=&pci;
+    const auto identity=pci.identity;
+    pci.identity=0x9A498086;reject();
+    assert(!xelpConfigurePortProbe(&controller,1,2,3));unbound();
+    pci.identity=identity;
+    field<void *>(&controller,0xC40)=nullptr;reject();
+    field<void *>(&controller,0xC40)=&access;
+    access.meta.size=0x67;reject();access.meta.size=0x68;
+    field<void *>(&controller,0xD40)=nullptr;reject();
+    field<void *>(&controller,0xD40)=platform.data();
+    platform[0x12]=8;reject();platform[0x12]=9;
+    field<OSObject *>(&controller,0xC70)=nullptr;reject();
+    field<OSObject *>(&controller,0xC70)=&foreign;reject();
+    field<OSObject *>(&controller,0xC70)=&map;
+    map.bytes=0;reject();map.bytes=bytes;
+    map.address=0;reject();map.address=address;
+    field<uintptr_t>(&access,0x50)=address+8;reject();
+    field<uintptr_t>(&access,0x50)=address;
+    field<uint32_t>(&access,0x60)=bytes-8;reject();
+    field<uint32_t>(&access,0x60)=bytes;
+    assert(!xelpConfigurePortProbe(&controller,0,2,3));unbound();
+    assert(!xelpConfigurePortProbe(nullptr,1,2,3));unbound();
+    assert(!xelpConfigurePortProbe(&controller,1,0,3));unbound();
+    // The retained ABI1 entry must publish exactly the same binding as ABI2.
+    assert(xelpConfigurePortProbe(&controller,1,2,3));
+    assert(probeBindingState==2);
+    assert(xelpConfigureDisplay(&controller,&config));
+    auto different=config;different.combo=1;
+    assert(different.valid() && !xelpConfigureDisplay(&controller,&different));
+    assert(controller.retains==1 && access.retains==1 && map.retains==1);
+    // Reject foreign/misaligned/out-of-range records before reading registers.
+    field<void *>(&port,0x548)=platform.data();
+    assert(tglProbePort(&port)==0);
+    field<void *>(&port,0x548)=platform.data()+0x20+9*24;
+    assert(tglProbePort(&port)==0);
+    field<void *>(&port,0x548)=platform.data()+0x21;
+    assert(tglProbePort(&port)==0);
+    field<void *>(&port,0x548)=platform.data()+0x20+24;
+    field<void *>(&port,0x578)=&foreign;
+    assert(tglProbePort(&port)==0);
+    field<void *>(&port,0x578)=&access;
+    port.meta.size=0x6AF;
+    assert(tglProbePort(&port)==0);
+    assert(controller.retains==1 && access.retains==1 && map.retains==1);
+    for(const auto word:mmio)assert(word==0);
+}
 int main(int argc,char **argv) {
     if(argc==2 && !strcmp(argv[1],"plugin-off")) {
         auto root=IORegistryEntry::getRegistryRoot();
@@ -134,6 +229,7 @@ int main(int argc,char **argv) {
     else if(!strcmp(mode,"mmio64"))mmio64(false);
     else if(!strcmp(mode,"external64"))mmio64(true);
     else if(!strcmp(mode,"gates"))gates();
+    else if(!strcmp(mode,"binding-guards"))bindingGuards();
     else if(!strcmp(mode,"dsb"))dsbSuccess(0x4000000,0x100000);
     else if(!strcmp(mode,"dsb-last"))dsbSuccess(0x100000000ULL-0x12000,0x800000);
     else if(!strcmp(mode,"dsb-last-small"))dsbSuccess(0x20000000ULL-0x12000,0x100000);
