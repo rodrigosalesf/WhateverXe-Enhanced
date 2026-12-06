@@ -277,3 +277,80 @@ with tempfile.TemporaryDirectory(prefix="wex-host-history-bound-") as directory:
                     "-pthread", str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 print("PASS history scans use one atomic, capacity-limited snapshot")
+
+# Behavioral replay: execute the real legacy wrapper and admitted CSB consume
+# lambda. Only the hardware/native callback boundary is replaced by CPU stubs.
+# The previous declaration/call-count checks are structural lint.
+consume = wrapper[consume_start:wrapper.index(" const auto initialHead=", consume_start)]
+record_start = source.index("struct TGLHostRecord {")
+record_type = source[record_start:source.index("\n", record_start)]
+dispatch_fixture = r'''
+#include "kern_tgl_csb.hpp"
+#include <cassert>
+#include <cstddef>
+#include <cstdlib>
+#include <cstring>
+template<class T, size_t N> constexpr size_t arrsize(const T (&)[N]) {return N;}
+RECORD
+static struct {void *owner; COUNTER TGLHostRecord csb[1024];} tglHost;
+static unsigned calls;
+static void tglHostClock(uint64_t *q){*q=123;}
+static void *current_thread(){return tglHost.owner;}
+static void tglHostBanks(uint8_t *,uint64_t *q){for(unsigned i=0;i<12;++i)q[i]=i;}
+static void tglHostCSBFatal(const char *,const uint32_t *,void *,unsigned){std::abort();}
+static void nativeHandler(void *,const TGLCSB::LegacyEntry *){++calls;}
+static void (*tglCSBMethods[4])(void *,const TGLCSB::LegacyEntry *)={nativeHandler,nativeHandler,nativeHandler,nativeHandler};
+static void nativeLegacy(void *,uint32_t *entry,uint32_t *index){++calls;entry[0]=17;entry[1]=23;*index=2;}
+#define FunctionCast(a,b) nativeLegacy
+struct XE {static void wrapTGLHostCSB(void *,uint32_t *,uint32_t *);};
+LEGACY
+CLAMP
+static bool replay(void *streamer,uint8_t *owner,const TGLCSB::Sample &sample) {
+ struct {uint8_t *streamer,*owner;unsigned engine=0;bool mmioTail=true;void *hwsp=nullptr;} io{static_cast<uint8_t *>(streamer),owner};
+ struct {TGLCSB::State state;uint64_t previousAcceptedRaw=0;unsigned consumed=0;} engine;
+ const auto event=TGLCSB::classify(sample.raw);
+ unsigned handler=0;
+ CONSUME
+ const bool ok=consume(sample);
+ return ok && engine.consumed==1 && engine.previousAcceptedRaw==sample.raw;
+}
+int main(){
+ alignas(8) uint8_t owner[0x1194]{},streamer[0x1C08]{},descriptor[1]{0};
+ tglHost.owner=owner;
+ *reinterpret_cast<void **>(streamer+0x10)=owner;
+ *reinterpret_cast<uint8_t **>(streamer+0x28)=descriptor;
+ owner[0x1190]=0x80; // legacy MMIO mode: no hardware reads in the fixture
+ const TGLCSB::Sample sample{0x03FF800000008001ULL,3,0,TGLCSB::Source::HWSP};
+ for(bool native:{false,true}) {
+  auto invoke=[&]{
+   if(native)assert(replay(streamer,owner,sample));
+   else {uint32_t entry[2]{},index=1;XE::wrapTGLHostCSB(streamer,entry,&index);
+         assert(entry[0]==17 && entry[1]==23 && index==2);}
+  };
+  memset(tglHost.csb,0,sizeof(tglHost.csb));
+  tglHost.csbs=0;calls=0;invoke();
+  assert(calls==1 && tglHost.csbs==1 && tglHost.csb[0].ready==1);
+  assert(tglHost.csb[0].q[0]==123);
+  assert(tglHost.csb[0].q[20]==(native?3U:2U));
+  if(native)assert(tglHost.csb[0].q[51]==1);
+  const auto first=tglHost.csb[0].q[0];
+  tglHost.csb[0].q[0]=first+99;
+  tglHost.csbs=UINT32_MAX-1ULL;
+  for(unsigned i=0;i<4;++i)invoke();
+  assert(calls==5 && tglHost.csbs==UINT32_MAX+3ULL);
+  assert(tglHost.csb[0].q[0]==first+99 && tglHost.csb[1].ready==0);
+  assert(tglHostCSBCount32()==UINT32_MAX);
+ }
+}
+'''.replace("#include <cstring>", "#include <cstring>\n#include <initializer_list>")
+dispatch_fixture = (dispatch_fixture.replace("RECORD", record_type)
+                    .replace("COUNTER", counter[0]).replace("LEGACY", legacy)
+                    .replace("CLAMP", clamp).replace("CONSUME", consume))
+with tempfile.TemporaryDirectory(prefix="wex-csb-production-ordinal-") as directory:
+    out = Path(directory)
+    cpp, exe = out / "test.cpp", out / "test"
+    cpp.write_text(dispatch_fixture)
+    subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
+                    "-I" + str(ROOT / "WhateverXe"), str(cpp), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+print("PASS production CSB recording and native dispatch preserve slots across rollover")
