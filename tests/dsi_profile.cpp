@@ -14,12 +14,12 @@ void add(Bytes &b,uint8_t id,const Bytes &data) {
 Bytes fixture(unsigned version=256,bool inlineReset=false,unsigned panel=0,unsigned stride=28,unsigned childStride=0,unsigned mask=0xCFE) {
     Bytes b(70);memcpy(b.data(),"$VBT",4);put(b,22,48);put(b,28,48,4);
     memcpy(b.data()+48,"BIOS_DATA_BLOCK ",16);put(b,64,version);put(b,66,22);
-    Bytes child(5+(childStride?childStride:version<256?39:40));child[4]=child.size()-5;put(child,7,0x1400);child[21]=21;add(b,2,child);
+    Bytes child(5+((childStride != 0U)?childStride:version<256?39:40));child[4]=child.size()-5;put(child,7,0x1400);child[21]=21;add(b,2,child);
     add(b,40,Bytes{uint8_t(panel)});
     Bytes config(792);put(config,2,0x11190,4);put(config,6,12);
     config[93]=8;config[94]=50;put(config,98,310);config[103]=110;config[104]=50;put(config,105,200);
     for(unsigned i=0;i<5;++i)put(config,732+2*i,i==4?5000:500);
-    if(panel) {
+    if(panel != 0U) {
         for(unsigned i=0;i<122;++i)config[122*panel+i]=config[i];
         for(unsigned i=0;i<10;++i)config[732+10*panel+i]=config[732+i];
     }
@@ -32,7 +32,7 @@ Bytes fixture(unsigned version=256,bool inlineReset=false,unsigned panel=0,unsig
     Bytes seq(10);seq[0]=3;seq[5]=panel;
     // Empty, terminated sequences prove structure without firmware commands.
     for(unsigned id:{1U,2U,4U,5U,6U,7U,10U,11U}) {
-        if(!(mask&(1U<<id)) || (inlineReset && (id==1 || id==5)))continue;
+        if(((mask&(1U<<id)) == 0U) || (inlineReset && (id==1 || id==5)))continue;
         seq.push_back(id);seq.push_back(1);seq.insert(seq.end(),4,0);
     }
     seq.push_back(0);put(seq,6,seq.size()-10,4);put(seq,1,seq.size()-5,4);add(b,53,seq);

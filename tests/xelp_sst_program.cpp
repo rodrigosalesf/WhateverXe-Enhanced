@@ -25,7 +25,7 @@ int main(){
    if(fault==6)io.drop=func;
    const auto r=XELP::SSTProgram::prepare(read,write,ddi,pipe,fault==7?3:lanes,fault!=8);
    const unsigned reason[]={0,2,2,3,4,6,7,1,5};assert(r.reason==reason[fault]);
-   if(!fault){assert(io.regs[clock]==(((ddi+1)<<28)|0x12345));
+   if(fault == 0U){assert(io.regs[clock]==(((ddi+1)<<28)|0x12345));
     assert(io.regs[func]==(((ddi+1)<<27)|0x02000000|0xA05670|((lanes-1)<<1)));
     assert(io.writes.size()==2&&io.writes[0]==clock&&io.writes[1]==func);}
    else if(fault==5)assert(io.writes.size()==1&&io.writes[0]==clock);
@@ -39,9 +39,9 @@ int main(){
  for(unsigned enhanced=0;enhanced<2;++enhanced)for(unsigned panel=0;panel<2;++panel)
  for(unsigned sink=0;sink<2;++sink)for(unsigned alt=0;alt<3;++alt)for(unsigned powered=0;powered<2;++powered){
   const auto reg=0x60540+0x1000*pipe;IO io;io.regs[reg]=mode|0x40040;
-  const auto r=XELP::SSTProgram::framing([&](uint32_t x){return io.read(x);},[&](uint32_t x,uint32_t v){io.write(x,v);},pipe,enhanced,panel,sink,alt,powered);
+  const auto r=XELP::SSTProgram::framing([&](uint32_t x){return io.read(x);},[&](uint32_t x,uint32_t v){io.write(x,v);},pipe,enhanced,panel != 0U,sink != 0U,alt,powered != 0U);
   assert(r.ready==bool(powered));
-  if(!powered)assert(io.reads.empty()&&io.writes.empty());
+  if(powered == 0U)assert(io.reads.empty()&&io.writes.empty());
   else if(mode!=0x80000000U)assert(io.writes.empty()&&io.regs[reg]==(mode|0x40040));
   else {assert((io.regs[reg]&0x40000)==(enhanced<<18));
    assert((io.regs[reg]&0x40)==((panel&&sink&&alt<=1)?alt<<6:0x40));}

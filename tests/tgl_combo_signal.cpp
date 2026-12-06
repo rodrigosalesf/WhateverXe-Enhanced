@@ -35,7 +35,7 @@ int main() {
   // Missing bank declines before the first write.
   writes.clear();regs[s.base+0xA9C]=~0U;assert(!s.program(read,write)&&writes.empty());
  }
- for(unsigned ddi:{0u,3u,4u})for(unsigned lanes:{0u,1u,2u,3u,4u})for(unsigned rate:{0u,6u,10u,12u,20u,30u})
+ for(unsigned ddi:{0U,3U,4U})for(unsigned lanes:{0U,1U,2U,3U,4U})for(unsigned rate:{0U,6U,10U,12U,20U,30U})
  for(unsigned v=0;v<5;++v)for(unsigned e=0;e<5;++e) {
   TGLComboSignal s;bool ok=(lanes==1||lanes==2||lanes==4)&&(rate==6||rate==10||rate==20||rate==30)&&v<4&&e<4&&v+e<=3;
   assert(s.selectADLS(ddi,lanes,rate,v,e)==ok);if(!ok)continue;

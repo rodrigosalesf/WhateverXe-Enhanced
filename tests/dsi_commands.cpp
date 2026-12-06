@@ -10,7 +10,7 @@ struct IO {
     bool ready(){return owned;}
     bool readable(uint32_t r){return !(missingHeader && r==0x6B100);}
     uint32_t read(uint32_t r){
-        if(r==0x6B0D0){++creditReads;return stuckCredits || pending?0:0x1040;}
+        if(r==0x6B0D0){++creditReads;return stuckCredits || (pending != 0U)?0:0x1040;}
         assert(r==0x6B0D8);++lpReads;return ulps?0x10001:stuckLP?0x20000:0;
     }
     void write(uint32_t r,uint32_t v){assert(owned);regs.push_back(r);values.push_back(v);if(r==0x6B100)pending=deliveryUs;}

@@ -19,7 +19,7 @@ int main(){
   s.enable[pll]=0x88000000;assert(!a.retain(0,pll,0x1234,s));
  }
  for(auto layout:{Layout::TGL,Layout::Display13})for(unsigned target=0;target<2;++target)
- for(unsigned peer=0;peer<2u;++peer)for(unsigned occupied=0;occupied<2;++occupied) {
+ for(unsigned peer=0;peer<2U;++peer)for(unsigned occupied=0;occupied<2;++occupied) {
   if(target==peer)continue;
   ClockSnapshot s;s.layout=layout;s.mux[0]=0x01000C00;
   Port p(target),q(peer);s.mux[0]=(s.mux[0]&~(q.clockOff|(3U<<q.clockShift)))|(occupied<<q.clockShift);
@@ -35,7 +35,7 @@ int main(){
   if(peer<2){assert(a.share(q,s).valid);s.enable[occupied]=0x88000000;assert(!a.share(q,s).valid);}
   ++cases;
  }
- for(auto layout:{Layout::TGL,Layout::Display13})for(unsigned reserved:{2u,3u}) {
+ for(auto layout:{Layout::TGL,Layout::Display13})for(unsigned reserved:{2U,3U}) {
   ClockSnapshot s;s.layout=layout;s.mux[0]=0x01000800|reserved;
   ClockAllocation a;Port p(0);assert(!a.choose(p,s,true).valid && !a.choose(p,s,false).valid);
  }

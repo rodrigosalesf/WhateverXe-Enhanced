@@ -23,8 +23,8 @@ struct MMIO {
   writes.push_back(r);
   if(r==0x45404 || r==0x45444 || r==0x45454){
    const auto mask=r==0x45404?0xa80aU:0x2aaaU;unsigned ack=(v&mask)>>1;
-   if(r!=0x45404)for(unsigned t=0;t<4;++t){unsigned bit=1u<<(6+2*t);
-    if(!(regs[0x64300+256*t]&64) || (r==0x45454 && !(regs[0x45444]&bit)))ack&=~bit;}
+   if(r!=0x45404)for(unsigned t=0;t<4;++t){unsigned bit=1U<<(6+2*t);
+    if(((regs[0x64300+256*t]&64) == 0U) || (r==0x45454 && ((regs[0x45444]&bit) == 0U)))ack&=~bit;}
    regs[r]=(v&~(mask>>1))|ack;
   } else if(!(failOwner && r>=0x64300 && r<=0x64600))regs[r]=v;
  }
@@ -36,16 +36,16 @@ struct Context {
  void *lock=(void*)1,*controller=(void*)2,*access=(void*)3;MMIO*map=nullptr;
  bool tcSignalReady[4]{};unsigned tcDPLink[4]{};
 } display13FBPower;
-struct Display13FBPowerIO {MMIO*map;bool tcAuxSupported(){return true;}bool prepareTCAux(unsigned t){return (map->read(0x45404)&5)==5 && (map->read(0x64300+256*t)&64);}bool tcAuxHealthy(unsigned){return true;}bool readable(unsigned r){return map->readable(r);}unsigned read(unsigned r){return map->read(r);}void write(unsigned r,unsigned v){map->write(r,v);}void delayUs(unsigned n){map->delayUs(n);}};
+struct Display13FBPowerIO {MMIO*map;bool tcAuxSupported(){return true;}bool prepareTCAux(unsigned t){return (map->read(0x45404)&5)==5 && ((map->read(0x64300+256*t)&64) != 0U);}bool tcAuxHealthy(unsigned){return true;}bool readable(unsigned r){return map->readable(r);}unsigned read(unsigned r){return map->read(r);}void write(unsigned r,unsigned v){map->write(r,v);}void delayUs(unsigned n){map->delayUs(n);}};
 using Display13FBBootIO=Display13FBPowerIO;
 struct Display13FBTCIO:Display13FBPowerIO {
  OSObject*object;unsigned tc;
  Display13FBTCIO(OSObject*p,unsigned t):Display13FBPowerIO{display13FBPower.map},object(p),tc(t){}
  bool admitted(unsigned t){return t==tc && t<4;}
  bool accessHeld(){Display13FBPowerIO io{map};return Display13Power::held(io,display13FBPower.bridge.state,Display13TC::Mode::accessDomains());}
- bool tcAuxSupported(){return true;}bool prepareTCAux(unsigned t){return t==tc && accessHeld() && (read(0x64300+256*t)&64);}
+ bool tcAuxSupported(){return true;}bool prepareTCAux(unsigned t){return t==tc && accessHeld() && ((read(0x64300+256*t)&64) != 0U);}
  bool tcAuxHealthy(unsigned){return true;}
- bool quiescent(unsigned d){return !(read(0x64000+256*d)&0x80000000);}
+ bool quiescent(unsigned d){return (read(0x64000+256*d)&0x80000000) == 0U;}
  // MODE_QUIESCENCE
 };
 struct XE {
@@ -83,18 +83,18 @@ int main(){
   const unsigned peer=ddi==6?3:6;map.regs[0x64000+256*peer]=0x80000046;
   Display13FBPowerIO power{&map};assert(Display13Power::initialize(power,c.bridge.state,Display13Power::nativeDomains(0x7b)));
   c.bridge.begun=true;c.bridge.selectedPorts=0x78;c.bridge.bootPort=ddi;
-  auto &w=instance.adlnOutputWiring;w.valid=true;if(dp)w.dp=1u<<ddi;else{w.hdmi=1u<<ddi;w.ddc[ddi]=ddi+6;}
+  auto &w=instance.adlnOutputWiring;w.valid=true;if(dp)w.dp=1U<<ddi;else{w.hdmi=1U<<ddi;w.ddc[ddi]=ddi+6;}
   if(alt){w.typeC=w.dp;map.regs[0x161500+4*(ddi-3)]=0x1d;
    map.regs[0xc4000]=0;map.regs[0x44470]=1U<<(16+ddi-3);
    Display13TC::Port phy;Display13TC::Port::resolve(ddi,phy);
    map.regs[phy.laneAssignment()]=3U<<(8*(phy.tc&1));map.regs[phy.pinAssignment()]=4U<<(4*(phy.tc&1));}
-  auto cfg=reinterpret_cast<unsigned*>(reinterpret_cast<uint8_t*>(instance.adlnPlatform)+0x20+24*ddi);
-  unsigned values[]={ddi,ddi+6,dp?1u:2u,1u,dp?0x400u:0x800u,dp?0x201u:0x202u};memcpy(cfg,values,24);
-  memset(portBytes,0,sizeof(portBytes));auto p=new(portBytes)OSObject;
+  auto *cfg=reinterpret_cast<unsigned*>(reinterpret_cast<uint8_t*>(instance.adlnPlatform)+0x20+24*ddi);
+  unsigned values[]={ddi,ddi+6,dp?1U:2U,1U,dp?0x400U:0x800U,dp?0x201U:0x202U};memcpy(cfg,values,24);
+  memset(portBytes,0,sizeof(portBytes));auto *p=new(portBytes)OSObject;
   put(0x548,cfg);put(0x578,c.access);put(0x120,ddi);put(0x590,0x64000+256*ddi);nativeCalls=0;
   // cold; valid GOP; live without retained GOP; omitted route; owner readback failure; invalid record.
   if(fault==1 || fault==2){
-   map.regs[0x45404]=0xfc0f;map.regs[0x45454]=3u<<(2*ddi);
+   map.regs[0x45404]=0xfc0f;map.regs[0x45454]=3U<<(2*ddi);
    map.regs[0x64000+256*ddi]=0x80000046;map.regs[0x46038+8*(ddi-3)]=0xcc000000;
    map.regs[0x46100+4*ddi]=0x80000000;map.regs[0x46140]=(ddi+3)<<28;
    map.regs[0x60400]=(dp?0x82030006:0x80030100)|((ddi+1)<<27);map.regs[0x70008]=0xc0000000;
@@ -106,7 +106,7 @@ int main(){
   if(fault==5)cfg[4]=1;
   const auto before=map.regs;auto result=XE::wrapDisplay13TCMode(p,alt?3:4);
   if((result==0)!=(fault<=1))fprintf(stderr,"case ddi=%u dp=%u fault=%u phase=%u buffer=%x power=%x aux=%x\n",ddi,dp,fault,unsigned(c.tcMode[ddi-3].phase),map.regs[0x64000+256*ddi],map.regs[0x45404],map.regs[0x45444]);
-  assert((result==0)==(fault<=1));assert(nativeCalls==(fault<=1?1u:0u));
+  assert((result==0)==(fault<=1));assert(nativeCalls==(fault<=1?1U:0U));
   if(result==0){assert(c.tcMode[ddi-3].ownership.active && c.tcMode[ddi-3].auxLease.owner);if(fault==1)assert(map.regs[0x64000+256*ddi]==before.at(0x64000+256*ddi));}
   for(unsigned other=3;other<=6;++other)if(other!=ddi){assert(map.regs[0x64000+256*other]==before.at(0x64000+256*other));assert(!c.tcMode[other-3].controller);}
   assert(!locked);++cases;

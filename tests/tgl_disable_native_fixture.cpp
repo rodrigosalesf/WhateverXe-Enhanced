@@ -22,7 +22,7 @@ uint32_t readReg(void *p,uint64_t r){assert(p==manager.bytes);return reg(r);}
 void writeReg(void *p,uint64_t r,uint32_t v){
  assert(p==manager.bytes);
  if(r==0x70008+0x1000*pipe) {
-  assert(!(v&0x80000000));v=(v&~0xC0000000u)|(pipeStuck?0x40000000u:0);
+  assert(!(v&0x80000000));v=(v&~0xC0000000U)|(pipeStuck?0x40000000U:0);
  }
  reg(r)=v;
 }
@@ -48,9 +48,9 @@ int main(int argc,char **argv){
  assert(argc==2);std::ifstream f(argv[1],std::ios::binary);
  std::vector<char> donor((std::istreambuf_iterator<char>(f)),{});
  const size_t size=4*1024*1024;assert(!donor.empty() && donor.size()<size);
- auto m=static_cast<uint8_t*>(mmap(nullptr,size,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0));
+ auto *m=static_cast<uint8_t*>(mmap(nullptr,size,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0));
  assert(m!=MAP_FAILED);memcpy(m,donor.data(),donor.size());
- for(auto at:{0x4d4e2u,0x4d4eau,0x4d5a3u,0x4d5d4u,0x4d5edu,0x4d95au,0x4d99cu,0x4d9aau,0x4db58u,0x4db64u,0x4db6cu,0x4dba2u})call(m,at,(uintptr_t)noOp);
+ for(auto at:{0x4d4e2U,0x4d4eaU,0x4d5a3U,0x4d5d4U,0x4d5edU,0x4d95aU,0x4d99cU,0x4d9aaU,0x4db58U,0x4db64U,0x4db6cU,0x4dba2U})call(m,at,(uintptr_t)noOp);
  call(m,0x4d506,(uintptr_t)lock);call(m,0x4dbd8,(uintptr_t)unlock);
  call(m,0x4d76f,(uintptr_t)readReg);call(m,0x4d932,(uintptr_t)readReg);
  call(m,0x4d77f,(uintptr_t)sleepMock);call(m,0x4dbac,(uintptr_t)delayMock);
@@ -72,9 +72,9 @@ int main(int argc,char **argv){
   reg(0x46140+pipe*4)=(ddi+1)<<28;
   auto result=disable(controller.bytes,fb.bytes,path.bytes,0);
   assert(result==0 && path.at<uint32_t>(0x3644)==1 && !locks);
-  assert(sleeps==(pipeStuck?20u:0u) && clockDrops==1 && portDrops==1);
-  assert(reg(0x70008+pipe*0x1000)==(pipeStuck?0x40000000u:0u));
-  assert(reg(0x64000+ddi*0x100)==(bufferPending?0u:0x80u));
+  assert(sleeps==(pipeStuck?20U:0U) && clockDrops==1 && portDrops==1);
+  assert(reg(0x70008+pipe*0x1000)==(pipeStuck?0x40000000U:0U));
+  assert(reg(0x64000+ddi*0x100)==(bufferPending?0U:0x80U));
   assert(!reg(0x60400+pipe*0x1000) && !reg(0x60540+pipe*0x1000) && !reg(0x46140+pipe*4));
   // The old release predicate saw ENABLE bits clear and would accept both
   // modeled failures. The strengthened actual lease fixture rejects them.

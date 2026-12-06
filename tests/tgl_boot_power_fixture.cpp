@@ -27,7 +27,7 @@ struct Transport {
  void coldLock(){assert(!locked);locked=true;}void coldUnlock(){assert(locked);locked=false;}
  bool pcodeTryLock(){assert(locked&&!mail);mail=true;return true;}void pcodeUnlock(){assert(mail);mail=false;}
  uint32_t read(uint32_t r){assert(mail && (r==0x138124||r==0x138128||r==0x13812c));return 0;}
- void write(uint32_t r,uint32_t v){assert(mail);if(r==0x138128)low=v;else if(r==0x138124){assert(v==0x80000026);if(low)++unblock;else ++block;}}
+ void write(uint32_t r,uint32_t v){assert(mail);if(r==0x138128)low=v;else if(r==0x138124){assert(v==0x80000026);if(low != 0U)++unblock;else ++block;}}
  uint64_t nowUs(){return 0;}void delayUs(unsigned){assert(false);}void sleepMs(unsigned){assert(false);}
 } transport;
 uint32_t readReg(void *p,uint64_t reg){assert(p==manager);assert(registers.count(reg));return registers.at(reg);}
@@ -35,7 +35,7 @@ void logMock(const char*,...){}
 void assertProtected(){assert(cold.bootstrapHeld && cold.phase==TGLTCCold::Phase::Blocked && cold.total>=1 && transport.unblock==0);}
 void disableDDI(void *p,unsigned d){assert(p==power && d<9);assertProtected();ddiDrops.push_back(d);auto &n=*reinterpret_cast<uint32_t*>(power+0x30+4*d);assert(n);--n;}
 void disableAux(void *p,unsigned d){assert(p==power && d<9);assertProtected();auxDrops.push_back(d);auto &n=*reinterpret_cast<uint32_t*>(power+0x54+4*d);assert(n);--n;}
-void disablePG(void *p,unsigned pg){assert(p==power && pg>=1 && pg<=4);assertProtected();pgDrops.push_back(pg);for(unsigned i=1;i<=pg;++i){auto &n=*reinterpret_cast<uint32_t*>(power+0x1c+4*i);if(n)--n;}}
+void disablePG(void *p,unsigned pg){assert(p==power && pg>=1 && pg<=4);assertProtected();pgDrops.push_back(pg);for(unsigned i=1;i<=pg;++i){auto &n=*reinterpret_cast<uint32_t*>(power+0x1c+4*i);if(n != 0U)--n;}}
 void *getPort(unsigned d){assert(d<9);return port;}
 uint32_t protocol(void *p){assert(p==port);return 2;}
 struct ReadoutIO {
@@ -43,7 +43,7 @@ struct ReadoutIO {
  bool admissionReady(){return cold.bootstrapHeld && cold.phase==TGLTCCold::Phase::Blocked;}
  uint32_t refs(unsigned i){return *reinterpret_cast<uint32_t*>(power+0x20+4*i);}
  void nativeGetPG4(){get(power,4);}void nativePutPG4(){put(power,4);}
- bool readable(uint32_t r){return registers.count(r);}
+ bool readable(uint32_t r){return registers.count(r) != 0U;}
  uint32_t read(uint32_t r){assertProtected();return readReg(manager,r);}
 };
 void unexpected(){assert(false);}
@@ -52,7 +52,7 @@ void callTo(uint8_t *p,unsigned site,unsigned target){assert(p[site]==0xe8);int3
 int main(int argc,char **argv){
  assert(argc==2);std::ifstream f(argv[1],std::ios::binary);std::vector<char>b((std::istreambuf_iterator<char>(f)),{});
  const size_t size=4*1024*1024;assert(b.size()>0x138bb0 && b.size()<size);
- auto m=(uint8_t*)mmap(nullptr,size,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0);assert(m!=MAP_FAILED);std::memcpy(m,b.data(),b.size());
+ auto *m=(uint8_t*)mmap(nullptr,size,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0);assert(m!=MAP_FAILED);std::memcpy(m,b.data(),b.size());
  using Init=void(*)(void*,void*);auto init=(Init)(m+0x59f88);
  using PG=void(*)(void*,unsigned);auto getPG=(PG)(m+0x5bedc),putPG=(PG)(m+0x5b366);
  auto target=[&](uintptr_t fn,unsigned offset,std::initializer_list<unsigned> sites){jump(m+offset,fn);for(auto site:sites)callTo(m,site,offset);};
@@ -71,10 +71,10 @@ int main(int argc,char **argv){
   *reinterpret_cast<void**>(controller+0xc40)=manager;*reinterpret_cast<uint32_t*>(controller+0xd5c)=3;
   registers={{0x45404,0x55},{0x45454,0},{0x45444,0},{0x60400,0},{0x61400,0},{0x62400,0}};
   unsigned first=9,count=0;
-  for(unsigned pipe=0;pipe<3;++pipe)if(mask&(1u<<pipe)){
+  for(unsigned pipe=0;pipe<3;++pipe)if(mask&(1U<<pipe)){
    unsigned d=order[pipe];if(first==9)first=d;++count;
-   registers[0x60400+0x1000*pipe]=0x80000000|((d+1)<<27)|(2u<<24);
-   registers[0x45454]|=1u<<(2*d);registers[0x45444]|=1u<<(2*d);
+   registers[0x60400+0x1000*pipe]=0x80000000|((d+1)<<27)|(2U<<24);
+   registers[0x45454]|=1U<<(2*d);registers[0x45444]|=1U<<(2*d);
   }
   cold={};transport={};ddiDrops.clear();auxDrops.clear();pgDrops.clear();
   assert(cold.beginBootstrap(transport,1).ok());init(power,controller);
@@ -85,7 +85,7 @@ int main(int argc,char **argv){
   uint32_t before[4];for(unsigned i=0;i<4;++i)before[i]=*reinterpret_cast<uint32_t*>(power+0x20+4*i);
   assert(before[0]>0);pgWrites=0;getPG(power,4);
   for(unsigned i=0;i<4;++i)assert(*reinterpret_cast<uint32_t*>(power+0x20+4*i)==before[i]+1);
-  if(!before[3])assert(pgWrites==1 && registers[0x45404]==0xff);
+  if(before[3] == 0U)assert(pgWrites==1 && registers[0x45404]==0xff);
   putPG(power,4);
   for(unsigned i=0;i<4;++i)assert(*reinterpret_cast<uint32_t*>(power+0x20+4*i)==before[i]);
   // Actual native PG4 get/put connected to the production readout, with MMIO
@@ -99,7 +99,7 @@ int main(int argc,char **argv){
   assert(snapshot.status==TGLBootReadout::Status::Success && snapshot.activeMask==mask);
   assert(snapshot.getCalls==1 && snapshot.putCalls==1 && !snapshot.pgHeld);
   for(unsigned i=0;i<4;++i)assert(snapshot.before[i]==before[i] && snapshot.after[i]==before[i]);
-  for(auto &p:snapshot.ports)assert(p.status==4);
+  for(const auto &p:snapshot.ports)assert(p.status==4);
   // A handoff callback runs while this PG4 reference is live. Taking its
   // OWN durable PG3/AUX-parent reference must survive PG4's balanced put.
   bool consumed=false;

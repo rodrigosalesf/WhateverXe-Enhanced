@@ -7,7 +7,7 @@ struct IO {
     bool unavailable {};
     void delayUs(unsigned us) {assert(us==10);time+=us;}
     uint32_t readStatus() {++reads;return unavailable ? UINT32_MAX :
-        errorAt && time>=errorAt ? 0x8600 : readyAt && time>=readyAt ? 0x8A00 : 0x8200;}
+        (errorAt != 0U) && time>=errorAt ? 0x8600 : (readyAt != 0U) && time>=readyAt ? 0x8A00 : 0x8200;}
 };
 int main() {
     {IO io;io.readyAt=140;auto r=Display13GMBus::waitReady(io,0x8200);

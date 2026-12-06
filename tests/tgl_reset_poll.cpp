@@ -20,7 +20,7 @@ struct IO {
         if(reg==0x941c){
             ++statusReads;ticks+=statusTicks;
             if(statusReads==badStatus)return UINT32_MAX;
-            return peer|((ack && statusReads>=ack)?0:mask);
+            return peer|(((ack != 0U) && statusReads>=ack)?0:mask);
         }
         assert(reg==0xcec4);++scratchReads;
         if(regressOnScratch)--ticks;else ticks+=scratchTicks;

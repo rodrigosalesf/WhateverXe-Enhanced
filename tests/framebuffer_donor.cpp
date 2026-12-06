@@ -15,8 +15,8 @@ struct Graph {
   sizes[fb.data()]=fb.size();sizes[controller.data()]=controller.size();sizes[manager.data()]=manager.size();
   put(fb.data(),0x1d0,controller.data());put(fb.data(),0x1dc,1U);put(controller.data(),0xc40,manager.data());
   put(manager.data(),0x50,uintptr_t(0x100000));put(manager.data(),0x60,0x1000000U);
-  for(unsigned i=0;i<15;++i){planes[i].resize(0x1c8);auto p=planes[i].data();sizes[p]=planes[i].size();put(p,0x7c,i);put(controller.data(),0xf58+i*8,p);}
-  for(unsigned i=0;i<6;++i){scalers[i].resize(0x58);auto p=scalers[i].data();sizes[p]=scalers[i].size();put(p,0x1c,i);put(controller.data(),0xf28+i*8,p);}
+  for(unsigned i=0;i<15;++i){planes[i].resize(0x1c8);auto *p=planes[i].data();sizes[p]=planes[i].size();put(p,0x7c,i);put(controller.data(),0xf58+i*8,p);}
+  for(unsigned i=0;i<6;++i){scalers[i].resize(0x58);auto *p=scalers[i].data();sizes[p]=scalers[i].size();put(p,0x1c,i);put(controller.data(),0xf28+i*8,p);}
  }
  bool bind(){return FramebufferDonor::bindManagers(*this,fb.data(),controller.data(),1);}
 };

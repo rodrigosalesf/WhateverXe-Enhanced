@@ -1,5 +1,6 @@
 #include "kern_tgl_hang_ggtt.hpp"
 #include "kern_tgl_host_map.hpp"
+#include <array>
 #include <cassert>
 #include <initializer_list>
 using namespace TGLHangGGTT;
@@ -9,16 +10,17 @@ int main() {
  // and lengths near UINT64_MAX. Invalid newest records must shadow older.
  {
   constexpr uint64_t base=0x40200000;
-  const uint64_t rows[][2]={{base,64*4096},{base+4096,8192},{base+4097,4096},
-      {base+32*4096,UINT64_MAX},{base+63*4096,1},{UINT64_MAX,UINT64_MAX},
-      {base,64*4096}};
+  constexpr uint64_t pageBytes=4096;
+  const std::array<std::array<uint64_t,2>,7> rows={{{base,64*pageBytes},{base+4096,8192},{base+4097,4096},
+      {base+32*pageBytes,UINT64_MAX},{base+63*pageBytes,1},{UINT64_MAX,UINT64_MAX},
+      {base,64*pageBytes}}};
   for(unsigned mask=0;mask<128;++mask)for(unsigned n=1;n<=64;++n) {
    uint16_t selected[64];unsigned visits=0;
-   auto read=[&](unsigned i)->const uint64_t* {++visits;return mask&(1U<<i)?rows[i]:nullptr;};
+   auto read=[&](unsigned i)->const uint64_t* {++visits;return mask&(1U<<i)?rows[i].data():nullptr;};
    assert(TGLHostMap::select(base,n,7,read,selected) && visits<=7);
    for(unsigned j=0;j<n;++j) {
-    unsigned want=0;const uint64_t g=base+j*4096;
-    for(unsigned i=7;i;--i)if((mask&(1U<<(i-1))) && g>=rows[i-1][0] &&
+    unsigned want=0;const uint64_t g=base+j*pageBytes;
+    for(unsigned i=7;i != 0U;--i)if(((mask&(1U<<(i-1))) != 0U) && g>=rows[i-1][0] &&
          g-rows[i-1][0]<rows[i-1][1]) {want=i;break;}
     assert(selected[j]==want);
    }

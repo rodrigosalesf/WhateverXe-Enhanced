@@ -60,7 +60,7 @@ int main() {
         XELP::VBT::Ports fw;fw.status=XELP::VBT::Status::Valid;
         unsigned code=assignment,hdmi=0,dp=0;
         for(unsigned n=0;n<3;++n) {
-            const unsigned kind=code%3;code/=3;if(!kind)continue;
+            const unsigned kind=code%3;code/=3;if(kind == 0U)continue;
             const unsigned d=physical[n];Port route;assert(Port::resolve(d,route));
             fw.present|=1U<<d;(kind==1?hdmi:dp)|=1U<<d;
             constexpr std::array<uint32_t,3> hdmiDVO{0,1,2},dpDVO{10,7,8};
@@ -91,7 +91,7 @@ int main() {
             std::array<uint32_t,6> other{};std::memcpy(other.data(),c,other.size()*sizeof(uint32_t));assert(!w.bound(platform.data(),other.data()));
             for(unsigned i=0;i<6;++i){c[i]^=1;assert(!w.matches(c));c[i]^=1;}
         }
-        for(unsigned d=0;d<9;++d)if(!(fw.present&(1U<<d)))assert(!memcmp(platform.data()+0x20+size_t{24}*d,saved.data()+0x20+size_t{24}*d,24));
+        for(unsigned d=0;d<9;++d)if((fw.present&(1U<<d)) == 0U)assert(!memcmp(platform.data()+0x20+size_t{24}*d,saved.data()+0x20+size_t{24}*d,24));
     }
     XELP::VBT::Ports fw;fw.status=XELP::VBT::Status::Valid;fw.present=8;
     fw.port[3]={0x60D6,7,0,0x10,0xC0,0};
@@ -148,7 +148,7 @@ int main() {
         v.port[0]={0x78C6,10,0,0x40,0,0};v.panel.valid=true;v.panel.ddi=0;
         v.panel.backlightValid=true;v.panel.pwmPresent=true;v.panel.backlightType=2;
         unsigned code=assignment;
-        for(unsigned d:{3U,4U}){unsigned kind=code%3;code/=3;if(!kind)continue;
+        for(unsigned d:{3U,4U}){unsigned kind=code%3;code/=3;if(kind == 0U)continue;
             v.present|=1U<<d;v.port[d]={kind==1?0x60D2U:0x60D6U,kind==1?d-2:d+4,d-1,kind==1?0:(d-2)*0x10,0,0};}
         auto panel=Wiring::fromFirmware(v);assert(panel.panel==1 && panel.selected()==v.present && !panel.excluded);
         alignas(8) std::array<uint8_t,0x1c0> platform{};platform[0x12]=9;

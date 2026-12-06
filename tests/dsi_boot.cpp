@@ -20,7 +20,7 @@ struct IO {
    {0x6B000,0x04650437},{0x6B008,0x044F044D},{0x6B00C,0x07D1077F},{0x6B014,0x07A907A7},
    {0x51004,0x40000000},{0x70180,0x94000008},{0x70188,68},{0x70190,0x077F0437}};
  }
- bool readable(uint32_t reg){return reg<0x1000000 && reg!=missing && (!strict || regs.count(reg) || reg>=0x800000);}
+ bool readable(uint32_t reg){return reg<0x1000000 && reg!=missing && (!strict || (regs.count(reg) != 0U) || reg>=0x800000);}
  uint32_t read(uint32_t reg){assert(readable(reg));reads.push_back(reg);return regs[reg];}
  uint64_t readPTE(uint32_t reg){
   assert(reg==0x800000+8*ptes);const auto index=ptes++;

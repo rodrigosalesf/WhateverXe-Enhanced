@@ -11,7 +11,7 @@ struct IO {
     IO(unsigned d){assert(Port::resolve(d,port));regs={{0x45404,0},{0x45454,0},{0x45444,0},{0x42000,0x8e380000}};
         for(unsigned t=0;t<4;++t){regs[0x161500+4*t]=4;regs[0x64300+0x100*t]=0;}
         assert(Display13Power::initialize(*this,power,Display13Power::nativeDomains(0x7b)));}
-    bool readable(uint32_t r){return regs.count(r);}
+    bool readable(uint32_t r){return regs.count(r) != 0U;}
     uint32_t read(uint32_t r){assert(readable(r));return regs[r];}
     void write(uint32_t r,uint32_t v) {
         assert(readable(r));sequence.push_back(r);
@@ -21,9 +21,9 @@ struct IO {
             // AUX needs ownership; DDI IO needs the cold block already held.
             if(r!=0x45404)for(unsigned t=0;t<4;++t) {
                 const auto state=1U<<(6+2*t),request=state<<1;
-                const bool phy=(regs[0x64300+0x100*t]&64) && (regs[0x161500+4*t]&4);
-                if(!phy || (r==0x45454 && !(regs[0x45444]&state)) || t==failedTC)ack&=~state;
-                if(rollbackStuck && t==failedTC && (regs[r]&request) && !(v&request))v|=request;
+                const bool phy=((regs[0x64300+0x100*t]&64) != 0U) && ((regs[0x161500+4*t]&4) != 0U);
+                if(!phy || (r==0x45454 && ((regs[0x45444]&state) == 0U)) || t==failedTC)ack&=~state;
+                if(rollbackStuck && t==failedTC && ((regs[r]&request) != 0U) && ((v&request) == 0U))v|=request;
             }
             regs[r]=(v&~(mask>>1))|ack;
         }
@@ -34,13 +34,13 @@ struct IO {
     unsigned nativeMode(){return native;}
     unsigned nativeSetMode(unsigned v){sequence.push_back(0x550);if(nativeFail)return 1;native=v;return 0;}
     bool tcAuxSupported(){return true;}
-    bool prepareTCAux(unsigned t){return (regs[0x45404]&5)==5 && (regs[0x64300+0x100*t]&64);}
+    bool prepareTCAux(unsigned t){return (regs[0x45404]&5)==5 && ((regs[0x64300+0x100*t]&64) != 0U);}
     bool tcAuxHealthy(unsigned){return auxOK;}
     Display13Power::Result acquireDomains(Display13Power::Lease &l,uint32_t d){return Display13Power::acquire(*this,power,l,d,true);}
     Display13Power::Result releaseDomains(Display13Power::Lease &l){return Display13Power::release(*this,power,l);}
     bool powerHeld(uintptr_t owner,uintptr_t object,unsigned d){return owner==1 && object==2 && d==port.ddi && Display13Power::held(*this,power,Mode::accessDomains());}
     bool inheritedVerified(uintptr_t,uintptr_t,unsigned){return adopt;}
-    bool quiescent(uintptr_t,uintptr_t,unsigned d){return quiet && !(regs[0x64000+0x100*d]&0x80000000U);}
+    bool quiescent(uintptr_t,uintptr_t,unsigned d){return quiet && ((regs[0x64000+0x100*d]&0x80000000U) == 0U);}
 };
 int main() {
     // System power loss keeps leases but erases the PHY and AUX request.

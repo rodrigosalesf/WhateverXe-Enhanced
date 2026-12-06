@@ -10,7 +10,7 @@ struct IO {
     unsigned count {},fail {},last {},reg {},value {};
     bool admission=true,posting=true;
     uint32_t portError {};
-    bool ready(bool clock){return admission && (!clock || count>0) && (!fail || last!=fail);}
+    bool ready(bool clock){return admission && (!clock || count>0) && ((fail == 0U) || last!=fail);}
     void step(unsigned n){assert(n==++count);last=n;}
     void clocks(){step(1);}
     bool transClock(unsigned r,unsigned v){step(2);reg=r;value=v;return posting;}
@@ -60,10 +60,10 @@ int main(){
     // Execute the actual x86 patch bytes with both native flag outcomes.
     // Error keeps eax and skips all post-mode work. Success reaches the same
     // flag-dependent destinations as the donor. No real driver code executes.
-    auto mapping=static_cast<unsigned char *>(mmap(nullptr,4096,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0));
+    auto *mapping=static_cast<unsigned char *>(mmap(nullptr,4096,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0));
     assert(mapping!=MAP_FAILED);memset(mapping,0xcc,4096);
     // Leave readable prefix bytes for Clang UBSan indirect-call metadata.
-    auto mem=mapping+16;
+    auto *mem=mapping+16;
     const unsigned char prefix[]={0x41,0x56,0x49,0x89,0xfe,0x89,0xf0}; // save r14; r14=rdi; eax=esi
     memcpy(mem,prefix,sizeof(prefix));memcpy(mem+sizeof(prefix),Native::outerAfter,sizeof(Native::outerAfter));
     const unsigned char yes[]={0xb8,1,0,0,0,0x41,0x5e,0xc3},no[]={0xb8,2,0,0,0,0x41,0x5e,0xc3};

@@ -18,7 +18,7 @@ struct IO {
     unsigned time {}, delayEnable {}, delayFuse {}, fuseUnavailableAt {UINT32_MAX};
     uint32_t delayedFuse {};
     bool loseDDIAfterWrite {};
-    bool readable(uint32_t reg) { return reg != deny && regs.count(reg); }
+    bool readable(uint32_t reg) { return reg != deny && (regs.count(reg) != 0U); }
     uint32_t read(uint32_t reg) {
         assert(regs.count(reg));
         if (reg == allones || (loseDDIAfterWrite && reg==0x45454 && writes.size()>=3)) return UINT32_MAX;
@@ -34,11 +34,11 @@ struct IO {
         const auto ddi = regs[0x45454] | regs[0x45450] | regs[0x4545C];
         uint32_t states = (pw & 0xA80A) >> 1;
         if (time < delayEnable) states = 0;
-        states &= ~((!failedEnableReg || failedEnableReg==0x45404)?failedEnable:0U);
+        states &= ~(((failedEnableReg == 0U) || failedEnableReg==0x45404)?failedEnable:0U);
         regs[0x45404] = (regs[0x45404] & ~0x5405U) | states;
-        regs[0x45454] = (regs[0x45454] & ~0x5U) | (((ddi & 0xA) >> 1) & ~((!failedEnableReg || failedEnableReg==0x45454)?failedEnable:0U));
+        regs[0x45454] = (regs[0x45454] & ~0x5U) | (((ddi & 0xA) >> 1) & ~(((failedEnableReg == 0U) || failedEnableReg==0x45454)?failedEnable:0U));
         const auto aux = regs[0x45444] | regs[0x45440] | regs[0x4544C];
-        regs[0x45444] = (regs[0x45444] & ~5U) | (((aux & 0xA) >> 1) & ~((!failedEnableReg || failedEnableReg==0x45444)?failedEnable:0U));
+        regs[0x45444] = (regs[0x45444] & ~5U) | (((aux & 0xA) >> 1) & ~(((failedEnableReg == 0U) || failedEnableReg==0x45444)?failedEnable:0U));
     }
     void write(uint32_t reg, uint32_t value) {
         assert(reg == 0x45404 || reg == 0x45454 || reg == 0x45444); // Never BIOS/KVMR/debug.

@@ -23,7 +23,7 @@ struct Fixture {
   // BB is deliberately invalid: candidate capture must not call this active.
  }
  void entry(unsigned i,uint32_t stamp,uint32_t words=32) {
-  auto p=ring.data()+0xa0+i*32;put(p,0,stamp);put(p,8,uint64_t(0x40000000+i*4096));
+  auto *p=ring.data()+0xa0+i*32;put(p,0,stamp);put(p,8,uint64_t(0x40000000+i*4096));
   put(p,16,Buffer);put(p,24,words);
  }
  uint64_t read(uint64_t p,void *out,unsigned n) {

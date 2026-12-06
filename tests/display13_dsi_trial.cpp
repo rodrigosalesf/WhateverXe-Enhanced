@@ -220,13 +220,13 @@ struct IO {
  void write(unsigned r,unsigned v) {
   writes.push_back({r,v});
   if(r==0x7b008)assert((regs[0x46010]&0xcc000000)==0xcc000000);
-  if(r==0x60400 && (v&0x80000000))assert(!(regs[0x7b008]&0xc0000000));
+  if(r==0x60400 && ((v&0x80000000) != 0U))assert(!(regs[0x7b008]&0xc0000000));
   if(r==0x138124) {regs[r]=0;regs[0x138128]=(v&255)==0x23?35:0x09090909;return;}
   regs[r]=v;if(r==fail)return;
   if(r==0x45454)regs[r]=v|((v>>1)&0x15);
-  if(r==0x46010 || r==0x46014)regs[r]=(v&~0x44000000U)|((v&0x80000000U)?0x40000000U:0)|((v&0x08000000U)?0x04000000U:0);
-  if(r==0x70008 || r==0x7b008)regs[r]=(v&0x80000000U)?0xc0000000U:0;
-  if(r==0x64000 || r==0x64100)regs[r]=(v&0x80000000U)?v&~0x80U:0x80;
+  if(r==0x46010 || r==0x46014)regs[r]=(v&~0x44000000U)|(((v&0x80000000U) != 0U)?0x40000000U:0)|(((v&0x08000000U) != 0U)?0x04000000U:0);
+  if(r==0x70008 || r==0x7b008)regs[r]=((v&0x80000000U) != 0U)?0xc0000000U:0;
+  if(r==0x64000 || r==0x64100)regs[r]=((v&0x80000000U) != 0U)?v&~0x80U:0x80;
   if(r==0x6b0d8)regs[r]=v|0x10000;
   if(r==0x7019c)regs[0x701ac]=v;
  }

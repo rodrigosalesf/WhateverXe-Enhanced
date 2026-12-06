@@ -21,7 +21,7 @@ int main() {
             const auto type=(assignment>>(2*d))&3;
             const unsigned expectedMode[]={0,1,4,3};
             const auto r=routes.external(d,expectedMode[type]);
-            const bool valid=type && (type==1 || d>=3);
+            const bool valid=(type != 0U) && (type==1 || d>=3);
             assert(r.valid()==valid);
             if(!valid)continue;
             assert(r.needsLease() && !r.panel);

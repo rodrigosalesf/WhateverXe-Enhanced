@@ -37,7 +37,7 @@ int main(int argc,char **argv) {
  assert(gtCalls==8 && c.q[1]==0 && c.q[12]==0x200000002ULL);
  assert(c.q[13]==0x11300000113ULL && c.q[14]==0x1212345678ULL && c.q[15]==0x200000002ULL);
  static_assert(sizeof(Capture)==1152,"pre-STOP wire extent unchanged");
- if(argc==2) {auto f=fopen(argv[1],"wb");assert(f);assert(fwrite(&c,1,sizeof(c),f)==sizeof(c));assert(!fclose(f));}
+ if(argc==2) {auto *f=fopen(argv[1],"wb");assert(f);assert(fwrite(&c,1,sizeof(c),f)==sizeof(c));assert(!fclose(f));}
  for(uint32_t invalid:{0U,UINT32_MAX}) {
   c={};gtCalls=0;gtAck=invalid;collect(c,owner,scheduler,read,withGT,true);
   assert(gtCalls==1 && c.q[12]==invalid && !c.q[13] && !c.q[14] && !c.q[15]);

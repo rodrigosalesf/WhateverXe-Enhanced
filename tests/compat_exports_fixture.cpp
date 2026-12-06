@@ -3,6 +3,7 @@
 #include <climits>
 #include <cstdlib>
 #include <limits>
+#include <type_traits>
 #include "compat_kernel_fixture.hpp"
 extern "C" const char version[]="Darwin Kernel Version 25.6.9: synthetic; root:xnu-test/RELEASE_X86_64";
 #include "AppleIntelTGLCompat/AppleIntelTGLCompat.cpp"
@@ -10,18 +11,33 @@ extern "C" const char version[]="Darwin Kernel Version 25.6.9: synthetic; root:x
 // No fake vtable selection: the real export must deliver the receiver,
 // offset and value to the manager's DSB-aware virtual slot.
 struct RawAccess {uintptr_t *vtable;alignas(8) uint8_t fields[0x70]{};};
-static void *receiver;static unsigned calls;static unsigned long writtenOffset;static uint64_t writtenValue;
-static void write32(void *a,unsigned long o,uint32_t v){receiver=a;++calls;writtenOffset=o;writtenValue=v;}
-static void write64(void *a,unsigned long o,uint64_t v){receiver=a;++calls;writtenOffset=o;writtenValue=v;}
+struct ObservedAccess {
+    RawAccess raw{};
+    void *receiver{};
+    unsigned calls{};
+    unsigned long writtenOffset{};
+    uint64_t writtenValue{};
+};
+static_assert(std::is_standard_layout_v<ObservedAccess>);
+static void write64(void *address,unsigned long offset,uint64_t value) {
+    auto &access=*static_cast<ObservedAccess *>(address);
+    access.receiver=address;
+    ++access.calls;
+    access.writtenOffset=offset;
+    access.writtenValue=value;
+}
+static void write32(void *address,unsigned long offset,uint32_t value) {
+    write64(address,offset,value);
+}
 struct Machine {
-    IOService controller;IOPCIDevice pci;RawAccess access{};
-    uintptr_t slots[0x140/8]{};
+    IOService controller;IOPCIDevice pci;ObservedAccess access{};
+    std::array<uintptr_t,0x140/8> slots{};
     std::vector<uint64_t> memory;
     explicit Machine(size_t bytes=64):memory(bytes/8,0xA5A5A5A5A5A5A5A5ULL) {
         pci.identity=0x9A498086;controller.provider=&pci;
         slots[0x130/8]=reinterpret_cast<uintptr_t>(write32);slots[0x138/8]=reinterpret_cast<uintptr_t>(write64);
-        access.vtable=slots;field<void *>(&controller,0xC40)=&access;
-        field<void *>(&access,0x50)=memory.data();field<uint32_t>(&access,0x60)=bytes;
+        access.raw.vtable=slots.data();field<void *>(&controller,0xC40)=&access.raw;
+        field<void *>(&access.raw,0x50)=memory.data();field<uint32_t>(&access.raw,0x60)=bytes;
     }
     void setup(uint64_t ggtt,uint32_t pteBytes) {
         field<uint32_t>(&controller,0xDCC)=0x12000;
@@ -36,20 +52,20 @@ static void mmio32() {
     Machine m;auto p=reinterpret_cast<uint32_t *>(m.memory.data());p[0]=0x12345678;p[15]=0x76543210;
     assert(tglRead32(&m.controller,0)==p[0]);
     assert(tglRead32(&m.controller,60)==p[15]); // complete last DWORD belongs to the mapping
-    for(auto size:{0U,1U,2U,3U}){field<uint32_t>(&m.access,0x60)=size;assert(!tglRead32(&m.controller,0));}
-    field<uint32_t>(&m.access,0x60)=64;
+    for(auto size:{0U,1U,2U,3U}){field<uint32_t>(&m.access.raw,0x60)=size;assert(!tglRead32(&m.controller,0));}
+    field<uint32_t>(&m.access.raw,0x60)=64;
     assert(!tglRead32(&m.controller,64));assert(!tglRead32(&m.controller,ULONG_MAX));
     tglWrite32(&m.controller,12,0xDEADBEEF);
-    assert(calls==1 && receiver==&m.access && writtenOffset==12 && writtenValue==0xDEADBEEF);
+    assert(m.access.calls==1 && m.access.receiver==&m.access.raw && m.access.writtenOffset==12 && m.access.writtenValue==0xDEADBEEF);
     assert(p[3]==0xA5A5A5A5); // direct store would bypass DSB queueing
 }
 static void mmio64(bool external) {
-    Machine m;uint64_t other[8]{};other[7]=0xFEDCBA9876543210ULL;
-    auto base=external?other:m.memory.data();base[7]=other[7];
+    Machine m;std::array<uint64_t,8> other{};other[7]=0xFEDCBA9876543210ULL;
+    auto *base=external?other.data():m.memory.data();base[7]=other[7];
     assert(tglRead64(&m.controller,base,56)==0xFEDCBA9876543210ULL);
     tglWrite64(&m.controller,base,56,0x123456789ABCDEF0ULL);
-    if(external){assert(base[7]==0x123456789ABCDEF0ULL && !calls);}
-    else {assert(calls==1 && receiver==&m.access && writtenOffset==56 && writtenValue==0x123456789ABCDEF0ULL);}
+    if(external){assert(base[7]==0x123456789ABCDEF0ULL && m.access.calls==0);}
+    else {assert(m.access.calls==1 && m.access.receiver==&m.access.raw && m.access.writtenOffset==56 && m.access.writtenValue==0x123456789ABCDEF0ULL);}
     // Non-MMIO writes inherit the donor's manager-span bound; an arbitrary
     // external allocation's size remains the caller's responsibility.
     if(external){auto snapshot=other[7];tglWrite64(&m.controller,base,64,1);assert(other[7]==snapshot);}
@@ -61,12 +77,12 @@ static void gates() {
     assert(!tglRead32(&m.controller,0));assert(!tglRead64(&m.controller,reinterpret_cast<void *>(1),0));
     tglWrite32(&m.controller,0,1);tglWrite64(&m.controller,reinterpret_cast<void *>(1),0,1);
     assert(tglSetupDSB(&m.controller)==kIOReturnUnsupported);
-    assert(!calls && !allocation.calls && m.memory==before);
+    assert(m.access.calls==0 && !allocation.calls && m.memory==before);
     // Display12 ADL-S uses the generic manager without acquiring TGL's
     // unbound port-probe fallback; a Display13 owner never reaches it.
     m.pci.identity=0x46908086;m.pci.revision=12;
     assert(tglRead32(&m.controller,0)==0xA5A5A5A5);
-    tglWrite32(&m.controller,4,7);assert(calls==1 && receiver==&m.access);
+    tglWrite32(&m.controller,4,7);assert(m.access.calls==1 && m.access.receiver==&m.access.raw);
 }
 static void dsbSuccess(uint64_t ggtt,uint32_t pteBytes) {
     Machine m(0x1000000);m.setup(ggtt,pteBytes);auto before=m.memory;

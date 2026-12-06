@@ -14,7 +14,7 @@ int main() {
   for(unsigned i=0;i<5;++i) {
    auto out=TGLPanelDepth::clamp(1,1U<<i,cap);
    unsigned expected=i;
-   if(cap)while(expected && depths[expected]>cap)--expected;
+   if(cap != 0U)while((expected != 0U) && depths[expected]>cap)--expected;
    assert(out==(1U<<expected));
    assert(TGLPanelDepth::clamp(2,1U<<i,cap)==(1U<<i));
   }

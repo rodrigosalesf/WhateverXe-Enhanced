@@ -77,7 +77,7 @@ int main() {
     assert(!apply(output.data(),Bytes,nullptr,wiring));
     // Both physical S1 routes and their simultaneous board description.
     for(unsigned mask=1;mask<=7;++mask) {
-        const uint32_t prop[] {1,mask,(mask&1)?1U:0U,(mask&2)?2U:0U,(mask&4)?3U:0U};
+        const uint32_t prop[] {1,mask,((mask&1) != 0U)?1U:0U,((mask&2) != 0U)?2U:0U,((mask&4) != 0U)?3U:0U};
         const auto w=TGLHDMIWiring::fromProperty(prop,sizeof(prop));Platform in,out;
         assert(adlnWiring(w)==!(mask&4));
         assert(selectedWiring(w) && singleOutputWiring(w)==(!(mask&(mask-1))));
@@ -88,8 +88,8 @@ int main() {
         for(unsigned enable=0;enable<2;++enable)for(unsigned selector=0;selector<16;++selector)
             for(unsigned mode=0;mode<8;++mode) {
                 const auto trans=(enable<<31)|(selector<<27)|(mode<<24)|0x30100;
-                const auto expected=enable && mode<=1 && selector>=1 && selector<=3 &&
-                    (mask&(1U<<(selector-1))) ? selector-1 : UINT32_MAX;
+                const auto expected=(enable != 0U) && mode<=1 && selector>=1 && selector<=3 &&
+                    ((mask&(1U<<(selector-1))) != 0U) ? selector-1 : UINT32_MAX;
                 assert(bootDDI(w,trans)==expected);
             }
         assert(bootDDI(w,UINT32_MAX)==UINT32_MAX);
@@ -131,7 +131,7 @@ int main() {
         assert(excludedHotplug(out.data(),Bytes,w)==(0x3f000000|((7U&~w.selected())<<16)));
         auto reloaded=w;reloaded=wiring;assert(!reloaded.dp && reloaded.hdmi==2);
         auto bad=w;bad.dp|=bad.hdmi; // Empty HDMI in DP-only: inject explicit overlap.
-        if(!bad.hdmi){bad.hdmi=bad.dp;for(unsigned d=0;d<2;++d)if(bad.hdmi&(1U<<d))bad.ddc[d]=d+1;}
+        if(bad.hdmi == 0U){bad.hdmi=bad.dp;for(unsigned d=0;d<2;++d)if(bad.hdmi&(1U<<d))bad.ddc[d]=d+1;}
         auto saved=out;assert(!apply(out.data(),Bytes,in.data(),bad) && !memcmp(out.data(),saved.data(),Bytes));
         bad=w;bad.dp|=4;assert(!apply(out.data(),Bytes,in.data(),bad) && !memcmp(out.data(),saved.data(),Bytes));
         auto corrupted=out;
@@ -141,7 +141,7 @@ int main() {
     }
     // The production topology must apply every physical fixed-HDMI subset,
     // including mixed Combo/TC and all four TC slots, preserving native bindings.
-    for(unsigned mask=1;mask<128;++mask)if(!(mask&~Display13OutputWiring::Physical)) {
+    for(unsigned mask=1;mask<128;++mask)if((mask&~Display13OutputWiring::Physical) == 0U) {
         Display13OutputWiring w;w.valid=true;w.hdmi=mask;
         for(unsigned d=0;d<7;++d)if(mask&(1U<<d))w.ddc[d]=d<2?d+1:d+6;
         Platform in,out;
@@ -169,13 +169,13 @@ int main() {
     }
     // A record copied from a different active DDI must not bind to this slot,
     // even though its transport and DDC fields match another valid route.
-    for(unsigned mask=1;mask<128;++mask)if(!(mask&~Display13OutputWiring::Physical)) {
+    for(unsigned mask=1;mask<128;++mask)if((mask&~Display13OutputWiring::Physical) == 0U) {
         Display13OutputWiring w;w.valid=true;w.hdmi=mask;
         for(unsigned d=0;d<7;++d)if(mask&(1U<<d))w.ddc[d]=d<2?d+1:d+6;
         Platform in,out;
         assert(apply(out.data(),Bytes,in.data(),w));
         for(unsigned d=0;d<Ports;++d)if(mask&(1U<<d))
-            for(unsigned peer=0;peer<Ports;++peer)if(peer!=d && (mask&(1U<<peer))) {
+            for(unsigned peer=0;peer<Ports;++peer)if(peer!=d && ((mask&(1U<<peer)) != 0U)) {
                 auto bad=out;
                 memcpy(bad.config(d),out.config(peer),24);
                 assert(!selected(bad.data(),bad.config(d),w));
@@ -189,7 +189,7 @@ int main() {
         // Native bytes may be unaligned in an offline snapshot; decoding
         // must not perform unaligned uint32_t reads (UBSan checks this).
         alignas(uint64_t) uint8_t raw[Bytes+1];
-        auto bytes=raw+1;memcpy(bytes,out.data(),Bytes);
+        auto *bytes=raw+1;memcpy(bytes,out.data(),Bytes);
         assert(boundPorts(bytes,w).valid());
         assert(excludedHotplug(bytes,Bytes,w)==excludedHotplug(out.data(),Bytes,w));
     }

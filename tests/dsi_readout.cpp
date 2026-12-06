@@ -22,7 +22,7 @@ int main(int argc,char **argv) {
     assert(r.normalConf==0&&r.activePipes()==1&&r.afeKHz==811500);
     struct IO {
         Registers regs;std::vector<uint32_t> reads;
-        bool readable(uint32_t reg){return regs.count(reg);}
+        bool readable(uint32_t reg){return regs.count(reg) != 0U;}
         uint32_t read(uint32_t reg){reads.push_back(reg);return regs.at(reg);}
     } io{regs,{}};
     io.regs[0x51004]=0x40000000;

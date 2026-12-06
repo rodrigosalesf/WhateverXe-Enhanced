@@ -15,7 +15,7 @@ struct IO {
         regs[0x64310+0x100*tc]=0x72200813; // DONE/time-out/receive-error plus TBT routing.
         regs[0x16836C+0x1000*tc]=1U<<15;
     }
-    bool readable(uint32_t r){return regs.count(r);}
+    bool readable(uint32_t r){return regs.count(r) != 0U;}
     uint32_t read(uint32_t r) {
         assert(readable(r));
         if(r>=0x168000 && r<=0x16BFFF) {

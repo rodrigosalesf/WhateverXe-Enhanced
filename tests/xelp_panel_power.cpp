@@ -31,7 +31,7 @@ int main() {
   const auto expected=i==4 ? (n+1000+999)/1000 : n;
   assert(q.valid==(i==4 ? expected<=31 : n<=8191));
   if(q.valid) {
-   if(n)assert(q.fields[index[i]]==expected);
+   if(n != 0U)assert(q.fields[index[i]]==expected);
    uint32_t on=(q.fields[2]<<16)|q.fields[0],off=(q.fields[3]<<16)|q.fields[1];
    auto again=P::select(p,zero,on,off,q.fields[4]<<4);
    assert(again.valid && !memcmp(q.fields,again.fields,sizeof(q.fields)));

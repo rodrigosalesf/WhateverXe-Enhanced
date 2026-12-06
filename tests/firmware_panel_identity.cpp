@@ -21,7 +21,7 @@ int main(){
    if(family==Family::AlderLakeS || family==Family::RaptorLakeS) {
     const auto w=AlderLakeS::Wiring::fromFirmware(p);assert(w.hdmi==8);
    } else assert(p.hdmi(3).hdmi==2 && p.hdmi(3).ddc[1]==2);
-   if(!damaged)assert(p.panel.valid && p.panel.type==4 && PanelPower::nativePPS0(p,family));
+   if(damaged == 0U)assert(p.panel.valid && p.panel.type==4 && PanelPower::nativePPS0(p,family));
   }
  }
  for(bool ptr:{false,true})for(bool dup:{false,true}) {

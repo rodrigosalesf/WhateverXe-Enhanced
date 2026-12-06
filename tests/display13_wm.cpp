@@ -8,12 +8,12 @@ struct IO {
     std::map<uint32_t,uint32_t> r {{Mailbox,0},{Data,0},{Data1,0}};
     unsigned writes {},commands {},delay {},hold {},badCommand {};
     bool timeout {};
-    bool readable(uint32_t reg) {return r.count(reg);}
+    bool readable(uint32_t reg) {return r.count(reg) != 0U;}
     uint32_t read(uint32_t reg) {
-        if(reg==Mailbox && (r[reg]&Enabled) && !timeout && delay>=hold) {
+        if(reg==Mailbox && ((r[reg]&Enabled) != 0U) && !timeout && delay>=hold) {
             const auto command=r[reg]&255;
             r[reg]=(commands==badCommand) ? 3 : 0;
-            if(command==6)r[Data]=r[Data] ? 0x00909090 : 0x63503300;
+            if(command==6)r[Data]=(r[Data] != 0U) ? 0x00909090 : 0x63503300;
             else if(command==0x23)r[Data]=30;
         }
         return r[reg];
@@ -31,7 +31,7 @@ struct DisplayIO {
         for(unsigned i=0;i<6;++i)regs[base+4*i]=0xDEADBEEF;
         regs[base+0x18]=regs[base+0x1C]=regs[base+0x28]=0xDEADBEEF;
     }
-    bool readable(uint32_t reg) {return regs.count(reg);}
+    bool readable(uint32_t reg) {return regs.count(reg) != 0U;}
     uint32_t read(uint32_t reg) {assert(regs.count(reg));reads.push_back(reg);return regs[reg];}
     void write(uint32_t reg,uint32_t value) {assert(regs.count(reg));writes.push_back(reg);if(reg!=drop)regs[reg]=value;}
 };
@@ -75,7 +75,7 @@ struct LatchIO : DisplayIO {
     uint64_t nowUs() {return elapsed;}
     void delayUs(unsigned us) {
         const auto before=elapsed;elapsed+=us;
-        if(advanceForeign && pipeIndex)++regs[0x70040];
+        if(advanceForeign && (pipeIndex != 0U))++regs[0x70040];
         if(before<2000 && elapsed>=2000) {
             const auto bank=pipeIndex*0x1000;
             if(!frozen)regs[0x70040+bank]=resetFrame ? 0 : regs[0x70040+bank]+frameAdvance;
@@ -170,11 +170,11 @@ int main() {
             for(auto baseline:samples)for(auto observed:samples)for(unsigned receipt=0;receipt<2;++receipt) {
                 const auto old=directCursorSurface(base,pipe,index,first,second,observed);
                 auto next=directCursorSurface(base,pipe,index,first,second,UINT32_MAX);
-                const bool read=directCursorNeedsRead(next,baseline,receipt);
+                const bool read=directCursorNeedsRead(next,baseline,receipt != 0U);
                 if(read)next.applied=next.valid && observed==next.surface;
                 assert((old.valid && old.applied ? old.surface : baseline)==
                        (next.valid && next.applied ? next.surface : baseline));
-                if(receipt)assert(read && next.valid==old.valid && next.applied==old.applied && next.surface==old.surface);
+                if(receipt != 0U)assert(read && next.valid==old.valid && next.applied==old.applied && next.surface==old.surface);
                 else assert(read==(next.valid && next.surface!=baseline));
             }
         }
@@ -392,7 +392,7 @@ int main() {
         assert(program(missingProgram,p,false,false,pipe).status==Status::Power && missingProgram.writes.empty());
         LatchIO late(p);late.moveToPipe(pipe);late.frozen=true;late.advanceForeign=true;late.regs[0x70040]=200;
         assert(latch(late,late.snapshot(p)).status==Status::CommitTimeout);
-        if(pipe)assert(late.regs[0x70040]>200 && late.regs[0x70040+pipe*0x1000]==100);
+        if(pipe != 0U)assert(late.regs[0x70040]>200 && late.regs[0x70040+pipe*0x1000]==100);
         LatchIO wrongWM(p);wrongWM.moveToPipe(pipe);wrongWM.regs[0x70258+pipe*0x1000]^=1;
         assert(latch(wrongWM,wrongWM.snapshot(p)).status==Status::Readback);
         LatchIO wrongLine(p);wrongLine.moveToPipe(pipe);wrongLine.regs[0x45270+4*pipe]=118;

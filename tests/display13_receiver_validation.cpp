@@ -14,7 +14,7 @@ struct Sink {
     bool read(uint32_t reg,void *dest,size_t len) {
         ++reads;
         if(reg==fail)return false;
-        auto b=static_cast<uint8_t *>(dest);
+        auto *b=static_cast<uint8_t *>(dest);
         memset(b,0,len);
         switch(reg) {
         case 0x100: assert(len==3); b[0]=rate;b[1]=uint8_t(lanes|0x80);break;

@@ -11,9 +11,9 @@ struct IO {
     bool prepareDenied {}, mailboxError {}, mailboxTimeout {}, pllTimeout {}, badControl {}, concurrentChange {}, unlockTimeout {};
     unsigned delays {};
     unsigned completionPolls {}, pollsLeft {};
-    bool readable(uint32_t reg) const {return regs.count(reg);}
+    bool readable(uint32_t reg) const {return regs.count(reg) != 0U;}
     uint32_t read(uint32_t reg) {
-        if(reg==Mailbox && pollsLeft && !--pollsLeft)regs[Mailbox]=mailboxError ? 1:0;
+        if(reg==Mailbox && (pollsLeft != 0U) && !--pollsLeft)regs[Mailbox]=mailboxError ? 1:0;
         return regs.at(reg);
     }
     void delayUs(unsigned us) {delays+=us;}
@@ -24,16 +24,16 @@ struct IO {
             assert(v==0x80000007 && regs[Data1]==0);
             if(!mailboxTimeout) {
                 pollsLeft=completionPolls;
-                regs[Mailbox]=completionPolls ? 0x80000000:mailboxError ? 1:0;
+                regs[Mailbox]=(completionPolls != 0U) ? 0x80000000:mailboxError ? 1:0;
                 if(regs[Data]==3)regs[Data]=prepareDenied ? 0:1;
                 if(concurrentChange)regs[PLL]^=1;
             }
         }
-        if(reg==PLL && (v&(1U<<31))) {
+        if(reg==PLL && ((v&(1U<<31)) != 0U)) {
             regs[PLL]|=1U<<30;
-            if((v&(1U<<23)) && !pllTimeout)regs[PLL]|=1U<<22;
+            if(((v&(1U<<23)) != 0U) && !pllTimeout)regs[PLL]|=1U<<22;
         }
-        if(reg==PLL && !(v&(1U<<31)) && !unlockTimeout)regs[PLL]&=~(1U<<30);
+        if(reg==PLL && ((v&(1U<<31)) == 0U) && !unlockTimeout)regs[PLL]&=~(1U<<30);
         if(reg==Control && badControl)regs[Control]^=1;
     }
     unsigned writesTo(uint32_t reg) const {unsigned count=0;for(auto w:writes)count+=w.first==reg;return count;}
@@ -78,7 +78,7 @@ int main() {
         IO io;io.regs[DSSM]=0x40000000;io.regs[PLL]=0xC000000E;io.regs[Control]=0x780164;
         auto r=set(io,1305600000,{true,true,active});
         assert(r.before.nativeHz()==358400000);
-        if(active)assert(r.status==ChangeStatus::ActiveDividerChange && io.writes.empty());
+        if(active != 0U)assert(r.status==ChangeStatus::ActiveDividerChange && io.writes.empty());
         else assert(r.status==ChangeStatus::Complete && r.after.nativeHz()==1305600000 && r.after.divider==2);
     }
     {IO io;auto r=stop(io,{false,false,0});assert(r.status==ChangeStatus::OwnershipRequired && io.writes.empty());}

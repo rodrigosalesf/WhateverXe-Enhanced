@@ -40,7 +40,7 @@ struct Fixture {
             put(controller,0xDF0,uint32_t(3));put(controller,0xDF4,uint8_t(2));
         }
         if(page==2 && changePlane)registers[0x7019C]=4096;
-        if(page==2 && changeRegister)registers[changeRegister]=0;
+        if(page==2 && (changeRegister != 0U))registers[changeRegister]=0;
         if(page==2 && deadPower)registers[0x45404]=UINT32_MAX;
         return ptes[page];
     }
@@ -217,7 +217,7 @@ int main() {
      put(layout.controller,0xDD8,uint32_t(0x3000));put(layout.controller,0xDF8,uint32_t(0x6195000));
      put(layout.controller,0xDE8,uint32_t(0x04000000));
      for(unsigned slot=0;slot<3;++slot) {
-      const auto o=0x1A10+40*slot;const uint32_t base=slot?0x6195000+(slot-1)*0x04000000:0;
+      const auto o=0x1A10+40*slot;const uint32_t base=(slot != 0U)?0x6195000+(slot-1)*0x04000000:0;
       put(layout.controller,o+4,base);put(layout.controller,o+8,base/4096);
       put(layout.controller,o+0x20,uint32_t(0x04000000));put(layout.controller,o+0x24,uint32_t(0x4000));
      }
@@ -289,7 +289,7 @@ int main() {
      assert(publishedSurface(staging,binding.framebuffer,0x111000));
      assert(identityAvailable(pipes,binding.framebuffer,0) && identityAvailable(pipes,second,1));
      assert(!identityAvailable(pipes,binding.framebuffer,1) && !identityAvailable(pipes,second,0));
-     auto third=reinterpret_cast<void *>(0x3330);
+     auto *third=reinterpret_cast<void *>(0x3330);
      assert(identityAvailable(pipes,third,2) && !identityAvailable(pipes,third,0));
      assert(!identityAvailable(pipes,nullptr,2) && !identityAvailable(pipes,third,3));
      assert(boundPipe(pipes,binding.framebuffer)==0 && boundPipe(pipes,second)==1);
@@ -389,7 +389,7 @@ int main() {
         Fixture f;put(f.controller,0xDF5,uint8_t(count));put(f.controller,0xDF4,uint8_t(used));
         put(f.controller,0xDF0,uint32_t(mask));
         const bool expected=count>=1 && count<=3 && used<=count &&
-            (mask&1) && mask<(1U<<count) && unsigned(__builtin_popcount(mask))==used;
+            ((mask&1) != 0U) && mask<(1U<<count) && unsigned(__builtin_popcount(mask))==used;
         assert(f.inspect().status==(expected?Status::Complete:Status::UnsupportedPool));
         assert(f.reads==(expected?f.ptes.size():0));
     }

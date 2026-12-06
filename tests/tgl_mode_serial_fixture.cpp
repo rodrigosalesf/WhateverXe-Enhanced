@@ -42,7 +42,7 @@ struct XE {
  uint32_t tglNativeFiaReads=0,tglNativeFiaWrites=0;
  bool tglLegacyTCEligible(uint32_t ddi)const{return ddi>=3&&ddi<=6;}
  static bool tglDPAltFia(void *port,TGLFiaPort &fia) {
-  auto config=*reinterpret_cast<uint32_t **>(static_cast<uint8_t *>(port)+0x548);
+  auto *config=*reinterpret_cast<uint32_t **>(static_cast<uint8_t *>(port)+0x548);
   TGLTypeCPort tc;return coldReady && TGLTypeCPort::resolve(config[0],tc) && tc.resolveFia(0x10,fia);
  }
  static bool tglLegacyFia(void *port,TGLFiaPort &fia) {return tglDPAltFia(port,fia);}
@@ -83,11 +83,11 @@ void reset(){
 int main(int argc,char**argv){
  assert(argc==2);std::ifstream f(argv[1],std::ios::binary);std::vector<char>b((std::istreambuf_iterator<char>(f)),{});
  const size_t size=4*1024*1024;assert(b.size()<size);
- auto m=(uint8_t*)mmap(nullptr,size,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0);assert(m!=MAP_FAILED);memcpy(m,b.data(),b.size());
+ auto *m=(uint8_t*)mmap(nullptr,size,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0);assert(m!=MAP_FAILED);memcpy(m,b.data(),b.size());
  jump(m+0x1fe8e,(uintptr_t)readReg);jump(m+0x1fea8,(uintptr_t)writeReg);
  jump(m+0x1d23e,(uintptr_t)get);jump(m+0x1d27a,(uintptr_t)put);
  jump(m+0x300000,(uintptr_t)logMock);jump(m+0x300020,(uintptr_t)sleepMock);jump(m+0x300040,(uintptr_t)parseMock);
- for(unsigned site:{0x5fd9cu,0x5fe2au,0x5feb2u,0x5ff2bu,0x5ff79u,0x5ffa8u,0x5ffdeu,0x60073u,0x600ffu})callTo(m,site,0x300000);
+ for(unsigned site:{0x5fd9cU,0x5fe2aU,0x5feb2U,0x5ff2bU,0x5ff79U,0x5ffa8U,0x5ffdeU,0x60073U,0x600ffU})callTo(m,site,0x300000);
  callTo(m,0x5ff83,0x300020);callTo(m,0x60109,0x300020);callTo(m,0x600df,0x300040);
  *reinterpret_cast<void**>(m+0x138ba8)=controller;
  for(unsigned i=0;i<2;++i)*reinterpret_cast<void**>(ports[i]+0x548)=configs[i];
@@ -104,8 +104,8 @@ int main(int argc,char**argv){
   else {await(secondDone);assert(owned==0x40000002);}
   resumeFirst=true;a.join();b.join();interleave=false;
   assert(mode(0)==4&&mode(1)==4&&auxGets[0]==1&&auxGets[1]==1);
-  assert(owned==(serial?0x40000003u:0x40000001u));
-  assert(instance.tglModeSerializedCalls==(serial?2u:0u));
+  assert(owned==(serial?0x40000003U:0x40000001U));
+  assert(instance.tglModeSerializedCalls==(serial?2U:0U));
   // Drain only after both original calls complete; the serialization does
   // not change original AUX ownership or native mode0 behavior.
   assert(XE::wrapTGLSetPortMode(ports[0],0)==0&&XE::wrapTGLSetPortMode(ports[1],0)==0);

@@ -31,7 +31,7 @@ struct IO {
         regs[0x46140]=0x10000000;regs[0x46144]=0x20000000;regs[0x61200]=0x1000;
         for(unsigned p=0;p<2;++p) {
             const auto b=p*0x1000;
-            regs[0x60400+b]=p ? 0x90030500 : 0x88030100;
+            regs[0x60400+b]=(p != 0U) ? 0x90030500 : 0x88030100;
             regs[0x70008+b]=0xC0000000;regs[0x70180+b]=0x84000008;
             regs[0x70188+b]=120;regs[0x70190+b]=0x0437077F;
             regs[0x60000+b]=0x0897077F;regs[0x6000C+b]=0x04640437;
@@ -42,14 +42,14 @@ struct IO {
     uint32_t read(uint32_t reg) {return regs[reg];}
     void write(uint32_t reg,uint32_t value) {
         writes.push_back({reg,value});if(reg==failWrite)return;regs[reg]=value;
-        if((reg==0x71008 || reg==0x72008) && !(value&0x80000000) && !noStop)regs[reg]&=~0x40000000;
-        if((reg>=0x64000 && reg<=0x64600 && !(reg&255)) && !(value&0x80000000) && !noIdle)regs[reg]|=0x80;
+        if((reg==0x71008 || reg==0x72008) && ((value&0x80000000) == 0U) && !noStop)regs[reg]&=~0x40000000;
+        if((reg>=0x64000 && reg<=0x64600 && ((reg&255) == 0U)) && ((value&0x80000000) == 0U) && !noIdle)regs[reg]|=0x80;
         for(unsigned t=0;t<4;++t)if(reg==0x46038+8*t && !stuckPLL) {
-            regs[reg]=(value&~0x44000000U)|((value&0x80000000U)?0x40000000U:0)|((value&0x08000000U)?0x04000000U:0);
+            regs[reg]=(value&~0x44000000U)|(((value&0x80000000U) != 0U)?0x40000000U:0)|(((value&0x08000000U) != 0U)?0x04000000U:0);
         }
         if(writes.size()==1)regs[0x4500C]=0;
         if(changePeer && writes.size()==1)regs[0x70180]^=8;
-        if(changeRegister && writes.size()==1)regs[changeRegister]^=1;
+        if((changeRegister != 0U) && writes.size()==1)regs[changeRegister]^=1;
     }
     void delayUs(unsigned us) {timeUs+=us;}
     void delay() {if(!noFrames) {++regs[0x70040];if(regs[0x71008]&0xC0000000)++regs[0x71040];if(regs[0x72008]&0xC0000000)++regs[0x72040];}}
@@ -67,7 +67,7 @@ static void dp(IO &io,unsigned pipe,unsigned port,unsigned lanes,bool enhanced) 
 }
 static Display13OutputWiring protocols(unsigned dpMask) {
     Display13OutputWiring w=wiring;w.hdmi=3&~dpMask;w.dp=dpMask;
-    for(unsigned d=0;d<3;++d)if(!(w.hdmi&(1U<<d)))w.ddc[d]=0;
+    for(unsigned d=0;d<3;++d)if((w.hdmi&(1U<<d)) == 0U)w.ddc[d]=0;
     assert(w.described());return w;
 }
 static IO singleGOP(unsigned ddi,unsigned pipe=0) {
@@ -119,7 +119,7 @@ static Display13OutputWiring multiGOP(IO &io,const unsigned *ports,unsigned coun
         io.regs[0x70008+b]=io.regs[0x70180+b]=io.regs[0x60400+b]=0;
         io.regs[0x46140+4*p]=0;
         if(p>=count)continue;
-        const auto d=ports[p];if(!(dpMask&(1U<<d))){w.hdmi|=1U<<d;w.ddc[d]=d+(d>=3?6:1);}
+        const auto d=ports[p];if((dpMask&(1U<<d)) == 0U){w.hdmi|=1U<<d;w.ddc[d]=d+(d>=3?6:1);}
         io.regs[0x70008+b]=0xc0000000;io.regs[0x70180+b]=0x84000008;
         // Linear 720p firmware geometry, independent of protocol and DDI.
         io.regs[0x70188+b]=80;io.regs[0x70190+b]=0x02cf04ff;
@@ -134,7 +134,7 @@ static Display13OutputWiring multiGOP(IO &io,const unsigned *ports,unsigned coun
             io.regs[0x45454]|=3U<<(2*d);io.regs[0x45444]|=3U<<(2*d);
             io.regs[port.ready]=0xc;io.regs[port.pll]=0xcc000000;io.regs[port.clock]=0x80000000;
             io.regs[Display13TC::Clock::Gate]&=~Display13TC::Clock::gateBit(port.tc);
-            if(owned || !(dpMask&(1U<<d)))io.regs[port.buffer]|=64;
+            if(owned || ((dpMask&(1U<<d)) == 0U))io.regs[port.buffer]|=64;
         }
     }
     assert(w.described());return w;
@@ -152,7 +152,7 @@ struct Runtime : IO {
     unsigned nativeMode(){return native;}
     unsigned nativeSetMode(unsigned v){native=v;return 0;}
     bool tcAuxSupported(){return true;}
-    bool prepareTCAux(unsigned t){return t==port.tc && (read(port.buffer)&64);}
+    bool prepareTCAux(unsigned t){return t==port.tc && ((read(port.buffer)&64) != 0U);}
     bool tcAuxHealthy(unsigned){return true;}
     Display13Power::Result acquireDomains(Display13Power::Lease &l,uint32_t d){return Display13Power::acquire(*this,power,l,d,true);}
     Display13Power::Result releaseDomains(Display13Power::Lease &l){return Display13Power::release(*this,power,l);}
@@ -163,8 +163,8 @@ struct Runtime : IO {
     bool powerHeld(){return mode.accessLease.owner && mode.auxLease.owner && Display13Power::held(*this,power,mode.auxLease.domains);}
     bool retainedOwned(unsigned d){return owned(d);}
     bool owned(unsigned d){return d==port.ddi && mode.phase==Display13TC::Mode::Phase::Active && mode.ownership.active && native==4;}
-    bool quiescent(unsigned d){return d==port.ddi && !(read(port.buffer)&0x80000000U);}
-    bool quiescent(uintptr_t,uintptr_t,unsigned d){return quiescent(d) && !(read(port.pll)&0xcc000000U) && !ddi.owner;}
+    bool quiescent(unsigned d){return d==port.ddi && ((read(port.buffer)&0x80000000U) == 0U);}
+    bool quiescent(uintptr_t,uintptr_t,unsigned d){return quiescent(d) && ((read(port.pll)&0xcc000000U) == 0U) && !ddi.owner;}
     bool linkPower(bool enable) {
         if(!enable && !ddi.owner)return true;
         return (enable?acquireDomains(ddi,Display13Power::ddiDomain(port.ddi)):releaseDomains(ddi)).status==Display13Power::Status::Complete;
@@ -190,7 +190,7 @@ static void tcComposition() {
         for(auto reg:{0x45404U,0x45454U,0x45444U,0x60400U,0x60540U,0x46140U,0x70180U,0x7027cU})
             assert(io.regs[reg]==before.at(reg));
         if(c.ports[0]>=3) {
-            const auto retained=Display13TC::Boot::capture(io,true,c.ports[0],0,(c.dp&(1U<<c.ports[0])));
+            const auto retained=Display13TC::Boot::capture(io,true,c.ports[0],0,(c.dp&(1U<<c.ports[0])) != 0U);
             assert(retained.valid());
             for(auto reg:{retained.port.buffer,retained.port.clock,retained.port.pll,retained.port.ready})assert(io.regs[reg]==before.at(reg));
         }
@@ -202,7 +202,7 @@ static void tcComposition() {
             Runtime runtime(io,d);
             assert(runtime.mode.connect(runtime,1,2,d).status==Display13TC::Status::Complete);
             // No firmware-adoption exemption is supplied to the new Mode.
-            const bool started=(c.dp&(1U<<d))?
+            const bool started=((c.dp&(1U<<d)) != 0U)?
                 Display13TC::DPSignal::startLink(runtime,port,Display13TC::DPClock::calculate(6,38400),4):
                 Display13TC::Clock::startLink(runtime,port,Display13TC::TMDSClock::calculate(74250,38400),9);
             assert(started && runtime.ddi.owner && (runtime.regs[port.pll]&0xcc000000U)==0xcc000000U);
@@ -313,7 +313,7 @@ static void unusedTCBoot() {
     // Firmware may leave the idle port mux ungated after the last OS used it.
     for(unsigned alt=0;alt<2;++alt) {
         IO t;auto wiring=setup(t);
-        if(alt){wiring.hdmi&=~8U;wiring.ddc[3]=0;wiring.dp=wiring.typeC=8;t.regs[0x161500]=0x1d;}
+        if(alt != 0U){wiring.hdmi&=~8U;wiring.ddc[3]=0;wiring.dp=wiring.typeC=8;t.regs[0x161500]=0x1d;}
         t.regs[Display13TC::Clock::Gate]&=~(1U<<12);const auto before=t.regs;
         const auto released=Display13Boot::releaseUnusedTC(t,AlderLakeN::readDisplay(t,true),true,wiring);
         assert(released.status==Display13Boot::Status::Complete && released.cleared==8 && released.writes==2);
@@ -342,7 +342,7 @@ static void unusedTCBoot() {
     }
     for(unsigned kind=0;kind<2;++kind) {
         IO t;auto wiring=setup(t);
-        t.regs[kind?0x46148:0x62400]=kind?0x60000000:0x20000000;
+        t.regs[(kind != 0U)?0x46148:0x62400]=(kind != 0U)?0x60000000:0x20000000;
         auto r=Display13Boot::releaseUnusedTC(t,AlderLakeN::readDisplay(t,true),true,wiring);
         assert(r.status==Display13Boot::Status::Complete && r.writes==0 && t.regs[0x64300]==0xC0);
     }
@@ -378,7 +378,7 @@ static void dsiMirror() {
         if(fault==4)io.regs[0x161500]=0xc; // not a Type-C DP Alt Mode GOP
         auto display=AlderLakeN::readDisplay(io,true);Display13Boot::NormalizeScratch scratch;
         const auto r=Display13Boot::normalizeDSIMirror(io,display,true,w,io.memory,profile,scratch);
-        if(fault){assert(r.status!=Display13Boot::Status::Complete && io.writes.empty());continue;}
+        if(fault != 0U){assert(r.status!=Display13Boot::Status::Complete && io.writes.empty());continue;}
         assert(r.status==Display13Boot::Status::Complete && r.after==0);
         assert(io.regs[0x70190]==0x04370437 && io.regs[0x6001C]==0x0437077f && !io.regs[0x68180]);
         auto after=AlderLakeN::readDisplay(io,true);XELP::DSI::Boot boot;
@@ -470,7 +470,7 @@ int main() {
             t.regs[0x61400]=t.regs[0x71008]=t.regs[0x71180]=0;
         }
         for(unsigned p:{0U,parked}) {
-            const auto port=p?1-a:a;
+            const auto port=(p != 0U)?1-a:a;
             t.regs[0x60400+p*0x1000]=0x80030100|((port+1)<<27);
             t.regs[0x46140+4*p]=(port+1)<<28;
             if(dpMask&(1U<<port))dp(t,p,port,lanes,enhanced);

@@ -29,7 +29,7 @@ int main(int argc,char **argv) {
     assert(argc==2);std::ifstream f(argv[1],std::ios::binary);assert(f);
     std::vector<uint8_t> binary{std::istreambuf_iterator<char>(f),{}};
     constexpr size_t size=4*1024*1024;assert(binary.size()<size);
-    auto image=static_cast<uint8_t *>(mmap(nullptr,size,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0));
+    auto *image=static_cast<uint8_t *>(mmap(nullptr,size,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0));
     assert(image!=MAP_FAILED);memcpy(image,binary.data(),binary.size());
     // Redirect only the imported meta-cast leaf, retaining all donor branches.
     jump(image+0x300000,reinterpret_cast<uintptr_t>(cast));
@@ -44,7 +44,7 @@ int main(int argc,char **argv) {
     Profile p;p.status=ProfileStatus::Valid;p.mode={135255,1080,46,22,2,1920,82,40,2,86,154};
     AppleAdapter::Timing timing;assert(AppleAdapter::makeTiming(p,timing));
     Data data;data.vtable=dataTable;data.data=true;
-    const auto bytes=reinterpret_cast<const uint8_t *>(&timing);data.bytes.assign(bytes,bytes+sizeof(timing));
+    const auto *const bytes=reinterpret_cast<const uint8_t *>(&timing);data.bytes.assign(bytes,bytes+sizeof(timing));
     Array array;array.vtable=arrayTable;array.entry=&data;retain(&data); // array retains OSData
     assert(!publish(fb,&array)&&property==&array&&array.refs==2);
     release(&array);release(&data); // only property/array now retain the data

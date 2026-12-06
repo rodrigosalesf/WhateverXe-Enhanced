@@ -11,7 +11,7 @@ static void faults(C c) {
   auto broken=c;auto bit=1ULL<<i;broken.available&=~bit;
   assert(broken.missing()==(c.required&bit));
   assert(broken.ready()==!(c.required&bit));
-  if(broken.missing())assert(strcmp(C::name(bit),"Unknown"));
+  if(broken.missing() != 0U)assert(strcmp(C::name(bit),"Unknown"));
   broken.available|=bit;assert(broken.ready());
  }
 }

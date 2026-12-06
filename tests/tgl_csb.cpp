@@ -656,7 +656,7 @@ int main(int argc, char **argv) {
 	for (unsigned value = 0; value <= unsigned(Error::ResetDuringDrain); ++value) {
 		const auto latched = static_cast<Error>(value);
 		for (bool accepted : {false, true}) {
-			const Error expected = value ? latched : (accepted ? Error::None : Error::Rejected);
+			const Error expected = (value != 0U) ? latched : (accepted ? Error::None : Error::Rejected);
 			TEST_REQUIRE(callbackOutcome(latched, accepted) == expected);
 		}
 	}
@@ -794,7 +794,7 @@ int main(int argc, char **argv) {
         State state;state.head=head;state.error=static_cast<Error>(error);
         state.draining=true;
         const State before=state;
-        const bool expected=flags==7 && engine==0 && !error && head<Capacity && reg==0x23a0U;
+        const bool expected=flags==7 && engine==0 && (error == 0U) && head<Capacity && reg==0x23a0U;
         TEST_REQUIRE(postingReadEligible(flags&1,flags&2,engine,reg,state,flags&4)==expected);
         // The query must preserve the caller's state even in rejected cases.
         TEST_REQUIRE(sameState(before,state));
@@ -803,7 +803,7 @@ int main(int argc, char **argv) {
     // the existing ownership gate remains true at the native submit boundary.
     for(bool qualified:{false,true})for(uint32_t ack:{0U,1U,2U,3U,UINT32_MAX}) {
         unsigned ackReads=0,posts=0;
-        const bool expected=qualified && ack!=UINT32_MAX && (ack&2U);
+        const bool expected=qualified && ack!=UINT32_MAX && ((ack&2U) != 0U);
         const bool posted=postingRead(qualified,[&]{++ackReads;return ack;},[&]{++posts;});
         TEST_REQUIRE(posted==expected);
         TEST_REQUIRE(ackReads==unsigned(qualified) && posts==unsigned(expected));

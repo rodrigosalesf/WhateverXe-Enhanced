@@ -14,16 +14,16 @@ struct IO {
         for(unsigned i=0;i<4;++i)r[regs[i]]=0x40C000|((i<2)?Request|On:0);
         r[0x70080]=0;
         for(unsigned pipe=0;pipe<3;++pipe) {
-            if(pipe)r[0x70008+pipe*0x1000]=0;
+            if(pipe != 0U)r[0x70008+pipe*0x1000]=0;
             r[0x60400+pipe*0x1000]=0;
-            if(pipe)r[0x7027C+pipe*0x1000]=r[0x7017C+pipe*0x1000]=0;
+            if(pipe != 0U)r[0x7027C+pipe*0x1000]=r[0x7017C+pipe*0x1000]=0;
             r[0x70080+pipe*0x1000]=0;
             r[0x7003C+pipe*0x1000]=0;
             for(unsigned d=0;d<3;++d)r[0x70B08+pipe*0x1000+d*0x100]=0;
-            for(unsigned plane=pipe ? 0 : 1;plane<5;++plane)r[0x70180+pipe*0x1000+plane*0x100]=0;
+            for(unsigned plane=(pipe != 0U) ? 0 : 1;plane<5;++plane)r[0x70180+pipe*0x1000+plane*0x100]=0;
         }
     }
-    bool readable(uint32_t reg) {return r.count(reg);}
+    bool readable(uint32_t reg) {return r.count(reg) != 0U;}
     uint32_t read(uint32_t reg) {assert(r.count(reg));reads.push_back(reg);return r[reg];}
     void write(uint32_t reg,uint32_t value) {
         ++writes;writeTrace.emplace_back(reg,value);assert(r.count(reg));if(reg==reject)return;

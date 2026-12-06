@@ -19,16 +19,16 @@ struct Map {
  Map() {
   r[0x45404]=0xFC0F;r[0x4438C]=0x1C000700;
   for(unsigned p=0;p<3;++p){const auto b=p*0x1000;
-   r[0x70008+b]=p?0:0xC0000000;r[0x70080+b]=r[0x60400+b]=0;
-   r[0x7027C+b]=p?0:0x07FF0000;r[0x7017C+b]=0;
-   for(unsigned n=0;n<5;++n)r[0x70180+b+0x100*n]=!p&&!n?0x84000000:0;
+   r[0x70008+b]=(p != 0U)?0:0xC0000000;r[0x70080+b]=r[0x60400+b]=0;
+   r[0x7027C+b]=(p != 0U)?0:0x07FF0000;r[0x7017C+b]=0;
+   for(unsigned n=0;n<5;++n)r[0x70180+b+0x100*n]=(p == 0U)&&(n == 0U)?0x84000000:0;
    for(unsigned n=0;n<3;++n)r[0x70B08+b+0x100*n]=0;
   }
   for(unsigned i=0;i<4;++i)r[Display13DBUF::regs[i]]=i<2?0xC040C000:0x40C000;
  }
 };
 struct Display13FBDBUFIO {
- Map *map;bool readable(uint32_t reg){return map->r.count(reg);}
+ Map *map;bool readable(uint32_t reg){return map->r.count(reg) != 0U;}
  uint32_t read(uint32_t reg){assert(readable(reg));++map->reads;return map->r[reg];}
  void write(uint32_t reg,uint32_t value){assert(readable(reg));map->r[reg]=(value&~(1U<<30))|((value&(1U<<31))>>1);}
  void delayUs(unsigned){}
@@ -51,7 +51,7 @@ static std::map<unsigned,std::vector<uint64_t>> records;
 struct IORegistryEntry {static IORegistryEntry *getRegistryRoot(){static IORegistryEntry root;return &root;}void setProperty(const char*,void*,unsigned){}};
 void adlnFault(bool &f,unsigned,unsigned=0){f=true;}
 void adlnPublishMemory(const char *name,unsigned p,void *data,unsigned bytes,bool=false){
- if(!strcmp(name,"N97FBDBUFLayout"))records[p]=std::vector<uint64_t>((uint64_t*)data,(uint64_t*)data+bytes/8);
+ if(strcmp(name,"N97FBDBUFLayout") == 0)records[p]=std::vector<uint64_t>((uint64_t*)data,(uint64_t*)data+bytes/8);
 }
 TGLFBBinding::Readout adlnInspectPathBinding(IOService *fb,OSObject *path,void*,unsigned){
  const auto p=Display13FBMemory::boundPipe(display13FBPower.pipe,fb);
@@ -135,14 +135,14 @@ int main(){
  // delayed live surface must retain them until a later successful arm.
  for(auto check:{C::AwaitingScanout,C::AwaitingFlip})for(bool optimized:{false,true})for(unsigned p=0;p<3;++p){
   Map map;setup(map);auto &c=display13FBPower;Display13FBDBUFIO io{&map};
-  if(p)assert(Display13DBUF::bindOffPipe(io,c.dbuf,p)==Display13DBUF::Status::Complete);
+  if(p != 0U)assert(Display13DBUF::bindOffPipe(io,c.dbuf,p)==Display13DBUF::Status::Complete);
   map.r[0x70008+p*0x1000]=0xC0000000;map.r[0x70180+p*0x1000]=0;
   nextLatch.check=check;XE::adlnSetupDBUFPipe(c.controller,(IOService*)fb[p],p,optimized);
   assert(!c.dbuf.faulted&&armCalls==1&&c.pipe[p].wmPending&&c.dbuf.pipe[p].unretired&&!c.pipe[p].watermarkClockHz);
   assert(records[p][2]==unsigned(Display13DBUF::Status::Complete));
   // Another pipe can allocate without retiring this pipe's reservation.
-  const auto held=c.dbuf.pipe[p].unretired;unsigned peer=p?0:1;
-  if(!p)XE::adlnSetupDBUFPipe(c.controller,(IOService*)fb[peer],peer,false);
+  const auto held=c.dbuf.pipe[p].unretired;unsigned peer=(p != 0U)?0:1;
+  if(p == 0U)XE::adlnSetupDBUFPipe(c.controller,(IOService*)fb[peer],peer,false);
   assert(!c.dbuf.faulted&&c.dbuf.pipe[p].unretired==held);
   nextLatch.status=S::Complete;IORecursiveLockLock(&frameMutex);XE::wrapDisplay13WMArmUpdate((IOService*)fb[p]);IORecursiveLockUnlock(&frameMutex);
   assert(!c.pipe[p].wmPending&&!c.dbuf.pipe[p].unretired&&c.pipe[p].watermarkClockHz);

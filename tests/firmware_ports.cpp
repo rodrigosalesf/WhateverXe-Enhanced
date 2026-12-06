@@ -20,7 +20,7 @@ std::vector<uint8_t> table(const std::vector<Port>&ports){
 }
 int main(int argc,char **argv){
  if(argc==3){std::ifstream f(argv[2],std::ios::binary);assert(f);std::vector<uint8_t>b{std::istreambuf_iterator<char>(f),{}};
-  const auto family=!strcmp(argv[1],"adls")?Family::AlderLakeS:!strcmp(argv[1],"12")?Family::TigerLake:Family::AlderLakeN;
+  const auto family=(strcmp(argv[1],"adls") == 0)?Family::AlderLakeS:(strcmp(argv[1],"12") == 0)?Family::TigerLake:Family::AlderLakeN;
   auto r=parse(b.data(),b.size(),family);auto w=r.hdmi(3);
   printf("status=%u bdb=%u present=%x unmapped=%u ambiguous=%x hdmi=%x pins=%u,%u,%u valid=%u\n",unsigned(r.status),r.version,r.present,r.unmapped,r.ambiguous,w.hdmi,w.ddc[0],w.ddc[1],w.ddc[2],w.valid);
   for(unsigned d=0;d<9;++d)if(r.present&(1U<<d)){auto q=r.port[d];printf("ddi=%u type=%x dvo=%u ddc=%u aux=%x flags=%x caps=%x\n",d,q.type,q.dvo,q.ddc,q.aux,q.flags,q.capabilities);}
@@ -60,7 +60,7 @@ int main(int argc,char **argv){
   assert(q.tglDPCandidates(0x1f8)==(1U<<d));
   assert(q.tglDPCandidates(0x18)==(d<5?1U<<d:0));
   assert(q.tglDPCandidates(0x78)==(d<7?1U<<d:0));
-  for(unsigned aux:{0u,0x40u,0xa0u}){q.port[d].aux=aux;assert(!q.tglDPCandidates(0x1f8));}
+  for(unsigned aux:{0U,0x40U,0xa0U}){q.port[d].aux=aux;assert(!q.tglDPCandidates(0x1f8));}
  }
  for(auto p:{Port{0x60d2,11,5,0x50},Port{0x78c6,11,5,0x50},Port{0x60d6,11,5,0x50,2},
               Port{0x60d6,11,5,0x50,4},Port{0x60d6,11,5,0x50,1},Port{0x60d6,11,5,0x50,0x10}}){
@@ -81,7 +81,7 @@ int main(int argc,char **argv){
  const unsigned desktopDP[]={10,7,8,9,11},desktopHD[]={0,1,2,3,12},physicalDDI[]={0,3,4,5,6};
  for(unsigned p=0;p<5;++p)for(auto dvo:{desktopDP[p],desktopHD[p]}) {
   assert(ddi(Family::RaptorLakeS,dvo)==physicalDDI[p]);
-  auto v=table({{0x60d6,dvo,0,p?0x10*p:0x40}});
+  auto v=table({{0x60d6,dvo,0,(p != 0U)?0x10*p:0x40}});
   auto parsed=parse(v.data(),v.size(),Family::RaptorLakeS);
   assert(parsed.valid() && parsed.present==(1U<<physicalDDI[p]));
  }
@@ -112,8 +112,8 @@ int main(int argc,char **argv){
  assert(parse(broken.data(),broken.size(),Family::TigerLake).status==Status::Children);
  broken=dup;broken[26]^=0x5a;
  assert(parse(broken.data(),broken.size(),Family::TigerLake).status==Status::Conflict);
- for(unsigned off:{22u,24u,28u,66u,68u,71u,77u}){auto b=bytes;b[off]=0xff;b[off+1]=0xff;checksum(b);assert(!parse(b.data(),b.size(),Family::TigerLake).valid());}
- for(unsigned version:{215u,257u}){auto b=bytes;w16(b,64,version);checksum(b);assert(parse(b.data(),b.size(),Family::TigerLake).status==Status::Version);}
+ for(unsigned off:{22U,24U,28U,66U,68U,71U,77U}){auto b=bytes;b[off]=0xff;b[off+1]=0xff;checksum(b);assert(!parse(b.data(),b.size(),Family::TigerLake).valid());}
+ for(unsigned version:{215U,257U}){auto b=bytes;w16(b,64,version);checksum(b);assert(parse(b.data(),b.size(),Family::TigerLake).status==Status::Version);}
  auto empty=table({});assert(parse(empty.data(),empty.size(),Family::TigerLake).valid());
  assert(!selectHDMI(true,nullptr,0,r,3).valid);assert(selectHDMI(false,nullptr,0,r,3).hdmi==2);
  uint32_t explicitWiring[]={1,1,3,0,0};assert(selectHDMI(true,explicitWiring,20,r,3).hdmi==1);

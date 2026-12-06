@@ -7,7 +7,7 @@ struct IO {
     std::map<uint32_t,uint32_t> regs;
     unsigned reads {};
     bool changed {};
-    bool readable(uint32_t reg) const {return regs.count(reg);}
+    bool readable(uint32_t reg) const {return regs.count(reg) != 0U;}
     uint32_t read(uint32_t reg) {return regs.at(reg)^((changed && ++reads>4 && reg==PLL) ? 1U:0U);}
 };
 int main() {

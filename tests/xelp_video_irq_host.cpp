@@ -67,7 +67,7 @@ int main() {
         service(io,state,bits[n],events,false);
         require(events==((1ULL<<(3+n))|(1ULL<<(15+n))|(1ULL<<(9+n))));
         require(io.selected==bits[n] && io.acknowledgements==1 && io.bankAck==bits[n]);
-        require(!state.pending && !state.timeouts && state.delayMS==1);
+        require((state.pending == 0U) && (state.timeouts == 0U) && state.delayMS==1);
     }
     require(slot(Valid|(1U<<16)|(1U<<20))==-1);
     require(slot(Valid|(3U<<16))==-1);
@@ -76,18 +76,18 @@ int main() {
     // Retry recovers a late identity and restores its original mask.
     FixtureIO io;State state;uint64_t events=0;
     service(io,state,bits[0],events,false);
-    require(!events && state.pending==bits[0] && state.timeouts==1);
+    require((events == 0U) && state.pending==bits[0] && state.timeouts==1);
     require(io.mask.at(0)==0x1234ffffU && io.bankAck==bits[0]);
     service(io,state,0,events,true);
-    require(!events && state.pending==bits[0] && state.delayMS==2 && state.retries==1);
+    require((events == 0U) && state.pending==bits[0] && state.delayMS==2 && state.retries==1);
     io.identity=identities.at(0)|1U;
     service(io,state,0,events,true);
-    require(events==(1ULL<<3) && !state.pending && state.resolved==1);
+    require(events==(1ULL<<3) && (state.pending == 0U) && state.resolved==1);
     require(state.delayMS==1 && io.mask.at(0)==0x12340020U && io.acknowledgements==1);
 
     // Retiring a pending software obligation resets the retry delay.
     state.pending=bits[0]|bits[2];state.delayMS=100;
     retire(state);
-    require(!state.pending && state.retired==2 && state.delayMS==1);
+    require((state.pending == 0U) && state.retired==2 && state.delayMS==1);
     std::puts("PASS portable video IRQ dispatch, quarantine, retry and retirement");
 }

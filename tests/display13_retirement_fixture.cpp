@@ -91,7 +91,7 @@ void disable(void*f,bool){assert(ctlDepth&&!fbDepth);put(path,0x3644,failure==5?
 void post(void*){assert(ctlDepth&&!fbDepth);++postCalls;}
 void zero(void*p,size_t n){memset(p,0,n);}
 void property(void*,const char*,const void*,unsigned){++postCalls;}
-void syntheticFree(void*f){transactions(f);disable(f,false);if(XE::retireDisplay13Paths(f))return;
+void syntheticFree(void*f){transactions(f);disable(f,false);if(XE::retireDisplay13Paths(f) != 0U)return;
  post(f);post(f);post(f);post(f);put(f,0x1e7,uint8_t(0));}
 unsigned syntheticAGDC(void*,void*){return XE::wrapDisplay13FreeResources(frame);}
 bool allocate(void*){++allocCalls;return true;}
@@ -100,7 +100,7 @@ void call(uint8_t*m,unsigned at,unsigned target){assert(m[at]==0xe8);const int32
 void setup(uintptr_t native){
  memset(ctl,0,sizeof(ctl));memset(fb,0,sizeof(fb));memset(peer,0,sizeof(peer));memset(path,0,sizeof(path));
  static void *table[82]{};table[0x288/8]=(void*)property;
- for(auto p:{ctl,fb,peer,path}){auto o=reinterpret_cast<OSObject*>(p);o->table=table;o->size=p==ctl?sizeof(ctl):p==path?sizeof(path):sizeof(fb);o->refs=1;}
+ for(auto *p:{ctl,fb,peer,path}){auto *o=reinterpret_cast<OSObject*>(p);o->table=table;o->size=p==ctl?sizeof(ctl):p==path?sizeof(path):sizeof(fb);o->refs=1;}
  put(ctl,0x9b8,&controllerMutex);put(ctl,0xd5c,1U);put(ctl,0xd60,frame);
  put(fb,0x1d0,static_cast<void*>(ctl));put(fb,0x4220,&fbMutex);put(fb,0x3fd8,int32_t(-1));
  put(fb,0x1e7,uint8_t(1));put(fb,0x49e8,failure==6?3U:1U);put(fb,0x49f0,static_cast<void*>(path));
@@ -136,7 +136,7 @@ int main(int argc,char**argv){
   auto result=agdc(ctl,&handle);assert(result==(failure?kIOReturnNotReady:0U));
   assert(!ctlDepth&&!fbDepth&&!ownerDepth&&transactionStops==1);
   assert(display13FBPower.pipe[1].memoryFramebuffer==peerBefore.memoryFramebuffer&&display13FBPower.pipe[1].publishedScanout==peerBefore.publishedScanout&&display13FBPower.pipe[1].wmPending==7);
-  if(failure){
+  if(failure != 0U){
    assert(!postCalls&&Display13FBMemory::field<unsigned>(fb,0x49e8)==(failure==6?3U:1U));
    assert(Display13FBMemory::field<void*>(path,0x32b0)==fb&&Display13FBMemory::field<void*>(path,0x3648)==peer);
    assert(!XE::wrapDisplay13AllocateResources(fb)&&!allocCalls);

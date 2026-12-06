@@ -14,7 +14,7 @@ int main() {
   uint8_t before[sizeof(p)];memcpy(before,p,sizeof(p));
   assert(TGLComboDP::apply(selected,p,sizeof(p)));
   for(unsigned d=0;d<9;++d) {
-   auto config=reinterpret_cast<uint32_t *>(p+0x20+24*d);
+   auto *config=reinterpret_cast<uint32_t *>(p+0x20+24*d);
    if(selected&(1U<<d)) {
     assert(TGLComboDP::bound(selected,p,config));
     uint32_t copy[6];memcpy(copy,config,24);assert(!TGLComboDP::bound(selected,p,copy));
@@ -26,7 +26,7 @@ int main() {
  }
  for(unsigned d=0;d<2;++d)for(unsigned fault=0;fault<12;++fault) {
   XELP::VBT::Ports v;v.status=XELP::VBT::Status::Valid;v.present=1U<<d;
-  auto &p=v.port[d];p={0x60d6,d?7u:10u,0,d?0x10u:0x40u,0xc0,0};
+  auto &p=v.port[d];p={0x60d6,(d != 0U)?7U:10U,0,(d != 0U)?0x10U:0x40U,0xc0,0};
   if(fault==1)v.status=XELP::VBT::Status::Conflict;
   if(fault==2)p.type|=0x1000;
   if(fault==3)p.flags|=1;
@@ -38,7 +38,7 @@ int main() {
   if(fault==9)p.type=0x60d2;
   if(fault==10)v.present=0;
   if(fault==11)v.unmapped=1;
-  assert(TGLComboDP::fromFirmware(v,0)==(fault?0u:1U<<d));
+  assert(TGLComboDP::fromFirmware(v,0)==(fault?0U:1U<<d));
  }
  puts("PASS fixed Combo DP: firmware routing, protocol/transport exclusions, exact binding and atomic native records");
 }

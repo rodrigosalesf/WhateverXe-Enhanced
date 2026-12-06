@@ -61,13 +61,13 @@ int main() {
      assert(AppleAdapter::makePanelEDID(mode,base) && base[126]==1);
      assert(AppleAdapter::makePanelEDID(mode,ext,2));
      assert((uint32_t(ext[8])|(uint32_t(ext[9])<<8)|(uint32_t(ext[10])<<16))==74999);
-     for(auto bytes:{base,ext}){unsigned sum=0;for(unsigned i=0;i<128;++i)sum+=bytes[i];assert(!(sum&255));}
+     for(auto *bytes:{base,ext}){unsigned sum=0;for(unsigned i=0;i<128;++i)sum+=bytes[i];assert(!(sum&255));}
      mode.clockKHz=UINT32_MAX;assert(!AppleAdapter::makePanelEDID(mode,base));}
     uint8_t edid[128];assert(AppleAdapter::makePanelEDID(p.mode,edid));
     unsigned sum=0;for(auto b:edid)sum+=b;assert(!(sum&255));
     assert(edid[16]==0xFF && edid[17]>=17); // Model year enables native linear brightness.
     assert(edid[18]==1 && edid[19]==4 && edid[20]==0xA0 && edid[24]==2 && !edid[126]);
-    const auto d=edid+54;
+    auto *const d=edid+54;
     assert((unsigned(d[0])+(unsigned(d[1])<<8))*10==135260);
     assert((d[2]|((d[4]&0xF0)<<4))==1080 && (d[3]|((d[4]&15)<<8))==46);
     assert((d[5]|((d[7]&0xF0)<<4))==1920 && (d[6]|((d[7]&15)<<8))==82);
@@ -86,7 +86,7 @@ int main() {
     sum=0;for(unsigned i=1;i<=28;++i)sum+=ext[i];assert(!(sum&255));
     assert(ext[0]==0x70 && ext[1]==0x12 && ext[2]==23 && ext[5]==3 && ext[7]==20);
     auto u16=[](const uint8_t *b){return unsigned(b[0])|(unsigned(b[1])<<8);};
-    const auto e=ext+8;
+    auto *const e=ext+8;
     assert((1+e[0]+(unsigned(e[1])<<8)+(unsigned(e[2])<<16))*10==136890 && e[3]==0x80);
     const unsigned expected[]={1200,68,40,12,1920,239,205,2};
     for(unsigned i=0;i<8;++i)assert(u16(e+4+2*i)+1==expected[i]);

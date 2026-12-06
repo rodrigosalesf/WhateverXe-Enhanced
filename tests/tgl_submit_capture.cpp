@@ -17,7 +17,7 @@ static void checkPendingPages(uint32_t head,uint32_t tail,uint32_t length) {
  uint32_t mask=TGLSubmitCapture::pendingPageMask(head,tail,length);
  TEST_REQUIRE(mask==expected);
  unsigned previous=0;bool first=true;uint32_t visited=0;
- while(mask) {
+ while(mask != 0U) {
   const auto index=static_cast<unsigned>(__builtin_ctz(mask));
   TEST_REQUIRE(index<length/4096 && (first || index>previous));
   visited|=1U<<index;mask&=mask-1;previous=index;first=false;

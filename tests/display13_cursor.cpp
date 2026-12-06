@@ -12,7 +12,7 @@ struct IO {
     void write(uint32_t r,uint32_t v) {assert(regs.count(r));writes.push_back(r);if(!drop)regs[r]=v;}
     void delayUs(unsigned us) {
         elapsed+=us;if(!frozen && elapsed>=17000)for(unsigned p=0;p<3;++p)
-            if(regs.count(0x70040+p*0x1000))regs[0x70040+p*0x1000]=11;
+            if(regs.count(0x70040+p*0x1000) != 0U)regs[0x70040+p*0x1000]=11;
         if(losePower)regs[0x45404]=3;
     }
 };
@@ -58,7 +58,7 @@ int main() {
         const auto result=stop(io,pipe);assert(result.status==Status::Complete && result.waitUs==17000);
         assert((io.writes==std::vector<uint32_t>{0x70080+bank,0x70088+bank,0x70084+bank}));
         for(auto reg:io.reads)assert(reg==0x45404 || (reg>=0x70000+bank && reg<0x71000+bank));
-        if(pipe)assert(io.regs[0x70080]==0x27 && io.regs[0x70084]==0x6000000 && io.regs[0x70088]==1);
+        if(pipe != 0U)assert(io.regs[0x70080]==0x27 && io.regs[0x70084]==0x6000000 && io.regs[0x70088]==1);
         IO unpowered;unpowered.regs[0x45404]&=~(1U<<(10+2*pipe));
         assert(stop(unpowered,pipe).status==Status::Power && unpowered.writes.empty());
         assert((unpowered.reads==std::vector<uint32_t>{0x45404}));

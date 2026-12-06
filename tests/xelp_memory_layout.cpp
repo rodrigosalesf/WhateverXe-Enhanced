@@ -59,7 +59,7 @@ int main() {
   assert(m.valid==expected);
   if(m.valid){assert(m.bytes==bytes && m.base==0x7A800000 && m.gttBytes==(1ULL<<ggms)*0x100000);assert(m.pte(4096)==0x7A801001 && m.pte(bytes)==0);++cases;}
  }
- for(unsigned ggc:{0x03C1u,0x02C1u,0xFEC1u,0x04C1u}) {
+ for(unsigned ggc:{0x03C1U,0x02C1U,0xFEC1U,0x04C1U}) {
   auto m=decode(ggc,0x92000001,1);assert(m.valid && m.base==0x192000000ULL);
   assert(m.range(0,m.usable(),true) && !m.range(m.usable(),4096,true));
   assert(m.minimumReservation()==m.bytes+0x192000 && !m.range(UINT64_MAX-4095,8192));
@@ -70,7 +70,7 @@ int main() {
  auto a=decode(0x03C1,0x7A800001,0),b=decode(0x03C1,0x7A800000,0);assert(same(a,b));
  b.base+=0x100000;assert(!same(a,b));
  unsigned reservations=0;
- for(unsigned ggc:{0x02C1u,0x03C1u,0xFEC1u,0x04C1u})for(unsigned size=0;size<4;++size)for(unsigned gap:{0u,0x200000u}) {
+ for(unsigned ggc:{0x02C1U,0x03C1U,0xFEC1U,0x04C1U})for(unsigned size=0;size<4;++size)for(unsigned gap:{0U,0x200000U}) {
   auto m=decode(ggc,0x92000000,1);const uint64_t reservedSize=0x100000ULL<<size;
   const auto raw=(m.base+m.bytes-reservedSize-gap)|(uint64_t(size)<<7)|1;
   assert(reservation(m,raw) && m.usable()==m.bytes-reservedSize-gap);

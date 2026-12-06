@@ -11,7 +11,7 @@ struct IO {
     std::vector<std::pair<uint32_t,uint32_t>> writes;
     bool failAUX {};
     uint32_t failAUXState {}, failDDIState {};
-    bool readable(uint32_t r) { return regs.count(r); }
+    bool readable(uint32_t r) { return regs.count(r) != 0U; }
     uint32_t read(uint32_t r) { return regs.at(r); }
     void write(uint32_t r,uint32_t value) {
         assert(r==0x45404 || r==0x45454 || r==0x45444); writes.emplace_back(r,value);
@@ -182,7 +182,7 @@ int main() {
     // Combo C uses physical DDI/AUX index2, independent of hierarchical PG4.
     // Exercise all board masks and each possible boot DDI. No other DDI lease.
     for(unsigned mask=1;mask<8;++mask)for(unsigned boot=0;boot<3;++boot) {
-        if(!(mask&(1U<<boot)))continue;
+        if((mask&(1U<<boot)) == 0U)continue;
         IO io;NativeBridge b;assert(ok(b.begin(io,boot,mask)));
         assert(ok(b.adoptBootPath(0x1000,0,boot)));
         for(unsigned port=0;port<3;++port)if(mask&(1U<<port)) {

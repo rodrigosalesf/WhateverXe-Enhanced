@@ -8,7 +8,7 @@ struct IO {
     std::map<uint32_t,uint64_t> entries;
     unsigned failAfter {};
     void writePTE(uint32_t reg,uint64_t value) {entries[reg]=value;}
-    uint64_t readPTE(uint32_t reg) {return failAfter && entries.size()==failAfter ? 0 : entries[reg];}
+    uint64_t readPTE(uint32_t reg) {return (failAfter != 0U) && entries.size()==failAfter ? 0 : entries[reg];}
 };
 int main() {
     IO cursor,dsb;uint32_t written;

@@ -18,7 +18,7 @@ struct IO {
 int main() {
  for(auto family:{Family::AlderLakeP,Family::RaptorLakeP,Family::AlderLakeN})for(unsigned ddi=0;ddi<2;++ddi) {
   VBT::Ports v;v.status=VBT::Status::Valid;v.present=1U<<ddi;
-  v.port[ddi]={0x78C6,ddi?7U:10U,0,ddi?0x10U:0x40U,0,0};
+  v.port[ddi]={0x78C6,(ddi != 0U)?7U:10U,0,(ddi != 0U)?0x10U:0x40U,0,0};
   auto &p=v.panel;p.valid=p.backlightValid=p.pwmPresent=true;p.ddi=ddi;p.backlightType=2;p.pwmHz=200;
   assert(PanelPower::nativePPS0(v,family));
   auto w=VBT::display13Fixed(v,0x7b,family);assert(w.panel==(1U<<ddi) && !w.dp && !w.hdmi);
@@ -26,7 +26,7 @@ int main() {
   for(unsigned d=0;d<9;++d) {uint32_t c[]={d,d<3?d+1:d+6,1,d<3?0U:1U,0x400,0x201};memcpy(src+0x20+24*d,c,24);}
   const uint32_t panel[]={0,0,0,0,2,0x18};memcpy(src+0x20,panel,24);
   assert(Display13FBTopology::apply(dst,sizeof(dst),src,w));
-  auto cfg=reinterpret_cast<uint32_t *>(dst+0x20+24*ddi);
+  auto *cfg=reinterpret_cast<uint32_t *>(dst+0x20+24*ddi);
   assert(cfg[0]==ddi && !cfg[1] && !cfg[2] && cfg[4]==2 && cfg[5]==0x18 && w.matches(cfg));
   assert(Display13FBTopology::supportedWiring(w,true) && Display13FBTopology::deferredBootPrepare(w,false));
   assert(Display13FBTopology::bootDDI(w,0x82000000|((ddi+1)<<27),true)==ddi);

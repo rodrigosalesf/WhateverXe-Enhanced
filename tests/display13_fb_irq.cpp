@@ -16,7 +16,7 @@ struct IO {
         r[TCControl]=r[NorthControl]=0;
         r[0xC4004]=~0U;r[0xC4008]=r[0xC400C]=0;
         for(unsigned p=0;p<3;++p) {
-            r[0x70008+p*0x1000]=p ? 0 : 0xC0000000;
+            r[0x70008+p*0x1000]=(p != 0U) ? 0 : 0xC0000000;
             r[PipeIIR(p)]=r[PipeIIR(p)+4]=0;r[PipeIIR(p)-4]=~0U;
             r[0x60400+p*0x1000]=r[0x70080+p*0x1000]=0;
             for(unsigned n=0;n<5;++n)r[0x70180+p*0x1000+n*0x100]=0;
@@ -91,7 +91,7 @@ int main() {
         IO io;State s;s.transcoders.dsi0Pipe=pipe;
         io.r[0x70008+0x1000*pipe]=0;io.r[0x7B008]=0xC0000000;
         const uint32_t inputs[]={0,5,6};io.r[0x6B400]=0x80000006|(inputs[pipe]<<12);
-        const auto expected=(1U<<pipe)|(pipe?1U:0U);
+        const auto expected=(1U<<pipe)|((pipe != 0U)?1U:0U);
         auto actual=readActivePipes(io,7,s.transcoders);assert(actual.status==Status::Complete && actual.active==expected);
         assert(!consumersStopped(io,1U<<pipe,s.transcoders));
         io.r[DDIControl]|=12; // HPD-A enable + OUTPUT_DATA (panel reset).
@@ -126,7 +126,7 @@ int main() {
         io.r[HPDBank]=north|(1U<<tc); // masked TBT status remains untouched
         io.r[NorthControl]|=pulse<<(4*tc);io.r[DDIControl]|=0x20;io.r[0xc4008]=1U<<17;
         const auto e=collect(io,state);
-        const auto expected=((pulse&1)?2U:0U)|((pulse&2)?1U:0U);
+        const auto expected=(((pulse&1) != 0U)?2U:0U)|(((pulse&2) != 0U)?1U:0U);
         assert(e.status==Status::Complete && e.aux==(expected<<(2*tc)) && e.hotplug==4);
         assert(io.r[HPDBank]==(1U<<tc) && !(io.r[NorthControl]&(3U<<(4*tc))));
     }
@@ -187,7 +187,7 @@ int main() {
         assert(pchOwned(state)==(0x10000|source) && (io.r[TCControl]&(8U<<(4*tc))));
         io.r[TCControl]|=pulse<<(4*tc);io.r[0xC4008]=source|(1U<<29);
         io.r[Master]|=1U<<23;const auto e=collect(io,state);
-        const auto expected=((pulse&2)?1U<<(6+2*tc):0)|((pulse&1)?1U<<(7+2*tc):0);
+        const auto expected=(((pulse&2) != 0U)?1U<<(6+2*tc):0)|(((pulse&1) != 0U)?1U<<(7+2*tc):0);
         assert(e.status==Status::Complete && e.hotplug==expected && state.lastTC&(1U<<20));
         assert(!(io.r[TCControl]&(3U<<(4*tc))) && (io.r[TCControl]&(1U<<20)) && io.r[0xC4008]==(1U<<29));
     }

@@ -17,7 +17,7 @@ struct IO {
     uint32_t read(uint32_t reg) {return reg==0x70040 ? ticks : regs[reg];}
     uint64_t readPTE(uint32_t reg) {
         ++pteReads;
-        if(pteReads==3 && changePTEReg)regs[changePTEReg]^=1;
+        if(pteReads==3 && (changePTEReg != 0U))regs[changePTEReg]^=1;
         return memory.pte(uint64_t(reg-0x800000)/8*4096)^(reg==badPTE?4096:0);
     }
     void write(uint32_t reg,uint32_t value) {
@@ -27,7 +27,7 @@ struct IO {
     }
     void delay() {
         if(!noFrames)++ticks;
-        if(changeTick && ticks==changeTick)regs[changeReg]^=1;
+        if((changeTick != 0U) && ticks==changeTick)regs[changeReg]^=1;
     }
 };
 static IO firmware(unsigned ddi) {

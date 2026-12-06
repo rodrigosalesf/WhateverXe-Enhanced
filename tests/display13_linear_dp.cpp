@@ -19,7 +19,7 @@ struct IO {
     }
     void delay() {
         if(!noFrames)++ticks;
-        if(changeTick && ticks==changeTick)regs[changeReg]^=1;
+        if((changeTick != 0U) && ticks==changeTick)regs[changeReg]^=1;
     }
 };
 static IO firmware(unsigned pipe,unsigned ddi,unsigned lanes,bool enhanced,unsigned width=1920) {

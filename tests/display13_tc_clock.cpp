@@ -17,7 +17,7 @@ struct IO {
         else {if(link){assert(regs[p.pll]&Clock::Enable);++linkPuts;}link=false;}
         return true;
     }
-    bool unstarted(){return coldCleanup && !link && !(regs[p.pll]&0xcc000000U);}
+    bool unstarted(){return coldCleanup && !link && ((regs[p.pll]&0xcc000000U) == 0U);}
     IO(unsigned ddi) {
         assert(Port::resolve(ddi,p));
         regs={{p.pll,0x20000000},{p.clock,0x1234},{p.ready,0xc},{p.buffer,0xc0},
@@ -29,17 +29,17 @@ struct IO {
     bool retainedOwned(unsigned d){return owner && d==p.ddi;}
     bool owned(unsigned d){return retainedOwned(d) && connected;}
     bool quiescent(unsigned d){return idle && d==p.ddi;}
-    bool readable(uint32_t r){return r!=absent && (regs.count(r) || (r>=p.phy && r<p.phy+0x1000));}
+    bool readable(uint32_t r){return r!=absent && ((regs.count(r) != 0U) || (r>=p.phy && r<p.phy+0x1000));}
     uint32_t key(uint32_t r){return (((regs[p.hip]>>p.shift)&15)<<12)|(r-p.phy);}
-    uint32_t read(uint32_t r){assert(readable(r));return regs.count(r)?regs[r]:bank[key(r)];}
+    uint32_t read(uint32_t r){assert(readable(r));return (regs.count(r) != 0U)?regs[r]:bank[key(r)];}
     void write(uint32_t r,uint32_t v) {
         assert(held && readable(r));writes.emplace_back(r,v);if(r==reject)return;
         if(r==p.pll) {
             auto status=regs[r]&(Clock::Locked|Clock::Powered);
-            if(!stuckPower)status=(status&~Clock::Powered)|((v&Clock::Power)?Clock::Powered:0);
-            if(!stuckLock)status=(status&~Clock::Locked)|((v&Clock::Enable)?Clock::Locked:0);
+            if(!stuckPower)status=(status&~Clock::Powered)|(((v&Clock::Power) != 0U)?Clock::Powered:0);
+            if(!stuckLock)status=(status&~Clock::Locked)|(((v&Clock::Enable) != 0U)?Clock::Locked:0);
             regs[r]=(v&~(Clock::Locked|Clock::Powered))|status;
-        } else if(regs.count(r))regs[r]=v;else bank[key(r)]=v;
+        } else if(regs.count(r) != 0U)regs[r]=v;else bank[key(r)]=v;
     }
     unsigned lock(){assert(!held);held=true;++locks;return 7;}
     void unlock(unsigned irq){assert(held && irq==7);held=false;++unlocks;}
@@ -59,8 +59,8 @@ int main() {
     }
     for(unsigned ddi=3;ddi<=6;++ddi)for(unsigned reset=0;reset<4;++reset) {
         IO io(ddi);io.link=true;
-        io.bank[0x14]=0xa5a50001|((reset&1)?0x800:0);
-        io.bank[0x1014]=0x5a5a0002|((reset&2)?0x800:0);
+        io.bank[0x14]=0xa5a50001|(((reset&1) != 0U)?0x800:0);
+        io.bank[0x1014]=0x5a5a0002|(((reset&2) != 0U)?0x800:0);
         const auto hip=io.regs[io.p.hip];uint32_t before[2]{},after[2]{};
         assert(DPSignal::prepareBuffer(io,io.p,before,after));
         assert(after[0]==0xa5a50001 && after[1]==0x5a5a0002);
@@ -161,8 +161,8 @@ int main() {
         auto plan=TMDSClock::calculate(rate,ref);
         // Finite PLL divider range has real clock holes; do not round those
         // into a different display timing. Independently enumerate solutions.
-        unsigned oscillator=0;for(unsigned h:{7U,5U,3U,2U})for(unsigned d=10;d;--d)
-            if(!oscillator && 5*rate*h*d>=7992000 && 5*rate*h*d<=10000000)oscillator=5*rate*h*d;
+        unsigned oscillator=0;for(unsigned h:{7U,5U,3U,2U})for(unsigned d=10;d != 0U;--d)
+            if((oscillator == 0U) && 5*rate*h*d>=7992000 && 5*rate*h*d<=10000000)oscillator=5*rate*h*d;
         assert(plan.valid()==(oscillator && oscillator/(2*ref)<=255));
         if(!plan.valid())continue;
         const auto actual=TMDSClock::frequency(ref,plan.words[3].value,plan.words[6].value,plan.words[2].value);

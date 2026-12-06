@@ -7,7 +7,7 @@ struct IO {
     bool owned=true,drop=false;unsigned writes=0;
     std::map<uint32_t,uint32_t> regs{{Backlight::Control,0x80000000},{Backlight::Period,480},{Backlight::Duty,154}};
     bool ready(){return owned;}
-    bool readable(uint32_t reg){return regs.count(reg);}
+    bool readable(uint32_t reg){return regs.count(reg) != 0U;}
     uint32_t read(uint32_t reg){return regs.at(reg);}
     void write(uint32_t reg,uint32_t value){assert(reg==Backlight::Duty && owned);++writes;if(!drop)regs[reg]=value;}
 };

@@ -33,7 +33,7 @@ struct IO {
   assert(pcode);
   if(reg==0x138128)low=value;
   else if(reg==0x13812c)assert(value==0);
-  else { assert(reg==0x138124 && value==0x80000026);submitted=true;events.push_back(low?8:1); }
+  else { assert(reg==0x138124 && value==0x80000026);submitted=true;events.push_back((low != 0U)?8:1); }
  }
  uint64_t nowUs() { return time; }
  void delayUs(unsigned n) { time+=n; }
@@ -43,7 +43,7 @@ void dcOff(void*) { assert(!io.use);events.push_back(2);++dcRefs; }
 void dcOn(void*) { assert(dcRefs);events.push_back(7);--dcRefs; }
 void powerGet(void*,uint32_t d) {
  assert(d==ddi);events.push_back(3);++powerRefs;
- if(state.phase!=TGLTCCold::Phase::Blocked || !state.refs[d][1])++unsafePower;
+ if(state.phase!=TGLTCCold::Phase::Blocked || (state.refs[d][1] == 0U))++unsafePower;
 }
 void powerPut(void*,uint32_t d) { assert(d==ddi && powerRefs);events.push_back(6);--powerRefs; }
 uint32_t lowAUX(void*,uint32_t command,uint32_t *packet,uint32_t length,bool) {
@@ -107,13 +107,13 @@ int main(int argc,char **argv) {
  assert(argc==2);std::ifstream f(argv[1],std::ios::binary);
  std::vector<char> donor((std::istreambuf_iterator<char>(f)),{});
  const size_t size=4*1024*1024;assert(!donor.empty() && donor.size()<size);
- auto m=static_cast<uint8_t*>(mmap(nullptr,size,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0));
+ auto *m=static_cast<uint8_t*>(mmap(nullptr,size,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0));
  assert(m!=MAP_FAILED);std::memcpy(m,donor.data(),donor.size());
  jump(m+0x48054,(uintptr_t)dcOff);jump(m+0x47d02,(uintptr_t)dcOn);
  jump(m+0x5c4ba,(uintptr_t)powerGet);jump(m+0x5ae0a,(uintptr_t)powerPut);
  jump(m+0x300000,(uintptr_t)sleepMock);jump(m+0x300020,(uintptr_t)delayMock);
  jump(m+0x300040,(uintptr_t)copyMock);jump(m+0x300060,(uintptr_t)checkedCopy);
- for(auto site:{0x1cdf6u,0x1d0f7u,0x1d46du,0x1d52au})callTo(m,site,0x300000);
+ for(auto site:{0x1cdf6U,0x1d0f7U,0x1d46dU,0x1d52aU})callTo(m,site,0x300000);
  callTo(m,0x1d3b2,0x300020);callTo(m,0x1ce6c,0x300040);callTo(m,0x1d0af,0x300060);
  *reinterpret_cast<void**>(m+0x138ba8)=controller;
  *reinterpret_cast<void**>(m+0xc80a8)=&canary;
@@ -126,12 +126,12 @@ int main(int argc,char **argv) {
   // The unprotected donor reaches AUX power before the low-level function.
   uint8_t output[8];std::memset(output,0xa5,sizeof(output));reset(d,0);
   assert(operation(k,output)==0 && unsafePower==1 && powerRefs==0 && dcRefs==0);
-  for(uint32_t result:{0u,0xe00002bcu,0xe00002d8u,0xe00002d6u}) {
+  for(uint32_t result:{0U,0xe00002bcU,0xe00002d8U,0xe00002d6U}) {
    reset(d,result);std::memset(output,0xa5,sizeof(output));auto r=scoped(k,output);
    assert(r.executed && r.acquire.ok() && r.release.ok() && r.operationResult==result);
    assert(!state.total && !powerRefs && !dcRefs && unsafePower==0);
    assert(events.front()==1 && events[1]==2 && events[2]==3 && events[events.size()-2]==7 && events.back()==8);
-   assert(nativeCalls==(result?7u:1u));
+   assert(nativeCalls==(result?7U:1U));
    if(k==0) for(unsigned i=0;i<4;++i) assert(output[i]==(result?0xa5:0x5a));
    for(unsigned i=4;i<8;++i)assert(output[i]==0xa5);
    ++cases;
@@ -161,7 +161,7 @@ int main(int argc,char **argv) {
  // The admitted ancestor lets that same-port descendant finish. New threads
  // are denied and destructive drain cannot claim ownership until both return.
  unsigned stopped=0;
- for(unsigned d=3;d<9;++d)for(uint32_t result:{0u,0xe00002bcu}) {
+ for(unsigned d=3;d<9;++d)for(uint32_t result:{0U,0xe00002bcU}) {
   reset(d,result);port[0x18]=1;useGate=stopAtNested=true;
   auto r=admitted([&]{return operation(2,output);});
   assert(r.executed && r.operationResult==result && r.acquire.ok() && r.release.ok());

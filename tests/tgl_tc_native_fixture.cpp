@@ -39,7 +39,7 @@ struct Bus {
   for(unsigned i=0;i<6;++i){auto d=i+3;ports[d]=port[i];config[i][0]=d;config[i][5]=0x201;
    at<void *>(port[i],0)=vtable;at<void *>(port[i],0x548)=config[i];at<void *>(port[i],0x578)=manager;
    at<uint32_t>(port[i],0x590)=0x64000+0x100*d;at<uint32_t>(power,0x54+4*d)=1;}
-  for(auto base:{0x163000u,0x16e000u,0x16f000u}){reg(base+0x8A0)=base==0x163000?0x10:0;reg(base+0x890)=3;reg(base+0x894)=0x40000000;}
+  for(auto base:{0x163000U,0x16e000U,0x16f000U}){reg(base+0x8A0)=base==0x163000?0x10:0;reg(base+0x890)=3;reg(base+0x894)=0x40000000;}
  }
  uint32_t &reg(uint32_t r){return at<uint32_t>(mmio.data(),r);}
  Binding bind(unsigned d){return Binding::bind(functions,controller,ports[d],d,reinterpret_cast<uintptr_t>(mmio.data()),mmio.size());}
@@ -52,7 +52,7 @@ struct Transport {
  void coldLock(){assert(!b.locked);b.locked=true;}void coldUnlock(){assert(b.locked);b.locked=false;}
  bool pcodeTryLock(){assert(b.locked&&!b.pcode);b.pcode=true;b.submitted=false;return true;}
  void pcodeUnlock(){assert(b.pcode);b.pcode=false;}
- bool readable(uint32_t r){return !(r&3)&&r<=b.mmio.size()-4;}
+ bool readable(uint32_t r){return ((r&3) == 0U)&&r<=b.mmio.size()-4;}
  uint32_t read(uint32_t r){assert(readable(r));
   if(r==0x138124){assert(b.pcode);return 0;}
   if(r==0x138128||r==0x13812c){assert(b.pcode);return 0;}
@@ -62,7 +62,7 @@ struct Transport {
  void write(uint32_t r,uint32_t v){assert(readable(r));
   if(r==0x138128){assert(b.pcode);b.command=v;return;}
   if(r==0x13812c){assert(b.pcode&&!v);return;}
-  if(r==0x138124){assert(b.pcode&&v==0x80000026);b.submitted=true;if(b.command)++b.unblocks;else ++b.blocks;return;}
+  if(r==0x138124){assert(b.pcode&&v==0x80000026);b.submitted=true;if(b.command != 0U)++b.unblocks;else ++b.blocks;return;}
   assert(b.fia&&!b.pcode);++b.fiaWrites;b.reg(r)=v;
  }
  uint64_t nowUs(){return b.ticks;}void delayUs(unsigned n){b.ticks+=n;}void sleepMs(unsigned n){assert(!b.fia);b.ticks+=1000*n;}
@@ -71,13 +71,13 @@ struct Transport {
 using IO=TGLTCNativeModeIO<Transport>;
 int main(int argc,char **argv){
  assert(argc==2);std::ifstream f(argv[1],std::ios::binary);std::vector<char> bytes((std::istreambuf_iterator<char>(f)),{});
- auto image=static_cast<uint8_t *>(mmap(nullptr,0x400000,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0));assert(image!=MAP_FAILED);
+ auto *image=static_cast<uint8_t *>(mmap(nullptr,0x400000,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0));assert(image!=MAP_FAILED);
  memcpy(image,bytes.data(),bytes.size());jump(image+0x300000,(uintptr_t)nativeBzero);
- for(auto site:{0x1b16eu,0x1b17cu})rel(image,site,0x300000,0xe8);rel(image,0x1b196,0x300000,0xe9);
+ for(auto site:{0x1b16eU,0x1b17cU})rel(image,site,0x300000,0xe8);rel(image,0x1b196,0x300000,0xe9);
  vtable[0x120/8]=(uintptr_t)(image+0x1b11c);
  // Native gController references carry external relocations. Link them to one
 // shared slot, not to fake per-port controller pointers.
- for(auto site:{0x1d250u,0x1d28cu}){assert(image[site]==0x48&&image[site+1]==0x8d);int32_t d=0x300100-site-7;memcpy(image+site+3,&d,4);}
+ for(auto site:{0x1d250U,0x1d28cU}){assert(image[site]==0x48&&image[site+1]==0x8d);int32_t d=0x300100-site-7;memcpy(image+site+3,&d,4);}
  jump(image+0x300200,(uintptr_t)auxGet);jump(image+0x300300,(uintptr_t)auxPut);
  rel(image,0x1d275,0x300200,0xe9);rel(image,0x1d2b1,0x300300,0xe9);
  functions.baseMode=(uint32_t(*)(void*,uint32_t))(image+0x1b4c8);
@@ -92,7 +92,7 @@ int main(int argc,char **argv){
   if(owned)b.reg(fia.owned)|=fia.readyMask;
   assert(mode.adoptFirmware(io,b.cold,b.owner(),(uintptr_t)ports[d],d).ok());
   assert(io.nativeMode()==4&&auxGets-a==unsigned(!skip));
-  assert(at<uint32_t>(b.power,0x28)==(skip?3u:4u)); // Mode PG3 is independent
+  assert(at<uint32_t>(b.power,0x28)==(skip?3U:4U)); // Mode PG3 is independent
   for(unsigned n=0;n<3;++n)assert(mode.connect(io,b.cold,b.owner(),(uintptr_t)ports[d],d).ok());
   assert(auxGets-a==unsigned(!skip));b.idle=false;auto writes=b.fiaWrites;
   assert(mode.disconnect(io,b.cold,b.owner(),(uintptr_t)ports[d],d).status==TGLTCMode::Status::InUse&&b.fiaWrites==writes);

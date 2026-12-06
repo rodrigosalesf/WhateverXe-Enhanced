@@ -68,11 +68,11 @@ int main() {
    const uint64_t reg=uint64_t(index)+offset;
    unsigned expected=6;
    for(unsigned group=0;group<2;++group)for(unsigned ch=0;ch<3;++ch)
-    if(reg==uint64_t(index)+(group?0x30:0x20)+4*ch)expected=group*3+ch;
+    if(reg==uint64_t(index)+((group != 0U)?0x30:0x20)+4*ch)expected=group*3+ch;
    assert(Display13Color::maxChannel(index,reg)==expected);
   }
   assert(Display13Color::maxChannel(index,UINT64_MAX)==6);
-  if(index)assert(Display13Color::maxChannel(index,index-1)==6);
+  if(index != 0U)assert(Display13Color::maxChannel(index,index-1)==6);
  }
  // Exhaustive low MMIO address domain against independent per-pipe oracle.
  unsigned preCount=0,postCount=0,endpointCount=0;

@@ -35,7 +35,7 @@ uint32_t readReg(void *p,unsigned long reg){
  // Model only physical ADL-S IO wells. An unsupported request receives no
  // ACK; explicit fault injection removes a real port's ACK as well.
  unsigned ack=0;
- for(unsigned d=0;d<9;++d)if((physicalMask&(1U<<d)) && !(ackMissing&(1U<<d)))ack|=(requested>>(2*d+1)&1)<<(2*d);
+ for(unsigned d=0;d<9;++d)if(((physicalMask&(1U<<d)) != 0U) && ((ackMissing&(1U<<d)) == 0U))ack|=(requested>>(2*d+1)&1)<<(2*d);
  return requested|ack;
 }
 void delay(unsigned n){assert(n==1);++delays;}
@@ -50,7 +50,7 @@ void setup(unsigned assignment){
  const unsigned physical[]={0,3,4},hdmiDVO[]={0,1,2},dpDVO[]={10,7,8};
  unsigned hdmi=0,dp=0;
  for(unsigned n=0;n<3;++n){unsigned d=physical[n],kind=assignment%3;assignment/=3;
-  if(kind){
+  if(kind != 0U){
    AlderLakeS::Port route;assert(AlderLakeS::Port::resolve(d,route));
    fw.present|=1U<<d;(kind==1?hdmi:dp)|=1U<<d;
    fw.port[d]={kind==1?0x60D2U:0x60D6U,kind==1?hdmiDVO[n]:dpDVO[n],n+1,kind==1?0:route.aux(),0xC0,0};
@@ -63,7 +63,7 @@ void setup(unsigned assignment){
  assert(state.adlsWiring.valid && state.adlsWiring.hdmi==hdmi && state.adlsWiring.dp==dp && !state.adlsWiring.excluded);
  events.clear();requested=ackMissing=delays=errors=reads=0;
 }
-unsigned expectedRequest(){unsigned out=0;for(unsigned d:{0U,3U,4U})if(at<uint32_t>(power,0x30+4*d))out|=2U<<(2*d);return out;}
+unsigned expectedRequest(){unsigned out=0;for(unsigned d:{0U,3U,4U})if(at<uint32_t>(power,0x30+4*d) != 0U)out|=2U<<(2*d);return out;}
 int main(int argc,char **argv){
  assert(argc==2);std::ifstream f(argv[1],std::ios::binary);std::vector<char>b((std::istreambuf_iterator<char>(f)),{});
  image=static_cast<uint8_t*>(mmap(nullptr,0x400000,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0));assert(image!=MAP_FAILED);memcpy(image,b.data(),b.size());

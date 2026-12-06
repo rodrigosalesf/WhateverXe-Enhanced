@@ -35,5 +35,5 @@ int main() {
         "Darwin Kernel Version 25.6: update/RELEASE_X86_64",
         "Darwin Kernel Version 25.6.9999999999999: update/RELEASE_X86_64",
     };
-    for (auto version:rejected) assert(kernelOS(version)==OS::Unknown);
+    for (const auto *version:rejected) assert(kernelOS(version)==OS::Unknown);
 }

@@ -19,9 +19,9 @@ struct XE {
 } instance,*callbackXE=&instance;
 std::map<unsigned,unsigned> mmio;unsigned nativeCalls=0,phyWrites=0,lanesWrites=0,pin=4;bool ready=true;
 uint32_t phy[2];
-bool XE::tglDPAltFia(void*p,TGLFiaPort&f){auto cfg=*reinterpret_cast<uint32_t**>((uint8_t*)p+0x548);TGLTypeCPort tc;return ready&&TGLTypeCPort::resolve(cfg[0],tc)&&tc.resolveFia(16,f);}
+bool XE::tglDPAltFia(void*p,TGLFiaPort&f){auto *cfg=*reinterpret_cast<uint32_t**>((uint8_t*)p+0x548);TGLTypeCPort tc;return ready&&TGLTypeCPort::resolve(cfg[0],tc)&&tc.resolveFia(16,f);}
 uint32_t XE::wrapTGLPortReadReg(void*,unsigned r){assert(mmio.count(r));return mmio[r];}
-void XE::wrapTGLFIALaneCount(void*p,unsigned lanes){TGLFiaPort f;assert(tglDPAltFia(p,f));++lanesWrites;mmio[f.laneSelect]=(mmio[f.laneSelect]&~f.laneSelectMask)|(((1u<<lanes)-1)<<f.laneSelectShift);}
+void XE::wrapTGLFIALaneCount(void*p,unsigned lanes){TGLFiaPort f;assert(tglDPAltFia(p,f));++lanesWrites;mmio[f.laneSelect]=(mmio[f.laneSelect]&~f.laneSelectMask)|(((1U<<lanes)-1)<<f.laneSelectShift);}
 bool XE::tglDekelAccess(void*,unsigned i,bool write,uint32_t&v){assert(i==0x48||i==0x49);if(write){++phyWrites;phy[i-0x48]=v;}else v=phy[i-0x48];return true;}
 void native(void*){++nativeCalls;phy[0]|=0xc0;phy[1]|=0xc0;phyWrites+=2;}
 // PRODUCTION
@@ -30,14 +30,14 @@ int main(){
  auto &mode=*reinterpret_cast<uint32_t*>(port+0x550),&lanes=*reinterpret_cast<uint32_t*>(port+0x124);
  cfg[3]=1;instance.orgTGLSetDklDPMode=reinterpret_cast<uintptr_t>(native);
  unsigned cases=0;
- for(unsigned d=3;d<=6;++d)for(unsigned width:{1u,2u,4u})for(unsigned assignment=1;assignment<=6;++assignment){
+ for(unsigned d=3;d<=6;++d)for(unsigned width:{1U,2U,4U})for(unsigned assignment=1;assignment<=6;++assignment){
   cfg[0]=d;mode=3;lanes=width;TGLFiaPort f;assert(XE::tglDPAltFia(port,f));
   mmio[f.owned]=f.readyMask;mmio[f.live-0x20]=assignment<<(4*f.index);mmio[f.laneSelect]=0xabcddcba;
   phy[0]=0x12345abc;phy[1]=0x87654321;nativeCalls=phyWrites=lanesWrites=0;
   uint32_t expected[2];assert(TGLDklDPMode::select(assignment,width,expected));
   XE::wrapTGLSetDklDPMode(port);
   assert(!nativeCalls&&phyWrites==2&&lanesWrites==1);
-  assert(phy[0]==((0x12345abcu&~0xc0u)|expected[0]));assert(phy[1]==((0x87654321u&~0xc0u)|expected[1]));
+  assert(phy[0]==((0x12345abcU&~0xc0U)|expected[0]));assert(phy[1]==((0x87654321U&~0xc0U)|expected[1]));
   ++cases;
  }
  // Missing qualification preserves the predecessor's native+correction path.

@@ -12,7 +12,7 @@ int main() {
     for (unsigned bits=0;bits<256;++bits) {
         const uint32_t before=0x01800100U|bits;
         uint32_t plan=before;
-        const bool expected=enabled && internal && bpc==6 && code==2;
+        const bool expected=(enabled != 0U) && (internal != 0U) && bpc==6 && code==2;
         TEST_REQUIRE(spatialPlan(enabled,internal,bpc,code,plan)==expected);
         TEST_REQUIRE(plan==(expected ? ((before&~DitherMask)|Spatial6) : before));
         if (expected) {
@@ -92,7 +92,7 @@ int main() {
     for(unsigned reference=0;reference<2;++reference)
     for(unsigned d13=0;d13<2;++d13) {
         uint32_t plan=0x01800050;
-        const bool expected=enabled && reference && d13;
+        const bool expected=(enabled != 0U) && (reference != 0U) && (d13 != 0U);
         TEST_REQUIRE(truncationPlan(enabled,reference,d13,plan)==expected);
         TEST_REQUIRE(plan==(expected?0x01800150U:0x01800050U));
         TEST_REQUIRE(display13Matches(0x01800050,plan,true)==false);
@@ -112,7 +112,7 @@ int main() {
         TEST_REQUIRE(E6RPS::encode(request,boost,caps,false)==legacy);
         const uint32_t experimental=E6RPS::encode(request,boost,caps,true);
         const bool eligible=request>lo && request<=hi &&
-            (!boost || (boost>=lo && boost<=hi)) && f+1U<hi;
+            ((boost == 0U) || (boost>=lo && boost<=hi)) && f+1U<hi;
         TEST_REQUIRE(experimental==(eligible?((f+1U)*3U)<<23:legacy));
         TEST_REQUIRE(experimental>=legacy && experimental<=((hi*3U)<<23));
     }
@@ -144,7 +144,7 @@ int main() {
         uint32_t f=req>boost?req:boost;
         if(f<2)f=2;
         if(f>24)f=24;
-        const bool eligible=req>2 && req<=24 && (!boost || (boost>=2 && boost<=24)) && f+1<24;
+        const bool eligible=req>2 && req<=24 && ((boost == 0U) || (boost>=2 && boost<=24)) && f+1<24;
         const uint32_t v1=f+unsigned(eligible);
         const bool needsRead=eligible && boost>req && v1+1<24;
         unsigned calls=0;
@@ -166,7 +166,7 @@ int main() {
         const uint32_t orig=0x01800000U|bits;
         uint32_t plan=orig,after=orig;unsigned expected=0;
         if(reference && d13 && st1!=round && (orig&0xfc)==0x50) {
-            if(st1 && trunc && (orig&0x100)) {expected=1;after=orig|4;}
+            if(st1 && trunc && ((orig&0x100) != 0U)) {expected=1;after=orig|4;}
             else if(round && !trunc) {expected=2;after=orig&~0x100U;}
         }
         TEST_REQUIRE(experimentPlan(st1,round,reference,d13,trunc,plan)==expected && plan==after);

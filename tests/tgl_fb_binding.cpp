@@ -78,7 +78,7 @@ int main() {
     for(unsigned dp=1;dp<4;++dp)for(unsigned pipe=0;pipe<3;++pipe)for(unsigned fb=0;fb<3;++fb) {
         for(unsigned ddi=0;ddi<2;++ddi) {
             Fixture x(fb,pipe,ddi);x.wiring.hdmi=3&~dp;x.wiring.dp=dp;
-            for(unsigned d=0;d<3;++d)x.wiring.ddc[d]=(x.wiring.hdmi&(1U<<d))?d+1:0;
+            for(unsigned d=0;d<3;++d)x.wiring.ddc[d]=((x.wiring.hdmi&(1U<<d)) != 0U)?d+1:0;
             assert(Display13FBTopology::apply(x.platform,sizeof(x.platform),x.donor,x.wiring));x.attach();
             const auto r=x.inspect(true);assert(r.status==Status::Complete&&r.ddi==ddi&&r.pipe==pipe&&r.framebuffer==fb);
             PublishedPath paths[3];uintptr_t owners[3]{};owners[pipe]=reinterpret_cast<uintptr_t>(x.fb);

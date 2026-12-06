@@ -149,7 +149,7 @@ int main(int argc,char **argv){
   // A disabled output has no ownership merely because its stale selector is0.
   auto off=run(target,false);assert(off.keepPLL);
   auto on=run(target,true);assert(on.pll!=occupied);
-  AlderLakeS::Port targetPort;AlderLakeS::Port::resolve(target?target+2:0,targetPort);
+  AlderLakeS::Port targetPort;AlderLakeS::Port::resolve((target != 0U)?target+2:0,targetPort);
   uint32_t lastMux=before.at(0x164280);
   for(auto e:events)if(e.kind==1 && e.reg==0x164280) {
    if(((e.value^lastMux)&(3U<<targetPort.clockShift))!=0)assert((lastMux&targetPort.clockOff)!=0&&(e.value&targetPort.clockOff)!=0);

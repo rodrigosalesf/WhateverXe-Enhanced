@@ -9,7 +9,7 @@ struct PowerIO {
     std::map<uint32_t,uint32_t> regs {{0x45404,0},{0x45454,0},{0x45444,0},{0x42000,0x8E380000}};
     std::vector<std::pair<uint32_t,uint32_t>> writes;
     bool supported {true},healthy {true},prepared {true};unsigned time {},prepares {},healthReads {},preparedTC {};
-    bool readable(uint32_t r){return regs.count(r);}
+    bool readable(uint32_t r){return regs.count(r) != 0U;}
     uint32_t read(uint32_t r){assert(readable(r));return regs[r];}
     void write(uint32_t r,uint32_t v){
         assert(r==0x45404 || r==0x45454 || r==0x45444);writes.emplace_back(r,v);
@@ -29,7 +29,7 @@ struct PHYIO {
     std::map<uint32_t,uint32_t> regs;
     std::vector<std::pair<uint32_t,uint32_t>> writes;
     bool power {true},inherited {},idle {true},rejectWrite {};unsigned time {};
-    bool readable(uint32_t r){return regs.count(r);}
+    bool readable(uint32_t r){return regs.count(r) != 0U;}
     uint32_t read(uint32_t r){assert(readable(r));return regs[r];}
     void write(uint32_t r,uint32_t v){writes.emplace_back(r,v);if(!rejectWrite)regs[r]=v;}
     void delayUs(unsigned n){time+=n;}
@@ -41,7 +41,7 @@ struct DekelIO {
     std::map<uint32_t,uint32_t> regs;
     std::vector<std::pair<uint32_t,uint32_t>> writes;
     bool power {true},held {};unsigned locks {},unlocks {};uint32_t invalid {},rejected {};
-    bool readable(uint32_t r){return regs.count(r);}
+    bool readable(uint32_t r){return regs.count(r) != 0U;}
     bool powerHeld(){return power;}
     uint32_t read(uint32_t r){assert(held && readable(r));return r==invalid?UINT32_MAX:regs[r];}
     void write(uint32_t r,uint32_t v){assert(held);writes.emplace_back(r,v);if(r!=rejected)regs[r]=v;}

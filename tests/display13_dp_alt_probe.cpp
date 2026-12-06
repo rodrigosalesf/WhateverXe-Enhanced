@@ -5,7 +5,7 @@
 #include <cstdio>
 struct IO {
     std::map<uint32_t,uint32_t> regs;
-    bool readable(uint32_t r){return regs.count(r);}
+    bool readable(uint32_t r){return regs.count(r) != 0U;}
     uint32_t read(uint32_t r){assert(readable(r));return regs[r];}
 };
 int main() {

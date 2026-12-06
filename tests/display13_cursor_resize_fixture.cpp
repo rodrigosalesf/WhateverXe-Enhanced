@@ -33,7 +33,7 @@ struct IORegistryEntry {
  std::map<std::string,std::vector<uint8_t>> records;
  static IORegistryEntry *getRegistryRoot(){static IORegistryEntry root;return &root;}
  void setProperty(const char *name,const void *p,unsigned size){records[name]=std::vector<uint8_t>((const uint8_t*)p,(const uint8_t*)p+size);}
- void *getProperty(const char *name){return records.count(name)?this:nullptr;}
+ void *getProperty(const char *name){return (records.count(name) != 0U)?this:nullptr;}
 };
 unsigned display13FBExpectedOwner(void*){return 0;}
 bool dsiLogicalSurface(void*){return true;}
@@ -56,7 +56,7 @@ void setup(Map &map,unsigned pipe,uint32_t oldControl,uint32_t width){
  selectedPipe=pipe;display13FBPower={};auto &c=display13FBPower;
  c.lock=&mutex;c.controller=(IOService*)ctl;c.map=&map;c.engineEnabled=true;c.dbuf.begun=true;
  c.pipe[pipe].memoryFramebuffer=(IOService*)fb;
- c.dbuf.pipe[pipe].cursor=pipe?Display13DBUF::Range{2048,2088}:Display13DBUF::Range{0,40};
+ c.dbuf.pipe[pipe].cursor=(pipe != 0U)?Display13DBUF::Range{2048,2088}:Display13DBUF::Range{0,40};
  c.latency=Display13WM::decodeLatency(0x63503300,0x00909090,30);
  assert(c.latency.status==Display13WM::Status::Complete);
  put(plane,0x68,(IOService*)fb);put(plane,0x100,0x94001000U);

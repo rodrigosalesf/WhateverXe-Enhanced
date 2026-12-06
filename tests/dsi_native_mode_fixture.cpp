@@ -35,7 +35,7 @@ uint32_t logicalCallback(void *,const void *selector,void *,void *raw,void *,voi
     auto &r=*static_cast<NativeBacking::Record *>(raw);
     if(selector==reinterpret_cast<void *>(1)) {
         ++logicalAllocations;assert(r.kind==2 && r.columns && r.rows);
-        if(logicalResult)return logicalResult;
+        if(logicalResult != 0U)return logicalResult;
         r.pitch=r.columns*128;r.gpu=0x100000;r.map=0x200000;r.memory=0x300000;
     } else {assert(selector==reinterpret_cast<void *>(2));++logicalFrees;}
     return 0;
@@ -69,11 +69,11 @@ int main(int argc,char **argv) {
     if(argc==2) {
         std::ifstream f(argv[1],std::ios::binary);std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)),{});
         assert(bytes.size()<0x400000);
-        auto image=static_cast<uint8_t*>(mmap(nullptr,0x400000,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0));
+        auto *image=static_cast<uint8_t*>(mmap(nullptr,0x400000,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANON,-1,0));
         assert(image!=MAP_FAILED);memcpy(image,bytes.data(),bytes.size());
         patchCall(image,0x3B841,reinterpret_cast<uintptr_t>(zero));
         uintptr_t vtable[0x220/8]{};vtable[0x218/8]=reinterpret_cast<uintptr_t>(notify);
-        auto object=vtable;put(controller,0xC10,&object);put(controller,0x1BB4,uint8_t(1));
+        auto *object=vtable;put(controller,0xC10,&object);put(controller,0x1BB4,uint8_t(1));
         put(controller,0xD5C,1U);put(controller,0xD60,fb);put(fb,0x1E0,uint8_t(1));
         alignas(8) uint8_t port[0x580]{},config[0x30]{};
         put(path,0x3648,port);put(port,0x548,config);
@@ -115,7 +115,7 @@ int main(int argc,char **argv) {
         patchCall(image,0x317A5,reinterpret_cast<uintptr_t>(zero));
         patchCall(image,0x330E3,reinterpret_cast<uintptr_t>(freeRecord));
         uintptr_t gpuVtable[0x6C0/8]{};gpuVtable[0x6B8/8]=reinterpret_cast<uintptr_t>(logicalCallback);
-        auto gpuObject=gpuVtable;put(controller,0xC0,&gpuObject);
+        auto *gpuObject=gpuVtable;put(controller,0xC0,&gpuObject);
         put(fb,0x420C,2U);put(fb,0x4AD8,uintptr_t(1));put(fb,0x4AE0,uintptr_t(2));
         put(scaler,0x10,fb);
         const auto allocateLogical=reinterpret_cast<uint32_t(*)(void*)>(image+0x31726);
@@ -134,7 +134,7 @@ int main(int argc,char **argv) {
             assert(field<uint32_t>(fb,0x4334)==(hidpi?11520U:7680U));
             assert(field<uint32_t>(path,0xF8)==1080 && field<uint32_t>(path,0xFC)==1920);
             assert(allocateLogical(fb)==0);
-            auto record=field<NativeBacking::Record *>(fb,0x4340);
+            auto *record=field<NativeBacking::Record *>(fb,0x4340);
             assert(record && record->pitch==(hidpi?11520U:7680U));
             assert(record->bytes==record->pitch*(hidpi?1620U:1080U));
             assert(field<uintptr_t>(fb,0x4348)==0x12345000); // Logical allocation preserves the scanout.
@@ -148,7 +148,7 @@ int main(int argc,char **argv) {
         assert(field<uint32_t>(fb,0x4338)==0x20 && field<uint32_t>(fb,0x4334)==6528);
         assert(field<uint32_t>(path,0xF8)==1080 && field<uint32_t>(path,0xFC)==1920);
         assert(allocateLogical(fb)==0);
-        auto portraitRecord=field<NativeBacking::Record *>(fb,0x4340);
+        auto *portraitRecord=field<NativeBacking::Record *>(fb,0x4340);
         assert(portraitRecord && portraitRecord->bytes==6528U*2880);
         releaseLogical(fb);assert(!field<uintptr_t>(fb,0x4340));
         // A failing accelerator callback still publishes the heap record.
@@ -164,11 +164,11 @@ int main(int argc,char **argv) {
         for(uint32_t rotation:{0U,0x30U,0x40U,0x50U})for(unsigned width:{1280U,2560U,3200U}) {
             auto other=t;other.scalerFlags=rotation;
             const auto height=width*9/16;
-            other.horizontalScaled=(rotation&0x10)?width:height;
-            other.verticalScaled=(rotation&0x10)?height:width;
+            other.horizontalScaled=((rotation&0x10) != 0U)?width:height;
+            other.verticalScaled=((rotation&0x10) != 0U)?height:width;
             assert(AppleAdapter::prepareGeometry(fb,path,p,other,compute,true));
             assert(allocateLogical(fb)==0);
-            auto record=field<NativeBacking::Record *>(fb,0x4340);
+            auto *record=field<NativeBacking::Record *>(fb,0x4340);
             assert(record && record->bytes==uint64_t(record->pitch)*other.verticalScaled);
             assert(field<uintptr_t>(fb,0x4348)==0x12345000);
             releaseLogical(fb);assert(!field<uintptr_t>(fb,0x4340));
@@ -203,9 +203,9 @@ int main(int argc,char **argv) {
             assert(field<uint32_t>(info,0x9C)==1080 && field<uint32_t>(info,0xA0)==1920);
             alignas(8) uint8_t args[0x58]{};
             put(args,0x8,4352U);
-            for(unsigned off:{0x14U,0x24U})put(args,off,1080.0f);
-            for(unsigned off:{0x18U,0x28U})put(args,off,1920.0f);
-            put(args,0x34,depth?0x6C313072U:0x42475241U);put(args,0x38,depth);put(args,0x3C,1U);
+            for(unsigned off:{0x14U,0x24U})put(args,off,1080.0F);
+            for(unsigned off:{0x18U,0x28U})put(args,off,1920.0F);
+            put(args,0x34,(depth != 0U)?0x6C313072U:0x42475241U);put(args,0x38,depth);put(args,0x3C,1U);
             flip(plane,args);
             assert(((field<uint32_t>(plane,0x100)>>23)&31)==(depth?4:8));
             assert(pixelTiming.bitsPerColorComponent==2 && !memcmp(&pixelTiming,&t,sizeof(t)));
