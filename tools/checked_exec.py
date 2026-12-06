@@ -198,13 +198,19 @@ def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT, log=None,
                             cancelled, graceful, inspect_darwin)
 
 
-def _run_checked(command, timeout, capture_output, check, limit, log, cancelled, graceful,
-                 inspect_darwin):
-    """Internal POSIX launch primitive; callers construct qualified argv.
+def run_qualified_test_stage(command, *, stage, timeout, log, cancel=None):
+    """Run a test stage whose argv the caller has admitted under its stage policy.
 
-    Cooperative scripts can unwind one nested checked launch on termination.
-    Deliberately detached or uncooperative sessions are not contained.
+    This is not an authorization boundary or a generic subprocess API. The runner
+    must validate the fixture, compiler, output and replay inputs before calling.
     """
+    if stage not in ('compile', 'execute', 'script'):
+        raise ValueError("unqualified test stage")
+    return _run(command, timeout=timeout, capture_output=True, check=False,
+                log=log, cancel=cancel, graceful=(stage == 'script'))
+
+
+def _qualified_argv(command):
     # Reject accidental PATH lookup and non-argv launch at the final sink.
     # This is defense in depth; the callers still own operation authorization.
     if (type(command) not in (list, tuple) or not command or
@@ -215,6 +221,53 @@ def _run_checked(command, timeout, capture_output, check, limit, log, cancelled,
     if not all(hasattr(os, name) for name in
                ("waitid", "P_PID", "WEXITED", "WNOHANG", "WNOWAIT", "CLD_EXITED")):
         raise RuntimeError("qualified launches require POSIX waitid/WNOWAIT (Python 3.13+ on macOS)")
+    return command
+
+
+def _raise_if_cancelled(cancelled):
+    signum = cancelled()
+    if signum:
+        raise Cancelled(signum)
+
+
+def _reap_observed_launch(proc, observed, cancelled, inspect_darwin):
+    try:
+        if observed:
+            # A failed parent may have closed its pipes. Clean the group
+            # while the unreaped leader still pins the numeric identity.
+            _terminate_group(proc, leader_exited=True, inspect_darwin=inspect_darwin)
+    finally:
+        code = proc.wait(timeout=5)
+    # Cancellation can also arrive during the final reap. Never signal
+    # the numeric group after the leader has been reaped.
+    signum = cancelled()
+    if signum:
+        raise Cancelled(signum)
+    return code
+
+
+def _completed_launch(command, code, buffers, capture_output, check):
+    stdout, stderr = map(bytes, buffers)
+    if not capture_output:
+        sys.stdout.buffer.write(stdout)
+        sys.stdout.buffer.flush()
+        sys.stderr.buffer.write(stderr)
+        sys.stderr.buffer.flush()
+        stdout = stderr = None
+    result = subprocess.CompletedProcess(command, code, stdout, stderr)
+    if check:
+        result.check_returncode()
+    return result
+
+
+def _run_checked(command, timeout, capture_output, check, limit, log, cancelled, graceful,
+                 inspect_darwin):
+    """Internal POSIX launch primitive; callers construct qualified argv.
+
+    Cooperative scripts can unwind one nested checked launch on termination.
+    Deliberately detached or uncooperative sessions are not contained.
+    """
+    command = _qualified_argv(command)
     deadline = time.monotonic() + _timeout(timeout)
     if type(limit) is not int or not 0 < limit <= MAX_OUTPUT:
         raise ValueError("invalid output limit")
@@ -229,39 +282,16 @@ def _run_checked(command, timeout, capture_output, check, limit, log, cancelled,
     try:
         buffers = _capture_streams(proc, limit, log, remaining_time)
         observed = _wait_for_exit(proc, remaining_time)
-        signum = cancelled()
-        if signum:
-            raise Cancelled(signum)
+        _raise_if_cancelled(cancelled)
     except BaseException as primary:
         _cleanup_failed_launch(proc, graceful, primary, inspect_darwin=inspect_darwin)
         raise
     else:
-        try:
-            if observed:
-                # A failed parent may have closed its pipes. Clean the group
-                # while the unreaped leader still pins the numeric identity.
-                _terminate_group(proc, leader_exited=True, inspect_darwin=inspect_darwin)
-        finally:
-            code = proc.wait(timeout=5)
-        # Cancellation can also arrive during the final reap. Never signal
-        # the numeric group after the leader has been reaped.
-        signum = cancelled()
-        if signum:
-            raise Cancelled(signum)
+        code = _reap_observed_launch(proc, observed, cancelled, inspect_darwin)
     finally:
         proc.stdout.close()
         proc.stderr.close()
-    stdout, stderr = map(bytes, buffers)
-    if not capture_output:
-        sys.stdout.buffer.write(stdout)
-        sys.stdout.buffer.flush()
-        sys.stderr.buffer.write(stderr)
-        sys.stderr.buffer.flush()
-        stdout = stderr = None
-    result = subprocess.CompletedProcess(command, code, stdout, stderr)
-    if check:
-        result.check_returncode()
-    return result
+    return _completed_launch(command, code, buffers, capture_output, check)
 
 
 def system(args, timeout=30):

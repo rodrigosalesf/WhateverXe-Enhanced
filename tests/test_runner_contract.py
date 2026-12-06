@@ -20,49 +20,74 @@ import test as runner
 
 
 class RunnerContract(unittest.TestCase):
-    def args(self):
+    @staticmethod
+    def args():
         return argparse.Namespace(donor=None,accelerator=None,ioaccel=None,kernels={},host=[],hde_source=None,ccs_records=None,outer_source=None,linux_tables=None,pcode_donor=None)
 
     def test_every_registered_script_exists_and_names_are_unique(self):
-        jobs = runner.make_jobs(self.args(),ROOT,Path('unused'))
-        self.assertEqual(len(jobs),len({j.name for j in jobs}))
+        jobs = runner.make_jobs(self.args(), ROOT, Path('unused'))
+        self.assertEqual(len(jobs), len({j.name for j in jobs}))
+        scripts = set()
         for job in jobs:
-            for stage,command in job.steps:
+            for stage, command in job.steps:
                 if stage == 'script':
-                    self.assertTrue(Path(command[1]).is_file(),job.name)
-        # Every Python test has an explicit execution mode. These modules
-        # are shared source/ABI helpers exercised by registered callers.
-        scripts = {Path(c[1]).name for j in jobs for stage,c in j.steps if stage == 'script'}
-        helpers = {'production_source.py','pmap_kernel_contract.py','compat_test_support.py','native_macho.py','tgl_recovery_adapter.py'}
-        self.assertEqual({p.name for p in (ROOT/'tests').glob('*.py')},scripts|helpers)
-        gate = next(j for j in jobs if j.name == 'pvs_gate_test')
+                    path = Path(command[1])
+                    self.assertTrue(path.is_file(), job.name)
+                    scripts.add(path.name)
+        # Shared source/ABI helpers are exercised by registered callers.
+        helpers = {'production_source.py', 'pmap_kernel_contract.py', 'compat_test_support.py',
+                   'native_macho.py', 'tgl_recovery_adapter.py'}
+        self.assertEqual({p.name for p in (ROOT/'tests').glob('*.py')}, scripts | helpers)
+
+    def test_registered_gate_and_replay_contracts(self):
+        jobs = runner.make_jobs(self.args(), ROOT, Path('unused'))
+        by_name = {job.name: job for job in jobs}
+        self.assertEqual(len(by_name), len(jobs))
+        for name in ('pvs_gate_test', 'tgl_gt2_urb_native', 'xelp_forcewake_irq', 'host_power_native'):
+            self.assertIn(name, by_name)
+        gate = by_name['pvs_gate_test']
         self.assertEqual(gate.kind, 'cpu')
         self.assertEqual(gate.requires, ())
         self.assertEqual(gate.steps, [('script', [sys.executable, str(ROOT/'tests/pvs_gate_test.py')])])
-        native = next(j for j in jobs if j.name == 'tgl_gt2_urb_native')
-        self.assertEqual(runner.missing_inputs(native,self.args()),['accelerator'])
-        self.assertEqual(next(j for j in jobs if j.name == 'xelp_forcewake_irq').kind,'source-lint')
-        self.assertEqual(next(j for j in jobs if j.name == 'host_power_native').requires,('host','hde_source'))
-        # These used to overwrite each other's log and dict entry. Inventory
-        # must retain the core state-machine test as well as the adapter test.
-        for name in ['tgl_start_order','xelp_forcewake_irq']:
-            self.assertIn(name,{j.name for j in jobs})
-            self.assertIn(name+'_cpp',{j.name for j in jobs})
-        cpp = [j for j in jobs if j.steps[0][0] == 'compile']
-        # Selected targeted units also run with assertions disabled. Verify the
-        # complete baseline inventory and the exact additional jobs separately.
-        normal = [j for j in cpp if '-DNDEBUG' not in j.steps[0][1]]
-        release = [j for j in cpp if '-DNDEBUG' in j.steps[0][1]]
+        self.assertEqual(runner.missing_inputs(by_name['tgl_gt2_urb_native'], self.args()), ['accelerator'])
+        self.assertEqual(by_name['xelp_forcewake_irq'].kind, 'source-lint')
+        self.assertEqual(by_name['host_power_native'].requires, ('host', 'hde_source'))
+
+    def test_cpp_and_python_jobs_keep_distinct_names(self):
+        names = {j.name for j in runner.make_jobs(self.args(), ROOT, Path('unused'))}
+        # These used to overwrite each other's log and dict entry.
+        for name in ('tgl_start_order', 'xelp_forcewake_irq'):
+            self.assertIn(name, names)
+            self.assertIn(name+'_cpp', names)
+
+    def cpp_inventory(self):
+        jobs = runner.make_jobs(self.args(), ROOT, Path('unused'))
+        normal, release = [], []
+        for job in jobs:
+            if job.steps[0][0] == 'compile':
+                group = release if '-DNDEBUG' in job.steps[0][1] else normal
+                group.append(job)
+        return normal, release
+
+    def test_all_cpp_sources_are_registered(self):
+        normal, _ = self.cpp_inventory()
         expected_sources = {str(p) for p in (ROOT/'tests').glob('*.cpp')
                             if not p.stem.endswith('_fixture')}
         self.assertEqual(len(normal), len(expected_sources))
         self.assertEqual({j.steps[0][1][-3] for j in normal}, expected_sources)
-        variants = {'tgl_csb', 'tgl_host_map_overlap', 'xelp_queue_memory', 'xelp_queue_trace', 'xelp_video_irq_host', 'e6_display_quality', 'xelp_flight_recorder'}
+
+    def test_ndebug_variants_keep_sanitizers_and_distinct_outputs(self):
+        normal, release = self.cpp_inventory()
+        by_source = {j.steps[0][1][-3]: j for j in normal}
+        self.assertEqual(len(by_source), len(normal))
+        variants = {'tgl_csb', 'tgl_host_map_overlap', 'xelp_queue_memory', 'xelp_queue_trace',
+                    'xelp_video_irq_host', 'e6_display_quality', 'xelp_flight_recorder'}
         self.assertEqual(len(release), len(variants))
+        self.assertEqual({Path(j.steps[0][1][-3]).stem for j in release}, variants)
         for job in release:
-            source = Path(job.steps[0][1][-3])
-            self.assertIn(source.stem, variants)
-            base = next(j for j in normal if j.steps[0][1][-3] == str(source))
+            source = job.steps[0][1][-3]
+            self.assertIn(source, by_source)
+            base = by_source[source]
             self.assertEqual(job.name, base.name + '_ndebug')
             self.assertIn('-fsanitize=address,undefined', job.steps[0][1])
             self.assertEqual(job.steps[0][1][-1], job.steps[1][1][0])
@@ -88,6 +113,28 @@ class RunnerContract(unittest.TestCase):
             self.assertEqual(report['summary']['passed'],0)
             self.assertFalse(report['summary']['fully_executed'])
 
+    def test_required_selection_is_union_with_only_patterns(self):
+        with contextlib.redirect_stdout(io.StringIO()) as stdout:
+            self.assertEqual(runner.main(['--list', '--only', 'tgl_csb', '--require', 'host_power_native']), 0)
+        jobs = json.loads(stdout.getvalue())['jobs']
+        self.assertEqual({j['name'] for j in jobs if j['selected']}, {'tgl_csb', 'host_power_native'})
+        self.assertEqual({j['name'] for j in jobs if j['required']}, {'host_power_native'})
+
+    def test_unmatched_pattern_rejected_before_output_creation(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):
+            output = Path(tmp)/'absent'
+            with self.assertRaises(SystemExit) as error:
+                runner.main(['--require', 'no-such-job', '--output', str(output)])
+            self.assertEqual(error.exception.code, 2)
+            self.assertFalse(output.exists())
+
+    def test_qualified_stage_rejects_unknown_stage(self):
+        with patch.object(runner.checked_exec, '_run') as launch:
+            with self.assertRaises(ValueError):
+                runner.checked_exec.run_qualified_test_stage([sys.executable], stage='unknown',
+                    timeout=5, log=None)
+            launch.assert_not_called()
+
     def test_optional_replay_is_visible_even_without_inputs(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
             output = Path(tmp)/'run'
@@ -96,14 +143,16 @@ class RunnerContract(unittest.TestCase):
             self.assertEqual(report['summary']['skipped']['host_power_native'],['host','hde_source'])
             self.assertFalse(report['summary']['fully_executed'])
 
-    def fixture(self, root, name, source):
+    @staticmethod
+    def fixture(root, name, source):
         directory = root/'tests'
         directory.mkdir(exist_ok=True)
         path = directory/name
         path.write_text(source)
         return path
 
-    def compile_job(self, root, output, name, source):
+    @staticmethod
+    def compile_job(root, output, name, source):
         exe = str(output/name/'test')
         return runner.Job(name, 'cpu', [
             ('compile', ['clang++', *runner.COMPILE_FLAGS, *runner.SANITIZER_FLAGS,
@@ -171,7 +220,8 @@ class RunnerContract(unittest.TestCase):
             ('script', [sys.executable, str(source)]),
             ('script', [sys.executable, str(later)])]), sentinel
 
-    def descendant_exited(self, witness, timeout=2):
+    @staticmethod
+    def descendant_exited(witness, timeout=2):
         # In this fixture only child exit releases the lock. Zombies have
         # already closed their descriptors; stopped processes have not.
         deadline = time.monotonic() + timeout

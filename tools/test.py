@@ -250,9 +250,9 @@ def run_job(job, output, allowed_inputs=(), *, cancel=None):
             log.write('STAGE '+stage+'\n');log.flush()
             try:
                 argv = _stage_argv(stage, command, directory, compiled, allowed_inputs)
-                rc = checked_exec._run(argv, timeout=STAGE_TIMEOUT_SECONDS,
-                                       capture_output=True, check=False, log=log,
-                                       cancel=cancel, graceful=(stage == 'script')).returncode
+                rc = checked_exec.run_qualified_test_stage(
+                    argv, stage=stage, timeout=STAGE_TIMEOUT_SECONDS, log=log,
+                    cancel=cancel).returncode
                 if stage == 'compile':
                     compiled = rc == 0
             except checked_exec.Cancelled as error:
@@ -277,7 +277,7 @@ def run_job(job, output, allowed_inputs=(), *, cancel=None):
     return job.name, result
 
 
-def main(argv=None):
+def _argument_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--donor',type=Path)
     parser.add_argument('--accelerator',type=Path)
@@ -292,7 +292,10 @@ def main(argv=None):
     parser.add_argument('--require',action='append',default=[],metavar='GLOB',help='also select these jobs and fail if inputs are absent')
     parser.add_argument('--output',type=Path,help='new output directory; existing directories are never reused')
     parser.add_argument('--jobs',type=int,default=4)
-    args = parser.parse_args(argv)
+    return parser
+
+
+def _resolve_inputs(args, parser):
     if args.jobs < 1:
         parser.error('--jobs must be positive')
     args.kernels = {}
@@ -309,51 +312,99 @@ def main(argv=None):
     for host in args.host:
         if not host.is_dir():parser.error('--host requires a directory')
     args.host = [host.resolve() for host in args.host]
-    planned = make_jobs(args,ROOT,Path('<output>'))
-    for pattern in args.only+args.require:
-        if not any(fnmatch.fnmatchcase(job.name,pattern) for job in planned):
+
+
+def _matches_patterns(job, patterns):
+    return any(fnmatch.fnmatchcase(job.name, pattern) for pattern in patterns)
+
+
+def _required(job, args):
+    return _matches_patterns(job, args.require)
+
+
+def _selected(job, args):
+    return not args.only or _required(job, args) or _matches_patterns(job, args.only)
+
+
+def _validate_patterns(planned, args, parser):
+    for pattern in args.only + args.require:
+        if not any(fnmatch.fnmatchcase(job.name, pattern) for job in planned):
             parser.error('no test job matches '+pattern)
-    def required(job):return any(fnmatch.fnmatchcase(job.name,p) for p in args.require)
-    def selected(job):return not args.only or required(job) or any(fnmatch.fnmatchcase(job.name,p) for p in args.only)
-    if args.list:
-        print(json.dumps({'jobs':[{'name':j.name,'kind':j.kind,'requires':list(j.requires),
-              'missing':missing_inputs(j,args),'selected':selected(j),'required':required(j)} for j in planned]},indent=2))
-        return 0
+
+
+def _print_plan(planned, args):
+    print(json.dumps({'jobs': [{'name': j.name, 'kind': j.kind, 'requires': list(j.requires),
+          'missing': missing_inputs(j, args), 'selected': _selected(j, args),
+          'required': _required(j, args)} for j in planned]}, indent=2))
+
+
+def _create_output(args):
     if args.output:
         output = args.output.resolve();output.mkdir(parents=True,exist_ok=False)
     else:
         parent = ROOT/'build/tests';parent.mkdir(parents=True,exist_ok=True)
         output = Path(tempfile.mkdtemp(prefix='run-',dir=parent))
+    return output
+
+
+def _partition_jobs(args, output):
     results = {}
     runnable = []
     required_skips = []
     for job in make_jobs(args,ROOT,output):
-        if not selected(job):
+        if not _selected(job, args):
             results[job.name] = {'kind':job.kind,'status':'not_selected'}
         elif missing := missing_inputs(job,args):
             results[job.name] = {'kind':job.kind,'status':'skipped','missing':missing}
-            if required(job):required_skips.append(job.name)
+            if _required(job, args):required_skips.append(job.name)
         else:
             runnable.append(job)
+    return results, runnable, required_skips
+
+
+def _allowed_inputs(args):
     inputs = [getattr(args, key) for key in
               ('donor','accelerator','ioaccel','hde_source','ccs_records',
                'outer_source','linux_tables','pcode_donor')]
-    allowed_inputs = frozenset(str(path) for path in
+    return frozenset(str(path) for path in
                                [*inputs, *args.kernels.values(), *args.host] if path is not None)
+
+
+def _execute_jobs(args, output, results, runnable):
+    allowed_inputs = _allowed_inputs(args)
     with checked_exec.cancellation_scope() as cancelled:
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
             results.update(pool.map(lambda job:run_job(job,output,allowed_inputs,cancel=cancelled),runnable))
         interruption = cancelled()
+    return interruption
+
+
+def _summarize_results(results, required_skips):
     failed = [name for name,result in results.items() if result['status']=='failed']
     skipped = {name:result['missing'] for name,result in results.items() if result['status']=='skipped'}
-    summary = {'passed':sum(r['status']=='passed' for r in results.values()),'failed':failed,
+    return {'passed':sum(r['status']=='passed' for r in results.values()),'failed':failed,
                'skipped':skipped,'required_skips':required_skips,
                'fully_executed':not skipped and not any(r['status']=='not_selected' for r in results.values()),
                'not_selected':sum(r['status']=='not_selected' for r in results.values())}
-    report = {'schema':2,'summary':summary,'jobs':dict(sorted(results.items()))}
-    (output/'results.json').write_text(json.dumps(report,indent=2)+'\n')
-    print(json.dumps(dict(summary,output=str(output)),indent=2))
-    return 128 + interruption if interruption else int(bool(failed or required_skips))
+
+
+def main(argv=None):
+    parser = _argument_parser()
+    args = parser.parse_args(argv)
+    _resolve_inputs(args, parser)
+    planned = make_jobs(args, ROOT, Path('<output>'))
+    _validate_patterns(planned, args, parser)
+    if args.list:
+        _print_plan(planned, args)
+        return 0
+    output = _create_output(args)
+    results, runnable, required_skips = _partition_jobs(args, output)
+    interruption = _execute_jobs(args, output, results, runnable)
+    summary = _summarize_results(results, required_skips)
+    report = {'schema': 2, 'summary': summary, 'jobs': dict(sorted(results.items()))}
+    (output/'results.json').write_text(json.dumps(report, indent=2)+'\n')
+    print(json.dumps(dict(summary, output=str(output)), indent=2))
+    return 128 + interruption if interruption else int(bool(summary['failed'] or required_skips))
 
 
 if __name__ == '__main__':
