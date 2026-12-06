@@ -57,3 +57,8 @@ The SonarQube #5 host replays ran successfully but Ubuntu's apt gcovr 7.0 failed
 Restore WEX_ENABLE_PVS=true as required for every licensed PVS route, including CI486. False or unset disables the licensed job. Bind CFamily to the sonar-analysis environment and use a distinct SONAR_ENV_TOKEN secret. Maintainer action is required: configure environment branch/reviewer protections, store the new token only there, and remove the repository-level SONAR_TOKEN after coordinating the pilot workflow. A workflow binding alone is not protection; do not claim the credential boundary is qualified before settings are verified. DeepSource C/C++ still fails without a new individual visible issue at 9dde38b; no further driver edits or global suppressions without authenticated evidence.
 
 References: https://gcovr.com/en/8.4/guide/gcov_parser.html ; https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments ; PR #63 review 6209749273.
+
+
+### Read-only remediation proposals
+
+Clang-Tidy exports available fix-its as YAML for the same host units and checks that already gate CI. Ruff 0.11.13 generates a separate safe-only diff for tools and tests, with the analyzed SHA and tool version retained in host-static-analysis. A nonempty preview does not modify the checkout or waive existing lint gates. Tool errors still fail. No auto-merge, direct driver changes or write credentials are introduced. Review the patch, verify the target SHA, qualify tests and consolidate only relevant changes. Qodana Community remains unchanged: automated Quick-Fix requires Ultimate/Ultimate Plus. References: https://clang.llvm.org/extra/clang-tidy/ ; https://docs.astral.sh/ruff/linter/ ; https://www.jetbrains.com/help/qodana/github.html .

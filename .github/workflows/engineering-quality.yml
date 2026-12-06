@@ -81,7 +81,7 @@ jobs:
           units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp tests/xelp_video_irq_host.cpp)
           rc=0
           for unit in "${units[@]}"; do
-            clang-tidy "$unit" --checks='clang-analyzer-*,bugprone-*,performance-*' --warnings-as-errors='*' -- -std=c++17 -IWhateverXe 2>&1 | tee "quality-results/$(basename "$unit").tidy.txt" || rc=1
+            clang-tidy "$unit" --checks='clang-analyzer-*,bugprone-*,performance-*' --warnings-as-errors='*' --export-fixes="quality-results/$(basename "$unit").fixes.yaml" -- -std=c++17 -IWhateverXe 2>&1 | tee "quality-results/$(basename "$unit").tidy.txt" || rc=1
           done
           exit "$rc"
       - name: Cppcheck (independent of Clang-Tidy outcome)
@@ -95,6 +95,20 @@ jobs:
           cppcheck --error-exitcode=1 --enable=warning,performance,portability --std=c++17 --language=c++ --inline-suppr -IWhateverXe --xml --xml-version=2 "${units[@]}" 2>quality-results/cppcheck.xml || rc=$?
           cat quality-results/cppcheck.xml
           exit "$rc"
+      - name: Ruff safe fix proposals (read only)
+        if: ${{ !cancelled() && steps.install-analyzers.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -p quality-results
+          python3 -m venv build/fix-preview-venv
+          build/fix-preview-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps ruff==0.11.13
+          build/fix-preview-venv/bin/ruff --version > quality-results/ruff-version.txt
+          git rev-parse HEAD > quality-results/proposal-source-sha.txt
+          rc=0
+          build/fix-preview-venv/bin/ruff check --diff --no-unsafe-fixes tools tests > quality-results/ruff-safe.patch || rc=$?
+          # Ruff --diff returns 1 if it proposes edits, 2 on a tool error.
+          test "$rc" -le 1
+          git diff --exit-code -- WhateverXe AppleIntelTGLCompat tools tests
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
