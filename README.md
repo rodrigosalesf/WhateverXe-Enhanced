@@ -2,9 +2,7 @@
 
 [日本語](README_ja.md)
 
-**Enhanced fork:** see [current Enhanced status](STATUS.md) for release, CI and configuration-specific physical evidence. The compatibility tables below describe upstream coverage, not independent Enhanced qualification. E5.1 is a scheduler-stability release candidate; HDMI audio/sleep/wake are outside the active roadmap; E7 is Metal 3/media research. Keep `-wex-noccs` off for baseline; `-wex-csbflight` is opt-in diagnostics, not a recovery fix. [Final qualification](docs/E5.1-FINALIZATION.md) · [E6 graphics roadmap](docs/E6-ROADMAP.md) · [E7 Metal 3/media roadmap](docs/E7-ROADMAP.md).
-
-**E6 development status:** opt-in spatial/truncation policy and 30-bit framebuffer/Metal 2 verified initially on reference Acer; prolonged scheduler qualification failed on CI #211. CI #317/318 passed on the prior candidate; see [integrated experimental candidate](docs/E6-INTEGRATED-CANDIDATE.md) for the new batch and limits, not a stable release. See [E6 evidence](docs/E6-DEVELOPMENT.md) and draft PR #32. Do not treat development builds as qualified for prolonged use.
+**Enhanced fork — maintenance transition:** CI486 is the sole development baseline. See [current status](STATUS.md), [maintenance policy](docs/CI486-MAINTENANCE.md), and [historical research index](docs/CI486-KNOWLEDGE-INDEX.md). The current candidate is not a qualified stable release. Compatibility and installation information below describes upstream, not independent Enhanced qualification. Preserve a known-good EFI and Graphics payload for rollback.
 
 WhateverXe is a Lilu plugin, derived from WhateverGreen, that adapts Apple graphics drivers for selected Intel Xe-LP integrated GPUs.
 Use the latest releases of [WhateverXe](https://github.com/b00t0x/WhateverXe/releases) and [WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases) together. See [CHANGELOG](CHANGELOG.md) for release notes.
@@ -131,40 +129,9 @@ python3 tools/test.py
 
 Output is under `build/`. AppleIntelTGLCompat is built here and distributed through Graphics. Optional exact-donor tests accept `--donor` and `--accelerator` paths.
 
-### Enhanced v1.0.11: repeated presentation analysis (unreleased)
+### Enhanced historical diagnostics
 
-Analyze 3–10 previously collected, matched windowed presentation JSON captures (one positional path and 2–9 `--repeat` paths):
-
-```sh
-python3 tools/e6_ui_probe.py capture1.json --repeat capture2.json --repeat capture3.json
-```
-
-This offline command does not submit GPU work. Match hardware, OS, kext UUID, display mode, ICC, power, thermal and workload conditions externally. The summary reports per-run distributions, not pooled percentiles, desktop FPS or a certified performance gain. `--repeat` and `--reference` are mutually exclusive.
-
-For matched A/B runs, supply 3–10 candidate captures and the same number of ordered reference captures:
-
-```sh
-python3 tools/e6_ui_probe.py candidate1.json --repeat candidate2.json --repeat candidate3.json --reference-repeat baseline1.json --reference-repeat baseline2.json --reference-repeat baseline3.json
-```
-
-Pairing follows argument order; keep queue cap, GPU/display identity and refresh identical. The tool reports ranges of candidate-minus-reference differences, retains unknown timing as unknown, and rejects reused capture starts or incomplete evidence. Use matched external conditions and check submission/admission tradeoffs; this does not certify performance or execute GPU work.
-
-Newly collected receipts additionally separate drawable acquisition (including clear setup), command-buffer/encoder creation, remaining host setup before commit, Metal-reported CPU driver scheduling, and completion receipt-lock wait. These are optional observations; old or partial receipts remain unknown for missing metrics. The Metal scheduling interval is not GPU queue residence, and stages can overlap. Keep the same probe build across arms; instrumentation has overhead. No new scheduler policy or driver optimization is inferred.
-
-### Enhanced E3: Metal diagnostics
-
-The optional user-space probe distinguishes Metal device enumeration from a completed GPU compute workload with verified output. It does not change the kernel, OpenCore configuration or system files.
-
-On the target Mac or Hackintosh, with Xcode command-line tools installed:
-
-```sh
-xcrun swiftc -swift-version 5 tools/metal_probe.swift -o metal_probe
-./metal_probe
-```
-
-Each device is identified by its Metal registry ID. On a multi-GPU system, identify the target Intel iGPU in IORegistry before attributing a PASS to it. To test only that device, run `./metal_probe --registry-id 0xYOUR_ID` (replace the placeholder with the actual hexadecimal ID). The probe reports command queue, shader compilation, pipeline, completion and output failures, and exits nonzero if a selected device fails. Command-buffer completion is bounded to 15 seconds; driver compilation calls themselves are not time-limited.
-
-E4 extends the probe with separate vertex/fragment shader compilation, render-pipeline creation, an offscreen triangle and a GPU-to-CPU blit. The readback verifies every pixel of a 16×16 RGBA8 texture against an exact two-channel checker pattern. Render is skipped after a compute failure. A complete pass requires both `compute-output-verified` and `render-pixels-verified` for the intended registry ID. Each submitted workload has a 15-second completion timeout; compilation itself is not time-limited. E4.6 adds repeatable micro-workloads and timing statistics. Run `./metal_probe --iterations 100` (optionally combined with `--registry-id`) to reuse each pipeline and validate the results of every submission with changing inputs. The default is one iteration; the allowed range is 1–1000. The report includes min, median, nearest-rank p95 and max host submit-to-completion latency, plus GPU command-buffer time when valid timestamps are exposed. Samples include the first submission; shader compilation, CPU encoding and output validation are outside the measured interval. Render time includes the readback blit. Compare only identical workloads, hardware, macOS and Graphics package versions. These small workloads measure latency and correctness, not application FPS, peak throughput, complete Metal support, hardware media codecs, display stability or sleep/wake. The CI compiles the utility and runs host-only timing/argument checks but does not execute GPU workloads. The Enhanced E3/E4 changes and this utility require target hardware validation; the upstream compatibility table is not a new Enhanced hardware qualification.
+[Original presentation-analysis and Metal-probe instructions](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/4d28b51fc05e2952dee1409afc5700b25c4b9bb7/README.md) remain preserved. See the [knowledge index](docs/CI486-KNOWLEDGE-INDEX.md) for research and limitations.
 
 ## License and credits
 

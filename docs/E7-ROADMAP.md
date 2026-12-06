@@ -1,4 +1,7 @@
 # E7 — Advanced Graphics & Media Acceleration (planned)
+
+> Historical research — frozen by CI486 maintenance on 2026-12-06. Retained for reference, not an active roadmap. See [maintenance policy](CI486-MAINTENANCE.md) and [knowledge index](CI486-KNOWLEDGE-INDEX.md).
+
 Renumbered from the former E8 on 30 Nov 2026 by maintainer direction. Begin after the display-quality cycle and applicable stability gates; sequencing can be revised. Preserve genuine Metal 2; never advertise unsupported feature bits or codecs. Sequoia and Tahoe are separate qualification targets.
 
 | Module | Scope and exit evidence |

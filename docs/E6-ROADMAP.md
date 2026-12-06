@@ -1,4 +1,7 @@
 # E6 — Advanced Display Quality (planned)
+
+> Historical research — frozen by CI486 maintenance on 2026-12-06. Retained for reference, not an active roadmap. See [maintenance policy](CI486-MAINTENANCE.md) and [knowledge index](CI486-KNOWLEDGE-INDEX.md).
+
 Maintainer direction, 29 Nov 2026: prioritize perceived image quality, especially 6-bpc eDP panels with visible banding in gradients, shadows and macOS transparency. E5.1 remains frozen for qualification. Maintainer direction, 30 Nov 2026: remove the former E7 HDMI audio/suspend/resume/external-recovery roadmap from active scope; Metal 3/media is now [E7](E7-ROADMAP.md). Preserve existing HDMI picture and historical evidence; no audio development in this project.
 
 ## Active scope decision — 2026-12-01

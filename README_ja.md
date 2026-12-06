@@ -2,6 +2,8 @@
 
 [English](README.md)
 
+**Enhanced フォーク:** CI486 を基準に保守モードへ移行中です。安定版としては未認定です。[現在の状態](STATUS.md)・[保守方針](docs/CI486-MAINTENANCE.md)・[過去の調査記録](docs/CI486-KNOWLEDGE-INDEX.md)。以下の互換性情報は upstream のものです。
+
 WhateverXeは、WhateverGreenを基に開発した、一部のIntel Xe-LP内蔵GPU向けにAppleのグラフィックスドライバーを適応させるLiluプラグインです。
 [WhateverXe](https://github.com/b00t0x/WhateverXe/releases)と[WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases)は両方とも最新版を使用してください。変更点は[CHANGELOG](CHANGELOG.md)を参照してください。
 
@@ -127,25 +129,9 @@ python3 tools/test.py
 
 出力先は`build/`です。AppleIntelTGLCompatもここでビルドし、Graphicsで配布します。任意の実ドライバー再生試験には`--donor`・`--accelerator`で対応する原本を指定します。
 
-### Enhanced v1.0.11: 繰り返しプレゼンテーション解析（未リリース）
+### Enhanced の過去の調査記録
 
-事前に取得した同一条件のウィンドウ表示 JSON キャプチャを3～10個指定します（位置引数1個と `--repeat` 2～9個）。
-
-```sh
-python3 tools/e6_ui_probe.py capture1.json --repeat capture2.json --repeat capture3.json
-```
-
-このオフライン解析は GPU に処理を送信しません。ハードウェア、OS、kext UUID、表示モード、ICC、電源、温度、負荷の条件は別途そろえてください。結果は各測定の統計分布であり、統合パーセンタイル、デスクトップ FPS、性能向上の認証ではありません。`--repeat` と `--reference` は同時に使用できません。
-
-A/B 比較では候補側の3～10個のキャプチャと、同数の基準側キャプチャを順番に指定します。
-
-```sh
-python3 tools/e6_ui_probe.py candidate1.json --repeat candidate2.json --repeat candidate3.json --reference-repeat baseline1.json --reference-repeat baseline2.json --reference-repeat baseline3.json
-```
-
-引数の順番で対応付けます。キュー上限、GPU/ディスプレイ識別情報、リフレッシュレートを一致させてください。候補値から基準値を引いた差の範囲を報告し、不明なタイミングは不明のままとします。開始時刻の重複や不完全な記録を拒否します。外部条件と送信数・受付スキップの差も確認してください。GPU 処理や性能向上の認証は行いません。
-
-新しいキャプチャでは drawable 取得（クリア設定を含む）、コマンドバッファ／エンコーダ生成、コミット前の残りのホスト処理、Metal が報告する CPU ドライバのスケジューリング時間、完了記録のロック待ちを別々に測定します。旧形式や部分的な記録の欠落値は不明のままです。スケジューリング時間は GPU キュー滞留時間ではなく、各区間は重なる場合があります。比較には同じプローブビルドを使用してください。測定自体にも負荷があり、ドライバ最適化や性能向上は証明されません。
+[旧版の技術 README](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/4d28b51fc05e2952dee1409afc5700b25c4b9bb7/README_ja.md) と [調査・アーカイブ索引](docs/CI486-KNOWLEDGE-INDEX.md) を参照してください。
 
 ## ライセンスとクレジット
 
