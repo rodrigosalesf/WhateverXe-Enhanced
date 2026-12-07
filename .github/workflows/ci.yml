@@ -271,6 +271,8 @@ jobs:
           path: |
             build/tests/**/test.log
             build/tests/**/results.json
+            build/upstream087-replays/**/test.log
+            build/upstream087-replays/results.json
           if-no-files-found: ignore
           retention-days: 14
 

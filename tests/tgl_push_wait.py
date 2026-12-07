@@ -7,7 +7,7 @@ other work, changed records or already-reached dependencies cannot buy time.
 Native getStamps, sleeping and the final enqueue are explicit boundaries.
 """
 from pathlib import Path
-import re,subprocess,tempfile,sys,hashlib
+import re,subprocess,tempfile,sys,hashlib,signal
 root=Path(__file__).resolve().parents[1]
 source=(root/'WhateverXe/kern_xe.cpp').read_text()
 wrapper=re.search(r'bool XE::wrapTGLSchedulerPush\(.*?\n}',source,re.S)[0]
@@ -23,6 +23,11 @@ fixture=r'''
 #include <cstring>
 #include <vector>
 #include <functional>
+#include <cstdlib>
+#undef assert
+#define assert(expr) do { if (!(expr)) { \
+ if (std::fputs("WEX_FIXTURE_ASSERT: " #expr "\n",stderr)<0) std::_Exit(2); \
+ std::abort(); } } while (0)
 using event_t=uintptr_t;
 #define THREAD_UNINT 0
 #define THREAD_CONTINUE_NULL nullptr
@@ -185,7 +190,7 @@ with tempfile.TemporaryDirectory(prefix='tgl-push-wait-') as directory:
   h,w=header,wrapper;target=h if where=='header' else w;assert target.count(old)==1,(label,target.count(old))
   if where=='header':h=h.replace(old,new)
   else:w=w.replace(old,new)
-  r=run(label,h,w);assert r.returncode and 'Assertion failed' in r.stderr,(label,r.stdout,r.stderr)
+  r=run(label,h,w);assert r.returncode == -signal.SIGABRT and 'WEX_FIXTURE_ASSERT:' in r.stderr,(label,r.stdout,r.stderr)
   print('DETECTED',label)
 
 if len(sys.argv)>1:
@@ -211,6 +216,11 @@ if len(sys.argv)>1:
 #include <cstdio>
 #include <cstring>
 #include <vector>
+#include <cstdlib>
+#undef assert
+#define assert(expr) do { if (!(expr)) { \
+ if (std::fputs("WEX_FIXTURE_ASSERT: " #expr "\n",stderr)<0) std::_Exit(2); \
+ std::abort(); } } while (0)
 using mach_vm_address_t=uintptr_t;
 // Platform symbol addresses model the two Mach KPI providers. Their bodies
 // are not executed; KXLD's signed BRANCH relocation is replayed below.
@@ -320,18 +330,19 @@ int main(int argc,char**argv){
 '''
  with tempfile.TemporaryDirectory(prefix='tgl-push-native-') as directory:
   d=Path(directory);cpp=d/'test.cpp';exe=d/'test'
+  verified=d/'verified-donor';verified.write_bytes(data)
   (d/'kern_tgl_push_wait.hpp').write_text(header)
   (d/'kern_xelp_call_target.hpp').write_text(call_header)
   text=native_fixture.replace('// INSTALLER',installer).replace('// MODELED_PREREQUISITES',modeled).replace('// PRODUCTION_CALL',production_call).replace('// PRODUCTION_GATE',production_gate)
   cpp.write_text(text)
   subprocess.run(['clang++','-std=c++14','-O1','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer',str(cpp),'-o',str(exe)],check=True)
-  subprocess.run([str(exe),str(donor)],check=True)
+  subprocess.run([str(exe),str(verified)],check=True)
   for label,bad in [('missing_gate',production_gate.replace(' && pushWaitReady','')),('forced_ready','const bool pushWaitReady=true;')]:
    mutated=text.replace(production_gate,bad) if label=='missing_gate' else text.replace(production_call,bad)
    cpp.write_text(mutated)
    subprocess.run(['clang++','-std=c++14','-O1','-g','-fsanitize=address,undefined',str(cpp),'-o',str(exe)],check=True)
-   r=subprocess.run([str(exe),str(donor)],capture_output=True,text=True,check=False)
-   assert r.returncode and 'Assertion failed' in r.stderr,(label,r.stdout,r.stderr)
+   r=subprocess.run([str(exe),str(verified)],capture_output=True,text=True,check=False)
+   assert r.returncode == -signal.SIGABRT and 'WEX_FIXTURE_ASSERT:' in r.stderr,(label,r.stdout,r.stderr)
    print('DETECTED',label)
 
   # A correct instruction shape is insufficient when the bound KPI is wrong.
@@ -339,6 +350,6 @@ int main(int argc,char**argv){
   (d/'kern_xelp_call_target.hpp').write_text(call_header.replace('return target==expected ? target : 0;','return expected;'))
   cpp.write_text(text)
   subprocess.run(['clang++','-std=c++14','-O1','-g','-fsanitize=address,undefined',str(cpp),'-o',str(exe)],check=True)
-  r=subprocess.run([str(exe),str(donor)],capture_output=True,text=True,check=False)
-  assert r.returncode and 'Assertion failed' in r.stderr,('wrong_callee',r.stdout,r.stderr)
+  r=subprocess.run([str(exe),str(verified)],capture_output=True,text=True,check=False)
+  assert r.returncode == -signal.SIGABRT and 'WEX_FIXTURE_ASSERT:' in r.stderr,('wrong_callee',r.stdout,r.stderr)
   print('DETECTED wrong_callee')

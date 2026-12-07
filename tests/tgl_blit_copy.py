@@ -8,7 +8,7 @@ GPU visibility, native event bodies and kernel installation remain hardware
 boundaries. No binary, device or test-only branch in production is used here.
 """
 from pathlib import Path
-import re, subprocess, tempfile, sys, hashlib
+import re, subprocess, tempfile, sys, hashlib, signal
 root=Path(__file__).resolve().parents[1]
 sourcetext=(root/'WhateverXe/kern_xe.cpp').read_text()
 s=sourcetext
@@ -19,6 +19,11 @@ fixture=r'''
 #include <cstdio>
 #include <initializer_list>
 #include <sys/mman.h>
+#include <cstdlib>
+#undef assert
+#define assert(expr) do { if (!(expr)) { \
+ if (std::fputs("WEX_FIXTURE_ASSERT: " #expr "\n",stderr)<0) std::_Exit(2); \
+ std::abort(); } } while (0)
 struct XE {uintptr_t orgTGLMTLBlitExecute{},tglMTLBlitReplay{};
  static uint32_t wrapTGLMTLBlitExecute(uint32_t,void*,void*,const void*,void*,void*,void*,void*,void*);
 } object,*callbackXE=&object;
@@ -80,7 +85,7 @@ with tempfile.TemporaryDirectory(prefix='tgl-blit-copy-') as directory:
  print(r.stdout,end='')
  for name,old,new in mutations:
   assert body.count(old)==1,name
-  r=exercise(name,body.replace(old,new));assert r.returncode and 'Assertion failed' in r.stderr,(name,r.stdout,r.stderr)
+  r=exercise(name,body.replace(old,new));assert r.returncode == -signal.SIGABRT and 'WEX_FIXTURE_ASSERT:' in r.stderr,(name,r.stdout,r.stderr)
   print('DETECTED',name)
 
 # Optional pinned-donor mode checks the actual production registration block,
@@ -95,6 +100,10 @@ if len(sys.argv)>1:
   '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449',
  }
  installer=re.search(r'            const char \*blitExecute=.*?setProperty\("TGLBlitCopyReplayReady",blitCopyReady\);',sourcetext,re.S)[0]
+ production_gate=re.search(r'tglAcceleratorReady = resourcesReady &&[^;]+;',sourcetext)[0]
+ resources=(root/'tests/accelerator_resources.py').read_text()
+ prerequisites=re.search(r'prerequisites = """(.*?)"""\.split\(\)',resources,re.S)[1].split()
+ modeled='bool resourcesReady=true; bool '+','.join(n+'=true' for n in prerequisites if n!='blitCopyReady')+';'
  native_fixture=r'''
 #include <cassert>
 #include <cstdint>
@@ -118,10 +127,13 @@ struct IORegistryEntry {
 };
 template<class T,size_t N>constexpr size_t arrsize(const T(&)[N]){return N;}
 struct XE {
+ bool tglAcceleratorReady=false;
  uintptr_t tglMTLBlitReplay=0x123,orgTGLMTLBlitExecute=0x456;
  static uint32_t wrapTGLMTLBlitExecute(uint32_t,void*,void*,const void*,void*,void*,void*,void*,void*){return 0;}
  void install(KernelPatcher &patcher,uintptr_t address,size_t size){size_t index=0;
  INSTALLER
+ MODELED_PREREQUISITES
+ PRODUCTION_GATE
  }
 };
 bool KernelPatcher::routeMultiple(size_t index,RouteRequest *r,size_t n,uintptr_t,size_t){
@@ -143,7 +155,7 @@ int main(int argc,char **argv){
  auto check=[&](bool expected,unsigned mode,bool symbol,size_t size){
   XE x;KernelPatcher p;p.mode=mode;p.wrongSymbol=symbol;publications=0;ready=!expected;
   x.install(p,(uintptr_t)bytes.data(),size);
-  assert(ready==expected&&publications==1&&p.error==KernelPatcher::Error::NoError);
+  assert(ready==expected&&x.tglAcceleratorReady==expected&&publications==1&&p.error==KernelPatcher::Error::NoError);
   if(expected)assert(p.routes==1&&x.tglMTLBlitReplay==(uintptr_t)bytes.data()+0x5adac&&x.orgTGLMTLBlitExecute==0xfeed);
   else assert(x.tglMTLBlitReplay==0);
   if(!expected&&!mode)assert(p.routes==0&&x.orgTGLMTLBlitExecute==0x456);
@@ -159,6 +171,7 @@ int main(int argc,char **argv){
 '''
  with tempfile.TemporaryDirectory(prefix='tgl-blit-copy-native-') as directory:
   d=Path(directory);cpp=d/'installer.cpp';exe=d/'installer'
-  cpp.write_text(native_fixture.replace('INSTALLER',installer))
+  verified=d/'verified-donor';verified.write_bytes(data)
+  cpp.write_text(native_fixture.replace('INSTALLER',installer).replace('MODELED_PREREQUISITES',modeled).replace('PRODUCTION_GATE',production_gate))
   subprocess.run(['clang++','-std=c++14','-O1','-g','-fsanitize=address,undefined',str(cpp),'-o',str(exe)],check=True)
-  subprocess.run([str(exe),str(donor)],check=True)
+  subprocess.run([str(exe),str(verified)],check=True)

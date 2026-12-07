@@ -7,6 +7,7 @@ whole command decoder is executed here. GPU pixel tests cover those boundaries.
 """
 import ctypes as C
 import hashlib
+import platform
 from pathlib import Path
 import re
 import subprocess
@@ -15,8 +16,11 @@ import tempfile
 from native_macho import Image, address, put
 
 root = Path(__file__).resolve().parents[1]
+if platform.machine() != 'x86_64':
+    raise SystemExit('Heap replay requires an x86_64 Python process')
 donor = Path(sys.argv[1])
-assert hashlib.sha256(donor.read_bytes()).hexdigest() in {
+donor_data = donor.read_bytes()
+assert hashlib.sha256(donor_data).hexdigest() in {
     '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449',
     'b4893d74f6a52ba01bcf7c18b019445c61f39b754a7cfab62d9d97ff5b5338a0',
     'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0',
@@ -33,8 +37,11 @@ if len(sys.argv) > 2:
     before, after = mutations[sys.argv[2]]
     assert before in installer
     installer = installer.replace(before, after)
-assert 'hizReady && installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size)' in source
-assert re.search(r'tglAcceleratorReady = .*&& heapDepthReady &&', source)
+heap_call = re.search(r'const bool heapDepthReady=hizReady && installTGLHeapDepthResolve\([^;]+;', source)[0]
+production_gate = re.search(r'tglAcceleratorReady = resourcesReady &&[^;]+;', source)[0]
+resources = (root/'tests/accelerator_resources.py').read_text()
+prerequisites = re.search(r'prerequisites = """(.*?)"""\.split\(\)', resources, re.S)[1].split()
+modeled = 'bool resourcesReady=true; bool ' + ','.join(n+'=true' for n in prerequisites if n != 'heapDepthReady') + ';'
 
 harness = r'''
 #include <stdint.h>
@@ -65,7 +72,13 @@ static KernelPatcher patcher;
 extern "C" void symbol(const char *name,uintptr_t value) {patcher.symbols[name]=value;}
 extern "C" bool install(uintptr_t base,size_t size,int fail,bool afterWrite) {
     patcher.writes=0;patcher.fail=fail;patcher.afterWrite=afterWrite;
-    return installTGLHeapDepthResolve(patcher,nullptr,0,base,size);
+    auto *currentGraphics=static_cast<KernelPatcher::KextInfo *>(nullptr);
+    const size_t index=0; const auto address=base;
+    bool tglAcceleratorReady=false;
+    MODELED_PREREQUISITES
+    HEAP_CALL
+    PRODUCTION_GATE
+    return tglAcceleratorReady;
 }
 extern "C" __attribute__((naked)) void render(void*,void*,void*,void*) {
     asm("pushq %rbp\n pushq %rbx\n pushq %r12\n pushq %r13\n pushq %r14\n pushq %r15\n subq $0x28,%rsp\n"
@@ -76,7 +89,7 @@ extern "C" __attribute__((naked)) void compute(void*,void*,void*,void*) {
         "movq %rdi,%rax\n movq %rcx,%rbp\n movq %rsi,%rdi\n movq %rdx,%r14\n"
         "leaq 0x100(%rbp),%r15\n movq %r15,%r10\n leaq 0x200(%rbp),%rdx\n leaq 0x300(%rbp),%r12\n jmpq *%rax");
 }
-'''.replace('INSTALLER', installer)
+'''.replace('INSTALLER', installer).replace('MODELED_PREREQUISITES', modeled).replace('HEAP_CALL', heap_call).replace('PRODUCTION_GATE', production_gate)
 
 with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
     directory = Path(temporary)
@@ -91,7 +104,7 @@ with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
         getattr(library,path).argtypes = [C.c_void_p]*4
 
     def configured():
-        image = Image(donor)
+        image = Image(donor_data)
         for name, offset in image.symbols.items():
             library.symbol(name.encode(),image.base+offset)
         return image
@@ -120,7 +133,7 @@ with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
             image = configured()
             before = image.mem[:]
             assert not library.install(image.base,len(image.mem),fail,after_write)
-            assert image.mem[:] == before, (fail,after_write)
+            assert image.mem[:] == before, ('WEX_HEAP_ROLLBACK',fail,after_write)
     print('PASS complete guards and transactional rollback')
 
     for patched in (False,True):
@@ -160,5 +173,21 @@ with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
                         start = 0x500b5 if path=='render' else 0x6c3e2
                         getattr(library,path)(image.base+start,address(resource),address(entry),frame_base)
                         expected = bool(dirty and (selected if patched else parent))
-                        assert calls == ([('replay',),('resolve',address(resource),address(entry))] if expected else []), (patched,path,parent,selected,dirty,calls)
+                        assert calls == ([('replay',),('resolve',address(resource),address(entry))] if expected else []), ('WEX_HEAP_SELECTED_ENTRY',patched,path,parent,selected,dirty,calls)
             print('PASS native selected-entry dirty/replay/resolve',path,'patched',patched)
+
+# The required replay also runs all four negative controls on verified bytes.
+if len(sys.argv) == 2:
+    with tempfile.TemporaryDirectory(prefix='wex-heap-mutants-') as tmp:
+        verified = Path(tmp)/'verified-donor'
+        verified.write_bytes(donor_data)
+        for mutant, marker in (('render_parent','WEX_HEAP_SELECTED_ENTRY'),
+                               ('compute_parent','WEX_HEAP_SELECTED_ENTRY'),
+                               ('wrong_entry_field','WEX_HEAP_SELECTED_ENTRY'),
+                               ('omit_rollback','WEX_HEAP_ROLLBACK')):
+            result = subprocess.run([sys.executable, str(Path(__file__).resolve()),
+                                     str(verified), mutant], capture_output=True,
+                                    text=True, check=False)
+            last = result.stderr.strip().splitlines()[-1:] 
+            assert result.returncode == 1 and last and last[0].startswith('AssertionError: (\''+marker+'\','), (mutant,result.returncode,result.stderr)
+            print('DETECTED', mutant)

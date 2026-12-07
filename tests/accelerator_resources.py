@@ -16,6 +16,7 @@ qualification='const bool readoutReady='+qualification+'}'
 probe=re.search(r'IOService \*XE::wrapTGLAcceleratorProbe\(.*?\n\}',source,re.S)[0]
 start=re.search(r'bool XE::wrapTGLAcceleratorStart\(.*?\n\}',source,re.S)[0]
 start_guard=start.split('{',1)[1].split(' if (callbackXE->adlnDetected')[0]
+start_admission=re.search(r'if \(!callbackXE->tglAcceleratorReady\) return false;',start)[0]
 aggregate=re.search(r'tglAcceleratorReady = ([^;]+);',source)[0]
 resources=re.search(r'const bool resourcesReady=.*?;',source,re.S)
 # Explicit fixture prerequisites: a new production requirement must not become
@@ -48,7 +49,7 @@ template<class...T>void tglObserveAccelerator(T...){}
 const char *version="Darwin Kernel Version 25.6.73: arbitrary-metadata/RELEASE_X86_64";
 int kextIntelTGL,kextIntelTGLFb;
 bool adlnNativeRCSProfileRequested=false,display13TraceEnabled=false,display13Offline=false;
-unsigned nativeCalls=0;
+unsigned nativeCalls=0,nativeStartCalls=0;
 IOService *nativeProbe(IOService *that,IOService*,SInt32*){++nativeCalls;return that;}
 struct XE {
  static XE *callbackXE;
@@ -69,7 +70,7 @@ struct XE {
  void qualify(AlderLakeN::GTReadout gt,uint32_t edram){QUALIFICATION}
  void report(){RESOURCES AGGREGATE}
  static IOService *wrapTGLAcceleratorProbe(IOService*,IOService*,SInt32*);
- static bool startResourceGate(){START_GUARD return true;}
+ static bool startResourceGate(){START_GUARD START_ADMISSION ++nativeStartCalls;return true;}
 };
 XE *XE::callbackXE;
 SELECTOR
@@ -120,14 +121,17 @@ int main(){IOPCIDevice pci;IOService accelerator;SInt32 score=0;
   const auto result=XE::wrapTGLAcceleratorProbe(&accelerator,&pci,&score);
   assert((result==&accelerator)==(failure==0));
   assert(nativeCalls==(failure==0?1U:0U));
-  assert(XE::startResourceGate()==capacityReady);
+  nativeStartCalls=0;
+   const bool startExpected=capacityReady && failure!=6 && failure!=8 && failure!=9 && failure!=10 && failure!=11;
+   assert(XE::startResourceGate()==startExpected);
+   assert(nativeStartCalls==unsigned(startExpected));
  }
  puts("PASS independent capacities reach native probe; failed ownership/readout is rejected and reported");
 }
 '''
 for key,value in {'SELECTOR':selector,'OPERANDS':'\n'.join('bool '+x+'=true;' for x in prerequisites),
                   'QUALIFICATION':qualification,'RESOURCES':resources[0] if resources else '',
-                  'AGGREGATE':aggregate,'START_GUARD':start_guard,'PROBE':probe}.items():
+                  'AGGREGATE':aggregate,'START_GUARD':start_guard,'START_ADMISSION':start_admission,'PROBE':probe}.items():
     code=code.replace(key,value)
 with tempfile.TemporaryDirectory(prefix='wex-accelerator-resources-') as t:
     p=Path(t);(p/'test.cpp').write_text(code)
