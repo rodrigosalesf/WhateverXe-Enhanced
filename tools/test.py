@@ -20,7 +20,7 @@ COMPILE_FLAGS = ('-std=c++17', '-O1', '-g')
 SANITIZER_FLAGS = ('-fsanitize=address,undefined', '-fno-omit-frame-pointer')
 REPLAY_FLAGS = frozenset(('--linux-tables', '--audit-copy', '--donor', '--kernel', '--hde-source', '--host'))
 PYTHON_TESTS = """
-tgl_aux_observer tgl_aux_parent tgl_ccs
+tgl_aux_observer tgl_blit_copy tgl_push_wait tgl_aux_parent tgl_ccs
 tgl_gt2_urb framebuffer_training_registration framebuffer_common display13_shared_registration
 profile_admission firmware_readout display13_offline adlp_fb_candidate display13_tc_native
 display13_ddc adlp_load_only small_gt_urb display_backend_dispatch tgl_agdc_port_status
@@ -63,7 +63,7 @@ adls_donor adls_clock_native dp_training_interval tgl_display_retention""".split
 ACCELERATOR_TESTS = """xelp_video_irq adlp_video_route tgl_ccs tgl_completion_cache tgl_cps_color_pipe tgl_ff_dop
 tgl_ff_mode tgl_object_preemption tgl_object_selector tgl_render_flush
 dsi_backing_adapter dsi_backing_native tgl_rpcs_native small_gt_urb
-tgl_tlb_preparser tgl_semaphore_tlb tgl_iosurface_compression tgl_gt2_urb""".split()
+tgl_tlb_preparser tgl_semaphore_tlb tgl_iosurface_compression tgl_gt2_urb tgl_heap_depth tgl_blit_copy tgl_push_wait""".split()
 
 @dataclass
 class Job:
@@ -108,7 +108,7 @@ def make_jobs(args, root, output):
         if args.accelerator:
             command.append(str(args.accelerator))
         label = name if name in {'dsi_backing_native','tgl_rpcs_native'} else name+'_native'
-        jobs.append(Job(label, 'binary-check', [('script', command)], ('accelerator',)))
+        jobs.append(Job(label, 'binary-check', [('script', command)], ('accelerator','macos') if name in {'tgl_heap_depth','tgl_blit_copy','tgl_push_wait'} else ('accelerator',)))
     # Replays with additional evidence or a distinct original input. Their
     # dependencies are visible even when these modes cannot be selected yet.
     for name, requirements, values in [
