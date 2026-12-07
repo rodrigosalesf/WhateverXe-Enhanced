@@ -1,18 +1,34 @@
 #!/usr/bin/env python3
-"""Production push entry and native-layout reader against a modeled address space.
+"""Native scheduler qualification and an offline model of the proposed wait.
 
 Basis: the fixed donor's 512-entry ring, 25,000 sleeps and unchanged native
 push/notify. Hardware retirement and the exact head dependency supply progress;
 other work, changed records or already-reached dependencies cannot buy time.
-Native getStamps, sleeping and the final enqueue are explicit boundaries.
+The proposal stays offline because observing room does not reserve a slot.
+Native getStamps, sleeping and enqueue are boundaries of that model.
 """
 from pathlib import Path
 import re,subprocess,tempfile,sys,hashlib,signal
 root=Path(__file__).resolve().parents[1]
 source=(root/'WhateverXe/kern_xe.cpp').read_text()
-wrapper=re.search(r'bool XE::wrapTGLSchedulerPush\(.*?\n}',source,re.S)[0]
 header=(root/'WhateverXe/kern_tgl_push_wait.hpp').read_text()
 call_header=(root/'WhateverXe/kern_xelp_call_target.hpp').read_text()
+policy=r'''
+bool modeledPush(void *scheduler,void *context,uint32_t start,uint32_t end,bool first,bool last) {
+ struct Ops {
+  TGLPushMemory memory;uintptr_t scheduler,context;
+  bool sample(TGLPushWait::Snapshot &s){return TGLPushWait::capture(memory,scheduler,context,s);}
+  void sleep(){
+   static uint64_t event;
+   assert_wait_timeout(reinterpret_cast<event_t>(&event),THREAD_UNINT,100,1000);
+   thread_block(THREAD_CONTINUE_NULL);
+  }
+ } ops {{stampGetter},reinterpret_cast<uintptr_t>(scheduler),reinterpret_cast<uintptr_t>(context)};
+ const auto result=TGLPushWait::wait(ops);
+ if(result.decision==TGLPushWait::Decision::NoProgress)return false;
+ return nativePush(scheduler,context,start,end,first,last);
+}
+'''
 fixture=r'''
 #define wait productionWait
 #include "kern_tgl_push_wait.hpp"
@@ -61,6 +77,8 @@ uint64_t nofaultCopy(uint64_t address,uint64_t output,uint64_t size){
 }
 uint64_t partialCopy(uint64_t,uint64_t,uint64_t n){return n-1;}
 unsigned step,nativeCalls,nativeEnqueues,expectedSleeps,expectedCalls;bool nativeResult;
+unsigned nativeSleeps;
+bool competingProducer;
 std::function<void(unsigned)> hardware;
 TGLPushWait::Result observed;
 // Test-only recording surrounds the actual policy, preserving its input/result.
@@ -81,6 +99,15 @@ int thread_block(void *p){assert(!p);++step;assert(step<=expectedSleeps&&"wait e
 bool nativePush(void *s,void *c,uint32_t start,uint32_t end,bool first,bool last){
  assert((uintptr_t)s==sched&&(uintptr_t)c==ctx&&start==0x12345678&&end==0xABCDEF01&&first&&!last);
  assert(++nativeCalls<=expectedCalls);
+ if(competingProducer){
+  const auto retired=memory.get<uint64_t>(queue+0x4000);
+  const auto pushed=memory.get<uint64_t>(queue+0x4048);
+  assert((pushed+1)%512!=retired);
+  memory.put<uint64_t>(queue+0x4048,(pushed+1)%512);
+  assert((pushed+2)%512==retired);
+  nativeSleeps=25000;
+  return false;
+ }
  if(nativeResult){
   auto retired=memory.get<uint64_t>(queue+0x4000),pushed=memory.get<uint64_t>(queue+0x4048);
   assert((pushed+1)%512!=retired&&"native enqueue called while valid queue still full");
@@ -90,12 +117,8 @@ bool nativePush(void *s,void *c,uint32_t start,uint32_t end,bool first,bool last
  }
  return nativeResult;
 }
-struct XE {
- uintptr_t orgTGLSchedulerPush=(uintptr_t)nativePush,tglPushGetStamps=(uintptr_t)nativeGetStamps;
- static bool wrapTGLSchedulerPush(void*,void*,uint32_t,uint32_t,bool,bool);
-} object,*callbackXE=&object;
-#define FunctionCast(f,p) reinterpret_cast<decltype(&f)>(p)
-// WRAPPER
+uintptr_t stampGetter=(uintptr_t)nativeGetStamps;
+// POLICY
 void reset(bool full=true,uint64_t pushed=10){
  memory.blocks.clear();for(auto b:std::vector<std::pair<uintptr_t,size_t>>{{sched,0xD00},{ctx,0x100},{state,0x40},{owner,0x200},{task,0x300},{queue,0x4050},{stream,0x1C50},{stamps,4096}})memory.blocks.push_back({b.first,std::vector<uint8_t>(b.second)});
  memory.put<uintptr_t>(ctx+0xB8,state);memory.put<int32_t>(state+0x20,32);memory.put<uint8_t>(ctx+0x6C,2);
@@ -106,13 +129,14 @@ void reset(bool full=true,uint64_t pushed=10){
  const auto w=stream+0x1400+32*32;
  memory.put<uintptr_t>(w,base+0x80000);memory.put<uint32_t>(w+8,0x10000|16);
  memory.put<uint32_t>(w+12,100);memory.put<uint32_t>(stamps+16*64,1);
- object.tglPushGetStamps=(uintptr_t)nativeGetStamps;
+ stampGetter=(uintptr_t)nativeGetStamps;
  step=nativeCalls=nativeEnqueues=0;hardware=[](unsigned){};observed={};
+ nativeSleeps=0;competingProducer=false;
 }
 void pop(){memory.put<uint64_t>(queue+0x4000,(memory.get<uint64_t>(queue+0x4000)+1)%512);}
 void check(bool result,unsigned sleeps,unsigned calls,bool native=true){
  expectedSleeps=sleeps;expectedCalls=calls;nativeResult=native;
- auto r=XE::wrapTGLSchedulerPush((void*)sched,(void*)ctx,0x12345678,0xABCDEF01,true,false);
+ auto r=modeledPush((void*)sched,(void*)ctx,0x12345678,0xABCDEF01,true,false);
  assert(r==result&&step==sleeps&&nativeCalls==calls&&nativeEnqueues==unsigned(calls&&native));
  if(nativeEnqueues){
   const auto at=(memory.get<uint64_t>(queue+0x4048)+511)%512;
@@ -154,7 +178,7 @@ int main(){unsigned cases=0;
    case 4:memory.put<uintptr_t>(stream+0x10,owner+8);break;
    case 5:memory.put<uintptr_t>(stream+0x20,sched+8);break;
    case 6:memory.put<uintptr_t>(ctx+0xB8,base+0xF0000);break;
-   case 7:object.tglPushGetStamps=0;break;
+   case 7:stampGetter=0;break;
    case 8:memory.put<uintptr_t>(sched+0xAA0+32*8,0);break;
   }
   check(false,0,1,false);++cases;
@@ -162,7 +186,12 @@ int main(){unsigned cases=0;
  reset();hardware=[](unsigned t){if(t==20000){memory.put<uint64_t>(queue+0x4000,12);memory.put<uint64_t>(queue+0x4048,11);}if(t==40000)pop();};check(true,40000,1);++cases;
  reset(true,510);hardware=[](unsigned t){if(t==20000){memory.put<uint64_t>(queue+0x4000,0);memory.put<uint64_t>(queue+0x4048,511);}if(t==40000)pop();};check(true,40000,1);++cases;
  reset();hardware=[](unsigned t){if(t==20000)memory.put<uintptr_t>(ctx+0xB8,base+0xF0000);};check(false,20000,1,false);++cases;
- printf("PASS %u production push/queue-consumer cases: retry ownership, dependency and counter wrap, unrelated/reached/changed-head progress, native args/results; hardware/getStamps/sleep are boundaries\n",cases);
+ // The first observation of room reserves nothing. Model another producer
+ // taking that slot before native push enters its untouched retry loop.
+ reset();competingProducer=true;hardware=[](unsigned t){if(t==10)pop();};
+ check(false,10,1,false);
+ assert(step+nativeSleeps==25010);++cases;
+ printf("PASS %u modeled push/queue-consumer cases: retry ownership, dependency and counter wrap, unrelated/reached/changed-head progress, native args/results; hardware/getStamps/sleep are boundaries\n",cases);
 }
 '''
 mutations=[
@@ -171,8 +200,8 @@ mutations=[
  ('changed_head','header','a.head==b.head&&',''),
  ('past_target','header','!reached(a.observed,a.target)&&',''),
  ('reject_blit','header','engine>=5','engine>=2'),
- ('fake_success','wrapper','Decision::NoProgress)return false;','Decision::NoProgress)return true;'),
- ('arguments','wrapper','scheduler,context,start,end,first,last);','scheduler,context,end,start,first,last);'),
+ ('fake_success','policy','Decision::NoProgress)return false;','Decision::NoProgress)return true;'),
+ ('arguments','policy','scheduler,context,start,end,first,last);','scheduler,context,end,start,first,last);'),
  ('user_pointer','header','(address>>47)!=0x1FFFF||',''),
  ('partial_copy','header','output),size)==size;','output),size)>0;'),
 ]
@@ -180,14 +209,14 @@ with tempfile.TemporaryDirectory(prefix='tgl-push-wait-') as directory:
  d=Path(directory)
  def run(label,h,w):
   (d/'kern_tgl_push_wait.hpp').write_text(h);cpp=d/(label+'.cpp');exe=d/label
-  cpp.write_text(fixture.replace('// WRAPPER',w))
+  cpp.write_text(fixture.replace('// POLICY',w))
   subprocess.run(['clang++','-std=c++14','-O1','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer',str(cpp),'-o',str(exe)],check=True)
   return subprocess.run([str(exe)],text=True,capture_output=True,check=False)
- r=run('production',header,wrapper)
+ r=run('model',header,policy)
  if r.returncode: print(r.stdout,r.stderr);raise SystemExit(r.returncode)
  print(r.stdout,end='')
  for label,where,old,new in mutations:
-  h,w=header,wrapper;target=h if where=='header' else w;assert target.count(old)==1,(label,target.count(old))
+  h,w=header,policy;target=h if where=='header' else w;assert target.count(old)==1,(label,target.count(old))
   if where=='header':h=h.replace(old,new)
   else:w=w.replace(old,new)
   r=run(label,h,w);assert r.returncode == -signal.SIGABRT and 'WEX_FIXTURE_ASSERT:' in r.stderr,(label,r.stdout,r.stderr)
@@ -200,14 +229,17 @@ if len(sys.argv)>1:
  '630ae465b0d0ea8fad72ad4eb1be3d56da361fe8f4ae69acfd59a125e6831ca1',
  'ee7cc11bac5281733239824d71eed6f968bef4e5148395caf3e61407d7f2ce89',
  '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449'}
- installer=re.search(r'bool XE::installTGLSchedulerPush\(.*?\n}',source,re.S)[0].split('{',1)[1].rsplit('}',1)[0]
- production_call=re.search(r'const bool pushWaitRequested=checkKernelArgument\([^;]+;\s*const bool pushWaitReady=[^;]+;',source)[0]
+ qualifier=re.search(r'bool XE::qualifyTGLSchedulerPush\(.*?\n}',source,re.S)[0].split('{',1)[1].rsplit('}',1)[0]
+ production_call=re.search(
+  r'const bool pushWaitRequested=checkKernelArgument.*?setProperty\("TGLSchedulerNativePushQualified",nativePushQualified\);',
+  source,re.S,
+ )[0]
  production_gate=re.search(r'tglAcceleratorReady = resourcesReady &&[^;]+;',source)[0]
  # These other producer assumptions are explicit in the separate accelerator
  # resource contract fixture, not generated from the production expression.
  resources=(root/'tests/accelerator_resources.py').read_text()
  prerequisites=re.search(r'prerequisites = """(.*?)"""\.split\(\)',resources,re.S)[1].split()
- modeled='bool resourcesReady=true; bool '+','.join(n+'=true' for n in prerequisites if n!='pushWaitReady')+';'
+ modeled='bool resourcesReady=true; bool '+','.join(n+'=true' for n in prerequisites)+';'
  native_fixture=r'''
 #include "kern_tgl_push_wait.hpp"
 #include "kern_xelp_call_target.hpp"
@@ -238,7 +270,7 @@ struct TGLPushImportRead {
 };
 struct KernelPatcher {
  static constexpr size_t KernelID=SIZE_MAX;
- enum class Error{NoError,Failed};Error error=Error::NoError;unsigned routes=0,mode=0,wrong=0;
+ enum class Error{NoError,Failed};Error error=Error::NoError;unsigned routes=0,wrong=0;
  Error getError(){return error;}void clearError(){error=Error::NoError;}
  uintptr_t solveSymbol(size_t index,const char*n){
   assert(index==KernelID&&!strcmp(n,"_ml_nofault_copy"));return nofaultMissing?0:(uintptr_t)nativeCopy;
@@ -250,21 +282,24 @@ struct KernelPatcher {
   return 0;
  }
  struct RouteRequest{const char*symbol;bool(*replacement)(void*,void*,uint32_t,uint32_t,bool,bool);uintptr_t &original;};
- bool routeMultiple(size_t,RouteRequest*,size_t,uintptr_t,size_t);
+ bool routeMultiple(size_t,RouteRequest*,size_t,uintptr_t,size_t){++routes;return false;}
 };
 struct OSSerialize{};
 bool requested=true;
 bool checkKernelArgument(const char *name){assert(!strcmp(name,"-wex-experimental-push-wait"));return requested;}
-bool published;unsigned publications;
+bool publishedRequest,publishedWait,publishedAudit;unsigned publications;
 struct IORegistryEntry{static IORegistryEntry*getRegistryRoot(){static IORegistryEntry r;return &r;}
- void setProperty(const char*n,bool b){assert(!strcmp(n,"TGLSchedulerPushWaitReady"));published=b;++publications;}};
-template<class T,size_t N>constexpr size_t arrsize(const T(&)[N]){return N;}
+ void setProperty(const char*n,bool b){
+  ++publications;
+  if(!strcmp(n,"TGLSchedulerPushWaitRequested"))publishedRequest=b;
+  else if(!strcmp(n,"TGLSchedulerPushWaitReady"))publishedWait=b;
+  else if(!strcmp(n,"TGLSchedulerNativePushQualified"))publishedAudit=b;
+  else assert(false);
+ }};
 struct XE {
- uintptr_t tglPushGetStamps=0x123,orgTGLSchedulerPush=0x456;
- static bool wrapTGLSchedulerPush(void*,void*,uint32_t,uint32_t,bool,bool){return false;}
  bool tglAcceleratorReady=false;
- bool installTGLSchedulerPush(KernelPatcher&patcher,size_t index,uintptr_t address,size_t size){
- // INSTALLER
+ bool qualifyTGLSchedulerPush(KernelPatcher&patcher,size_t index,uintptr_t address,size_t size){
+ // QUALIFIER
  }
  bool start(KernelPatcher&patcher,uintptr_t address,size_t size){size_t index=0;
  // MODELED_PREREQUISITES
@@ -273,21 +308,19 @@ struct XE {
  return tglAcceleratorReady;
  }
 };
-bool KernelPatcher::routeMultiple(size_t index,RouteRequest*r,size_t n,uintptr_t,size_t){
- assert(!index&&n==1&&!strcmp(r[0].symbol,"__ZN12IGScheduler54pushEP17IGHardwareContextjjbb")&&r[0].replacement==XE::wrapTGLSchedulerPush);++routes;
- if(mode==1){error=Error::Failed;return false;}r[0].original=0xfeed;
- if(mode==2){error=Error::Failed;return false;}return true;
-}
 int main(int argc,char**argv){
  assert(argc==2);FILE*f=fopen(argv[1],"rb");assert(f);fseek(f,0,SEEK_END);size_t size=ftell(f);rewind(f);
  std::vector<uint8_t> bytes(size+8192);assert(fread(bytes.data(),1,size,f)==size);fclose(f);unsigned cases=0;
- auto check=[&](bool ready,unsigned wrong,unsigned mode,size_t length){
+ auto check=[&](bool qualified,unsigned wrong,size_t length){
   nativeImage=(uintptr_t)bytes.data();nativeSpan=bytes.size();
-  XE x;KernelPatcher p;p.wrong=wrong;p.mode=mode;publications=0;published=!ready;
-  const bool returned=x.start(p,(uintptr_t)bytes.data(),length);assert(returned==ready&&published==ready&&publications==1&&p.error==KernelPatcher::Error::NoError);
-  if(ready)assert(p.routes==1&&x.orgTGLSchedulerPush==0xfeed&&x.tglPushGetStamps==(uintptr_t)bytes.data()+0x8248);
-  else assert(!x.tglPushGetStamps);
-  if(!ready&&!mode)assert(!p.routes&&x.orgTGLSchedulerPush==0x456);
+  XE x;KernelPatcher p;p.wrong=wrong;publications=0;
+  const auto before=bytes;
+  publishedRequest=!requested;publishedWait=true;publishedAudit=!qualified;
+  const bool returned=x.start(p,(uintptr_t)bytes.data(),length);
+  assert(!p.routes&&"native push must own the only retry allowance");
+  assert(returned&&publications==3&&p.error==KernelPatcher::Error::NoError);
+  assert(publishedRequest==requested&&!publishedWait&&publishedAudit==qualified);
+  assert(bytes==before);
   ++cases;
  };
  auto relocate=[&](uintptr_t first,uintptr_t second){
@@ -297,22 +330,21 @@ int main(int argc,char**argv){
    assert(delta>=INT32_MIN&&delta<=INT32_MAX);int32_t value=int32_t(delta);memcpy(bytes.data()+entry.first,&value,4);
   }
  };
- // Default admission must not install the experimental route, even on an
- // unqualified scheduler image. The native implementation remains untouched.
+ // Default admission leaves the native implementation untouched, even on an
+ // image unqualified for the offline policy.
  requested=false;
- {XE x;KernelPatcher p;publications=0;assert(x.start(p,(uintptr_t)bytes.data(),0));
-  assert(p.routes==0&&publications==0&&x.orgTGLSchedulerPush==0x456);}
+ check(false,0,0);
  requested=true;
  // The original producer assumption (unrelocated zero operands) must fail.
  assert_wait_timeout.value=(uintptr_t)bytes.data()+0x400000;
  thread_block.value=(uintptr_t)bytes.data()+0x500000;
- check(false,0,0,size);
+ check(false,0,size);
  relocate((uintptr_t)bytes.data()+0x400000,(uintptr_t)bytes.data()+0x500000);
- check(true,0,0,size);check(false,1,0,size);check(false,2,0,size);
- check(false,0,1,size);check(false,0,2,size);check(false,0,0,0x3CA33);
+ check(true,0,size);check(false,1,size);check(false,2,size);
+ check(false,0,0x3CA33);
  // Independently selected consumer ranges for the layout/retry contract.
  for(auto span:std::vector<std::pair<size_t,size_t>>{{0x38C52,0x38C75},{0x38C75,0x38CA2},{0x38CB5,0x38CD7},{0x38D3B,0x38D4F},{0x3B5F1,0x3B5FD},{0x3B66A,0x3B67A},{0x3B749,0x3B778},{0x2ABDB,0x2ABEE},{0x8248,0x8259},{0x38D8A,0x38D95},{0x3C920,0x3C92E},{0x3C9E9,0x3C9F5}}){
-  for(size_t i=span.first;i<span.second;++i){bytes[i]^=1;check(false,0,0,size);bytes[i]^=1;}
+  for(size_t i=span.first;i<span.second;++i){bytes[i]^=1;check(false,0,size);bytes[i]^=1;}
  }
  // KC shared stubs/GOT are outside the calling kext's declared extent.
  auto branch=[&](size_t operand,uintptr_t entry){int64_t delta=int64_t(entry)-int64_t((uintptr_t)bytes.data()+operand+4);assert(delta>=INT32_MIN&&delta<=INT32_MAX);int32_t d=int32_t(delta);memcpy(bytes.data()+operand,&d,4);};
@@ -320,20 +352,20 @@ int main(int argc,char**argv){
   uint8_t *code=bytes.data()+size+off;code[0]=0xFF;code[1]=0x25;int32_t d=10;memcpy(code+2,&d,4);memcpy(code+16,&expected,8);
   branch(operand,(uintptr_t)code);
  };
- stub(0x38CC5,0x100,assert_wait_timeout.value);stub(0x38CCC,0x200,thread_block.value);check(true,0,0,size);
- nofaultMissing=true;check(false,0,0,size);nofaultMissing=false;
- bytes[size+0x100]=0x90;check(false,0,0,size);bytes[size+0x100]=0xFF;
- uintptr_t wrong=thread_block.value;memcpy(bytes.data()+size+0x110,&wrong,8);check(false,0,0,size);
+ stub(0x38CC5,0x100,assert_wait_timeout.value);stub(0x38CCC,0x200,thread_block.value);check(true,0,size);
+ nofaultMissing=true;check(false,0,size);nofaultMissing=false;
+ bytes[size+0x100]=0x90;check(false,0,size);bytes[size+0x100]=0xFF;
+ uintptr_t wrong=thread_block.value;memcpy(bytes.data()+size+0x110,&wrong,8);check(false,0,size);
  memcpy(bytes.data()+size+0x110,&assert_wait_timeout.value,8);
- int32_t unmapped=0x100000;memcpy(bytes.data()+size+0x102,&unmapped,4);check(false,0,0,size);
+ int32_t unmapped=0x100000;memcpy(bytes.data()+size+0x102,&unmapped,4);check(false,0,size);
  int32_t mapped=10;memcpy(bytes.data()+size+0x102,&mapped,4);
- uintptr_t cycle=(uintptr_t)bytes.data()+size+0x100;memcpy(bytes.data()+size+0x110,&cycle,8);check(false,0,0,size);
- memcpy(bytes.data()+size+0x110,&assert_wait_timeout.value,8);check(true,0,0,size);
+ uintptr_t cycle=(uintptr_t)bytes.data()+size+0x100;memcpy(bytes.data()+size+0x110,&cycle,8);check(false,0,size);
+ memcpy(bytes.data()+size+0x110,&assert_wait_timeout.value,8);check(true,0,size);
  // Retain admission when both image placement and valid KPI bindings change.
- relocate((uintptr_t)bytes.data()-0x400000,(uintptr_t)bytes.data()+0x600000);check(true,0,0,size);
+ relocate((uintptr_t)bytes.data()-0x400000,(uintptr_t)bytes.data()+0x600000);check(true,0,size);
  std::vector<uint8_t> moved=bytes;bytes.swap(moved);
- relocate((uintptr_t)bytes.data()+0x300000,(uintptr_t)bytes.data()-0x200000);check(true,0,0,size);
- printf("PASS %u pinned-donor installer cases: queue/stamp/wait ABI guards, exact symbols and both route-failure stages; native execution/kernel write protection/GPU are boundaries\n",cases);
+ relocate((uintptr_t)bytes.data()+0x300000,(uintptr_t)bytes.data()-0x200000);check(true,0,size);
+ printf("PASS %u pinned-donor audits: exact queue/stamp/wait ABI guards and no routing on either boot path\n",cases);
 }
 '''
  with tempfile.TemporaryDirectory(prefix='tgl-push-native-') as directory:
@@ -341,12 +373,18 @@ int main(int argc,char**argv){
   verified=d/'verified-donor';verified.write_bytes(data)
   (d/'kern_tgl_push_wait.hpp').write_text(header)
   (d/'kern_xelp_call_target.hpp').write_text(call_header)
-  text=native_fixture.replace('// INSTALLER',installer).replace('// MODELED_PREREQUISITES',modeled).replace('// PRODUCTION_CALL',production_call).replace('// PRODUCTION_GATE',production_gate)
+  text=native_fixture.replace('// QUALIFIER',qualifier).replace('// MODELED_PREREQUISITES',modeled).replace('// PRODUCTION_CALL',production_call).replace('// PRODUCTION_GATE',production_gate)
   cpp.write_text(text)
   subprocess.run(['clang++','-std=c++14','-O1','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer',str(cpp),'-o',str(exe)],check=True)
   subprocess.run([str(exe),str(verified)],check=True)
-  for label,bad in [('missing_gate',production_gate.replace(' && pushWaitReady','')),('forced_ready','const bool pushWaitReady=true;')]:
-   mutated=text.replace(production_gate,bad) if label=='missing_gate' else text.replace(production_call,bad)
+  for label,old,bad in [
+      ('forced_audit','pushWaitRequested && qualifyTGLSchedulerPush(patcher,index,address,size)','true'),
+      ('false_ready','"TGLSchedulerPushWaitReady",false','"TGLSchedulerPushWaitReady",true'),
+      ('route_push','return qualified;',
+       'if (qualified) patcher.routeMultiple(index,nullptr,0,address,size); return qualified;'),
+  ]:
+   assert text.count(old)==1
+   mutated=text.replace(old,bad)
    cpp.write_text(mutated)
    subprocess.run(['clang++','-std=c++14','-O1','-g','-fsanitize=address,undefined',str(cpp),'-o',str(exe)],check=True)
    r=subprocess.run([str(exe),str(verified)],capture_output=True,text=True,check=False)

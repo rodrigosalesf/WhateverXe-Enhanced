@@ -348,22 +348,10 @@ void XE::tglRecordStartOrder(unsigned stage,void *object,unsigned ddi,
 }
 
 
-// Exact donor parameter, initialized by its C++ constructor before start().
 struct TGLPushImportRead {
     TGLPushWait::NoFaultCopy copy;
     bool operator()(uintptr_t address,void *output,size_t size) const {
         return TGLPushWait::kernelRead(copy,address,output,size);
-    }
-};
-struct TGLPushMemory {
-    uintptr_t getter;
-    template<class T> bool read(uintptr_t address,T &value) {
-        if((address>>47)!=0x1FFFF || address>UINTPTR_MAX-sizeof(T))return false;
-        value=*reinterpret_cast<const volatile T *>(address);return true;
-    }
-    uintptr_t getStamps(uintptr_t task) {
-        if(getter==0||(task>>47)!=0x1FFFF)return 0;
-        return reinterpret_cast<uintptr_t (*)(void *)>(getter)(reinterpret_cast<void *>(task));
     }
 };
 static uint64_t *tglBlitScratchSize;
@@ -12448,13 +12436,13 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
             // Keep installing the existing probe/start guards below. An unsuccessful
             // restoration is not an in-place fallback: heapDepthReady remains false.
             if (heapRollbackFailed) SYSLOG("igfx", "Heap depth rollback incomplete; accelerator admission denied");
-            // Native push owns its retry budget. Until reservation and handoff
-            // are qualified, do not add a second wait to the default path.
+            // The native wait owns the enqueue and its retry budget. The
+            // experimental flag requests a read-only audit of the donor ABI.
             const bool pushWaitRequested=checkKernelArgument("-wex-experimental-push-wait");
-            const bool pushWaitReady=!pushWaitRequested || installTGLSchedulerPush(patcher,index,address,size);
+            const bool nativePushQualified=pushWaitRequested && qualifyTGLSchedulerPush(patcher,index,address,size);
             IORegistryEntry::getRegistryRoot()->setProperty("TGLSchedulerPushWaitRequested",pushWaitRequested);
-            if (!pushWaitRequested)
-                IORegistryEntry::getRegistryRoot()->setProperty("TGLSchedulerPushWaitReady",false);
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLSchedulerPushWaitReady",false);
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLSchedulerNativePushQualified",nativePushQualified);
             // A deferred render must be submitted before the copy decoder reads
             // its resource events. Native fill and buffer-copy tokens already
             // replay here; texture-copy otherwise does so only for CCS/dirty
@@ -13259,7 +13247,7 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 			// accelerator rejected before either native lifecycle callback.
 			const bool resourcesReady=(!tglGT2Detected || tglGT2Ready) &&
 				(!display12SmallGTDetected || display12SmallGTReady);
-			tglAcceleratorReady = resourcesReady && surfaceABIReady && adlnObserved && skuReady && urbReady && videoRoutingReady && ccsReady && hizReady && heapDepthReady && blitCopyReady && pushWaitReady && ccsPSReady && ggttOK && observed && ok && gucOK && dmaWriteOK && hostOK && scratchOK && blitInitOK && tglMMIOUCReady && copyOK && auxAlignOK && iosCCSOK && ffModeOK && cpsOK && flushOK && tlbPreparserOK && semaphoreTLBOK && hangOK && recoveryOK && completionCacheOK && contextCacheOK;
+			tglAcceleratorReady = resourcesReady && surfaceABIReady && adlnObserved && skuReady && urbReady && videoRoutingReady && ccsReady && hizReady && heapDepthReady && blitCopyReady && ccsPSReady && ggttOK && observed && ok && gucOK && dmaWriteOK && hostOK && scratchOK && blitInitOK && tglMMIOUCReady && copyOK && auxAlignOK && iosCCSOK && ffModeOK && cpsOK && flushOK && tlbPreparserOK && semaphoreTLBOK && hangOK && recoveryOK && completionCacheOK && contextCacheOK;
 			// r201: resource/copy diagnostics are absent, not admission requirements.
 			IORegistryEntry::getRegistryRoot()->setProperty("TGLResourceDiagnosticsRemoved",true);
 			IORegistryEntry::getRegistryRoot()->setProperty("TGLAcceleratorAdmissionReady", tglAcceleratorReady);
@@ -17098,7 +17086,7 @@ void XE::wrapTGLSurfaceAux(void *resource,void *entry,uint32_t *surface,uint32_t
  if (tglCorrectCCSAlignment(surface)) __atomic_fetch_add(&tglCCSAlignmentCounts[2],1,__ATOMIC_RELAXED);
 }
 
-bool XE::installTGLSchedulerPush(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size) {
+bool XE::qualifyTGLSchedulerPush(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size) {
     // Keep native enqueue/notify and its no-progress retry allowance.
     // Qualify the queue, stamp stride and wait-record consumer layouts.
     const char *schedulerPush="__ZN12IGScheduler54pushEP17IGHardwareContextjjbb";
@@ -17118,7 +17106,7 @@ bool XE::installTGLSchedulerPush(KernelPatcher &patcher,size_t index,mach_vm_add
     TGLPushImportRead importRead {reinterpret_cast<TGLPushWait::NoFaultCopy>(
         patcher.solveSymbol(KernelPatcher::KernelID,"_ml_nofault_copy"))};
     patcher.clearError();
-    bool pushWaitReady=size>0x3CA33 &&
+    const bool qualified=size>0x3CA33 &&
         patcher.solveSymbol<mach_vm_address_t>(index,schedulerPush,address,size)==address+0x38C52 &&
         patcher.solveSymbol<mach_vm_address_t>(index,getStamps,address,size)==address+0x8248 &&
         !memcmp(reinterpret_cast<void *>(address+0x38C52),pushHead,sizeof(pushHead)) &&
@@ -17138,30 +17126,7 @@ bool XE::installTGLSchedulerPush(KernelPatcher &patcher,size_t index,mach_vm_add
         !memcmp(reinterpret_cast<void *>(address+0x3C920),streamerOwner,sizeof(streamerOwner)) &&
         !memcmp(reinterpret_cast<void *>(address+0x3C9E9),streamerScheduler,sizeof(streamerScheduler));
     patcher.clearError();
-    if(pushWaitReady) {
-        tglPushGetStamps=address+0x8248;
-        KernelPatcher::RouteRequest routes[] {{schedulerPush,wrapTGLSchedulerPush,orgTGLSchedulerPush}};
-        pushWaitReady=patcher.routeMultiple(index,routes,arrsize(routes),address,size);
-    }
-    if(!pushWaitReady)tglPushGetStamps=0;
-    patcher.clearError();
-    IORegistryEntry::getRegistryRoot()->setProperty("TGLSchedulerPushWaitReady",pushWaitReady);
-    return pushWaitReady;
-}
-
-bool XE::wrapTGLSchedulerPush(void *scheduler,void *context,uint32_t start,uint32_t end,bool first,bool last) {
-    struct Ops {
-        TGLPushMemory memory;uintptr_t scheduler,context;
-        bool sample(TGLPushWait::Snapshot &s){return TGLPushWait::capture(memory,scheduler,context,s);}
-        void sleep(){
-            static uint64_t event;
-            assert_wait_timeout(reinterpret_cast<event_t>(&event),THREAD_UNINT,100,1000);
-            thread_block(THREAD_CONTINUE_NULL);
-        }
-    } ops {{callbackXE->tglPushGetStamps},reinterpret_cast<uintptr_t>(scheduler),reinterpret_cast<uintptr_t>(context)};
-    const auto result=TGLPushWait::wait(ops);
-    if(result.decision==TGLPushWait::Decision::NoProgress)return false;
-    return FunctionCast(wrapTGLSchedulerPush,callbackXE->orgTGLSchedulerPush)(scheduler,context,start,end,first,last);
+    return qualified;
 }
 
 uint32_t XE::wrapTGLMTLBlitExecute(uint32_t token, void *queue, void *resources,
