@@ -120,8 +120,27 @@ int main() {
         TEST_REQUIRE(E6RPS::encode(10,0,caps,false)==0);
         TEST_REQUIRE(E6RPS::encode(10,0,caps,true)==0);
     }
-    TEST_REQUIRE(E6RPS::encode(UINT32_MAX,0,0x00060018U,true)==
-           E6RPS::encode(UINT32_MAX,0,0x00060018U,false));
+    // An all-ones request or boost must not become a synthetic RP0.
+    // Zero delegates to the existing native callback in tglHostPMNotify.
+    // All valid demand, including genuine RP0 and idle, remains unchanged.
+    for (uint32_t request : {0U, 3U, 24U, UINT32_MAX}) {
+        for (uint32_t boost : {0U, 4U, 24U, UINT32_MAX}) {
+            if (request != UINT32_MAX && boost != UINT32_MAX) continue;
+            unsigned reads = 0;
+            auto recommendation = [&] { ++reads; return 0x600U; };
+            for (bool enabled : {false, true}) {
+                for (bool v3 : {false, true}) {
+                    const auto result = E6RPS::encodeWithRecommendation(
+                        request, boost, 0x020618U, enabled, recommendation, v3);
+                    TEST_REQUIRE(result == 0);
+                }
+            }
+            const auto efficient = E6RPS::encodeEfficient(
+                request, boost, 0x020618U, recommendation);
+            TEST_REQUIRE(efficient == 0);
+            TEST_REQUIRE(reads == 0);
+        }
+    }
     // Physical Acer CAP fixture: RPN=2, RP0=24. Its middle byte is
     // not Gen10+ RPe. The separate REC value here is synthetic.
     constexpr uint32_t acerCaps=0x020618;
