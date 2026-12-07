@@ -93,12 +93,13 @@ with tempfile.TemporaryDirectory(prefix='tgl-blit-copy-') as directory:
 # installer on a RAM copy; native queue/decoder/GPU bodies remain boundaries.
 if len(sys.argv)>1:
  donor=Path(sys.argv[1]);data=donor.read_bytes()
- assert hashlib.sha256(data).hexdigest() in {
+ if hashlib.sha256(data).hexdigest() not in {
   'b4893d74f6a52ba01bcf7c18b019445c61f39b754a7cfab62d9d97ff5b5338a0',
   '630ae465b0d0ea8fad72ad4eb1be3d56da361fe8f4ae69acfd59a125e6831ca1',
   'ee7cc11bac5281733239824d71eed6f968bef4e5148395caf3e61407d7f2ce89',
   '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449',
- }
+ }:
+  raise SystemExit('Unqualified blit donor digest')
  installer=re.search(r'            const char \*blitExecute=.*?setProperty\("TGLBlitCopyReplayReady",blitCopyReady\);',sourcetext,re.S)[0]
  production_gate=re.search(r'tglAcceleratorReady = resourcesReady &&[^;]+;',sourcetext)[0]
  resources=(root/'tests/accelerator_resources.py').read_text()
@@ -116,7 +117,8 @@ struct KernelPatcher {
  struct RouteRequest {const char *symbol;Execute replacement;uintptr_t &original;};
  bool wrongSymbol=false;unsigned routes=0,mode=0;
  enum class Error {NoError,Failed};Error error=Error::NoError;
- template<class T>T solveSymbol(size_t,const char*,uintptr_t base,size_t){return base+0x59950+(wrongSymbol?1:0);}
+ static constexpr const char *executeSymbol="__ZN21IntelMTLBlitFunctions7executeEN12IntelMTLBlit7eTokensER19IGAccelCommandQueueR26IGAccelSegmentResourceListRK20IOAccelKernelCommandR24IGAccelCommandDescriptorR13IGHeapsAccessR22IOGraphicsAccelerator2R17IGHardwareContextR12IOAccelEvent";
+ template<class T>T solveSymbol(size_t,const char* name,uintptr_t base,size_t){return !strcmp(name,executeSymbol)?base+0x59950+(wrongSymbol?1:0):0;}
  void clearError(){error=Error::NoError;}
  bool routeMultiple(size_t,RouteRequest *r,size_t n,uintptr_t,size_t);
 };
@@ -137,7 +139,7 @@ struct XE {
  }
 };
 bool KernelPatcher::routeMultiple(size_t index,RouteRequest *r,size_t n,uintptr_t,size_t){
- assert(index==0&&n==1&&strstr(r[0].symbol,"IntelMTLBlitFunctions7execute"));
+ if(index!=0||n!=1||strcmp(r[0].symbol,executeSymbol)){error=Error::Failed;return false;}
  assert(r[0].replacement==XE::wrapTGLMTLBlitExecute);++routes;
  if(mode==1){error=Error::Failed;return false;}
  r[0].original=0xfeed;
@@ -152,6 +154,13 @@ int main(int argc,char **argv){
  const uint8_t copy[]={0x41,0x83,0x7d,4,0x38,0x0f,0x85,0x52,2,0,0};
  assert(length>0x5b018&&!memcmp(bytes.data()+0x59950,execute,sizeof(execute))&&!memcmp(bytes.data()+0x5adac,replay,sizeof(replay))&&!memcmp(bytes.data()+0x59a0a,copy,sizeof(copy)));
  unsigned cases=0;
+ // Exact-name and address guards must fail independently.
+ {KernelPatcher p;XE x;const auto base=(uintptr_t)bytes.data();
+  const char *bad="__ZN21IntelMTLBlitFunctions7execute_bad";
+  assert(p.solveSymbol<uintptr_t>(0,bad,base,length)==0);
+  KernelPatcher::RouteRequest route{bad,XE::wrapTGLMTLBlitExecute,x.orgTGLMTLBlitExecute};
+  assert(!p.routeMultiple(0,&route,1,base,length)&&!p.routes&&x.orgTGLMTLBlitExecute==0x456);
+ }
  auto check=[&](bool expected,unsigned mode,bool symbol,size_t size){
   XE x;KernelPatcher p;p.mode=mode;p.wrongSymbol=symbol;publications=0;ready=!expected;
   x.install(p,(uintptr_t)bytes.data(),size);
