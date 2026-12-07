@@ -12463,11 +12463,22 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
             static const uint8_t blitExecuteHead[] {0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x81,0xEC,0xD8,0x01,0,0};
             static const uint8_t replayHead[] {0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xEC,0x48,0x4C,0x8B,0xBF,0x48,0x07,0,0};
             static const uint8_t textureCopyHeader[] {0x41,0x83,0x7D,0x04,0x38,0x0F,0x85,0x52,0x02,0,0};
+            static const uint8_t sourceLookup[] {
+                0x41,0x8B,0x55,0x24,0x41,0x8B,0x4E,0x0C,0x39,0xD1,0x0F,0x86,0xA0,0x02,0,0,
+                0x49,0x8B,0x7E,0x10,0x48,0x8B,0x3C,0xD7,0xE9,0x95,0x02,0,0
+            };
+            static const uint8_t destinationLookup[] {
+                0x31,0xFF,0x41,0x8B,0x55,0x28,0x41,0xBF,0x09,0,0,0,0x39,0xD1,0x76,0x94,
+                0x48,0x85,0xFF,0x74,0x8F,0x49,0x8B,0x4E,0x10,0x4C,0x8B,0x34,0xD1,
+                0x4D,0x85,0xF6,0x74,0x82
+            };
             bool blitCopyReady=size>0x5B018 &&
                 patcher.solveSymbol<mach_vm_address_t>(index,blitExecute,address,size)==address+0x59950 &&
                 !memcmp(reinterpret_cast<void *>(address+0x59950),blitExecuteHead,sizeof(blitExecuteHead)) &&
                 !memcmp(reinterpret_cast<void *>(address+0x5ADAC),replayHead,sizeof(replayHead)) &&
-                !memcmp(reinterpret_cast<void *>(address+0x59A0A),textureCopyHeader,sizeof(textureCopyHeader));
+                !memcmp(reinterpret_cast<void *>(address+0x59A0A),textureCopyHeader,sizeof(textureCopyHeader)) &&
+                !memcmp(reinterpret_cast<void *>(address+0x59A19),sourceLookup,sizeof(sourceLookup)) &&
+                !memcmp(reinterpret_cast<void *>(address+0x59CC9),destinationLookup,sizeof(destinationLookup));
             patcher.clearError();
             if (blitCopyReady) {
                 tglMTLBlitReplay=address+0x5ADAC;
@@ -17156,10 +17167,27 @@ bool XE::wrapTGLSchedulerPush(void *scheduler,void *context,uint32_t start,uint3
 uint32_t XE::wrapTGLMTLBlitExecute(uint32_t token, void *queue, void *resources,
     const void *command, void *descriptor, void *heaps, void *accelerator,
     void *context, void *event) {
-    if (callbackXE->tglMTLBlitReplay && token==0x30001 && command &&
-        *reinterpret_cast<const uint32_t *>(static_cast<const uint8_t *>(command)+4)==0x38) {
-        using Replay=void (*)(void *,bool);
-        reinterpret_cast<Replay>(callbackXE->tglMTLBlitReplay)(queue,false);
+    if (callbackXE->tglMTLBlitReplay && token==0x30001 && command && queue && resources) {
+        const auto *bytes=static_cast<const uint8_t *>(command);
+        uint32_t length;
+        memcpy(&length,bytes+4,sizeof(length));
+        if (length==0x38) {
+            // The qualified decoder borrows this segment list synchronously.
+            // Mirror its early bounds/null checks before advancing the queue.
+            const auto *segment=static_cast<const uint8_t *>(resources);
+            uint32_t source,destination,count;
+            memcpy(&source,bytes+0x24,sizeof(source));
+            memcpy(&destination,bytes+0x28,sizeof(destination));
+            memcpy(&count,segment+0xC,sizeof(count));
+            if (source<count && destination<count) {
+                const void *const *entries;
+                memcpy(&entries,segment+0x10,sizeof(entries));
+                if (entries && entries[source] && entries[destination]) {
+                    using Replay=void (*)(void *,bool);
+                    reinterpret_cast<Replay>(callbackXE->tglMTLBlitReplay)(queue,false);
+                }
+            }
+        }
     }
     return FunctionCast(wrapTGLMTLBlitExecute,callbackXE->orgTGLMTLBlitExecute)(
         token,queue,resources,command,descriptor,heaps,accelerator,context,event);

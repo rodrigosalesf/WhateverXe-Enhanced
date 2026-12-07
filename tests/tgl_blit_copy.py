@@ -15,8 +15,10 @@ s=sourcetext
 body=re.search(r'uint32_t XE::wrapTGLMTLBlitExecute\(.*?\n}',s,re.S)[0]
 fixture=r'''
 #include <cassert>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <initializer_list>
 #include <sys/mman.h>
 #include <cstdlib>
@@ -29,6 +31,9 @@ struct XE {uintptr_t orgTGLMTLBlitExecute{},tglMTLBlitReplay{};
 } object,*callbackXE=&object;
 #define FunctionCast(f,p) reinterpret_cast<decltype(&f)>(p)
 struct Queue {bool pending,visible;};
+struct SegmentResources {uint8_t reserved[12];uint32_t count;void **entries;};
+static_assert(offsetof(SegmentResources,count)==0xc && offsetof(SegmentResources,entries)==0x10,
+              "native resource table layout");
 void *expected[8];uint32_t token,result;bool replayExpected;unsigned replayCalls,copyCalls;
 void replay(void *p,bool force){
  assert(p==expected[0]&&!force&&copyCalls==0&&replayCalls==0);
@@ -45,12 +50,14 @@ uint32_t decoder(uint32_t t,void*q,void*r,const void*c,void*d,void*h,void*a,void
 int main(){
  object.orgTGLMTLBlitExecute=(uintptr_t)decoder;
  uint32_t command[16]{};unsigned cases=0;char objects[7]{};
+ void *entries[]={objects,nullptr,objects+1};SegmentResources resources{{},3,entries};
+ command[9]=0;command[10]=2;
  for(bool installed:{false,true})for(bool pending:{false,true})
  for(uint32_t t:{0x10001u,0x30000u,0x30001u,0x30002u,0x30003u,0x30004u,0x30005u,0x30006u,0x40000u})
  for(uint32_t size:{0u,8u,55u,56u,60u})for(bool present:{false,true})
  for(uint32_t status:{0u,0xe00002c2u,0xe00002bcu}){
   Queue q{pending,!pending};token=t;result=status;command[0]=t;command[1]=size;
-  expected[0]=&q;expected[1]=objects;expected[2]=present?command:nullptr;
+  expected[0]=&q;expected[1]=&resources;expected[2]=present?command:nullptr;
   for(unsigned i=3;i<8;i++)expected[i]=objects+i-2;
   object.tglMTLBlitReplay=installed?(uintptr_t)replay:0;
   replayExpected=installed&&present&&t==0x30001&&size==56;
@@ -58,6 +65,16 @@ int main(){
   auto got=XE::wrapTGLMTLBlitExecute(t,expected[0],expected[1],expected[2],expected[3],expected[4],expected[5],expected[6],expected[7]);
   assert(got==status&&copyCalls==1&&replayCalls==unsigned(replayExpected));
   assert(q.pending==(pending&&!replayExpected));++cases;
+ }
+ // The pinned decoder rejects an out-of-range index or empty slot on either
+ // side with status 9, before it consumes resource events.
+ for(uint32_t bad:{1U,3U,UINT32_MAX}) for(unsigned index:{9U,10U}){
+  Queue q{true,false};token=0x30001;result=9;
+  command[0]=token;command[1]=56;command[9]=0;command[10]=2;command[index]=bad;
+  expected[0]=&q;expected[1]=&resources;expected[2]=command;
+  object.tglMTLBlitReplay=(uintptr_t)replay;replayExpected=false;replayCalls=copyCalls=0;
+  assert(XE::wrapTGLMTLBlitExecute(token,&q,&resources,command,expected[3],expected[4],expected[5],expected[6],expected[7])==9);
+  assert(q.pending&&!q.visible&&copyCalls==1&&!replayCalls);++cases;
  }
  // Unrelated tokens retain native ownership without inspecting their payload.
  void *guard=mmap(nullptr,4096,PROT_NONE,MAP_ANON|MAP_PRIVATE,-1,0);assert(guard!=MAP_FAILED);
@@ -71,7 +88,11 @@ int main(){
 mutations=[
  ('omit_replay','reinterpret_cast<Replay>(callbackXE->tglMTLBlitReplay)(queue,false);','(void)queue;'),
  ('wrong_token','token==0x30001','token==0x30002'),
- ('invalid_header','==0x38)', '!=0x38)'),
+ ('invalid_header','length==0x38', 'length!=0x38'),
+ ('missing_source_slot','entries && entries[source] && entries[destination]',
+                        'entries && entries[destination]'),
+ ('missing_destination_slot','entries && entries[source] && entries[destination]',
+                             'entries && entries[source]'),
  ('corrupt_context','accelerator,context,event);','accelerator,descriptor,event);'),
 ]
 with tempfile.TemporaryDirectory(prefix='tgl-blit-copy-') as directory:
@@ -173,7 +194,8 @@ int main(int argc,char **argv){
  check(true,0,false,length);check(false,0,true,length);
  check(false,1,false,length);check(false,2,false,length);
  check(false,0,false,0);check(false,0,false,0x59950);check(false,0,false,0x5b018);
- for(auto range:{std::pair<size_t,size_t>{0x59950,sizeof(execute)},{0x5adac,sizeof(replay)},{0x59a0a,sizeof(copy)}})
+ for(auto range:{std::pair<size_t,size_t>{0x59950,sizeof(execute)},{0x5adac,sizeof(replay)},
+                 {0x59a0a,sizeof(copy)},{0x59a19,0x59a36-0x59a19},{0x59cc9,0x59ceb-0x59cc9}})
   for(size_t i=0;i<range.second;i++){bytes[range.first+i]^=1;check(false,0,false,length);bytes[range.first+i]^=1;}
  printf("PASS %u pinned-donor production installs: every opcode/symbol/bounds guard, route failures, registration and readiness; native callees/GPU unexecuted\n",cases);
 }
