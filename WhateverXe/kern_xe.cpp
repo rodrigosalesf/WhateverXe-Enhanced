@@ -13207,53 +13207,16 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 			// accelerator rejected before either native lifecycle callback.
 			const bool resourcesReady=(!tglGT2Detected || tglGT2Ready) &&
 				(!display12SmallGTDetected || display12SmallGTReady);
-            const auto installBlitCopy = [&]() {
-                // A deferred render must be submitted before the copy decoder reads
-                // its resource events. Native fill and buffer-copy tokens already
-                // replay here; texture-copy otherwise does so only for CCS/dirty
-                // resolve paths. Keep native events, validation and engine selection.
-                const char *blitExecute="__ZN21IntelMTLBlitFunctions7executeEN12IntelMTLBlit7eTokensER19IGAccelCommandQueueR26IGAccelSegmentResourceListRK20IOAccelKernelCommandR24IGAccelCommandDescriptorR13IGHeapsAccessR22IOGraphicsAccelerator2R17IGHardwareContextR12IOAccelEvent";
-                static const uint8_t blitExecuteHead[] {0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x81,0xEC,0xD8,0x01,0,0};
-                static const uint8_t replayHead[] {0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xEC,0x48,0x4C,0x8B,0xBF,0x48,0x07,0,0};
-                static const uint8_t textureCopyHeader[] {0x41,0x83,0x7D,0x04,0x38,0x0F,0x85,0x52,0x02,0,0};
-                static const uint8_t sourceLookup[] {
-                    0x41,0x8B,0x55,0x24,0x41,0x8B,0x4E,0x0C,0x39,0xD1,0x0F,0x86,0xA0,0x02,0,0,
-                    0x49,0x8B,0x7E,0x10,0x48,0x8B,0x3C,0xD7,0xE9,0x95,0x02,0,0
-                };
-                static const uint8_t destinationLookup[] {
-                    0x31,0xFF,0x41,0x8B,0x55,0x28,0x41,0xBF,0x09,0,0,0,0x39,0xD1,0x76,0x94,
-                    0x48,0x85,0xFF,0x74,0x8F,0x49,0x8B,0x4E,0x10,0x4C,0x8B,0x34,0xD1,
-                    0x4D,0x85,0xF6,0x74,0x82
-                };
-                bool blitCopyReady=size>0x5B018 &&
-                    patcher.solveSymbol<mach_vm_address_t>(index,blitExecute,address,size)==address+0x59950 &&
-                    !memcmp(reinterpret_cast<void *>(address+0x59950),blitExecuteHead,sizeof(blitExecuteHead)) &&
-                    !memcmp(reinterpret_cast<void *>(address+0x5ADAC),replayHead,sizeof(replayHead)) &&
-                    !memcmp(reinterpret_cast<void *>(address+0x59A0A),textureCopyHeader,sizeof(textureCopyHeader)) &&
-                    !memcmp(reinterpret_cast<void *>(address+0x59A19),sourceLookup,sizeof(sourceLookup)) &&
-                    !memcmp(reinterpret_cast<void *>(address+0x59CC9),destinationLookup,sizeof(destinationLookup));
-                patcher.clearError();
-                if (blitCopyReady) {
-                    KernelPatcher::RouteRequest routes[] {{blitExecute,wrapTGLMTLBlitExecute,orgTGLMTLBlitExecute}};
-                    blitCopyReady=patcher.routeMultiple(index,routes,arrsize(routes),address,size);
-                }
-                patcher.clearError();
-                return blitCopyReady;
-            };
-            bool heapDepthReady=false, heapRollbackFailed=false;
-            // All preceding prerequisites and the lifecycle routes must be
-            // ready before altering either heap instruction in the donor.
-            const auto commitHeapDepth = [&]() {
-                heapDepthReady=installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed);
-                return heapDepthReady;
-            };
-			const bool candidateReady = resourcesReady && surfaceABIReady && adlnObserved && skuReady && urbReady && videoRoutingReady && ccsReady && hizReady && ccsPSReady && ggttOK && observed && ok && gucOK && dmaWriteOK && hostOK && scratchOK && blitInitOK && tglMMIOUCReady && copyOK && auxAlignOK && iosCCSOK && ffModeOK && cpsOK && flushOK && tlbPreparserOK && semaphoreTLBOK && hangOK && recoveryOK && completionCacheOK && contextCacheOK && installBlitCopy() && commitHeapDepth();
+            bool heapRollbackFailed=false;
+			const bool candidateReady = resourcesReady && surfaceABIReady && adlnObserved && skuReady && urbReady && videoRoutingReady && ccsReady && hizReady && ccsPSReady && ggttOK && observed && ok && gucOK && dmaWriteOK && hostOK && scratchOK && blitInitOK && tglMMIOUCReady && copyOK && auxAlignOK && iosCCSOK && ffModeOK && cpsOK && flushOK && tlbPreparserOK && semaphoreTLBOK && hangOK && recoveryOK && completionCacheOK && contextCacheOK &&
+                installTGLBlitCopy(patcher,index,address,size) &&
+                installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed);
             // Lilu can leave a callable route after reporting an error. Keep
             // the wrapper native-only until the complete candidate is ready.
             __atomic_store_n(&tglMTLBlitReplay,candidateReady ? address+0x5ADAC : 0,__ATOMIC_RELEASE);
             tglAcceleratorReady = candidateReady;
             IORegistryEntry::getRegistryRoot()->setProperty("TGLBlitCopyReplayReady",candidateReady);
-            IORegistryEntry::getRegistryRoot()->setProperty("TGLHeapDepthResolveReady",heapDepthReady);
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLHeapDepthResolveReady",candidateReady);
             IORegistryEntry::getRegistryRoot()->setProperty("TGLHeapDepthRollbackFailed",heapRollbackFailed);
             if (heapRollbackFailed) SYSLOG("igfx", "Heap depth rollback incomplete; boot the known-good configuration to restore the donor");
 			// r201: resource/copy diagnostics are absent, not admission requirements.
@@ -17135,6 +17098,40 @@ bool XE::qualifyTGLSchedulerPush(KernelPatcher &patcher,size_t index,mach_vm_add
         !memcmp(reinterpret_cast<void *>(address+0x3C9E9),streamerScheduler,sizeof(streamerScheduler));
     patcher.clearError();
     return qualified;
+}
+
+bool XE::installTGLBlitCopy(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size) {
+    // A deferred render must be submitted before the copy decoder reads
+    // its resource events. Native fill and buffer-copy tokens already
+    // replay here; texture-copy otherwise does so only for CCS/dirty
+    // resolve paths. Keep native events, validation and engine selection.
+    const char *blitExecute="__ZN21IntelMTLBlitFunctions7executeEN12IntelMTLBlit7eTokensER19IGAccelCommandQueueR26IGAccelSegmentResourceListRK20IOAccelKernelCommandR24IGAccelCommandDescriptorR13IGHeapsAccessR22IOGraphicsAccelerator2R17IGHardwareContextR12IOAccelEvent";
+    static const uint8_t blitExecuteHead[] {0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x81,0xEC,0xD8,0x01,0,0};
+    static const uint8_t replayHead[] {0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xEC,0x48,0x4C,0x8B,0xBF,0x48,0x07,0,0};
+    static const uint8_t textureCopyHeader[] {0x41,0x83,0x7D,0x04,0x38,0x0F,0x85,0x52,0x02,0,0};
+    static const uint8_t sourceLookup[] {
+        0x41,0x8B,0x55,0x24,0x41,0x8B,0x4E,0x0C,0x39,0xD1,0x0F,0x86,0xA0,0x02,0,0,
+        0x49,0x8B,0x7E,0x10,0x48,0x8B,0x3C,0xD7,0xE9,0x95,0x02,0,0
+    };
+    static const uint8_t destinationLookup[] {
+        0x31,0xFF,0x41,0x8B,0x55,0x28,0x41,0xBF,0x09,0,0,0,0x39,0xD1,0x76,0x94,
+        0x48,0x85,0xFF,0x74,0x8F,0x49,0x8B,0x4E,0x10,0x4C,0x8B,0x34,0xD1,
+        0x4D,0x85,0xF6,0x74,0x82
+    };
+    bool blitCopyReady=size>0x5B018 &&
+        patcher.solveSymbol<mach_vm_address_t>(index,blitExecute,address,size)==address+0x59950 &&
+        !memcmp(reinterpret_cast<void *>(address+0x59950),blitExecuteHead,sizeof(blitExecuteHead)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x5ADAC),replayHead,sizeof(replayHead)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x59A0A),textureCopyHeader,sizeof(textureCopyHeader)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x59A19),sourceLookup,sizeof(sourceLookup)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x59CC9),destinationLookup,sizeof(destinationLookup));
+    patcher.clearError();
+    if (blitCopyReady) {
+        KernelPatcher::RouteRequest routes[] {{blitExecute,wrapTGLMTLBlitExecute,orgTGLMTLBlitExecute}};
+        blitCopyReady=patcher.routeMultiple(index,routes,arrsize(routes),address,size);
+    }
+    patcher.clearError();
+    return blitCopyReady;
 }
 
 uint32_t XE::wrapTGLMTLBlitExecute(uint32_t token, void *queue, void *resources,

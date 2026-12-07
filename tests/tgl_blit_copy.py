@@ -124,14 +124,19 @@ if len(sys.argv)>1:
   '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449',
  }:
   raise SystemExit('Unqualified blit donor digest')
- installer=re.search(r'const auto installBlitCopy = .*?\n +};\n +bool heapDepthReady',sourcetext,re.S)[0].rsplit('\n',1)[0]
+ installer=re.search(r'bool XE::installTGLBlitCopy\(.*?\n}',sourcetext,re.S)[0]
+ installer=installer.split('{',1)[1].rsplit('}',1)[0]
  production_gate=re.search(
      r'const bool candidateReady = resourcesReady &&.*?setProperty\("TGLBlitCopyReplayReady",candidateReady\);',
      sourcetext,re.S,
  )[0]
+ production_gate=production_gate.replace(
+     'installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed)',
+     'allowHeap',
+ )
  resources=(root/'tests/accelerator_resources.py').read_text()
  prerequisites=re.search(r'prerequisites = """(.*?)"""\.split\(\)',resources,re.S)[1].split()
- modeled='bool resourcesReady=allowAdmission; bool '+','.join(n+'=true' for n in prerequisites if n not in {'blitCopyReady','heapDepthReady'})+'; const auto commitHeapDepth=[&](){return allowHeap;};'
+ modeled='bool resourcesReady=allowAdmission; bool '+','.join(n+'=true' for n in prerequisites if n not in {'blitCopyReady','heapDepthReady'})+';'
  native_fixture=r'''
 #include <cassert>
 #include <cstdint>
@@ -159,8 +164,10 @@ struct XE {
  bool tglAcceleratorReady=false;
  uintptr_t tglMTLBlitReplay=0x123,orgTGLMTLBlitExecute=0x456;
  static uint32_t wrapTGLMTLBlitExecute(uint32_t,void*,void*,const void*,void*,void*,void*,void*,void*){return 0;}
- void install(KernelPatcher &patcher,uintptr_t address,size_t size){size_t index=0;
+ bool installTGLBlitCopy(KernelPatcher &patcher,size_t index,uintptr_t address,size_t size){
  INSTALLER
+ }
+ void install(KernelPatcher &patcher,uintptr_t address,size_t size){size_t index=0;
  MODELED_PREREQUISITES
  PRODUCTION_GATE
  }
@@ -226,13 +233,14 @@ int main(int argc,char **argv){
   print(r.stdout,end='')
   for name,old,new,marker in (
       ('route_before_prerequisites','const bool candidateReady',
-       'const bool routeReady=installBlitCopy(); const bool candidateReady','p.routes==0'),
+       'const bool routeReady=installTGLBlitCopy(patcher,index,address,size); const bool candidateReady',
+       'p.routes==0'),
       ('publish_on_failed_heap','candidateReady ? address+0x5ADAC : 0',
        '(candidateReady || !allowHeap) ? address+0x5ADAC : 0','x.tglMTLBlitReplay==0'),
   ):
    gate=production_gate
    if name=='route_before_prerequisites':
-    gate=gate.replace('&& installBlitCopy()', '&& routeReady')
+    gate=gate.replace('installTGLBlitCopy(patcher,index,address,size)', 'routeReady')
    r=exercise_install(gate.replace(old,new))
    assert r.returncode == -signal.SIGABRT and marker in r.stderr,(name,r.stdout,r.stderr)
    print('DETECTED',name)

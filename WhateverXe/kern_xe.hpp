@@ -903,6 +903,7 @@ private:
 	__attribute__((noinline)) bool qualifyTGLSchedulerPush(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size);
 
 	mach_vm_address_t orgTGLMTLBlitExecute {}, tglMTLBlitReplay {};
+	__attribute__((noinline)) bool installTGLBlitCopy(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size);
 	static uint32_t wrapTGLMTLBlitExecute(uint32_t token, void *queue, void *resources,
 	    const void *command, void *descriptor, void *heaps, void *accelerator,
 	    void *context, void *event);

@@ -291,11 +291,15 @@ if len(sys.argv)>1:
   source,re.S,
  )[0]
  production_gate=re.search(r'const bool candidateReady = resourcesReady &&[^;]+;',source)[0]
+ production_gate=production_gate.replace('installTGLBlitCopy(patcher,index,address,size)','blitCopyReady').replace(
+     'installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed)',
+     'heapDepthReady',
+ )
  # These other producer assumptions are explicit in the separate accelerator
  # resource contract fixture, not generated from the production expression.
  resources=(root/'tests/accelerator_resources.py').read_text()
  prerequisites=re.search(r'prerequisites = """(.*?)"""\.split\(\)',resources,re.S)[1].split()
- modeled='bool resourcesReady=true; bool '+','.join(n+'=true' for n in prerequisites)+'; const auto commitHeapDepth=[&](){return heapDepthReady;};'
+ modeled='bool resourcesReady=true; bool '+','.join(n+'=true' for n in prerequisites)+';'
  native_fixture=r'''
 #include "kern_tgl_push_wait.hpp"
 #include "kern_xelp_call_target.hpp"
@@ -359,7 +363,6 @@ struct XE {
  bool start(KernelPatcher&patcher,uintptr_t address,size_t size){size_t index=0;
  // MODELED_PREREQUISITES
  // PRODUCTION_CALL
- const auto installBlitCopy=[&](){return blitCopyReady;};
  // PRODUCTION_GATE
  return candidateReady;
  }

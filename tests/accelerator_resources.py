@@ -16,6 +16,10 @@ qualification='const bool readoutReady='+qualification+'}'
 probe=re.search(r'IOService \*XE::wrapTGLAcceleratorProbe\(.*?\n\}',source,re.S)[0]
 start=re.search(r'bool XE::wrapTGLAcceleratorStart\(.*?\n\}',source,re.S)[0]
 aggregate=re.search(r'const bool candidateReady = resourcesReady &&[^;]+;',source)[0]
+aggregate=aggregate.replace('installTGLBlitCopy(patcher,index,address,size)','blitCopyReady').replace(
+    'installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed)',
+    'heapDepthReady',
+)
 resources=re.search(r'const bool resourcesReady=.*?;',source,re.S)
 # Explicit fixture prerequisites: a new production requirement must not become
 # true just because its name appeared in the aggregate. These flags model the
@@ -86,7 +90,7 @@ struct XE {
  OPERANDS
  uintptr_t orgTGLAcceleratorProbe=reinterpret_cast<uintptr_t>(&nativeProbe);
  void qualify(AlderLakeN::GTReadout gt,uint32_t edram){QUALIFICATION}
- void report(){RESOURCES const auto installBlitCopy=[&](){return blitCopyReady;}; const auto commitHeapDepth=[&](){return heapDepthReady;}; AGGREGATE tglAcceleratorReady=candidateReady;}
+ void report(){RESOURCES AGGREGATE tglAcceleratorReady=candidateReady;}
  static IOService *wrapTGLAcceleratorProbe(IOService*,IOService*,SInt32*);
  bool adlnParentBoundaryReady=false,adlnNativeReady=false;
  IOService *tglAcceleratorOwner=nullptr;size_t tglAcceleratorBARSize=0;

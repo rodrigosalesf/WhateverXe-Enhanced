@@ -46,10 +46,13 @@ if len(sys.argv) > 2 and sys.argv[2] != 'early_install':
     before, after = mutations[sys.argv[2]]
     assert before in installer
     installer = installer.replace(before, after)
-heap_commit = re.search(r'const auto commitHeapDepth = .*?\n +};', source, re.S)[0]
 production_gate = re.search(r'const bool candidateReady = resourcesReady &&[^;]+;', source)[0]
+production_gate = production_gate.replace('installTGLBlitCopy(patcher,index,address,size)', 'blitCopyReady')
 if len(sys.argv) > 2 and sys.argv[2] == 'early_install':
-    production_gate = 'commitHeapDepth(); ' + production_gate
+    production_gate = (
+        'installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed); '
+        + production_gate
+    )
 resources = (root/'tests/accelerator_resources.py').read_text()
 prerequisites = re.search(r'prerequisites = """(.*?)"""\.split\(\)', resources, re.S)[1].split()
 modeled = 'bool ' + ','.join(n+'=true' for n in prerequisites if n != 'heapDepthReady') + ';'
@@ -104,9 +107,6 @@ extern "C" bool install(uintptr_t base,size_t size,int fail,size_t failedBytes) 
     const size_t index=0; const auto address=base;
     heapRollbackFailed=false;
     MODELED_PREREQUISITES
-    bool heapDepthReady=false;
-    HEAP_COMMIT
-    const auto installBlitCopy=[&](){return blitCopyReady;};
     PRODUCTION_GATE
     return candidateReady;
 }
@@ -119,7 +119,7 @@ extern "C" __attribute__((naked)) void compute(void*,void*,void*,void*) {
         "movq %rdi,%rax\n movq %rcx,%rbp\n movq %rsi,%rdi\n movq %rdx,%r14\n"
         "leaq 0x100(%rbp),%r15\n movq %r15,%r10\n leaq 0x200(%rbp),%rdx\n leaq 0x300(%rbp),%r12\n jmpq *%rax");
 }
-'''.replace('INSTALLER', installer).replace('MODELED_PREREQUISITES', modeled).replace('HEAP_COMMIT', heap_commit).replace('PRODUCTION_GATE', production_gate)
+'''.replace('INSTALLER', installer).replace('MODELED_PREREQUISITES', modeled).replace('PRODUCTION_GATE', production_gate)
 
 with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
     directory = Path(temporary)
