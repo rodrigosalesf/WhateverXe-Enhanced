@@ -11,11 +11,15 @@ XCRUN = "/usr/bin/xcrun"
 def check_kext_symbols(executable):
     """Require lifecycle metadata and the kernel ABI in every packaged build."""
     symbols = subprocess.check_output([XCRUN, "nm", str(executable)], text=True)
-    names = {line.split()[-1] for line in symbols.splitlines() if line.strip()}
-    if "_kmod_info" not in names:
+    defined_names = set()
+    for line in symbols.splitlines():
+        fields = line.split()
+        if len(fields) == 3 and fields[1].upper() != "U":
+            defined_names.add(fields[2])
+    if "_kmod_info" not in defined_names:
         raise ValueError(f"{executable.name}: missing kext lifecycle metadata")
     if executable.name == "WhateverXe":
-        if not {"__realmain", "__start"} <= names:
+        if not {"__realmain", "__start"} <= defined_names:
             raise ValueError("WhateverXe: missing kext entry points")
         unresolved = subprocess.check_output([XCRUN, "nm", "-u", str(executable)], text=True)
         if any(name in unresolved for name in (

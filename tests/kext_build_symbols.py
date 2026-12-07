@@ -37,7 +37,11 @@ class BuildSymbolsTests(unittest.TestCase):
                     check_kext_symbols(bundle)
 
     def test_plugin_requires_both_entry_points(self):
-        for remaining in ("00002000 T __realmain\n", "00003000 T __start\n"):
+        for remaining in (
+            "00002000 T __realmain\n",
+            "00003000 T __start\n",
+            "00002000 T __realmain\n                 U __start\n",
+        ):
             with self.subTest(remaining=remaining), patch(
                 "build.subprocess.check_output", return_value=MODULE_INFO + remaining,
             ):
