@@ -6,11 +6,15 @@ on:
       - 'tests/test_e7b.py'
       - 'tools/e7b_fw_table_probe.c'
       - '.github/workflows/e7b-firmware-lab.yml'
+      - '.github/workflows/e7b-prebuild.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  prebuild:
+    uses: ./.github/workflows/e7b-prebuild.yml
   firmware-preparation:
+    needs: prebuild
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -59,6 +63,7 @@ jobs:
           grep -Fq "$(cat "$tmp/sha256")" "$tmp/candidate.sh"
           echo 'ADLP_PREPARATION_PASS — no kext build, load, or hardware execution'
   firmware-object:
+    needs: firmware-preparation
     runs-on: macos-15-intel
     timeout-minutes: 10
     steps:

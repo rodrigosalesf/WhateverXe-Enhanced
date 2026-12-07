@@ -4,11 +4,15 @@ on:
     paths:
       - 'experiments/e7b-passive/**'
       - '.github/workflows/e7b-passive-boot.yml'
+      - '.github/workflows/e7b-prebuild.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  prebuild:
+    uses: ./.github/workflows/e7b-prebuild.yml
   passive-boot:
+    needs: prebuild
     runs-on: macos-15-intel
     timeout-minutes: 20
     steps:

@@ -1,0 +1,29 @@
+name: E7.1-B pre-build host quality gate
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  host-quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Check Python syntax and run existing fail-closed contracts
+        run: |
+          set -euo pipefail
+          python3 -m compileall -q tools/e7b*.py tests/test_e7b.py experiments/e7b-passive/audit_relocations.py
+          python3 tests/test_e7b.py -v
+      - name: Analyze and exercise passive host contract with sanitizers
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          src=experiments/e7b-passive/Probe.cpp
+          clang++ --analyze -Xanalyzer -analyzer-werror -std=c++17 -DWEX_E7B_HOST_TEST "$src" -o "$tmp/analyzer.plist"
+          clang++ -std=c++17 -Wall -Wextra -Werror -DWEX_E7B_HOST_TEST -fsanitize=address,undefined -fno-sanitize-recover=all "$src" -o "$tmp/contract"
+          "$tmp/contract"
+          echo 'HOST_PREBUILD_PASS; no kernel runtime, hardware ownership or installation authorization'

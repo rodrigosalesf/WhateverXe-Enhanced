@@ -3,11 +3,15 @@ on:
   pull_request:
     paths:
       - '.github/workflows/e7b-xegfx-build.yml'
+      - '.github/workflows/e7b-prebuild.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  prebuild:
+    uses: ./.github/workflows/e7b-prebuild.yml
   compile-objects:
+    needs: prebuild
     runs-on: macos-15-intel
     timeout-minutes: 35
     steps:

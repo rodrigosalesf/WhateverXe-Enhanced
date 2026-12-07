@@ -4,11 +4,18 @@ on:
     paths:
       - '.github/workflows/e7b-xegfx-link.yml'
       - 'tools/e7b_stage1.py'
+      - 'tools/e7b_preflight.py'
+      - 'tools/e7b_target_abi.py'
+      - 'tests/test_e7b.py'
+      - '.github/workflows/e7b-prebuild.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
+  prebuild:
+    uses: ./.github/workflows/e7b-prebuild.yml
   link-kernel:
+    needs: prebuild
     runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
