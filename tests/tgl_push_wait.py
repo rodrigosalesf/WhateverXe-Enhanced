@@ -225,6 +225,59 @@ with tempfile.TemporaryDirectory(prefix='tgl-push-wait-') as directory:
   r=run(label,h,w);assert r.returncode == -signal.SIGABRT and 'WEX_FIXTURE_ASSERT:' in r.stderr,(label,r.stdout,r.stderr)
   print('DETECTED',label)
 
+def replay_native_push(image, push_symbol, notify_symbol, pushed, retire_after, expected_wait):
+    scheduler, context, state, ring, buffer = [C.create_string_buffer(n) for n in (0xD00, 0x100, 0x140, 0x4050, 0x60)]
+    put(context, 0xb8, address(state))
+    put(context, 0x6c, 2, 'B')
+    put(state, 0x20, 32, 'I')
+    put(state, 0x130, address(buffer))
+    put(buffer, 0x44, 0x1234, 'I')
+    put(scheduler, 0xAA0+32*8, address(ring))
+    put(ring, 0x4048, pushed)
+    retired = (pushed+1) % 512
+    put(ring, 0x4000, retired if retire_after >= 0 else (retired+1) % 512)
+    observed = {'timeout': 0, 'blocked': 0, 'refs': [], 'notify': [], 'invalid': []}
+    def wait_timeout(event, mode, interval, scale):
+        if not event or (mode, interval, scale) != (0, 100, 1000):
+            observed['invalid'].append(('timeout', event, mode, interval, scale))
+        observed['timeout'] += 1
+        return 0
+    def block(continuation):
+        if continuation:
+            observed['invalid'].append(('block', continuation))
+        observed['blocked'] += 1
+        if observed['blocked'] == retire_after:
+            put(ring, 0x4000, (retired+1) % 512)
+        return 0
+    imports = {
+        '_assert_wait_timeout': image.callback(C.c_int, (C.c_void_p, C.c_int, C.c_uint32, C.c_uint32), wait_timeout),
+        '_thread_block': image.callback(C.c_int, (C.c_void_p,), block),
+        '_OSAddAtomic16': image.callback(C.c_int16, (C.c_int16, C.c_void_p),
+                                         lambda d, p: observed['refs'].append((d, p)) or 0),
+    }
+    locations = {0x38cc5: '_assert_wait_timeout', 0x38ccc: '_thread_block', 0x38d37: '_OSAddAtomic16'}
+    for site, info, name in image.external:
+        if site in locations:
+            assert locations[site] == name and info >> 28 == 2
+            put(image.mem, site, image.jump(imports[name])-(image.base+site+4), 'i')
+    image.override(notify_symbol, image.callback(None, (C.c_void_p, C.c_uint32),
+                                                  lambda p, e: observed['notify'].append((p, e))))
+    push = image.function(push_symbol, C.c_bool, C.c_void_p, C.c_void_p,
+                          C.c_uint32, C.c_uint32, C.c_bool, C.c_bool)
+    success = push(scheduler, context, 0x12345678, 0xABCDEF01, True, False)
+    assert observed['timeout'] == observed['blocked'] == expected_wait and not observed['invalid'], observed
+    assert success == (retire_after != 0)
+    if success:
+        assert get(ring, 0x4048, 'Q') == retired
+        assert get(ring, pushed*32, 'Q') == address(context)
+        assert get(ring, pushed*32+8) == 0x12345678
+        assert get(ring, pushed*32+12) == 0xABCDEF01
+        assert observed['refs'] == [(1, address(context)+0x60)]
+        assert observed['notify'] == [(address(scheduler), 2)]
+    else:
+        assert get(ring, 0x4048, 'Q') == pushed and not observed['refs'] and not observed['notify']
+
+
 if len(sys.argv)>1:
  donor=Path(sys.argv[1]);data=donor.read_bytes()
  assert hashlib.sha256(data).hexdigest() in {
@@ -413,56 +466,7 @@ int main(int argc,char**argv){
     assert image.symbols[push_symbol] == 0x38c52
     assert image.symbols[notify_symbol] == 0x37edc
     for pushed, retire_after, expected_wait in ((10, 0, 25000), (511, 20, 20), (0, -1, 0)):
-        scheduler, context, state, ring, buffer = [C.create_string_buffer(n) for n in (0xD00, 0x100, 0x140, 0x4050, 0x60)]
-        put(context, 0xb8, address(state))
-        put(context, 0x6c, 2, 'B')
-        put(state, 0x20, 32, 'I')
-        put(state, 0x130, address(buffer))
-        put(buffer, 0x44, 0x1234, 'I')
-        put(scheduler, 0xAA0+32*8, address(ring))
-        put(ring, 0x4048, pushed)
-        retired = (pushed+1) % 512
-        put(ring, 0x4000, retired if retire_after >= 0 else (retired+1) % 512)
-        observed = {'timeout': 0, 'blocked': 0, 'refs': [], 'notify': [], 'invalid': []}
-        def wait_timeout(event, mode, interval, scale):
-            if not event or (mode, interval, scale) != (0, 100, 1000):
-                observed['invalid'].append(('timeout', event, mode, interval, scale))
-            observed['timeout'] += 1
-            return 0
-        def block(continuation):
-            if continuation:
-                observed['invalid'].append(('block', continuation))
-            observed['blocked'] += 1
-            if observed['blocked'] == retire_after:
-                put(ring, 0x4000, (retired+1) % 512)
-            return 0
-        imports = {
-            '_assert_wait_timeout': image.callback(C.c_int, (C.c_void_p, C.c_int, C.c_uint32, C.c_uint32), wait_timeout),
-            '_thread_block': image.callback(C.c_int, (C.c_void_p,), block),
-            '_OSAddAtomic16': image.callback(C.c_int16, (C.c_int16, C.c_void_p),
-                                             lambda d, p: observed['refs'].append((d, p)) or 0),
-        }
-        locations = {0x38cc5: '_assert_wait_timeout', 0x38ccc: '_thread_block', 0x38d37: '_OSAddAtomic16'}
-        for site, info, name in image.external:
-            if site in locations:
-                assert locations[site] == name and info >> 28 == 2
-                put(image.mem, site, image.jump(imports[name])-(image.base+site+4), 'i')
-        image.override(notify_symbol, image.callback(None, (C.c_void_p, C.c_uint32),
-                                                      lambda p, e: observed['notify'].append((p, e))))
-        push = image.function(push_symbol, C.c_bool, C.c_void_p, C.c_void_p,
-                              C.c_uint32, C.c_uint32, C.c_bool, C.c_bool)
-        success = push(scheduler, context, 0x12345678, 0xABCDEF01, True, False)
-        assert observed['timeout'] == observed['blocked'] == expected_wait and not observed['invalid'], observed
-        assert success == (retire_after != 0)
-        if success:
-            assert get(ring, 0x4048, 'Q') == retired
-            assert get(ring, pushed*32, 'Q') == address(context)
-            assert get(ring, pushed*32+8) == 0x12345678
-            assert get(ring, pushed*32+12) == 0xABCDEF01
-            assert observed['refs'] == [(1, address(context)+0x60)]
-            assert observed['notify'] == [(address(scheduler), 2)]
-        else:
-            assert get(ring, 0x4048, 'Q') == pushed and not observed['refs'] and not observed['notify']
+        replay_native_push(image, push_symbol, notify_symbol, pushed, retire_after, expected_wait)
     print('PASS native push: one saturated wait, delayed retirement with wrap, and immediate enqueue')
  else:
     print('SKIP native push execution: requires an x86_64 Python process')
