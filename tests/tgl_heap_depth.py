@@ -34,6 +34,11 @@ if len(sys.argv) > 2:
         'compute_parent': ('0x41,0x83,0x7E,0x1C,0,0x90,0x90', '0x83,0xBF,0x9C,0x01,0,0,0'),
         'wrong_entry_field': ('0x7E,0x1C', '0x7E,0x20'),
         'omit_rollback': ('if (!ready) {', 'if (false) {'),
+        'reject_partial_restore': (
+            'memcpy(observed,site,sizeof(observed));',
+            'if (memcmp(site,replacement,sizeof(observed))) return; '
+            'memcpy(observed,site,sizeof(observed));',
+        ),
     }
     before, after = mutations[sys.argv[2]]
     assert before in installer
@@ -57,7 +62,7 @@ struct KernelPatcher {
     struct LookupPatch {void *info;const uint8_t *find,*replace;size_t size,count;};
     std::map<std::string,uintptr_t> symbols;
     Error error=Error::NoError;
-    int writes=0,fail=0,restoreFailures=0;bool afterWrite=false;
+    int writes=0,fail=0,restoreFailures=0;size_t failedBytes=0,restoreBytes=0;
     template<class T> T solveSymbol(size_t,const char *name,uintptr_t,size_t) {return symbols[name];}
     void clearError() {error=Error::NoError;}
     Error getError() {return error;}
@@ -65,20 +70,28 @@ struct KernelPatcher {
         ++writes;
         if (range!=p->size+1 || memcmp(site,p->find,p->size)) {error=Error::Failed;return;}
         if (writes>fail && fail!=0 && restoreFailures>0) {
-            --restoreFailures;error=Error::Failed;return;
+            --restoreFailures;
+            memcpy(site,p->replace,restoreBytes);
+            error=Error::Failed;return;
         }
-        if (writes!=fail || afterWrite) memcpy(site,p->replace,p->size);
-        if (writes==fail) error=Error::Failed;
+        if (writes==fail) {
+            memcpy(site,p->replace,failedBytes);
+            error=Error::Failed;
+        } else {
+            memcpy(site,p->replace,p->size);
+        }
     }
 };
 INSTALLER
 static KernelPatcher patcher;
 static bool heapRollbackFailed;
-extern "C" void setRestoreFailures(int n) {patcher.restoreFailures=n;}
+extern "C" void setRestoreFailures(int n,size_t bytes) {
+    patcher.restoreFailures=n;patcher.restoreBytes=bytes;
+}
 extern "C" bool rollbackFailed() {return heapRollbackFailed;}
 extern "C" void symbol(const char *name,uintptr_t value) {patcher.symbols[name]=value;}
-extern "C" bool install(uintptr_t base,size_t size,int fail,bool afterWrite) {
-    patcher.writes=0;patcher.fail=fail;patcher.afterWrite=afterWrite;
+extern "C" bool install(uintptr_t base,size_t size,int fail,size_t failedBytes) {
+    patcher.writes=0;patcher.fail=fail;patcher.failedBytes=failedBytes;
     auto *currentGraphics=static_cast<KernelPatcher::KextInfo *>(nullptr);
     const size_t index=0; const auto address=base;
     bool tglAcceleratorReady=false;
@@ -102,13 +115,16 @@ extern "C" __attribute__((naked)) void compute(void*,void*,void*,void*) {
 with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
     directory = Path(temporary)
     (directory/'check.cpp').write_text(harness)
-    subprocess.run(['clang++','-arch','x86_64','-std=c++17','-O1','-dynamiclib',
+    shared_flags = ['-arch', 'x86_64', '-dynamiclib'] if sys.platform == 'darwin' else [
+        '-shared', '-fPIC',
+    ]
+    subprocess.run(['clang++', *shared_flags, '-std=c++17', '-O1',
                     str(directory/'check.cpp'),'-o',str(directory/'check.dylib')], check=True)
     library = C.CDLL(str(directory/'check.dylib'))
     library.symbol.argtypes = [C.c_char_p,C.c_uint64]
-    library.install.argtypes = [C.c_uint64,C.c_size_t,C.c_int,C.c_bool]
+    library.install.argtypes = [C.c_uint64,C.c_size_t,C.c_int,C.c_size_t]
     library.install.restype = C.c_bool
-    library.setRestoreFailures.argtypes = [C.c_int]
+    library.setRestoreFailures.argtypes = [C.c_int, C.c_size_t]
     library.setRestoreFailures.restype = None
     library.rollbackFailed.argtypes = []
     library.rollbackFailed.restype = C.c_bool
@@ -140,23 +156,30 @@ with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
     before = image.mem[:]
     assert not library.install(image.base,0x6c44a,0,False)
     assert image.mem[:] == before
-    for fail in (1,2):
-        for after_write in (False,True):
+    for fail, length in ((1, 10), (2, 9)):
+        for failed_bytes in range(length + 1):
             image = configured()
             before = image.mem[:]
-            assert not library.install(image.base,len(image.mem),fail,after_write)
-            assert image.mem[:] == before, ('WEX_HEAP_ROLLBACK',fail,after_write)
-    # A transient restore failure must be retried; persistent failure must be
-    # reported distinctly, with admission denied. No claim of in-place fallback.
+            assert not library.install(image.base,len(image.mem),fail,failed_bytes)
+            assert image.mem[:] == before, ('WEX_HEAP_ROLLBACK',fail,failed_bytes)
+    # Failures during either restore may leave a partially restored instruction.
+    # The other site must still be restored and admission must stay closed.
     if len(sys.argv) == 2:
-        for failures in (1, 2):
-            image = configured()
-            before = image.mem[:]
-            library.setRestoreFailures(failures)
-            assert not library.install(image.base,len(image.mem),2,False)
-            assert library.rollbackFailed() == (failures == 2), ('WEX_HEAP_RESTORE_STATUS', failures)
-            assert (image.mem[:] == before) == (failures == 1), ('WEX_HEAP_RESTORE_BYTES', failures)
-            library.setRestoreFailures(0)
+        for failed_bytes, unrestored_site in ((0, 0x500c1), (9, 0x6c407)):
+            for failures in (1, 2):
+                image = configured()
+                before = image.mem[:]
+                library.setRestoreFailures(failures, 2)
+                assert not library.install(image.base, len(image.mem), 2, failed_bytes)
+                assert library.rollbackFailed() == (failures == 2), (
+                    'WEX_HEAP_RESTORE_STATUS', failed_bytes, failures,
+                )
+                changed = {i for i, (a, b) in enumerate(zip(before, image.mem[:])) if a != b}
+                if failures == 2:
+                    assert changed and changed <= set(range(unrestored_site + 2, unrestored_site + 8))
+                else:
+                    assert not changed
+                library.setRestoreFailures(0, 0)
     print('PASS complete guards and transactional rollback')
 
     for patched in (False,True):
@@ -199,7 +222,7 @@ with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
                         assert calls == ([('replay',),('resolve',address(resource),address(entry))] if expected else []), ('WEX_HEAP_SELECTED_ENTRY',patched,path,parent,selected,dirty,calls)
             print('PASS native selected-entry dirty/replay/resolve',path,'patched',patched)
 
-# The required replay also runs all four negative controls on verified bytes.
+# The required replay also runs the negative controls on verified bytes.
 if len(sys.argv) == 2:
     with tempfile.TemporaryDirectory(prefix='wex-heap-mutants-') as tmp:
         verified = Path(tmp)/'verified-donor'
@@ -207,10 +230,11 @@ if len(sys.argv) == 2:
         for mutant, marker in (('render_parent','WEX_HEAP_SELECTED_ENTRY'),
                                ('compute_parent','WEX_HEAP_SELECTED_ENTRY'),
                                ('wrong_entry_field','WEX_HEAP_SELECTED_ENTRY'),
-                               ('omit_rollback','WEX_HEAP_ROLLBACK')):
+                               ('omit_rollback','WEX_HEAP_ROLLBACK'),
+                               ('reject_partial_restore','WEX_HEAP_ROLLBACK')):
             result = subprocess.run([sys.executable, str(Path(__file__).resolve()),
                                      str(verified), mutant], capture_output=True,
                                     text=True, check=False)
-            last = result.stderr.strip().splitlines()[-1:] 
+            last = result.stderr.strip().splitlines()[-1:]
             assert result.returncode == 1 and last and last[0].startswith('AssertionError: (\''+marker+'\','), (mutant,result.returncode,result.stderr)
             print('DETECTED', mutant)

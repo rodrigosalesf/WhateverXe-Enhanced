@@ -11999,21 +11999,27 @@ static bool installTGLHeapDepthResolve(KernelPatcher &patcher, KernelPatcher::Ke
         patcher.applyLookupPatch(&patch,site,length+1);
         return patcher.getError()==KernelPatcher::Error::NoError && !memcmp(site,to,length);
     };
-    const bool ready=apply(renderSite,renderFind,renderReplace,sizeof(renderFind)) &&
-        apply(computeSite,computeFind,computeReplace,sizeof(computeFind));
+    const bool renderReady=apply(renderSite,renderFind,renderReplace,sizeof(renderFind));
+    const bool ready=renderReady && apply(computeSite,computeFind,computeReplace,sizeof(computeFind));
     if (!ready) {
-        // Retry only a known replacement; never write through an unknown image.
-        // The final bytes, not just the patcher's error code, establish restoration.
-        auto restore = [&](uint8_t *site,const uint8_t *original,const uint8_t *replacement,size_t length) {
-            for (unsigned attempt=0;attempt<2 && memcmp(site,original,length)!=0;++attempt) {
-                if (memcmp(site,replacement,length)!=0) break;
-                apply(site,replacement,original,length);
+        // A failed write (including a restore) may have changed only part of
+        // the instruction. Compare the whole snapshot again in the patcher.
+        auto restore = [&](uint8_t *site,const auto &original,const auto &replacement) {
+            for (unsigned attempt=0;attempt<2 && memcmp(site,original,sizeof(original))!=0;++attempt) {
+                uint8_t observed[sizeof(original)];
+                memcpy(observed,site,sizeof(observed));
+                for (size_t i=0;i<sizeof(observed);++i) {
+                    if (observed[i]!=original[i] && observed[i]!=replacement[i])
+                        return;
+                }
+                apply(site,observed,original,sizeof(observed));
             }
-            return memcmp(site,original,length)==0;
         };
-        const bool renderRestored=restore(renderSite,renderFind,renderReplace,sizeof(renderFind));
-        const bool computeRestored=restore(computeSite,computeFind,computeReplace,sizeof(computeFind));
-        rollbackFailed=!renderRestored || !computeRestored;
+        if (renderReady)
+            restore(computeSite,computeFind,computeReplace);
+        restore(renderSite,renderFind,renderReplace);
+        rollbackFailed=memcmp(renderSite,renderFind,sizeof(renderFind))!=0 ||
+            memcmp(computeSite,computeFind,sizeof(computeFind))!=0;
     }
     patcher.clearError();
     return ready;
