@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Host-only fixtures for observed accelerator statistic keys and redaction."""
+import importlib.util
 import json
 from pathlib import Path
 import plistlib
@@ -9,8 +10,11 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-import gpu_telemetry_probe as probe
+TOOLS = Path(__file__).resolve().parents[1] / "tools"
+sys.path.insert(0, str(TOOLS))
+spec = importlib.util.spec_from_file_location("wex_gpu_telemetry_probe", TOOLS / "gpu_telemetry_probe.py")
+probe = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(probe)
 
 
 class TelemetryTests(unittest.TestCase):
@@ -220,16 +224,16 @@ class TelemetryTests(unittest.TestCase):
             path = Path(directory) / "snapshot.plist"
             cmd = [sys.executable, probe.__file__, "--snapshot", str(path)]
             path.write_bytes(plistlib.dumps([{"PerformanceStatistics": {"recoveryCount": 0}}]))
-            p = subprocess.run(cmd, capture_output=True)
+            p = subprocess.run(cmd, capture_output=True, check=True)
             self.assertEqual(p.returncode, 0, p.stderr)
             self.assertEqual(json.loads(p.stdout)["accelerators"][0]["fields"]["recoveryCount"],
                              {"status": "observed-zero", "value": 0})
             path.write_bytes(b"<plist><PRIVATE>")
-            p = subprocess.run(cmd, capture_output=True)
+            p = subprocess.run(cmd, capture_output=True, check=False)
             self.assertEqual(p.returncode, 2)
             self.assertNotIn(b"PRIVATE", p.stderr)
             path.write_bytes(b" " * (probe.MAX_INPUT + 1))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(subprocess.run(cmd, capture_output=True, check=False).returncode, 2)
 
 
 if __name__ == "__main__":
