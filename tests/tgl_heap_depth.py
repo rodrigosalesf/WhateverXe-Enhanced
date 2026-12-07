@@ -21,6 +21,9 @@ if platform.machine() != 'x86_64':
 donor = Path(sys.argv[1])
 donor_data = donor.read_bytes()
 if hashlib.sha256(donor_data).hexdigest() not in {
+    # Monterey and Ventura from Graphics 85767abf; same __TEXT as Tahoe.
+    '630ae465b0d0ea8fad72ad4eb1be3d56da361fe8f4ae69acfd59a125e6831ca1',
+    'ee7cc11bac5281733239824d71eed6f968bef4e5148395caf3e61407d7f2ce89',
     '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449',
     'b4893d74f6a52ba01bcf7c18b019445c61f39b754a7cfab62d9d97ff5b5338a0',
     'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0',
@@ -227,6 +230,15 @@ if len(sys.argv) == 2:
     with tempfile.TemporaryDirectory(prefix='wex-heap-mutants-') as tmp:
         verified = Path(tmp)/'verified-donor'
         verified.write_bytes(donor_data)
+        changed_donor = Path(tmp) / 'changed-donor'
+        changed_donor.write_bytes(donor_data[:-1] + bytes([donor_data[-1] ^ 1]))
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve()), str(changed_donor)],
+            capture_output=True, text=True, check=False,
+        )
+        if result.returncode != 1 or result.stderr.strip() != 'Unqualified heap donor digest':
+            raise AssertionError(('WEX_HEAP_DIGEST', result.returncode, result.stderr))
+        print('DETECTED changed_donor')
         for mutant, marker in (('render_parent','WEX_HEAP_SELECTED_ENTRY'),
                                ('compute_parent','WEX_HEAP_SELECTED_ENTRY'),
                                ('wrong_entry_field','WEX_HEAP_SELECTED_ENTRY'),
