@@ -177,7 +177,7 @@ with tempfile.TemporaryDirectory(prefix='tgl-push-wait-') as directory:
   (d/'kern_tgl_push_wait.hpp').write_text(h);cpp=d/(label+'.cpp');exe=d/label
   cpp.write_text(fixture.replace('// WRAPPER',w))
   subprocess.run(['clang++','-std=c++14','-O1','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer',str(cpp),'-o',str(exe)],check=True)
-  return subprocess.run([str(exe)],text=True,capture_output=True)
+  return subprocess.run([str(exe)],text=True,capture_output=True,check=False)
  r=run('production',header,wrapper)
  if r.returncode: print(r.stdout,r.stderr);raise SystemExit(r.returncode)
  print(r.stdout,end='')
@@ -330,7 +330,7 @@ int main(int argc,char**argv){
    mutated=text.replace(production_gate,bad) if label=='missing_gate' else text.replace(production_call,bad)
    cpp.write_text(mutated)
    subprocess.run(['clang++','-std=c++14','-O1','-g','-fsanitize=address,undefined',str(cpp),'-o',str(exe)],check=True)
-   r=subprocess.run([str(exe),str(donor)],capture_output=True,text=True)
+   r=subprocess.run([str(exe),str(donor)],capture_output=True,text=True,check=False)
    assert r.returncode and 'Assertion failed' in r.stderr,(label,r.stdout,r.stderr)
    print('DETECTED',label)
 
@@ -339,6 +339,6 @@ int main(int argc,char**argv){
   (d/'kern_xelp_call_target.hpp').write_text(call_header.replace('return target==expected ? target : 0;','return expected;'))
   cpp.write_text(text)
   subprocess.run(['clang++','-std=c++14','-O1','-g','-fsanitize=address,undefined',str(cpp),'-o',str(exe)],check=True)
-  r=subprocess.run([str(exe),str(donor)],capture_output=True,text=True)
+  r=subprocess.run([str(exe),str(donor)],capture_output=True,text=True,check=False)
   assert r.returncode and 'Assertion failed' in r.stderr,('wrong_callee',r.stdout,r.stderr)
   print('DETECTED wrong_callee')

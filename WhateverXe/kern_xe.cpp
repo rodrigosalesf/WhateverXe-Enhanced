@@ -362,7 +362,7 @@ struct TGLPushMemory {
         value=*reinterpret_cast<const volatile T *>(address);return true;
     }
     uintptr_t getStamps(uintptr_t task) {
-        if(!getter||(task>>47)!=0x1FFFF)return 0;
+        if(getter==0||(task>>47)!=0x1FFFF)return 0;
         return reinterpret_cast<uintptr_t (*)(void *)>(getter)(reinterpret_cast<void *>(task));
     }
 };

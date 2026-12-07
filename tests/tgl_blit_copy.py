@@ -74,7 +74,7 @@ with tempfile.TemporaryDirectory(prefix='tgl-blit-copy-') as directory:
  def exercise(name,text):
   cpp=d/(name+'.cpp');exe=d/name;cpp.write_text(fixture.replace('// PRODUCTION',text))
   subprocess.run(['clang++','-std=c++14','-O1','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer',str(cpp),'-o',str(exe)],check=True)
-  return subprocess.run([str(exe)],capture_output=True,text=True)
+  return subprocess.run([str(exe)],capture_output=True,text=True,check=False)
  r=exercise('production',body)
  if r.returncode:print(r.stderr);raise SystemExit(r.returncode)
  print(r.stdout,end='')

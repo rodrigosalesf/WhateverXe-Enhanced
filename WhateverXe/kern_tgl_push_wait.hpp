@@ -10,7 +10,7 @@ using NoFaultCopy=uint64_t (*)(uint64_t,uint64_t,uint64_t);
 // Import stubs and GOT slots may live in a KC region outside this kext.
 // Keep their reads bounded, canonical and nofault; no MMIO or driver calls.
 inline bool kernelRead(NoFaultCopy copy,uintptr_t address,void *output,size_t size) {
- if(!copy||!size||size>8||(address>>47)!=0x1FFFF||address>UINTPTR_MAX-(size-1))return false;
+ if(copy==nullptr||size==0||size>8||(address>>47)!=0x1FFFF||address>UINTPTR_MAX-(size-1))return false;
  return copy(address,reinterpret_cast<uintptr_t>(output),size)==size;
 }
 struct Snapshot {

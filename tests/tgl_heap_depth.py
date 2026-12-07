@@ -133,9 +133,9 @@ with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
                 assert changed <= set(range(0x500c1,0x500c9)) | set(range(0x6c407,0x6c40e))
                 assert changed
             calls = []
-            replay = image.callback(None,(),lambda: calls.append(('replay',)))
+            replay = image.callback(None,(),lambda calls=calls: calls.append(('replay',)))
             resolve = image.callback(C.c_bool,(C.c_void_p,C.c_void_p),
-                lambda resource,entry: calls.append(('resolve',resource,entry)) or True)
+                lambda resource,entry,calls=calls: calls.append(('resolve',resource,entry)) or True)
             # The donor has four local copies with the same symbol name.
             image.symbols['__ZN19IGAccelCommandQueue19replayKernelCommandEb'] = 0x53910 if path=='render' else 0x6d474
             image.override('__ZN19IGAccelCommandQueue19replayKernelCommandEb',replay)
