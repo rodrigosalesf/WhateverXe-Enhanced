@@ -11970,7 +11970,8 @@ void *XE::wrapBootResourceInit(void *pipe,uint32_t index,void *resource) {
     return result;
 }
 
-static bool installTGLHeapDepthResolve(KernelPatcher &patcher, KernelPatcher::KextInfo *graphics, size_t index, mach_vm_address_t address, size_t size) {
+static bool installTGLHeapDepthResolve(KernelPatcher &patcher, KernelPatcher::KextInfo *graphics, size_t index, mach_vm_address_t address, size_t size, bool &rollbackFailed) {
+    rollbackFailed=false;
     // ResourceInfoEntry owns the selected texture's Hi-Z offset, including
     // heap suballocations. Keep the native dirty tests, replay and resolver.
     const uint8_t renderFind[] {0x41,0x83,0xBF,0x9C,0x01,0,0,0,0x74,0x4A};
@@ -12001,11 +12002,18 @@ static bool installTGLHeapDepthResolve(KernelPatcher &patcher, KernelPatcher::Ke
     const bool ready=apply(renderSite,renderFind,renderReplace,sizeof(renderFind)) &&
         apply(computeSite,computeFind,computeReplace,sizeof(computeFind));
     if (!ready) {
-        // A failure after the first write must not leave only one path fixed.
-        if (!memcmp(renderSite,renderReplace,sizeof(renderReplace)))
-            apply(renderSite,renderReplace,renderFind,sizeof(renderFind));
-        if (!memcmp(computeSite,computeReplace,sizeof(computeReplace)))
-            apply(computeSite,computeReplace,computeFind,sizeof(computeFind));
+        // Retry only a known replacement; never write through an unknown image.
+        // The final bytes, not just the patcher's error code, establish restoration.
+        auto restore = [&](uint8_t *site,const uint8_t *original,const uint8_t *replacement,size_t length) {
+            for (unsigned attempt=0;attempt<2 && memcmp(site,original,length)!=0;++attempt) {
+                if (memcmp(site,replacement,length)!=0) break;
+                apply(site,replacement,original,length);
+            }
+            return memcmp(site,original,length)==0;
+        };
+        const bool renderRestored=restore(renderSite,renderFind,renderReplace,sizeof(renderFind));
+        const bool computeRestored=restore(computeSite,computeFind,computeReplace,sizeof(computeFind));
+        rollbackFailed=!renderRestored || !computeRestored;
     }
     patcher.clearError();
     return ready;
@@ -12427,8 +12435,13 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 			}
 			IORegistryEntry::getRegistryRoot()->setProperty("TGLHiZPageReservationReady",hizReady);
 			patcher.clearError();
-            const bool heapDepthReady=hizReady && installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size);
+            bool heapRollbackFailed=false;
+            const bool heapDepthReady=hizReady && installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed);
             IORegistryEntry::getRegistryRoot()->setProperty("TGLHeapDepthResolveReady",heapDepthReady);
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLHeapDepthRollbackFailed",heapRollbackFailed);
+            // Keep installing the existing probe/start guards below. An unsuccessful
+            // restoration is not an in-place fallback: heapDepthReady remains false.
+            if (heapRollbackFailed) SYSLOG("igfx", "Heap depth rollback incomplete; accelerator admission denied");
             const bool pushWaitReady=installTGLSchedulerPush(patcher,index,address,size);
             // A deferred render must be submitted before the copy decoder reads
             // its resource events. Native fill and buffer-copy tokens already

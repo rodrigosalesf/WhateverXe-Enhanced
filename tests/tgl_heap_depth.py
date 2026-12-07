@@ -20,11 +20,12 @@ if platform.machine() != 'x86_64':
     raise SystemExit('Heap replay requires an x86_64 Python process')
 donor = Path(sys.argv[1])
 donor_data = donor.read_bytes()
-assert hashlib.sha256(donor_data).hexdigest() in {
+if hashlib.sha256(donor_data).hexdigest() not in {
     '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449',
     'b4893d74f6a52ba01bcf7c18b019445c61f39b754a7cfab62d9d97ff5b5338a0',
     'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0',
-}
+}:
+    raise SystemExit('Unqualified heap donor digest')
 source = (root/'WhateverXe/kern_xe.cpp').read_text()
 installer = re.search(r'static bool installTGLHeapDepthResolve\(.*?\n}', source, re.S)[0]
 if len(sys.argv) > 2:
@@ -56,25 +57,32 @@ struct KernelPatcher {
     struct LookupPatch {void *info;const uint8_t *find,*replace;size_t size,count;};
     std::map<std::string,uintptr_t> symbols;
     Error error=Error::NoError;
-    int writes=0,fail=0;bool afterWrite=false;
+    int writes=0,fail=0,restoreFailures=0;bool afterWrite=false;
     template<class T> T solveSymbol(size_t,const char *name,uintptr_t,size_t) {return symbols[name];}
     void clearError() {error=Error::NoError;}
     Error getError() {return error;}
     void applyLookupPatch(LookupPatch *p,uint8_t *site,size_t range) {
         ++writes;
         if (range!=p->size+1 || memcmp(site,p->find,p->size)) {error=Error::Failed;return;}
+        if (writes>fail && fail!=0 && restoreFailures>0) {
+            --restoreFailures;error=Error::Failed;return;
+        }
         if (writes!=fail || afterWrite) memcpy(site,p->replace,p->size);
         if (writes==fail) error=Error::Failed;
     }
 };
 INSTALLER
 static KernelPatcher patcher;
+static bool heapRollbackFailed;
+extern "C" void setRestoreFailures(int n) {patcher.restoreFailures=n;}
+extern "C" bool rollbackFailed() {return heapRollbackFailed;}
 extern "C" void symbol(const char *name,uintptr_t value) {patcher.symbols[name]=value;}
 extern "C" bool install(uintptr_t base,size_t size,int fail,bool afterWrite) {
     patcher.writes=0;patcher.fail=fail;patcher.afterWrite=afterWrite;
     auto *currentGraphics=static_cast<KernelPatcher::KextInfo *>(nullptr);
     const size_t index=0; const auto address=base;
     bool tglAcceleratorReady=false;
+    heapRollbackFailed=false;
     MODELED_PREREQUISITES
     HEAP_CALL
     PRODUCTION_GATE
@@ -100,6 +108,10 @@ with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
     library.symbol.argtypes = [C.c_char_p,C.c_uint64]
     library.install.argtypes = [C.c_uint64,C.c_size_t,C.c_int,C.c_bool]
     library.install.restype = C.c_bool
+    library.setRestoreFailures.argtypes = [C.c_int]
+    library.setRestoreFailures.restype = None
+    library.rollbackFailed.argtypes = []
+    library.rollbackFailed.restype = C.c_bool
     for path in ('render','compute'):
         getattr(library,path).argtypes = [C.c_void_p]*4
 
@@ -134,6 +146,17 @@ with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
             before = image.mem[:]
             assert not library.install(image.base,len(image.mem),fail,after_write)
             assert image.mem[:] == before, ('WEX_HEAP_ROLLBACK',fail,after_write)
+    # A transient restore failure must be retried; persistent failure must be
+    # reported distinctly, with admission denied. No claim of in-place fallback.
+    if len(sys.argv) == 2:
+        for failures in (1, 2):
+            image = configured()
+            before = image.mem[:]
+            library.setRestoreFailures(failures)
+            assert not library.install(image.base,len(image.mem),2,False)
+            assert library.rollbackFailed() == (failures == 2), ('WEX_HEAP_RESTORE_STATUS', failures)
+            assert (image.mem[:] == before) == (failures == 1), ('WEX_HEAP_RESTORE_BYTES', failures)
+            library.setRestoreFailures(0)
     print('PASS complete guards and transactional rollback')
 
     for patched in (False,True):
