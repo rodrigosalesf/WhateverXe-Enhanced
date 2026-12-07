@@ -12429,13 +12429,6 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 			}
 			IORegistryEntry::getRegistryRoot()->setProperty("TGLHiZPageReservationReady",hizReady);
 			patcher.clearError();
-            bool heapRollbackFailed=false;
-            const bool heapDepthReady=hizReady && installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed);
-            IORegistryEntry::getRegistryRoot()->setProperty("TGLHeapDepthResolveReady",heapDepthReady);
-            IORegistryEntry::getRegistryRoot()->setProperty("TGLHeapDepthRollbackFailed",heapRollbackFailed);
-            // Keep installing the existing probe/start guards below. An unsuccessful
-            // restoration is not an in-place fallback: heapDepthReady remains false.
-            if (heapRollbackFailed) SYSLOG("igfx", "Heap depth rollback incomplete; accelerator admission denied");
             // The native wait owns the enqueue and its retry budget. The
             // experimental flag requests a read-only audit of the donor ABI.
             const bool pushWaitRequested=checkKernelArgument("-wex-experimental-push-wait");
@@ -13247,7 +13240,17 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 			// accelerator rejected before either native lifecycle callback.
 			const bool resourcesReady=(!tglGT2Detected || tglGT2Ready) &&
 				(!display12SmallGTDetected || display12SmallGTReady);
-			tglAcceleratorReady = resourcesReady && surfaceABIReady && adlnObserved && skuReady && urbReady && videoRoutingReady && ccsReady && hizReady && heapDepthReady && blitCopyReady && ccsPSReady && ggttOK && observed && ok && gucOK && dmaWriteOK && hostOK && scratchOK && blitInitOK && tglMMIOUCReady && copyOK && auxAlignOK && iosCCSOK && ffModeOK && cpsOK && flushOK && tlbPreparserOK && semaphoreTLBOK && hangOK && recoveryOK && completionCacheOK && contextCacheOK;
+            bool heapDepthReady=false, heapRollbackFailed=false;
+            // All preceding prerequisites and the lifecycle routes must be
+            // ready before altering either heap instruction in the donor.
+            const auto commitHeapDepth = [&]() {
+                heapDepthReady=installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed);
+                return heapDepthReady;
+            };
+			tglAcceleratorReady = resourcesReady && surfaceABIReady && adlnObserved && skuReady && urbReady && videoRoutingReady && ccsReady && hizReady && blitCopyReady && ccsPSReady && ggttOK && observed && ok && gucOK && dmaWriteOK && hostOK && scratchOK && blitInitOK && tglMMIOUCReady && copyOK && auxAlignOK && iosCCSOK && ffModeOK && cpsOK && flushOK && tlbPreparserOK && semaphoreTLBOK && hangOK && recoveryOK && completionCacheOK && contextCacheOK && commitHeapDepth();
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLHeapDepthResolveReady",heapDepthReady);
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLHeapDepthRollbackFailed",heapRollbackFailed);
+            if (heapRollbackFailed) SYSLOG("igfx", "Heap depth rollback incomplete; boot the known-good configuration to restore the donor");
 			// r201: resource/copy diagnostics are absent, not admission requirements.
 			IORegistryEntry::getRegistryRoot()->setProperty("TGLResourceDiagnosticsRemoved",true);
 			IORegistryEntry::getRegistryRoot()->setProperty("TGLAcceleratorAdmissionReady", tglAcceleratorReady);

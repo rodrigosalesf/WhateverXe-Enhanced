@@ -239,7 +239,7 @@ if len(sys.argv)>1:
  # resource contract fixture, not generated from the production expression.
  resources=(root/'tests/accelerator_resources.py').read_text()
  prerequisites=re.search(r'prerequisites = """(.*?)"""\.split\(\)',resources,re.S)[1].split()
- modeled='bool resourcesReady=true; bool '+','.join(n+'=true' for n in prerequisites)+';'
+ modeled='bool resourcesReady=true; bool '+','.join(n+'=true' for n in prerequisites)+'; const auto commitHeapDepth=[&](){return heapDepthReady;};'
  native_fixture=r'''
 #include "kern_tgl_push_wait.hpp"
 #include "kern_xelp_call_target.hpp"

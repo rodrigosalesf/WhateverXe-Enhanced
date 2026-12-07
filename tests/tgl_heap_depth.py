@@ -31,7 +31,7 @@ if hashlib.sha256(donor_data).hexdigest() not in {
     raise SystemExit('Unqualified heap donor digest')
 source = (root/'WhateverXe/kern_xe.cpp').read_text()
 installer = re.search(r'static bool installTGLHeapDepthResolve\(.*?\n}', source, re.S)[0]
-if len(sys.argv) > 2:
+if len(sys.argv) > 2 and sys.argv[2] != 'early_install':
     mutations = {
         'render_parent': ('0x83,0x7B,0x1C,0,0x90,0x90,0x90,0x90', '0x41,0x83,0xBF,0x9C,0x01,0,0,0'),
         'compute_parent': ('0x41,0x83,0x7E,0x1C,0,0x90,0x90', '0x83,0xBF,0x9C,0x01,0,0,0'),
@@ -46,11 +46,13 @@ if len(sys.argv) > 2:
     before, after = mutations[sys.argv[2]]
     assert before in installer
     installer = installer.replace(before, after)
-heap_call = re.search(r'const bool heapDepthReady=hizReady && installTGLHeapDepthResolve\([^;]+;', source)[0]
+heap_commit = re.search(r'const auto commitHeapDepth = .*?\n +};', source, re.S)[0]
 production_gate = re.search(r'tglAcceleratorReady = resourcesReady &&[^;]+;', source)[0]
+if len(sys.argv) > 2 and sys.argv[2] == 'early_install':
+    production_gate = 'commitHeapDepth(); ' + production_gate
 resources = (root/'tests/accelerator_resources.py').read_text()
 prerequisites = re.search(r'prerequisites = """(.*?)"""\.split\(\)', resources, re.S)[1].split()
-modeled = 'bool resourcesReady=true; bool ' + ','.join(n+'=true' for n in prerequisites if n != 'heapDepthReady') + ';'
+modeled = 'bool ' + ','.join(n+'=true' for n in prerequisites if n != 'heapDepthReady') + ';'
 
 harness = r'''
 #include <stdint.h>
@@ -88,6 +90,9 @@ struct KernelPatcher {
 INSTALLER
 static KernelPatcher patcher;
 static bool heapRollbackFailed;
+static bool resourcesReady=true;
+extern "C" void setResourcesReady(bool ready) {resourcesReady=ready;}
+extern "C" int writes() {return patcher.writes;}
 extern "C" void setRestoreFailures(int n,size_t bytes) {
     patcher.restoreFailures=n;patcher.restoreBytes=bytes;
 }
@@ -100,7 +105,8 @@ extern "C" bool install(uintptr_t base,size_t size,int fail,size_t failedBytes) 
     bool tglAcceleratorReady=false;
     heapRollbackFailed=false;
     MODELED_PREREQUISITES
-    HEAP_CALL
+    bool heapDepthReady=false;
+    HEAP_COMMIT
     PRODUCTION_GATE
     return tglAcceleratorReady;
 }
@@ -113,7 +119,7 @@ extern "C" __attribute__((naked)) void compute(void*,void*,void*,void*) {
         "movq %rdi,%rax\n movq %rcx,%rbp\n movq %rsi,%rdi\n movq %rdx,%r14\n"
         "leaq 0x100(%rbp),%r15\n movq %r15,%r10\n leaq 0x200(%rbp),%rdx\n leaq 0x300(%rbp),%r12\n jmpq *%rax");
 }
-'''.replace('INSTALLER', installer).replace('MODELED_PREREQUISITES', modeled).replace('HEAP_CALL', heap_call).replace('PRODUCTION_GATE', production_gate)
+'''.replace('INSTALLER', installer).replace('MODELED_PREREQUISITES', modeled).replace('HEAP_COMMIT', heap_commit).replace('PRODUCTION_GATE', production_gate)
 
 with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
     directory = Path(temporary)
@@ -129,6 +135,10 @@ with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
     library.install.restype = C.c_bool
     library.setRestoreFailures.argtypes = [C.c_int, C.c_size_t]
     library.setRestoreFailures.restype = None
+    library.setResourcesReady.argtypes = [C.c_bool]
+    library.setResourcesReady.restype = None
+    library.writes.argtypes = []
+    library.writes.restype = C.c_int
     library.rollbackFailed.argtypes = []
     library.rollbackFailed.restype = C.c_bool
     for path in ('render','compute'):
@@ -139,6 +149,14 @@ with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
         for name, offset in image.symbols.items():
             library.symbol(name.encode(),image.base+offset)
         return image
+
+    if len(sys.argv) == 2 or sys.argv[2] == 'early_install':
+        image = configured()
+        before = image.mem[:]
+        library.setResourcesReady(False)
+        assert not library.install(image.base, len(image.mem), 0, 0)
+        assert not library.writes() and image.mem[:] == before, ('WEX_HEAP_EARLY_WRITE', library.writes())
+        library.setResourcesReady(True)
 
     # Each guarded byte, either missing symbol, insufficient image and both
     # pre-write and post-write failures must preserve the entire input image.
@@ -243,7 +261,8 @@ if len(sys.argv) == 2:
                                ('compute_parent','WEX_HEAP_SELECTED_ENTRY'),
                                ('wrong_entry_field','WEX_HEAP_SELECTED_ENTRY'),
                                ('omit_rollback','WEX_HEAP_ROLLBACK'),
-                               ('reject_partial_restore','WEX_HEAP_ROLLBACK')):
+                               ('reject_partial_restore','WEX_HEAP_ROLLBACK'),
+                               ('early_install','WEX_HEAP_EARLY_WRITE')):
             result = subprocess.run([sys.executable, str(Path(__file__).resolve()),
                                      str(verified), mutant], capture_output=True,
                                     text=True, check=False)

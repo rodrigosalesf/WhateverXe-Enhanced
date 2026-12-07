@@ -86,7 +86,7 @@ struct XE {
  OPERANDS
  uintptr_t orgTGLAcceleratorProbe=reinterpret_cast<uintptr_t>(&nativeProbe);
  void qualify(AlderLakeN::GTReadout gt,uint32_t edram){QUALIFICATION}
- void report(){RESOURCES AGGREGATE}
+ void report(){RESOURCES const auto commitHeapDepth=[&](){return heapDepthReady;}; AGGREGATE}
  static IOService *wrapTGLAcceleratorProbe(IOService*,IOService*,SInt32*);
  bool adlnParentBoundaryReady=false,adlnNativeReady=false;
  IOService *tglAcceleratorOwner=nullptr;size_t tglAcceleratorBARSize=0;

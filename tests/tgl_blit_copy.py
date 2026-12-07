@@ -125,7 +125,7 @@ if len(sys.argv)>1:
  production_gate=re.search(r'tglAcceleratorReady = resourcesReady &&[^;]+;',sourcetext)[0]
  resources=(root/'tests/accelerator_resources.py').read_text()
  prerequisites=re.search(r'prerequisites = """(.*?)"""\.split\(\)',resources,re.S)[1].split()
- modeled='bool resourcesReady=true; bool '+','.join(n+'=true' for n in prerequisites if n!='blitCopyReady')+';'
+ modeled='bool resourcesReady=true; bool '+','.join(n+'=true' for n in prerequisites if n!='blitCopyReady')+'; const auto commitHeapDepth=[&](){return heapDepthReady;};'
  native_fixture=r'''
 #include <cassert>
 #include <cstdint>
