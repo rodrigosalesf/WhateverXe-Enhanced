@@ -434,9 +434,10 @@ provide formatting defaults; whole-tree formatting is not enforced or
 applied automatically. Extend the scoped checks as new code is introduced.
 The runner image is not a pinned compiler build; log actual tool versions.
 
-The `kext_build_symbols` host test checks the package builder's lifecycle
-symbols and forbidden imports against recorded `nm` output. CI repeats it
-with Python optimization enabled so the checks remain mandatory in both modes.
+The `kext_build_symbols` host test checks the builder's lifecycle symbols
+and forbidden imports against recorded `nm` output. The `kext_package` host
+test checks archive validation and publication with a synthetic bundle.
+CI repeats both with Python optimization enabled.
 
 The CPU test runner still executes its full default suite and explicitly
 requires every E5 registered CPU contract (including shared restoration,

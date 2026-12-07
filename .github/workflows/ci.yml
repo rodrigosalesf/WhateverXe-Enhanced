@@ -111,8 +111,9 @@ jobs:
           PYTHONPYCACHEPREFIX="$PWD/build/python-syntax" build/quality-venv/bin/python -m compileall -q tools tests
           build/quality-venv/bin/ruff check --select F601,F602 tools tests
           build/quality-venv/bin/ruff check tools/plist_safe.py tests/plist_safe.py
-          build/quality-venv/bin/ruff check tools/build.py tests/kext_build_symbols.py
+          build/quality-venv/bin/ruff check tools/build.py tools/package.py tests/kext_build_symbols.py tests/kext_package.py
           build/quality-venv/bin/python -O tests/kext_build_symbols.py
+          build/quality-venv/bin/python -O tests/kext_package.py
           for module in hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe install_preflight; do
             build/quality-venv/bin/ruff check "tools/$module.py" "tests/$module.py"
           done
