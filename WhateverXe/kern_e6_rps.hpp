@@ -4,6 +4,9 @@
 namespace E6RPS {
 constexpr uint32_t RecommendationRegister=0x145EF0;
 template<class Read> inline uint32_t encodeWithRecommendation(uint32_t requested,uint32_t boost,uint32_t caps,bool enabled,Read loadRecommendation,bool v3=false) {
+    // An all-ones donor field is not a valid frequency request. Return the
+    // existing native-fallback sentinel rather than manufacturing RP0 demand.
+    if (requested == UINT32_MAX || boost == UINT32_MAX) return 0;
     const uint32_t lo=(caps>>16)&255U,hi=caps&255U;
     if(!lo || lo>hi || hi>85U)return 0;
     uint32_t f=requested>boost ? requested:boost;
@@ -31,6 +34,9 @@ template<class Read> inline uint32_t encodeWithRecommendation(uint32_t requested
 // native boost explicitly exceeds a valid active request. No ordinary-demand
 // uplift or recommendation read. V1/V2/V3 and native-only paths unchanged.
 template<class Read> inline uint32_t encodeEfficient(uint32_t requested,uint32_t boost,uint32_t caps,Read loadRecommendation) {
+    // An all-ones donor field is not a valid frequency request. Return the
+    // existing native-fallback sentinel rather than manufacturing RP0 demand.
+    if (requested == UINT32_MAX || boost == UINT32_MAX) return 0;
     const uint32_t lo=(caps>>16)&255U,hi=caps&255U;
     if(!lo || lo>hi || hi>85U)return 0;
     uint32_t f=requested>boost?requested:boost;
