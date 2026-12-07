@@ -15,7 +15,7 @@ qualification=source.split('            const bool readoutReady=')[1].split('   
 qualification='const bool readoutReady='+qualification+'}'
 probe=re.search(r'IOService \*XE::wrapTGLAcceleratorProbe\(.*?\n\}',source,re.S)[0]
 start=re.search(r'bool XE::wrapTGLAcceleratorStart\(.*?\n\}',source,re.S)[0]
-aggregate=re.search(r'tglAcceleratorReady = ([^;]+);',source)[0]
+aggregate=re.search(r'const bool candidateReady = resourcesReady &&[^;]+;',source)[0]
 resources=re.search(r'const bool resourcesReady=.*?;',source,re.S)
 # Explicit fixture prerequisites: a new production requirement must not become
 # true just because its name appeared in the aggregate. These flags model the
@@ -86,7 +86,7 @@ struct XE {
  OPERANDS
  uintptr_t orgTGLAcceleratorProbe=reinterpret_cast<uintptr_t>(&nativeProbe);
  void qualify(AlderLakeN::GTReadout gt,uint32_t edram){QUALIFICATION}
- void report(){RESOURCES const auto commitHeapDepth=[&](){return heapDepthReady;}; AGGREGATE}
+ void report(){RESOURCES const auto installBlitCopy=[&](){return blitCopyReady;}; const auto commitHeapDepth=[&](){return heapDepthReady;}; AGGREGATE tglAcceleratorReady=candidateReady;}
  static IOService *wrapTGLAcceleratorProbe(IOService*,IOService*,SInt32*);
  bool adlnParentBoundaryReady=false,adlnNativeReady=false;
  IOService *tglAcceleratorOwner=nullptr;size_t tglAcceleratorBARSize=0;

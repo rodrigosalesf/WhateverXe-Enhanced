@@ -7,7 +7,10 @@ copy already replay at their entry; the captured texture-copy token does not.
 GPU visibility, native event bodies and kernel installation remain hardware
 boundaries. No binary, device or test-only branch in production is used here.
 """
+import ctypes as C
 from pathlib import Path
+import platform
+from native_macho import Image, address, put
 import re, subprocess, tempfile, sys, hashlib, signal
 root=Path(__file__).resolve().parents[1]
 sourcetext=(root/'WhateverXe/kern_xe.cpp').read_text()
@@ -86,7 +89,7 @@ int main(){
 }
 '''
 mutations=[
- ('omit_replay','reinterpret_cast<Replay>(callbackXE->tglMTLBlitReplay)(queue,false);','(void)queue;'),
+ ('omit_replay','reinterpret_cast<Replay>(replay)(queue,false);','(void)queue;'),
  ('wrong_token','token==0x30001','token==0x30002'),
  ('invalid_header','length==0x38', 'length!=0x38'),
  ('missing_source_slot','entries && entries[source] && entries[destination]',
@@ -121,11 +124,14 @@ if len(sys.argv)>1:
   '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449',
  }:
   raise SystemExit('Unqualified blit donor digest')
- installer=re.search(r'            const char \*blitExecute=.*?setProperty\("TGLBlitCopyReplayReady",blitCopyReady\);',sourcetext,re.S)[0]
- production_gate=re.search(r'tglAcceleratorReady = resourcesReady &&[^;]+;',sourcetext)[0]
+ installer=re.search(r'const auto installBlitCopy = .*?\n +};\n +bool heapDepthReady',sourcetext,re.S)[0].rsplit('\n',1)[0]
+ production_gate=re.search(
+     r'const bool candidateReady = resourcesReady &&.*?setProperty\("TGLBlitCopyReplayReady",candidateReady\);',
+     sourcetext,re.S,
+ )[0]
  resources=(root/'tests/accelerator_resources.py').read_text()
  prerequisites=re.search(r'prerequisites = """(.*?)"""\.split\(\)',resources,re.S)[1].split()
- modeled='bool resourcesReady=true; bool '+','.join(n+'=true' for n in prerequisites if n!='blitCopyReady')+'; const auto commitHeapDepth=[&](){return heapDepthReady;};'
+ modeled='bool resourcesReady=allowAdmission; bool '+','.join(n+'=true' for n in prerequisites if n not in {'blitCopyReady','heapDepthReady'})+'; const auto commitHeapDepth=[&](){return allowHeap;};'
  native_fixture=r'''
 #include <cassert>
 #include <cstdint>
@@ -143,7 +149,7 @@ struct KernelPatcher {
  void clearError(){error=Error::NoError;}
  bool routeMultiple(size_t,RouteRequest *r,size_t n,uintptr_t,size_t);
 };
-static bool ready;static unsigned publications;
+static bool ready,allowAdmission=true,allowHeap=true;static unsigned publications;
 struct IORegistryEntry {
  static IORegistryEntry *getRegistryRoot(){static IORegistryEntry root;return &root;}
  void setProperty(const char *name,bool value){assert(!strcmp(name,"TGLBlitCopyReplayReady"));ready=value;++publications;}
@@ -188,10 +194,17 @@ int main(int argc,char **argv){
   assert(ready==expected&&x.tglAcceleratorReady==expected&&publications==1&&p.error==KernelPatcher::Error::NoError);
   if(expected)assert(p.routes==1&&x.tglMTLBlitReplay==(uintptr_t)bytes.data()+0x5adac&&x.orgTGLMTLBlitExecute==0xfeed);
   else assert(x.tglMTLBlitReplay==0);
-  if(!expected&&!mode)assert(p.routes==0&&x.orgTGLMTLBlitExecute==0x456);
+  if(!expected&&!mode&&allowHeap)assert(p.routes==0&&x.orgTGLMTLBlitExecute==0x456);
+  if(!allowHeap)assert(p.routes==1&&x.orgTGLMTLBlitExecute==0xfeed);
   ++cases;
  };
  check(true,0,false,length);check(false,0,true,length);
+ allowAdmission=false;
+ check(false,0,false,length);
+ allowAdmission=true;
+ allowHeap=false;
+ check(false,0,false,length);
+ allowHeap=true;
  check(false,1,false,length);check(false,2,false,length);
  check(false,0,false,0);check(false,0,false,0x59950);check(false,0,false,0x5b018);
  for(auto range:{std::pair<size_t,size_t>{0x59950,sizeof(execute)},{0x5adac,sizeof(replay)},
@@ -203,6 +216,53 @@ int main(int argc,char **argv){
  with tempfile.TemporaryDirectory(prefix='tgl-blit-copy-native-') as directory:
   d=Path(directory);cpp=d/'installer.cpp';exe=d/'installer'
   verified=d/'verified-donor';verified.write_bytes(data)
-  cpp.write_text(native_fixture.replace('INSTALLER',installer).replace('MODELED_PREREQUISITES',modeled).replace('PRODUCTION_GATE',production_gate))
-  subprocess.run(['clang++','-std=c++14','-O1','-g','-fsanitize=address,undefined',str(cpp),'-o',str(exe)],check=True)
-  subprocess.run([str(exe),str(verified)],check=True)
+  text=native_fixture.replace('INSTALLER',installer).replace('MODELED_PREREQUISITES',modeled)
+  def exercise_install(gate):
+   cpp.write_text(text.replace('PRODUCTION_GATE',gate))
+   subprocess.run(['clang++','-std=c++14','-O1','-g','-fsanitize=address,undefined',str(cpp),'-o',str(exe)],check=True)
+   return subprocess.run([str(exe),str(verified)],capture_output=True,text=True,check=False)
+  r=exercise_install(production_gate)
+  if r.returncode:print(r.stderr);raise SystemExit(r.returncode)
+  print(r.stdout,end='')
+  for name,old,new,marker in (
+      ('route_before_prerequisites','const bool candidateReady',
+       'const bool routeReady=installBlitCopy(); const bool candidateReady','p.routes==0'),
+      ('publish_on_failed_heap','candidateReady ? address+0x5ADAC : 0',
+       '(candidateReady || !allowHeap) ? address+0x5ADAC : 0','x.tglMTLBlitReplay==0'),
+  ):
+   gate=production_gate
+   if name=='route_before_prerequisites':
+    gate=gate.replace('&& installBlitCopy()', '&& routeReady')
+   r=exercise_install(gate.replace(old,new))
+   assert r.returncode == -signal.SIGABRT and marker in r.stderr,(name,r.stdout,r.stderr)
+   print('DETECTED',name)
+
+ # Independently check the rejection codes in the original decoder. These
+ # exits precede resource/event calls and so need no callable GPU stubs.
+ if platform.machine() == 'x86_64':
+  image=Image(data)
+  symbol = (
+      '__ZN21IntelMTLBlitFunctions7executeEN12IntelMTLBlit7eTokensER19IGAccelCommandQueue'
+      'R26IGAccelSegmentResourceListRK20IOAccelKernelCommandR24IGAccelCommandDescriptor'
+      'R13IGHeapsAccessR22IOGraphicsAccelerator2R17IGHardwareContextR12IOAccelEvent'
+  )
+  assert image.symbols[symbol] == 0x59950
+  execute=image.function(symbol,C.c_uint32,C.c_uint32,*([C.c_void_p]*8))
+  command=C.create_string_buffer(56)
+  segment=C.create_string_buffer(24)
+  heaps=C.create_string_buffer(0x60)
+  slots=(C.c_void_p*3)(address(heaps),None,address(heaps))
+  put(segment,0xC,3,'I')
+  put(segment,0x10,address(slots))
+  put(command,4,55,'I')
+  assert execute(0x30001,None,segment,command,None,heaps,None,None,None)==10
+  put(command,4,56,'I')
+  for invalid in (1,3,0xffffffff):
+   for field in (0x24,0x28):
+    put(command,0x24,0,'I')
+    put(command,0x28,2,'I')
+    put(command,field,invalid,'I')
+    assert execute(0x30001,None,segment,command,None,heaps,None,None,None)==9
+  print('PASS native texture copy: length, source and destination reject before event handling')
+ else:
+  print('SKIP native texture-copy rejection execution: requires an x86_64 Python process')

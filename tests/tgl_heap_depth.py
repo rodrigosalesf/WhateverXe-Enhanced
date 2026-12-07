@@ -47,7 +47,7 @@ if len(sys.argv) > 2 and sys.argv[2] != 'early_install':
     assert before in installer
     installer = installer.replace(before, after)
 heap_commit = re.search(r'const auto commitHeapDepth = .*?\n +};', source, re.S)[0]
-production_gate = re.search(r'tglAcceleratorReady = resourcesReady &&[^;]+;', source)[0]
+production_gate = re.search(r'const bool candidateReady = resourcesReady &&[^;]+;', source)[0]
 if len(sys.argv) > 2 and sys.argv[2] == 'early_install':
     production_gate = 'commitHeapDepth(); ' + production_gate
 resources = (root/'tests/accelerator_resources.py').read_text()
@@ -102,13 +102,13 @@ extern "C" bool install(uintptr_t base,size_t size,int fail,size_t failedBytes) 
     patcher.writes=0;patcher.fail=fail;patcher.failedBytes=failedBytes;
     auto *currentGraphics=static_cast<KernelPatcher::KextInfo *>(nullptr);
     const size_t index=0; const auto address=base;
-    bool tglAcceleratorReady=false;
     heapRollbackFailed=false;
     MODELED_PREREQUISITES
     bool heapDepthReady=false;
     HEAP_COMMIT
+    const auto installBlitCopy=[&](){return blitCopyReady;};
     PRODUCTION_GATE
-    return tglAcceleratorReady;
+    return candidateReady;
 }
 extern "C" __attribute__((naked)) void render(void*,void*,void*,void*) {
     asm("pushq %rbp\n pushq %rbx\n pushq %r12\n pushq %r13\n pushq %r14\n pushq %r15\n subq $0x28,%rsp\n"
