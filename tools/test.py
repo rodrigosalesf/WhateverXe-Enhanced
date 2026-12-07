@@ -5,6 +5,7 @@ import concurrent.futures
 from dataclasses import dataclass
 import fnmatch
 import json
+import platform
 import re
 from pathlib import Path
 import subprocess
@@ -46,7 +47,7 @@ display13_boot_handoff display13_clock_runtime display13_training_frontend frame
 dsi_restart dsi_panel dsi_command_adapter dsi_irq_live dsi_surface_adapter dsi_aperture_adapter
 display13_shutdown display13_wake_notifications released_physical_admission released_topology
 accelerator_resources display13_power_dispatch tgl_recovery test_runner_contract sleepable_delay
-hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe xelp_flight_recorder_mutants install_preflight tgl_csb_integration tgl_csb_guard_mutants e51_qualification e6_display_probe e6_qualification e6_ui_probe e6_visual_model plist_safe checked_exec pvs_gate_test
+hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe xelp_flight_recorder_mutants install_preflight tgl_csb_integration tgl_csb_guard_mutants tgl_rps_notify e51_qualification e6_display_probe e6_qualification e6_ui_probe e6_visual_model plist_safe checked_exec pvs_gate_test
 """.split()
 MACOS_HOST_TESTS = set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter'.split())
 FAMILIES = {'BigSur':'bigsur', 'Monterey':'monterey', 'Ventura':'ventura',
@@ -108,7 +109,10 @@ def make_jobs(args, root, output):
         if args.accelerator:
             command.append(str(args.accelerator))
         label = name if name in {'dsi_backing_native','tgl_rpcs_native'} else name+'_native'
-        jobs.append(Job(label, 'binary-check', [('script', command)], ('accelerator','macos') if name in {'tgl_heap_depth','tgl_blit_copy','tgl_push_wait'} else ('accelerator',)))
+        requirements = ('accelerator','macos') if name in {'tgl_heap_depth','tgl_blit_copy','tgl_push_wait'} else ('accelerator',)
+        if name == 'tgl_heap_depth':
+            requirements += ('x86_64_process',)
+        jobs.append(Job(label, 'binary-check', [('script', command)], requirements))
     # Replays with additional evidence or a distinct original input. Their
     # dependencies are visible even when these modes cannot be selected yet.
     for name, requirements, values in [
@@ -149,6 +153,7 @@ def make_jobs(args, root, output):
 
 def missing_inputs(job, args):
     return [key for key in job.requires if not (sys.platform == 'darwin' if key == 'macos' else
+            platform.machine() == 'x86_64' if key == 'x86_64_process' else
             args.kernels.get(key) if key in FAMILIES else getattr(args,key))]
 
 

@@ -77,6 +77,20 @@ class RunnerContract(unittest.TestCase):
         with patch.object(runner.sys, 'platform', 'darwin'):
             self.assertEqual(runner.missing_inputs(jobs['tgl_ccs'], self.args()), [])
 
+    def test_heap_replay_requires_x86_64_python_process(self):
+        args = self.args()
+        args.accelerator = Path('donor')
+        jobs = {j.name: j for j in runner.make_jobs(args, ROOT, Path('unused'))}
+        heap = jobs['tgl_heap_depth_native']
+        self.assertEqual(heap.requires, ('accelerator','macos','x86_64_process'))
+        for system, machine, expected in [('darwin','arm64',['x86_64_process']),
+                                           ('darwin','x86_64',[]),
+                                           ('linux','x86_64',['macos'])]:
+            with patch.object(runner.sys, 'platform', system), patch.object(runner.platform, 'machine', return_value=machine):
+                self.assertEqual(runner.missing_inputs(heap,args), expected)
+        self.assertNotIn('x86_64_process', jobs['tgl_blit_copy_native'].requires)
+        self.assertNotIn('x86_64_process', jobs['tgl_push_wait_native'].requires)
+
     def test_missing_required_replay_is_failure_not_success(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
             output = Path(tmp)/'run'
