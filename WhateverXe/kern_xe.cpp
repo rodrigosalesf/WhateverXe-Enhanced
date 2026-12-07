@@ -12442,7 +12442,13 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
             // Keep installing the existing probe/start guards below. An unsuccessful
             // restoration is not an in-place fallback: heapDepthReady remains false.
             if (heapRollbackFailed) SYSLOG("igfx", "Heap depth rollback incomplete; accelerator admission denied");
-            const bool pushWaitReady=installTGLSchedulerPush(patcher,index,address,size);
+            // Native push owns its retry budget. Until reservation and handoff
+            // are qualified, do not add a second wait to the default path.
+            const bool pushWaitRequested=checkKernelArgument("-wex-experimental-push-wait");
+            const bool pushWaitReady=!pushWaitRequested || installTGLSchedulerPush(patcher,index,address,size);
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLSchedulerPushWaitRequested",pushWaitRequested);
+            if (!pushWaitRequested)
+                IORegistryEntry::getRegistryRoot()->setProperty("TGLSchedulerPushWaitReady",false);
             // A deferred render must be submitted before the copy decoder reads
             // its resource events. Native fill and buffer-copy tokens already
             // replay here; texture-copy otherwise does so only for CCS/dirty

@@ -116,10 +116,33 @@ def decode_power(raw, expected_schema=285):
                   actual_mhz=round(((q[3] >> 11) & 511) * 50 / 3, 3),
                   native_activity_raw=q[5], native_frequency_raw=q[6],
                   requested_raw=q[7], boost_raw=q[8], guc_flag=q[9])
-    # The response is an encoded request, not measured clock speed.
+    # Schema 285 carries the last answered cap; 1285 carries a current mirror.
+    # Neither is an atomic pair with the response/counters. Never infer idle.
+    result["actual_frequency_status"] = "observed" if result["actual_mhz"] else "observed-zero"
+    result["rps_cap_source"] = "last-host-answer" if q[0] == 285 else "current-mirror"
+    cap = q[15]
+    lo, hi = (cap >> 16) & 255, cap & 255
+    valid_cap = 0 < cap < 2**32 - 1 and 0 < lo <= hi <= 85
+    result["rps_cap_status"] = "observed-nonatomic" if valid_cap else (
+        "unavailable" if cap == 0 else "invalid-cap")
+    if valid_cap:
+        result.update(rps_rpn_mhz=lo * 50, rps_rp0_mhz=hi * 50)
+    # All host answers use f*3 at bit 23, with f in [1,85].
+    # A non-atomic counter mismatch is uncertainty, not a hardware failure.
     encoded = q[14]
-    if q[13] and 0 < encoded < 2**32 and encoded & ((1 << 23) - 1) == 0:
-        result["host_rps_answer_mhz"] = round((encoded >> 23) * 50 / 3, 3)
+    opcode = encoded >> 23
+    result["rps_answer_status"] = "unavailable"
+    if q[13] > q[12]:
+        result["rps_answer_status"] = "inconsistent-counters"
+    elif q[13]:
+        if not (0 < encoded < 2**32 and encoded & ((1 << 23) - 1) == 0
+                and 0 < opcode <= 255 and opcode % 3 == 0):
+            result["rps_answer_status"] = "invalid-encoding"
+        else:
+            result["host_rps_answer_mhz"] = opcode * 50 // 3
+            result["rps_answer_status"] = (
+                "outside-observed-cap-nonatomic" if valid_cap and not lo * 3 <= opcode <= hi * 3
+                else "observed-nonatomic")
     return result
 
 

@@ -201,7 +201,7 @@ if len(sys.argv)>1:
  'ee7cc11bac5281733239824d71eed6f968bef4e5148395caf3e61407d7f2ce89',
  '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449'}
  installer=re.search(r'bool XE::installTGLSchedulerPush\(.*?\n}',source,re.S)[0].split('{',1)[1].rsplit('}',1)[0]
- production_call=re.search(r'const bool pushWaitReady=installTGLSchedulerPush\(patcher,index,address,size\);',source)[0]
+ production_call=re.search(r'const bool pushWaitRequested=checkKernelArgument\([^;]+;\s*const bool pushWaitReady=[^;]+;',source)[0]
  production_gate=re.search(r'tglAcceleratorReady = resourcesReady &&[^;]+;',source)[0]
  # These other producer assumptions are explicit in the separate accelerator
  # resource contract fixture, not generated from the production expression.
@@ -245,14 +245,16 @@ struct KernelPatcher {
  }
  template<class T>T solveSymbol(size_t index,const char*n,uintptr_t address,size_t){
   assert(index==0);
-  if(strstr(n,"IGScheduler54push"))return address+0x38C52+(wrong==1);
-  if(strstr(n,"IGAccelTask9getStamps"))return address+0x8248+(wrong==2);
+  if(!strcmp(n,"__ZN12IGScheduler54pushEP17IGHardwareContextjjbb"))return address+0x38C52+(wrong==1);
+  if(!strcmp(n,"__ZNK11IGAccelTask9getStampsEv"))return address+0x8248+(wrong==2);
   return 0;
  }
  struct RouteRequest{const char*symbol;bool(*replacement)(void*,void*,uint32_t,uint32_t,bool,bool);uintptr_t &original;};
  bool routeMultiple(size_t,RouteRequest*,size_t,uintptr_t,size_t);
 };
 struct OSSerialize{};
+bool requested=true;
+bool checkKernelArgument(const char *name){assert(!strcmp(name,"-wex-experimental-push-wait"));return requested;}
 bool published;unsigned publications;
 struct IORegistryEntry{static IORegistryEntry*getRegistryRoot(){static IORegistryEntry r;return &r;}
  void setProperty(const char*n,bool b){assert(!strcmp(n,"TGLSchedulerPushWaitReady"));published=b;++publications;}};
@@ -295,6 +297,12 @@ int main(int argc,char**argv){
    assert(delta>=INT32_MIN&&delta<=INT32_MAX);int32_t value=int32_t(delta);memcpy(bytes.data()+entry.first,&value,4);
   }
  };
+ // Default admission must not install the experimental route, even on an
+ // unqualified scheduler image. The native implementation remains untouched.
+ requested=false;
+ {XE x;KernelPatcher p;publications=0;assert(x.start(p,(uintptr_t)bytes.data(),0));
+  assert(p.routes==0&&publications==0&&x.orgTGLSchedulerPush==0x456);}
+ requested=true;
  // The original producer assumption (unrelocated zero operands) must fail.
  assert_wait_timeout.value=(uintptr_t)bytes.data()+0x400000;
  thread_block.value=(uintptr_t)bytes.data()+0x500000;

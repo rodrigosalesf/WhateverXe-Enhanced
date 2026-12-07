@@ -128,6 +128,37 @@ class TelemetryTests(unittest.TestCase):
         q[0] = 284
         self.assertEqual(probe.decode_power(struct.pack("<16Q", *q))["status"], "unsupported-layout")
 
+    def test_host_rps_invalid_encoding_and_nonatomic_counters(self):
+        q = [285, 1, 1000, 36 << 11, 100, 0, 0, 24, 24, 0, 0, 2, 10, 9, 72 << 23, 0x00060018]
+        def decode():
+            return probe.decode_power(struct.pack("<16Q", *q))
+        valid = decode()
+        self.assertEqual(valid["host_rps_answer_mhz"], 1200)
+        self.assertEqual(valid["rps_rpn_mhz"], 300)
+        self.assertEqual(valid["rps_rp0_mhz"], 1200)
+        self.assertEqual(valid["rps_cap_source"], "last-host-answer")
+        for encoded in (511 << 23, 256 << 23, 71 << 23, (72 << 23) | 1, 0):
+            q[14] = encoded
+            report = decode()
+            self.assertEqual(report["rps_answer_status"], "invalid-encoding")
+            self.assertNotIn("host_rps_answer_mhz", report)
+            self.assertEqual(report["actual_mhz"], 600)
+        q[14] = 72 << 23
+        q[12] = 8
+        report = decode()
+        self.assertEqual(report["rps_answer_status"], "inconsistent-counters")
+        self.assertNotIn("host_rps_answer_mhz", report)
+        q[12] = 10
+        q[15] = 0x00060017
+        self.assertEqual(decode()["rps_answer_status"], "outside-observed-cap-nonatomic")
+        q[15] = 0xffffffff
+        self.assertEqual(decode()["rps_cap_status"], "invalid-cap")
+        q[3] = 0
+        self.assertEqual(decode()["actual_frequency_status"], "observed-zero")
+        q[0] = 1285
+        report = probe.decode_power(struct.pack("<16Q", *q), 1285)
+        self.assertEqual(report["rps_cap_source"], "current-mirror")
+
     def test_display13_power_schema_is_bound_to_property(self):
         q = [1285, 1, 1000, 36 << 11, 100, 0, 0, 3, 4, 0, 0, 2, 10, 9, 15 << 23, 0]
         raw = struct.pack("<16Q", *q)
