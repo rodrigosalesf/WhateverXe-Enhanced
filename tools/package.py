@@ -37,7 +37,8 @@ def main():
     if source.is_symlink() or source_symbols.is_symlink():
         raise ValueError('unexpected packaging symlink')
     source_exe = source / 'Contents/MacOS/WhateverXe'
-    info = plistlib.loads((source / 'Contents/Info.plist').read_bytes())
+    source_info = (source / 'Contents/Info.plist').read_bytes()
+    info = plistlib.loads(source_info)
     version = info['CFBundleVersion']
     if not isinstance(version, str) or not re.fullmatch(r'\d+\.\d+\.\d+', version):
         raise ValueError('invalid version')
@@ -51,8 +52,6 @@ def main():
         allowed_tags.update({'0.8.6-enhanced-e5', '0.8.6-enhanced-e5.1'})
     if args.tag and args.tag.removeprefix('v') not in allowed_tags:
         raise ValueError('tag/version mismatch')
-    if run(XCRUN, 'lipo', '-archs', source_exe) != 'x86_64':
-        raise ValueError('unexpected kext architecture')
     output.mkdir(parents=True, exist_ok=True)
     archive = output / f'WhateverXe-{version}-{args.configuration}.zip'
     with tempfile.TemporaryDirectory(prefix='.wex-package-', dir=output) as temporary:
@@ -65,6 +64,13 @@ def main():
         shutil.copytree(source_symbols, symbols, symlinks=True)
         if any(path.is_symlink() for path in stage.rglob('*')):
             raise ValueError('unexpected packaging symlink')
+        # The build directory may be updated while its files are being copied.
+        # Check the private copies that will be stripped and packaged.
+        if ((bundle / 'Contents/Info.plist').read_bytes() != source_info
+                or sha(exe) != manifest['sha256']):
+            raise ValueError('staged build manifest mismatch')
+        if run(XCRUN, 'lipo', '-archs', exe) != 'x86_64':
+            raise ValueError('unexpected kext architecture')
         dwarf = symbols / 'Contents/Resources/DWARF/WhateverXe'
         if 'DW_TAG_compile_unit' not in run(XCRUN, 'dwarfdump', '--debug-info', dwarf):
             raise ValueError('missing DWARF information')
@@ -102,8 +108,9 @@ def main():
                 'WhateverXe.kext', 'WhateverXe.kext.dSYM'
             }:
                 raise ValueError('unexpected archive contents')
+        archive_digest = sha(staged_archive)
         staged_archive.replace(archive)
-    print(json.dumps({'archive': archive.name, 'sha256': sha(archive), 'uuid': macho_uuid}))
+    print(json.dumps({'archive': archive.name, 'sha256': archive_digest, 'uuid': macho_uuid}))
 
 
 if __name__ == '__main__':

@@ -475,7 +475,9 @@ The runner image is not a pinned compiler build; log actual tool versions.
 
 The `kext_build_symbols` host test checks the builder's lifecycle symbols
 and forbidden imports against recorded `nm` output. The `kext_package` host
-test checks archive validation and publication with a synthetic bundle.
+test checks archive validation and publication with a synthetic bundle. It
+checks that changed executable or plist copies preserve an existing archive,
+and that a concurrent publication does not change the reported archive digest.
 CI repeats both with Python optimization enabled.
 
 The CPU test runner still executes its full default suite and explicitly

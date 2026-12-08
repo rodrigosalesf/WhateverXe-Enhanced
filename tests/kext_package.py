@@ -7,6 +7,8 @@ import plistlib
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from unittest.mock import patch
 from zipfile import ZipFile
 
@@ -74,6 +76,46 @@ class PackageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "manifest"):
             self.package()
         self.assertFalse(self.output.exists())
+
+    def test_changed_build_inputs_preserve_existing_archive(self):
+        self.output.mkdir()
+        archive = self.output / "WhateverXe-0.8.7-DEBUG.zip"
+        archive.write_bytes(b"prior archive")
+        copytree = package.shutil.copytree
+        replacements = {
+            "Contents/MacOS/WhateverXe": b"replacement build executable",
+            "Contents/Info.plist": plistlib.dumps(dict(self.info, CFBundleVersion="0.8.8")),
+        }
+        for member, data in replacements.items():
+            with self.subTest(member=member):
+                def copy_changed_input(source, destination, *args, member=member, data=data, **kwargs):
+                    copied = copytree(source, destination, *args, **kwargs)
+                    if source == self.bundle.parent:
+                        (destination / member).write_bytes(data)
+                    return copied
+
+                with patch("package.shutil.copytree", side_effect=copy_changed_input):
+                    with self.assertRaisesRegex(ValueError, "manifest mismatch"):
+                        self.package()
+                self.assertEqual(archive.read_bytes(), b"prior archive")
+
+    def test_reports_digest_of_archive_that_this_invocation_published(self):
+        replace = Path.replace
+        published = []
+
+        def replace_then_publish_again(staged, destination):
+            replaced = replace(staged, destination)
+            published.append(replaced.read_bytes())
+            next_archive = destination.with_suffix(".next")
+            next_archive.write_bytes(b"another invocation's archive")
+            replace(next_archive, destination)
+            return replaced
+
+        report = StringIO()
+        with patch.object(Path, "replace", replace_then_publish_again), redirect_stdout(report):
+            self.package()
+        self.assertEqual(len(published), 1)
+        self.assertEqual(json.loads(report.getvalue())["sha256"], hashlib.sha256(published[0]).hexdigest())
 
     def test_incompatible_tag_rejects_before_publishing(self):
         with self.assertRaisesRegex(ValueError, "tag/version"):
