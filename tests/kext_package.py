@@ -90,7 +90,7 @@ class PackageTests(unittest.TestCase):
             with self.subTest(member=member):
                 def copy_changed_input(source, destination, *args, member=member, data=data, **kwargs):
                     copied = copytree(source, destination, *args, **kwargs)
-                    if source == self.bundle.parent:
+                    if source == self.bundle.parent.resolve():
                         (destination / member).write_bytes(data)
                     return copied
 
