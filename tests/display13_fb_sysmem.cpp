@@ -13,6 +13,8 @@ struct IO {
     uint64_t ownedEnd {0xE195000};
     unsigned badPhysical {UINT32_MAX},shortPhysical {UINT32_MAX},rejectWrite {UINT32_MAX},loseOwnerAfter {UINT32_MAX};
     unsigned changePhysicalAfter {UINT32_MAX},foreignAfter {UINT32_MAX},startConsumerAfter {UINT32_MAX};
+    unsigned rejectWriteAgain {UINT32_MAX};
+    uint64_t unknownOnRejectedWrite {};
     IO(unsigned selected=1) : slot(selected),ptes(0x4000),physicalPages(0x4000),workspace(0x4000) {
         layout.valid=true;layout.count=3;layout.nativePrefix=0x6195000;layout.fixedPoolEnd=0xE195000;
         layout.slots[0]={1,0,0,0x4000000,0x4000,0x7A800000,0};
@@ -29,7 +31,9 @@ struct IO {
     }
     uint64_t readPTE(uint32_t address) {++reads;return ptes[index(address)];}
     void writePTE(uint32_t address,uint64_t value) {
-        const auto i=index(address);++writes;if(writes!=rejectWrite)ptes[i]=value;
+        const auto i=index(address);++writes;
+        if(writes!=rejectWrite && writes!=rejectWriteAgain)ptes[i]=value;
+        else if(unknownOnRejectedWrite)ptes[i]=unknownOnRejectedWrite;
         if(writes==foreignAfter)ptes[3]=0x300000001ULL;
     }
     uint64_t physical(uint64_t offset,uint64_t &span) {
@@ -81,8 +85,26 @@ int main() {
      const auto r=io.unmap();assert(r.status==Status::Ownership && !r.written && r.mustRetainBacking);}
     {IO io;assert(io.map().status==Status::Complete);io.publish();io.writes=0;io.ptes.back()=Scratch;
      const auto r=io.unmap();assert(r.status==Status::Occupied && !r.written && r.mustRetainBacking);}
+    for(unsigned dropped : {1U, 7U, 0x4000U}) {
+        IO io;assert(io.map().status==Status::Complete);io.publish();io.writes=0;io.rejectWrite=dropped;
+        const auto r=io.unmap();
+        assert(r.status==Status::Complete && r.verified==0x4000 && r.written==0x4001 && !r.mustRetainBacking);
+        assert(std::all_of(io.ptes.begin(),io.ptes.end(),[](uint64_t p){return p==Scratch;}));
+    }
+    {IO io;assert(io.map().status==Status::Complete);io.publish();io.writes=0;
+     io.rejectWrite=7;io.rejectWriteAgain=8;
+     const auto r=io.unmap();assert(r.status==Status::Readback && r.written==8 && r.mustRetainBacking);
+     assert(r.verified==6 && io.ptes[6]==(io.physicalPages[6]|1));}
     {IO io;assert(io.map().status==Status::Complete);io.publish();io.writes=0;io.rejectWrite=7;
-     const auto r=io.unmap();assert(r.status==Status::Readback && r.written==7 && r.mustRetainBacking);}
+     io.unknownOnRejectedWrite=UINT64_MAX;
+     const auto r=io.unmap();assert(r.status==Status::Readback && r.written==7 && r.mustRetainBacking);
+     assert(io.ptes[6]==UINT64_MAX);}
+    for(bool ownerLoss : {false, true}) {
+        IO io;assert(io.map().status==Status::Complete);io.publish();io.writes=0;io.rejectWrite=7;
+        if(ownerLoss)io.loseOwnerAfter=7;else io.startConsumerAfter=7;
+        const auto r=io.unmap();assert(r.status==Status::Ownership && r.written==7 && r.mustRetainBacking);
+        assert(io.ptes[6]==(io.physicalPages[6]|1));
+    }
     {IO io;assert(io.map().status==Status::Complete);io.publish();io.writes=0;io.foreignAfter=2;
      const auto r=io.unmap();assert(r.status==Status::Occupied && r.written==3 && r.mustRetainBacking);}
     for(unsigned slot=1;slot<3;++slot) {

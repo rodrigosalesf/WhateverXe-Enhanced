@@ -315,6 +315,13 @@ An ambiguous initial word must remain untouched, pending restoration must
 remain set, and engine enable must not proceed until a valid retry.
 This does not prove physical MMIO or sleep/wake behavior.
 
+`display13_fb_sysmem` checks fixed-window GGTT retirement with an owned,
+published backing descriptor and stopped display consumers. A discarded scratch
+write can be retried once while the original PTE and authorization still hold.
+The fixture checks the resulting mappings and backing-release decision at the
+first, middle and last page. A second failure, unreadable PTE or ownership loss
+retains the backing. The test models MMIO delivery and the owner lock.
+
 The offline `python3 tools/display_power_probe.py snapshot.json` accepts
 layout `intel-display12-13-dmc`, before/after objects with time_ns, epoch,
 and optional unsigned dc5/dc6 words. Register layout follows Linux v6.12
