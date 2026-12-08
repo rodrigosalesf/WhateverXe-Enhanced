@@ -193,6 +193,7 @@ jobs:
           --require display13_dbuf
           --require display13_dbuf_setup
           --require display13_fb_memory
+          --require display13_fb_surface
           --require display13_wm
           --require display13_cursor_resize
           --require tgl_fb_binding

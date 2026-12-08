@@ -5468,7 +5468,7 @@ static Display13FBMemory::Readout display13FBInspectMemory(IOService *fb,bool bo
 		const auto reserve=owner ? Display13FBMemory::field<uint32_t>(reinterpret_cast<void *>(owner),0x13C0) : 0;
 		c.pipe[pipe].scanout=Display13FBMemory::inspectSurface(io,controller,controller->getMetaClass()->getClassSize(),
 			fb,fb->getMetaClass()->getClassSize(),owner,reserve,(c.map->getLength()-0x800000)/8*4096,xelpMemory,
-			Display13FBMemory::resolvedLogicalSurface(fb,fb->getMetaClass()->getClassSize(),owner,dsiLogicalSurface(fb)));
+			dsiLogicalSurface(fb));
 		adlnPublishMemory("N97FBAcceleratorBacking",pipe,&c.pipe[pipe].scanout,sizeof(c.pipe[pipe].scanout));
 		const auto prefix=__atomic_load_n(&display13FBGTT.sharedPoolPrefix,__ATOMIC_ACQUIRE);
 		const bool dualReservation=prefix && prefix==reserve && adlnSysMemOwner(controller,Display13FBMemory::pool(controller));
@@ -5516,7 +5516,7 @@ static Display13FBMemory::Readout display13FBInspectMemory(IOService *fb,bool bo
 		fb,fb->getMetaClass()->getClassSize(),aperture->getLength(),xelpMemory,bootScanout,owner,c.bridge.bootPort,
         c.bridge.bootPort>=3 ? &tc : nullptr,dp?&source:nullptr,
         c.bootPanel,bootScanout && c.transcoders.dsi(0) ? &c.bootDSI : nullptr,c.clippedDSIBootSize,
-        Display13FBMemory::resolvedLogicalSurface(fb,fb->getMetaClass()->getClassSize(),owner,dsiLogicalSurface(fb)));
+        dsiLogicalSurface(fb));
 }
 }
 

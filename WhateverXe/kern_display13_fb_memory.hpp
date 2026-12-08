@@ -300,8 +300,9 @@ struct SurfaceReadout {
 // separately so publication during the inspection is detected.
 template<class IO> SurfaceReadout inspectSurfaceRecord(IO &io,const void *controller,size_t controllerBytes,
                     const void *fb,size_t fbBytes,uintptr_t owner,uint64_t reserve,uint64_t gpuLimit,
-                    const XELPMemory::Layout &memory,const void *surface,const void *attached,uintptr_t logicalSurface=0) {
+                    const XELPMemory::Layout &memory,const void *surface,const void *attached,uintptr_t dsiLogical=0) {
     SurfaceReadout r;r.reserve=reserve;
+    const auto logicalSurface=resolvedLogicalSurface(fb,fbBytes,owner,dsiLogical);
     if(!owner || !associations(controller,controllerBytes,fb,fbBytes,owner,true,logicalSurface)) {
         r.status=SurfaceStatus::Association;return r;
     }
@@ -339,7 +340,8 @@ template<class IO> SurfaceReadout inspectSurfaceRecord(IO &io,const void *contro
         }
         ++r.verifiedPages;
     }
-    if(!associations(controller,controllerBytes,fb,fbBytes,owner,true,logicalSurface) ||
+    if(resolvedLogicalSurface(fb,fbBytes,owner,dsiLogical)!=logicalSurface ||
+       !associations(controller,controllerBytes,fb,fbBytes,owner,true,logicalSurface) ||
        field<const void *>(fb,0x4348)!=attached || memcmp(snapshot,surface,sizeof(snapshot)) || !io.memoryReady(r.map,r.memory,owner,r.bytes)) {
         r.status=SurfaceStatus::StateChanged;return r;
     }
@@ -347,9 +349,9 @@ template<class IO> SurfaceReadout inspectSurfaceRecord(IO &io,const void *contro
 }
 template<class IO> SurfaceReadout inspectSurface(IO &io,const void *controller,size_t controllerBytes,
                     const void *fb,size_t fbBytes,uintptr_t owner,uint64_t reserve,uint64_t gpuLimit,const XELPMemory::Layout &memory,
-                    uintptr_t logicalSurface=0) {
+                    uintptr_t dsiLogical=0) {
     const auto surface=fb && fbBytes>=0x4B90 ? field<const void *>(fb,0x4348) : nullptr;
-    return inspectSurfaceRecord(io,controller,controllerBytes,fb,fbBytes,owner,reserve,gpuLimit,memory,surface,surface,logicalSurface);
+    return inspectSurfaceRecord(io,controller,controllerBytes,fb,fbBytes,owner,reserve,gpuLimit,memory,surface,surface,dsiLogical);
 }
 // First DSI handoff: the real FB still owns stolen slot zero while the GPU
 // allocator owns a pending record beyond the reserved prefix. This proves
@@ -379,8 +381,9 @@ template<class IO> Readout inspect(IO &io,const void *controller,size_t controll
                                   unsigned expectedDDI=1,const Display13TC::Boot *tc=nullptr,
                                   const AlderLakeN::DisplayReadout *dp=nullptr,bool panel=false,
                                   const XELP::DSI::Readout *dsi=nullptr,uint32_t clippedBootSize=0,
-                                  uintptr_t logicalSurface=0) {
+                                  uintptr_t dsiLogical=0) {
     Readout r;
+    const auto logicalSurface=resolvedLogicalSurface(framebuffer,framebufferBytes,expectedOwner,dsiLogical);
     if (!associations(controller,controllerBytes,framebuffer,framebufferBytes,expectedOwner,false,logicalSurface)) {
         r.status=Status::Association;return r;
     }
@@ -463,6 +466,7 @@ template<class IO> Readout inspect(IO &io,const void *controller,size_t controll
     // including DPT/position changes with an unchanged surface address.
     const auto finalWells=io.read(0x45404);
     if(finalWells==UINT32_MAX || (finalWells&(bootScanout ? 0x403U : 3U))!=(bootScanout ? 0x403U : 3U) || !same(p,pool(controller)) ||
+        resolvedLogicalSurface(framebuffer,framebufferBytes,expectedOwner,dsiLogical)!=logicalSurface ||
         !associations(controller,controllerBytes,framebuffer,framebufferBytes,expectedOwner,false,logicalSurface) ||
         field<uint8_t>(framebuffer,0x4288)!=0 || field<uint32_t>(controller,0xDF0)!=slotMask ||
         field<uint8_t>(controller,0xDF4)!=usedSlots || field<uint8_t>(controller,0xDF5)!=slotCount ||

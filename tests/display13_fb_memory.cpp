@@ -12,7 +12,7 @@ struct Fixture {
     std::vector<uint64_t> ptes;
     unsigned reads {};
     bool changePool {},changePlane {},missingRegister {};
-    bool deadPower {},changeOwner {},changeLogicalSurface {};
+    bool deadPower {},changeOwner {},changeLogicalSurface {},clearGPUScaling {};
     unsigned changeBitmap {};
     uint32_t changeRegister {};
     Fixture() : ptes(0x3000000/4096) {
@@ -32,6 +32,7 @@ struct Fixture {
     uint64_t readPTE(uint32_t r) {
         assert(r>=0x800000 && !(r&7));const auto page=(r-0x800000)/8;assert(page<ptes.size());++reads;
         if(page==2 && changeOwner)put(controller,0xC0,uintptr_t(0));
+        if(page==2 && clearGPUScaling)put(framebuffer,0x4338,0U);
         if(page==2 && changeLogicalSurface)put(framebuffer,0x4340,uintptr_t(0x543208));
         if(page==2 && changePool)put(controller,0x1A30,uint32_t(0x1000000));
         if(page==2 && changeBitmap==1)put(controller,0xDF0,uint32_t(9));
@@ -348,22 +349,34 @@ int main() {
      const auto logical=resolvedLogicalSurface(scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),owner);
      assert(logical==0x543200);
      assert(Display13FBMemory::inspect(scaledSlot0,scaledSlot0.controller,sizeof(scaledSlot0.controller),
-         scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,false,owner,1,nullptr,nullptr,false,nullptr,0,logical).status==Status::Complete);
+         scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,false,owner,1,nullptr,nullptr).status==Status::Complete);
      assert(Display13FBMemory::inspect(scaledSlot0,scaledSlot0.controller,sizeof(scaledSlot0.controller),
-         scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,true,owner,1,nullptr,nullptr,false,nullptr,0,logical).status==Status::Complete);
+         scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,true,owner,1,nullptr,nullptr).status==Status::Complete);
+     put(scaledSlot0.framebuffer,0x4338,0U);
      assert(Display13FBMemory::inspect(scaledSlot0,scaledSlot0.controller,sizeof(scaledSlot0.controller),
          scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,false,owner).status==Status::Association);
+     // A DSI-supplied association takes precedence without a native scaler.
+     assert(Display13FBMemory::inspect(scaledSlot0,scaledSlot0.controller,sizeof(scaledSlot0.controller),
+         scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,false,owner,1,nullptr,nullptr,false,nullptr,0,logical).status==Status::Complete);
+     put(scaledSlot0.framebuffer,0x4338,0x10U);
      assert(Display13FBMemory::inspect(scaledSlot0,scaledSlot0.controller,sizeof(scaledSlot0.controller),
          scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,false,owner,1,nullptr,nullptr,false,nullptr,0,0x543208).status==Status::Association);
      assert(Display13FBMemory::inspect(scaledSlot0,scaledSlot0.controller,sizeof(scaledSlot0.controller),
-         scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,false,0,1,nullptr,nullptr,false,nullptr,0,logical).status==Status::Association);
+         scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,false,0,1,nullptr,nullptr).status==Status::Association);
      put(scaledSlot0.framebuffer,0x4348,uintptr_t(1));
      assert(Display13FBMemory::inspect(scaledSlot0,scaledSlot0.controller,sizeof(scaledSlot0.controller),
-         scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,false,owner,1,nullptr,nullptr,false,nullptr,0,logical).status==Status::Association);
+         scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,false,owner,1,nullptr,nullptr).status==Status::Association);
      put(scaledSlot0.framebuffer,0x4348,uintptr_t(0));
+     // The driver can clear its GPU-scaling flag before retiring the old
+     // logical pointer. A stable pointer alone cannot revalidate admission.
+     scaledSlot0.clearGPUScaling=true;
+     assert(Display13FBMemory::inspect(scaledSlot0,scaledSlot0.controller,sizeof(scaledSlot0.controller),
+         scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,true,owner,1,nullptr,nullptr).status==Status::StateChanged);
+     scaledSlot0.clearGPUScaling=false;
+     put(scaledSlot0.framebuffer,0x4338,0x10U);
      scaledSlot0.changeLogicalSurface=true;
      assert(Display13FBMemory::inspect(scaledSlot0,scaledSlot0.controller,sizeof(scaledSlot0.controller),
-         scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,true,owner,1,nullptr,nullptr,false,nullptr,0,logical).status==Status::StateChanged);
+         scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,true,owner,1,nullptr,nullptr).status==Status::StateChanged);
     }
     Fixture changedOwner;put(changedOwner.controller,0xC0,owner);changedOwner.changeOwner=true;
     assert(Display13FBMemory::inspect(changedOwner,changedOwner.controller,sizeof(changedOwner.controller),changedOwner.framebuffer,sizeof(changedOwner.framebuffer),0x10000000,memory,true,owner).status==Status::StateChanged);

@@ -10,7 +10,7 @@ struct Fixture {
     std::vector<uint64_t> ptes;
     uintptr_t owner {0x123400},mapping {0x345600},memory {0x567800};
     uint64_t reserve {0x06192000},gpu {0x06400000},bytes {50*450*4096ULL};
-    bool ownerReady {true},changeRecord {},changeOwner {},shortSegment {};
+    bool ownerReady {true},changeRecord {},changeOwner {},shortSegment {},clearGPUScaling {};
     unsigned reads {};uint64_t physicalBase {0x180000000ULL};
     Fixture() : ptes(50*450) {
         put(controller,0xC0,owner);put(controller,0xD5C,uint32_t(1));
@@ -28,11 +28,12 @@ struct Fixture {
     uint64_t physical(uintptr_t,uint64_t off,uint64_t &span) {span=shortSegment?1:4096;return physicalBase+off;}
     uint64_t readPTE(uint32_t reg) {
         assert(reg>=0x800000+(gpu>>9));const auto i=((reg-0x800000)*512ULL-gpu)/4096;++reads;
+        if(i==3 && clearGPUScaling)put(fb,0x4338,0U);
         if(i==3 && changeRecord)put(surface,0x2C,uint32_t(12800));
         if(i==3 && changeOwner)put(controller,0xC0,uintptr_t(0));
         return ptes.at(i);
     }
-    SurfaceReadout inspect() {return inspectSurface(*this,controller,sizeof(controller),fb,sizeof(fb),owner,reserve,0x100000000ULL,memoryLayout);}
+    SurfaceReadout inspect(uintptr_t logical=0) {return inspectSurface(*this,controller,sizeof(controller),fb,sizeof(fb),owner,reserve,0x100000000ULL,memoryLayout,logical);}
 };
 int main() {
     uint64_t sample=UINT64_MAX;
@@ -69,6 +70,11 @@ int main() {
     Fixture changed;changed.changeRecord=true;assert(changed.inspect().status==SurfaceStatus::StateChanged);
     Fixture changedOwner;changedOwner.changeOwner=true;assert(changedOwner.inspect().status==SurfaceStatus::StateChanged);
     Fixture alternate;put(alternate.fb,0x4340,uintptr_t(1));assert(alternate.inspect().status==SurfaceStatus::Association);
+    Fixture scaled;put(scaled.fb,0x4338,0x20U);put(scaled.fb,0x4340,uintptr_t(1));
+    assert(scaled.inspect().status==SurfaceStatus::Complete);
+    scaled.clearGPUScaling=true;
+    assert(scaled.inspect().status==SurfaceStatus::StateChanged);
+    assert(scaled.inspect(1).status==SurfaceStatus::Complete); // explicit DSI association
     Fixture noOwner;put(noOwner.controller,0xC0,uintptr_t(0));assert(noOwner.inspect().status==SurfaceStatus::Association);
     assert(!associations(f.controller,sizeof(f.controller),f.fb,sizeof(f.fb),f.owner));
     // Two native FBs share a controller/accelerator, but have distinct
