@@ -24,14 +24,12 @@ Status install(Patcher &patcher, size_t index, uintptr_t image, size_t size, boo
     const auto fn = patcher.template solveSymbol<uintptr_t>(index,
         "__ZN16IntelAccelerator17gatherKeyRingDataE10IGHwCsType", image, size);
     patcher.clearError();
-    const auto matches = [image](uintptr_t offset, const uint8_t *bytes, size_t count) {
-        return !memcmp(reinterpret_cast<const void *>(image + offset), bytes, count);
+    const auto matches = [image](uintptr_t offset, const auto &bytes) {
+        return !memcmp(reinterpret_cast<const void *>(image + offset), &bytes[0], sizeof(bytes));
     };
-    if (fn != image + entry || !matches(entry, head, sizeof(head)) ||
-        !matches(dispatch, dispatchCode, sizeof(dispatchCode)) || !matches(tail, readCode, sizeof(readCode)) ||
-        !matches(0x2E42A, releaseCode, sizeof(releaseCode)) || !matches(epilogue, returnCode, sizeof(returnCode)) ||
-        !matches(table, destinations, sizeof(destinations)) ||
-        !matches(resetCaller, continueIfUnavailable, sizeof(continueIfUnavailable)))
+    if (fn != image + entry || !matches(entry, head) || !matches(dispatch, dispatchCode) ||
+        !matches(tail, readCode) || !matches(0x2E42A, releaseCode) || !matches(epilogue, returnCode) ||
+        !matches(table, destinations) || !matches(resetCaller, continueIfUnavailable))
         return Status::Unavailable;
 
     // CCS0 reaches the common tail with zero CSB base and no wake lease. The
