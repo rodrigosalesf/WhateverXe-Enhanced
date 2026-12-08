@@ -376,6 +376,13 @@ dropped-frame counts or performance gains are claimed. VBlank cadence is not
 application FPS; Metal command-buffer timing must not be used as presentation
 timing. Raw timestamps and unrelated metadata are not exported.
 
+`e6_ui_probe` checks submission-to-callback-entry latency using the receipt's
+per-command lock wait and completion record. It preserves the existing
+submission-to-recording metric and excludes incomplete callback-entry samples
+from paired comparisons. The fixture models receipt-lock delay and exercises
+single-capture and paired analysis. Actual fence signaling and GPU execution
+require separate evidence.
+
 ### E5.10 GPU memory ownership accounting
 
 Run `python3 tools/test.py --only gpu_memory_probe --require gpu_memory_probe`.
