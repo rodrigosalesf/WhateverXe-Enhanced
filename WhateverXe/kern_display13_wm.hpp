@@ -244,7 +244,7 @@ struct Snapshot {
     uint64_t pipePixelHz {};
     unsigned pipeIndex {}; // Display pipe, not physical HDMI DDI or framebuffer index.
     Display13Transcoder::Bindings transcoders;
-    uint64_t basePipePixelHz {}; // Optional unscaled transcoder dotclock for WM_LINETIME (0 -> pipePixelHz).
+    uint64_t basePipePixelHz {}; // Unscaled transcoder dotclock. Zero preserves the single-rate path.
 };
 // FlushTriggerPackets writes these native packets in append order. A flip
 // queued after WM enable may supersede the surface sampled at enable time.
@@ -292,17 +292,20 @@ inline TriggerSurfaces triggerSurfaces(const TriggerPacket *packets,uint32_t cou
     }
     r.valid=true;return r;
 }
+inline uint64_t scanoutPixelHz(const Snapshot &s) {
+    return s.basePipePixelHz ? s.basePipePixelHz : s.pipePixelHz;
+}
 // These linear RGB/cursor WM and PIPE_WM_LINETIME equations do not consume
 // CDCLK. An unchanged hardware-verified plan is valid at another clock when
 // every consumer still fits its bandwidth. nativeHz is twice CDCLK; Display
 // 10+ (including Display 13 pipes and 32bpp RGB planes) processes two pixels
 // per CDCLK (Linux i915 intel_pixel_rate_to_cdclk / glk_plane_min_cdclk).
 inline bool clockFits(const Snapshot &s,uint64_t nativeHz) {
-    const uint64_t lineTimeHz=s.basePipePixelHz ? s.basePipePixelHz : s.pipePixelHz;
+    const auto scanoutHz=scanoutPixelHz(s);
     return s.primary && s.primary->status==Status::Complete && nativeHz &&
         s.primary->pixelHz && s.primary->pixelHz<=nativeHz && s.pipePixelHz &&
-        s.pipePixelHz<=nativeHz && lineTimeHz<=s.pipePixelHz &&
-        s.pipeLineTime==pipeLineTime(s.primary->htotal,lineTimeHz) &&
+        s.pipePixelHz<=nativeHz && scanoutHz<=nativeHz &&
+        s.pipeLineTime==pipeLineTime(s.primary->htotal,scanoutHz) &&
         (!s.cursorActive || (s.cursor && s.cursor->status==Status::Complete &&
             s.cursor->pixelHz && s.cursor->pixelHz<=nativeHz));
 }
@@ -351,8 +354,14 @@ template<class IO> Latch latch(IO &io,const Snapshot &s) {
     if(!Display13FBIRQ::powered(wells,s.pipeIndex)) {r.status=Status::Power;return r;}
     const auto ht=io.read(timing),vt=io.read(timing+0xC);
     const auto htotal=((ht>>16)&0x3FFF)+1,vtotal=((vt>>16)&0x3FFF)+1;
-    if(ht==UINT32_MAX || vt==UINT32_MAX || htotal!=s.primary->htotal || !s.primary->height || s.primary->height>8192 || !vtotal || !s.primary->pixelHz) {r.status=Status::Input;return r;}
-    const auto period=ceilDiv(uint64_t(htotal)*vtotal*1000000,s.pipePixelHz);
+    const auto hactive=(ht&0x3FFF)+1,vactive=(vt&0x3FFF)+1;
+    if(ht==UINT32_MAX || vt==UINT32_MAX || hactive>htotal || vactive>vtotal ||
+       htotal!=s.primary->htotal || !s.primary->height || s.primary->height>8192) {
+        r.status=Status::Input;return r;
+    }
+    // Latch completion follows physical VBlank, including when a scaler
+    // increases the pixel rate used for watermark bandwidth accounting.
+    const auto period=ceilDiv(uint64_t(htotal)*vtotal*1000000,scanoutPixelHz(s));
     if(period<1000 || period>100000) {r.status=Status::Input;return r;}
     r.budgetUs=static_cast<uint32_t>(3*period+1000);
     r.frameBefore=io.read(0x70040+bank);

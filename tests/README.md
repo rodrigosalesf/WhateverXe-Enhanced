@@ -505,6 +505,11 @@ MBUS slice pair in 2×2 hashing mode, and that joined mode needs all four
 slices. The power mask expands independently of the consumer and retirement
 records. Peer-stop and last-consumer-stop checks protect shared-bank lifetime,
 including a failed readback and preservation of inherited requests.
+`display13_dbuf_setup` also runs the production pipe setup with current and
+pending timings and a dual-pipe dotclock. The Display13 memory and binding
+fixtures exercise the scaled logical surface at runtime and during slot 0
+handoff. `display13_wm` tests the physical line-time readback and VBlank
+deadline separately from the scaler-adjusted CDCLK budget.
 
 `tgl_h264_surface_pitch` requires both exact Tahoe Graphics 0.4.6 binaries
 (`--accelerator` and `--h264-va`) and x86_64 Python. It verifies their SHA-256,

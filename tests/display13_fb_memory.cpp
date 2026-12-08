@@ -12,7 +12,7 @@ struct Fixture {
     std::vector<uint64_t> ptes;
     unsigned reads {};
     bool changePool {},changePlane {},missingRegister {};
-    bool deadPower {},changeOwner {};
+    bool deadPower {},changeOwner {},changeLogicalSurface {};
     unsigned changeBitmap {};
     uint32_t changeRegister {};
     Fixture() : ptes(0x3000000/4096) {
@@ -32,6 +32,7 @@ struct Fixture {
     uint64_t readPTE(uint32_t r) {
         assert(r>=0x800000 && !(r&7));const auto page=(r-0x800000)/8;assert(page<ptes.size());++reads;
         if(page==2 && changeOwner)put(controller,0xC0,uintptr_t(0));
+        if(page==2 && changeLogicalSurface)put(framebuffer,0x4340,uintptr_t(0x543208));
         if(page==2 && changePool)put(controller,0x1A30,uint32_t(0x1000000));
         if(page==2 && changeBitmap==1)put(controller,0xDF0,uint32_t(9));
         if(page==2 && changeBitmap==2)put(controller,0xDF4,uint8_t(2));
@@ -359,6 +360,10 @@ int main() {
      put(scaledSlot0.framebuffer,0x4348,uintptr_t(1));
      assert(Display13FBMemory::inspect(scaledSlot0,scaledSlot0.controller,sizeof(scaledSlot0.controller),
          scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,false,owner,1,nullptr,nullptr,false,nullptr,0,logical).status==Status::Association);
+     put(scaledSlot0.framebuffer,0x4348,uintptr_t(0));
+     scaledSlot0.changeLogicalSurface=true;
+     assert(Display13FBMemory::inspect(scaledSlot0,scaledSlot0.controller,sizeof(scaledSlot0.controller),
+         scaledSlot0.framebuffer,sizeof(scaledSlot0.framebuffer),0x10000000,memory,true,owner,1,nullptr,nullptr,false,nullptr,0,logical).status==Status::StateChanged);
     }
     Fixture changedOwner;put(changedOwner.controller,0xC0,owner);changedOwner.changeOwner=true;
     assert(Display13FBMemory::inspect(changedOwner,changedOwner.controller,sizeof(changedOwner.controller),changedOwner.framebuffer,sizeof(changedOwner.framebuffer),0x10000000,memory,true,owner).status==Status::StateChanged);

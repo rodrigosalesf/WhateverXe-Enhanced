@@ -10067,6 +10067,13 @@ void XE::adlnWMSetup(OSObject *plane,OSObject *path,bool cursor) {
 void XE::wrapAlderLakeNPlaneWMSetup(OSObject *plane,OSObject *path) {adlnWMSetup(plane,path,false);}
 void XE::wrapDisplay13CursorWMSetup(OSObject *plane,OSObject *path) {adlnWMSetup(plane,path,true);}
 
+// The donor supplies the unscaled dotclock as a single-pipe rate.
+static uint64_t display13BasePipePixelHz(const void *fb,const void *path) {
+    const auto rate=Display13FBMemory::field<uint64_t>(path,0x118);
+    if(!Display13FBMemory::field<uint8_t>(fb,0x425C))return rate;
+    return rate>UINT64_MAX/2 ? UINT64_MAX : 2*rate;
+}
+
 void XE::wrapAlderLakeNPipeWMSetup(IOService *controller,IOService *fb,OSObject *path,void *params) {
 	auto &c=display13FBPower;if(!c.lock)return;
 	uint64_t record[8] {};IOLockLock(c.lock);
@@ -10085,17 +10092,11 @@ void XE::wrapAlderLakeNPipeWMSetup(IOService *controller,IOService *fb,OSObject 
 	if(valid && scaler && scaler->getMetaClass()->getClassSize()>=0x58) {
 		// This CPU method is also called before memory/plane programming. Use
 		// the pending CRTC when supplied; underscan passes null for path+128.
-		// true excludes the primary plane's extra downscale multiplier, as in
-		// the original pipe calculation (distinct from plane WM computation).
 		auto crtc=params ? params : reinterpret_cast<uint8_t *>(path)+0x128;
 		const auto htotal=((Display13FBMemory::field<uint32_t>(crtc,0x10)>>16)&0x3FFF)+1;
 		auto adjust=reinterpret_cast<uint64_t (*)(void *,void *,void *,bool,void *)>(callbackXE->adlnAdjustPixelClock);
-		// WM_LINETIME (0x45270) is the physical transcoder scanline duration
-		// (Intel PRM / Linux i915 intel_get_linetime_us): use the unscaled base
-		// pipe dotclock at path+0x118 (doubled for dual-pipe fb+0x425C) so
-		// pipe-scaler downscaling does not shrink WM_LINETIME below GOP/hardware.
-		auto basePixel=Display13FBMemory::field<uint64_t>(path,0x118);
-		if(basePixel && Display13FBMemory::field<uint8_t>(fb,0x425C))basePixel<<=1;
+		// WM_LINETIME (0x45270) uses physical transcoder scanline time.
+		const auto basePixel=display13BasePipePixelHz(fb,path);
 		const auto pixel=basePixel ? basePixel : adjust(controller,fb,path,true,crtc);
 		const auto value=Display13WM::pipeLineTime(htotal,pixel);
 		*reinterpret_cast<uint32_t *>(static_cast<uint8_t *>(crtc)+0x84)=value;
@@ -10307,16 +10308,15 @@ Display13WM::Latch XE::adlnVerifyWMLatch(IOService *fb,uint64_t nativeHz,uint64_
 	} io {c.map};
 	auto adjust=reinterpret_cast<uint64_t (*)(void *,void *,void *,bool,void *)>(callbackXE->adlnAdjustPixelClock);
 	const auto pipePixel=adjust(c.controller,fb,path,true,nullptr);
-	auto basePipePixel=Display13FBMemory::field<uint64_t>(path,0x118);
-	if(basePipePixel && Display13FBMemory::field<uint8_t>(fb,0x425C))basePipePixel<<=1;
-	if(!basePipePixel || basePipePixel>pipePixel)basePipePixel=pipePixel;
+	const auto basePipePixel=display13BasePipePixelHz(fb,path);
+	const auto scanoutHz=basePipePixel ? basePipePixel : pipePixel;
     const auto primaryRaw=Display13DBUF::hardwareRaw(c.dbuf,pipe,c.dbuf.pipe[pipe].primary);
     const auto cursorRaw=Display13DBUF::hardwareRaw(c.dbuf,pipe,c.dbuf.pipe[pipe].cursor);
     if(primaryRaw==UINT32_MAX || cursorRaw==UINT32_MAX) {result.status=Display13WM::Status::Input;return result;}
 	const Display13WM::Snapshot expected {
 		&c.pipe[pipe].wm[0],&c.pipe[pipe].wm[1],primaryRaw,cursorRaw,
 		c.pipe[pipe].wmSurface[0],c.pipe[pipe].wmSurface[1],readout.read(0x45004),nativeHz,c.pipe[pipe].wm0Only[0],cursor,
-		Display13WM::pipeLineTime(c.pipe[pipe].wm[0].htotal,basePipePixel),pipePixel,pipe,c.transcoders,basePipePixel
+		Display13WM::pipeLineTime(c.pipe[pipe].wm[0].htotal,scanoutHz),pipePixel,pipe,c.transcoders,basePipePixel
 	};
 	if(!Display13WM::clockFits(expected,targetHz)) {result.status=Display13WM::Status::Input;return result;}
 	return Display13WM::latch(io,expected);

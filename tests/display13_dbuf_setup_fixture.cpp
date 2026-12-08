@@ -147,6 +147,40 @@ int main(){
   nextLatch.status=S::Complete;IORecursiveLockLock(&frameMutex);XE::wrapDisplay13WMArmUpdate((IOService*)fb[p]);IORecursiveLockUnlock(&frameMutex);
   assert(!c.pipe[p].wmPending&&!c.dbuf.pipe[p].unretired&&c.pipe[p].watermarkClockHz);
  }
+ // The production pipe setup writes line time for the physical scanout,
+ // including a pending CRTC and the donor's dual-pipe clock encoding.
+ {
+  Map map;setup(map);auto &c=display13FBPower;
+  OSObject scaler{0x58};
+  c.controller->size=sizeof(ctl);
+  auto *framebuffer=(IOService *)fb[0];
+  auto *path=(OSObject *)paths[0];
+  path->size=sizeof(paths[0]);
+  put(fb[0],0x1D0,c.controller);
+  put(paths[0],0x32B0,framebuffer);
+  put(paths[0],0x32C0,&scaler);
+  put(paths[0],0x118,uint64_t(276480000));
+  put(paths[0],0x128+0x10,2719U<<16);
+  auto program=[&](void *params) {
+   IORecursiveLockLock(&frameMutex);
+   XE::wrapAlderLakeNPipeWMSetup(c.controller,framebuffer,path,params);
+   IORecursiveLockUnlock(&frameMutex);
+  };
+  const auto initialReads=map.reads;
+  program(nullptr);
+  assert(Display13FBMemory::field<uint32_t>(path,0x128+0x84)==0x4f);
+  alignas(8) uint8_t pending[0x88] {};
+  put(pending,0x10,2199U<<16);
+  put(paths[0],0x118,uint64_t(74250000));
+  put(fb[0],0x425C,uint8_t(1));
+  program(pending);
+  assert(Display13FBMemory::field<uint32_t>(pending,0x84)==119);
+  assert(Display13FBMemory::field<uint32_t>(path,0x128+0x84)==0x4f);
+  assert(!c.watermarkFaulted && map.reads==initialReads);
+  put(paths[0],0x118,UINT64_MAX/2+1);
+  program(pending);
+  assert(c.watermarkFaulted && Display13FBMemory::field<uint32_t>(pending,0x84)==0);
+ }
  // A late callback after DSI stop does not touch MMIO, revive the engine,
  // allocate a DDB range, or turn an ordinary stop into a shared fault.
  for(bool pending:{false,true})for(bool cold:{false,true}) {

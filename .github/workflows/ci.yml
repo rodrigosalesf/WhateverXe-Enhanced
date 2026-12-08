@@ -191,6 +191,11 @@ jobs:
           --require display_power_probe
           --require display13_shared_restore
           --require display13_dbuf
+          --require display13_dbuf_setup
+          --require display13_fb_memory
+          --require display13_wm
+          --require display13_cursor_resize
+          --require tgl_fb_binding
           --require frame_pacing_probe
           --require gpu_memory_probe
           --require xelp_flight_recorder

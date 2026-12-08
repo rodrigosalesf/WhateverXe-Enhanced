@@ -38,7 +38,7 @@ struct DisplayIO {
 struct LatchIO : DisplayIO {
     uint64_t elapsed {},clock {614400000};
     bool frozen {},losePower {},oldSurface {},changeClock {},resetFrame {},advanceForeign {};
-    uint32_t frameAdvance {1},surface {0x100000},cursorSurface {0x200000};
+    uint32_t frameAtUs {2000},frameAdvance {1},surface {0x100000},cursorSurface {0x200000};
     unsigned pipeIndex {};
     void moveToPipe(unsigned index) {
         assert(!pipeIndex && index<3);
@@ -76,7 +76,7 @@ struct LatchIO : DisplayIO {
     void delayUs(unsigned us) {
         const auto before=elapsed;elapsed+=us;
         if(advanceForeign && pipeIndex)++regs[0x70040];
-        if(before<2000 && elapsed>=2000) {
+        if(before<frameAtUs && elapsed>=frameAtUs) {
             const auto bank=pipeIndex*0x1000;
             if(!frozen)regs[0x70040+bank]=resetFrame ? 0 : regs[0x70040+bank]+frameAdvance;
             if(!oldSurface)regs[0x701AC+bank]=surface;
@@ -375,16 +375,24 @@ int main() {
     edpIO.regs[0x70180]=0x82001000U;
     edpIO.regs[0x70190]=((1800U-1)<<16)|(2880U-1);
     edpIO.regs[0x7027C]=0x03FF0028U;
-    edpIO.regs[0x45270]=pipeLineTime(2720,276480000ULL);
-    assert(edpIO.regs[0x45270]==0x4f);
+    edpIO.regs[0x45270]=0x4f;
     auto edpSnap=edpIO.snapshot(edpScaled);
     edpSnap.pipePixelHz=349907343ULL;
     edpSnap.basePipePixelHz=276480000ULL;
     edpSnap.pipeLineTime=edpIO.regs[0x45270];
     assert(clockFits(edpSnap,614400000ULL) && !clockFits(edpSnap,349907342ULL));
-    assert(latch(edpIO,edpSnap).status==Status::Complete);
-    edpIO.regs[0x45270]=pipeLineTime(2720,349907343ULL); // 0x3f must be rejected
-    assert(latch(edpIO,edpSnap).status==Status::Readback);
+    // A frame at 45 ms fits three physical frames, but would miss the
+    // shorter budget computed with the scaler-adjusted bandwidth rate.
+    edpIO.frameAtUs=45000;
+    const auto scaledProof=latch(edpIO,edpSnap);
+    assert(scaledProof.status==Status::Complete &&
+           scaledProof.budgetUs==50998 && scaledProof.waitUs==45000 &&
+           edpIO.writes.empty());
+    edpIO.regs[0x45270]=0x3f;
+    const auto adjustedLineTime=latch(edpIO,edpSnap);
+    assert(adjustedLineTime.status==Status::Readback && adjustedLineTime.lastReg==0x45270);
+    edpIO.regs[0x6000C]=((1600U-1)<<16)|(1601U-1);
+    assert(latch(edpIO,edpSnap).status==Status::Input);
     LatchIO afterCrawl(p);afterCrawl.clock=1305600000;
     assert(latch(afterCrawl,afterCrawl.snapshot(p)).status==Status::Complete && afterCrawl.writes.empty());
     LatchIO sameFrame(p);sameFrame.frozen=true;
