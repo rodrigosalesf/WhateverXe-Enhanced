@@ -56,6 +56,37 @@ The physical takeover and subsequent scanout require a separate hardware run.
 
 ## Enhanced experimental checks
 
+### CI486 / 0.8.7 accelerator qualification
+
+Run the default `tgl_blit_copy` and `tgl_push_wait` CPU fixtures without a
+donor. The fixtures build host code with Clang and exercise recorded or modeled
+queue behavior. Use Python with assertions enabled for these replay fixtures.
+
+For the pinned Tahoe accelerator, use an Intel macOS host or an x86_64 Python
+process on macOS with the matching compiler and the exact donor file qualified
+by CI:
+
+```sh
+python3 tools/test.py --accelerator /path/to/Tahoe/AppleIntelTGLGraphics \
+  --only tgl_heap_depth_native --only tgl_blit_copy_native --only tgl_push_wait_native \
+  --require tgl_heap_depth_native --require tgl_blit_copy_native --require tgl_push_wait_native
+```
+
+For each pinned Monterey and Ventura accelerator, run the heap replay
+independently with the corresponding donor file:
+
+```sh
+python3 tools/test.py --accelerator /path/to/AppleIntelTGLGraphics \
+  --only tgl_heap_depth_native --require tgl_heap_depth_native
+```
+
+The heap mode executes render and compute donor blocks. Blit and scheduler
+native modes first audit donor bytes and then execute selected original
+instructions in an x86_64 Python process. An ARM macOS process still runs the
+Blit and scheduler byte audits. Its results record the x86_64 replay as
+skipped, and `--require` rejects that omission. Hardware scheduling, GPU
+execution and kernel patching remain separate evidence requirements.
+
 `sleepable_delay` extracts the three real thread-context delay methods from
 `kern_xe.cpp`. Modeled IOSleep and IODelay must account for the complete
 requested interval, including zero, sub-millisecond and remainder values.
