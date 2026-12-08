@@ -13265,7 +13265,7 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
                     pitchRollbackFailed);
             }
             const auto ccs0Wake = TGLCCS0ForceWake::install(patcher, index, address, size,
-                candidateReady && recoveryRequested && XELP::kernelOS(&version[0]) == XELP::OS::Tahoe &&
+                candidateReady && tahoeTrialScope &&
                 !xeProfile.overridden() && xeProfile.identity == 0x46A38086U);
             candidateReady = candidateReady && ccs0Wake != TGLCCS0ForceWake::Status::RollbackFailed;
             IORegistryEntry::getRegistryRoot()->setProperty("TGLCCS0DiagnosticWakeReady",
