@@ -12,7 +12,7 @@ import frame_pacing_probe as pacing
 STAGE_TIMINGS = ("drawable_acquire_ms", "command_setup_ms", "post_setup_to_commit_ms",
                  "kernel_schedule_ms", "completion_lock_wait_ms")
 TIMING_KEYS = ("gpu_ms", "prepare_ms", "commit_to_present_ms",
-               "commit_to_completion_callback_ms") + STAGE_TIMINGS
+               "commit_to_completion_callback_ms", "commit_to_completion_entry_ms") + STAGE_TIMINGS
 
 
 def number(value):
@@ -55,6 +55,7 @@ def analyze(data):
     if data["same_display"] is not True or data["command_errors"] != 0:
         raise ValueError("display changed or command error")
     stamps, gpu, prepare, submit_to_present, submit_to_complete = [], [], [], [], []
+    submit_to_completion_entry = []
     for index, row in enumerate(data["rows"]):
         if row["index"] != index:
             raise ValueError("invalid submission order")
@@ -75,7 +76,15 @@ def analyze(data):
         if done is not None:
             if commit is None or not number(done) or done < commit:
                 raise ValueError("invalid completion clock")
-            submit_to_complete.append((done - commit) * 1000)
+            recorded_ms = (done - commit) * 1000
+            submit_to_complete.append(recorded_ms)
+            # The producer records completed_s after acquiring the receipt lock.
+            # Separate that probe overhead using the wait measured on this row.
+            lock_wait = row.get("completion_lock_wait_ms")
+            if lock_wait is not None:
+                if not number(lock_wait) or not 0 <= lock_wait <= recorded_ms:
+                    raise ValueError("invalid completion lock duration")
+                submit_to_completion_entry.append(recorded_ms - lock_wait)
         if commit is not None and stamp:
             if stamp < commit:
                 raise ValueError("presentation before commit")
@@ -108,6 +117,7 @@ def analyze(data):
     report["prepare_ms"] = summary(prepare)
     report["commit_to_present_ms"] = summary(submit_to_present)
     report["commit_to_completion_callback_ms"] = summary(submit_to_complete)
+    report["commit_to_completion_entry_ms"] = summary(submit_to_completion_entry)
     report.update(stage_timing_samples(data["rows"]))
     identity = {key: data.get(key) for key in ("registry_id", "vendor", "product", "width", "height", "workload")}
     report["identity"] = identity
@@ -122,6 +132,7 @@ def analyze(data):
     report["limitations"].append(
         "Simple clear workload; not whole-desktop FPS or third-party app launch. "
         "Missing callbacks and zero presentations remain unresolved, not a drop count. "
+        "Callback entry excludes measured receipt-lock wait and is not a GPU fence timestamp. "
         "Kernel scheduling is the Metal-reported CPU driver interval, not queue residence. "
         "Stage timings are probe observations, may overlap and must not be added to infer total latency.")
     return report
