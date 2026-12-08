@@ -534,8 +534,18 @@ published entries. `tgl_submit_history` checks that partial no-fault copies
 leave the receipt invalid, with no incomplete scalar or pointer traversal,
 and that render ACK cannot authorize a capture when MMIO returns all ones.
 These checks model memory and callback leaves and do not reproduce a GPU hang.
+`display13_scanout_observer` runs the production read-only sampler with modeled
+MMIO and no-fault copying. Only complete samples whose GGTT translation still
+matches publish pixels. The fixture checks a partial copy, a PTE change during
+copying, stable samples and mappings that cannot contain a full 64-bit PTE.
+It does not run on a physical framebuffer or prove that an admitted BAR can
+change length.
+
 `tgl_rps_notify` runs the production callback through sentinel fallback,
 preserving the native status and outputs, with valid idle and RP0 controls.
+It also checks the encoded result and whether the V3 policy flag was read for
+ordinary demand, explicit boost and capped demand in each policy mode. The
+fixture does not measure GPU frequency, power or latency.
 
 `tgl_recovery` runs the production wrapper and helper against ABI-matched
 reset, scheduler, event-machine, submit and wait callees. The exact TGL donor's

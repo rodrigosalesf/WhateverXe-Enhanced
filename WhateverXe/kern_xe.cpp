@@ -666,8 +666,8 @@ static uint32_t tglHostRPSEncode(uint32_t requested,uint32_t boost,uint32_t caps
  };
  if(enabled && __atomic_load_n(&tglE6RPSEfficient,__ATOMIC_ACQUIRE))
   return E6RPS::encodeEfficient(requested,boost,caps,recommendation);
- return E6RPS::encodeWithRecommendation(requested,boost,caps,enabled,recommendation,
-  __atomic_load_n(&tglE6RPSV3,__ATOMIC_ACQUIRE));
+ return E6RPS::encodeWithLazyV3(requested, boost, caps, enabled, recommendation,
+  [] { return __atomic_load_n(&tglE6RPSV3, __ATOMIC_ACQUIRE); });
 }
 uint32_t tglHostPMNotify(void *controller,uint32_t priority,uint32_t event,uint64_t *usage,uint32_t *frequency) {
  __atomic_fetch_add(&tglHostRPSCalls,1ULL,__ATOMIC_RELAXED);
@@ -10365,7 +10365,8 @@ static bool adlnObserveScanoutPixels(unsigned pipe,uint64_t (&q)[88]) {
            off>=0x100000000ULL-surface || 16>0x100000000ULL-surface-off)continue;
         r[1]=surface+off;
         const auto reg=0x800000+((r[1]&~4095ULL)>>9);
-        if(reg>c.map->getLength()-8)continue;
+        const auto barBytes = c.map->getLength();
+        if (reg > barBytes || sizeof(uint64_t) > barBytes - reg) continue;
         auto pte=reinterpret_cast<volatile uint64_t *>(c.map->getVirtualAddress()+reg);
         r[2]=*pte;const uint64_t physical=r[2]&0x7FFFFFF000ULL;
         if(!(r[2]&1) || (r[2]&2) || !physical)continue;
@@ -10373,9 +10374,15 @@ static bool adlnObserveScanoutPixels(unsigned pipe,uint64_t (&q)[88]) {
         if(r[3]>UINT64_MAX-tglVM.directBase)continue;
         const auto cpu=tglVM.directBase+r[3];
         if(cpu<tglVM.directBase || cpu>=tglVM.directEnd || 16>tglVM.directEnd-cpu)continue;
-        r[4]=tglVM.nofault(cpu,reinterpret_cast<uintptr_t>(r+6),16);r[5]=*pte;
-        if(r[4]==16)++q[13];
-        if(r[4]==16 && r[5]==r[2])q[14]|=1ULL<<j;
+        uint64_t pixels[2] {};
+        r[4] = tglVM.nofault(cpu, reinterpret_cast<uintptr_t>(pixels), sizeof(pixels));
+        r[5] = *pte;
+        if (r[4] != sizeof(pixels)) continue;
+        ++q[13];
+        if (r[5] != r[2]) continue;
+        r[6] = pixels[0];
+        r[7] = pixels[1];
+        q[14] |= 1ULL << j;
     }
     q[11]=io.read(0x70040+bank);
     q[15]=io.read(0x70180+bank)==control && io.read(0x7019C+bank)==surface && io.read(0x701AC+bank)==live &&

@@ -15,7 +15,15 @@ fixture = r'''
 #include <vector>
 #include <initializer_list>
 #define FunctionCast(fn,p) reinterpret_cast<decltype(&fn)>(p)
+static const bool *v3Policy;
+static unsigned v3Loads;
+template<class T> static T observeLoad(const T *p,int order) {
+    if(static_cast<const void *>(p)==v3Policy) ++v3Loads;
+    return __atomic_load_n(p,order);
+}
+#define __atomic_load_n(p, order) observeLoad(p,order)
 // PRODUCTION
+#undef __atomic_load_n
 static unsigned nativeCalls;
 static void *expectedController;
 static uint64_t *expectedUsage;
@@ -41,24 +49,33 @@ int main() {
     *reinterpret_cast<volatile uint32_t *>(base+0x145EF0)=0x600;
     tglOriginalPMNotify=reinterpret_cast<uintptr_t>(&nativeNotify);
     expectedController=controller;
+    v3Policy=&tglE6RPSV3;
     for(unsigned mode=0;mode<4;++mode) {
         tglE6RPSResponse=mode!=0;
         tglE6RPSV3=mode==2;
         tglE6RPSEfficient=mode==3;
-        for(uint32_t req:{0U,3U,24U,UINT32_MAX})
-        for(uint32_t boost:{0U,24U,UINT32_MAX}) {
-            if(req!=UINT32_MAX && boost!=UINT32_MAX &&
-               !(req==0 && boost==0) && !(req==24 && boost==24)) continue;
+        struct Case {uint32_t request,boost;unsigned frequencies[4];bool v3Eligible;};
+        const Case cases[] {
+            {0,0,{2,2,2,2},false},
+            {3,0,{3,4,5,3},true},
+            {3,4,{4,6,6,5},false},
+            {22,0,{22,23,23,22},false},
+            {24,24,{24,24,24,24},false},
+            {UINT32_MAX,3,{},false},
+            {3,UINT32_MAX,{},false}
+        };
+        for(const auto &input:cases) {
+            const auto req=input.request,boost=input.boost;
             *reinterpret_cast<uint32_t *>(controller+0xEC8)=req;
             *reinterpret_cast<uint32_t *>(controller+0xECC)=boost;
             tglHostRPSCalls=0; tglHostRPSAnswered=0;
             tglHostRPSLast=99; tglHostRPSCap=88;
-            nativeCalls=0; nativeArguments=false;
+            nativeCalls=0; nativeArguments=false; v3Loads=0;
             uint64_t usage=17; uint32_t frequency=19;
             expectedUsage=&usage; expectedFrequency=&frequency;
             const auto result=tglHostPMNotify(controller,7,1,&usage,&frequency);
             const bool invalid=req==UINT32_MAX || boost==UINT32_MAX;
-            const uint32_t expected=(req==24?72U:6U)<<23;
+            const uint32_t expected=(input.frequencies[mode]*3U)<<23;
             const bool good=tglHostRPSCalls==1 && (invalid ?
                 nativeCalls==1 && nativeArguments && result==0xE00002C7U &&
                 usage==42 && frequency==123 && tglHostRPSAnswered==0 &&
@@ -66,7 +83,9 @@ int main() {
                 nativeCalls==0 && result==0 && usage==17 && frequency==expected &&
                 tglHostRPSAnswered==1 && tglHostRPSLast==expected &&
                 tglHostRPSCap==0x020618);
-            if(!good) {
+            // V1 must still read V3 to decide the second step for ordinary
+            // demand. Boost, idle, invalid and capped requests skip that load.
+            if(!good || v3Loads!=unsigned(input.v3Eligible && (mode==1 || mode==2))) {
                 if(std::fputs("WEX_RPS_NOTIFY_CONTRACT\n",stderr)<0) return 2;
                 return 1;
             }
