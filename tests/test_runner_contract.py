@@ -19,7 +19,8 @@ import test as runner
 
 
 class RunnerContract(unittest.TestCase):
-    def args(self):
+    @staticmethod
+    def args():
         return argparse.Namespace(donor=None,accelerator=None,ioaccel=None,kernels={},host=[],hde_source=None,ccs_records=None,outer_source=None,linux_tables=None,pcode_donor=None)
 
     def test_every_registered_script_exists_and_names_are_unique(self):
@@ -34,19 +35,26 @@ class RunnerContract(unittest.TestCase):
         scripts = {Path(c[1]).name for j in jobs for stage,c in j.steps if stage == 'script'}
         helpers = {'production_source.py','pmap_kernel_contract.py','compat_test_support.py','native_macho.py','tgl_recovery_adapter.py'}
         self.assertEqual({p.name for p in (ROOT/'tests').glob('*.py')},scripts|helpers)
-        gate = next(j for j in jobs if j.name == 'pvs_gate_test')
+    def test_registered_boundary_jobs(self):
+        jobs = {j.name: j for j in runner.make_jobs(self.args(), ROOT, Path('unused'))}
+        expected_names = {
+            'pvs_gate_test', 'tgl_gt2_urb_native', 'xelp_forcewake_irq', 'host_power_native',
+            'tgl_start_order', 'tgl_start_order_cpp', 'xelp_forcewake_irq_cpp',
+        }
+        self.assertLessEqual(expected_names, jobs.keys())
+        gate = jobs['pvs_gate_test']
         self.assertEqual(gate.kind, 'cpu')
         self.assertEqual(gate.requires, ())
         self.assertEqual(gate.steps, [('script', [sys.executable, str(ROOT/'tests/pvs_gate_test.py')])])
-        native = next(j for j in jobs if j.name == 'tgl_gt2_urb_native')
+        native = jobs['tgl_gt2_urb_native']
         self.assertEqual(runner.missing_inputs(native,self.args()),['accelerator'])
-        self.assertEqual(next(j for j in jobs if j.name == 'xelp_forcewake_irq').kind,'source-lint')
-        self.assertEqual(next(j for j in jobs if j.name == 'host_power_native').requires,('host','hde_source'))
+        self.assertEqual(jobs['xelp_forcewake_irq'].kind,'source-lint')
+        self.assertEqual(jobs['host_power_native'].requires,('host','hde_source'))
+
+    def test_cpp_baseline_and_release_variants(self):
         # These used to overwrite each other's log and dict entry. Inventory
         # must retain the core state-machine test as well as the adapter test.
-        for name in ['tgl_start_order','xelp_forcewake_irq']:
-            self.assertIn(name,{j.name for j in jobs})
-            self.assertIn(name+'_cpp',{j.name for j in jobs})
+        jobs = runner.make_jobs(self.args(), ROOT, Path('unused'))
         cpp = [j for j in jobs if j.steps[0][0] == 'compile']
         # Selected targeted units also run with assertions disabled. Verify the
         # complete baseline inventory and the exact additional jobs separately.
@@ -55,13 +63,14 @@ class RunnerContract(unittest.TestCase):
         expected_sources = {str(p) for p in (ROOT/'tests').glob('*.cpp')
                             if not p.stem.endswith('_fixture')}
         self.assertEqual(len(normal), len(expected_sources))
-        self.assertEqual({j.steps[0][1][-3] for j in normal}, expected_sources)
+        normal_by_source = {j.steps[0][1][-3]: j for j in normal}
+        self.assertEqual(normal_by_source.keys(), expected_sources)
         variants = {'tgl_csb', 'tgl_host_map_overlap', 'xelp_queue_memory', 'xelp_queue_trace', 'xelp_video_irq_host', 'e6_display_quality', 'xelp_flight_recorder'}
         self.assertEqual(len(release), len(variants))
         for job in release:
             source = Path(job.steps[0][1][-3])
             self.assertIn(source.stem, variants)
-            base = next(j for j in normal if j.steps[0][1][-3] == str(source))
+            base = normal_by_source[str(source)]
             self.assertEqual(job.name, base.name + '_ndebug')
             self.assertIn('-fsanitize=address,undefined', job.steps[0][1])
             self.assertEqual(job.steps[0][1][-1], job.steps[1][1][0])
@@ -70,12 +79,26 @@ class RunnerContract(unittest.TestCase):
     def test_macos_host_requirements_are_explicit(self):
         jobs = {j.name: j for j in runner.make_jobs(self.args(), ROOT, Path('unused'))}
         self.assertEqual({n for n,j in jobs.items() if 'macos' in j.requires},
-                         set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter'.split()))
+                         set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter tgl_heap_depth_native tgl_blit_copy_native tgl_push_wait_native'.split()))
         with patch.object(runner.sys, 'platform', 'linux'):
             self.assertEqual(runner.missing_inputs(jobs['tgl_ccs'], self.args()), ['macos'])
             self.assertEqual(runner.missing_inputs(jobs['tgl_csb'], self.args()), [])
         with patch.object(runner.sys, 'platform', 'darwin'):
             self.assertEqual(runner.missing_inputs(jobs['tgl_ccs'], self.args()), [])
+
+    def test_heap_replay_requires_x86_64_python_process(self):
+        args = self.args()
+        args.accelerator = Path('donor')
+        jobs = {j.name: j for j in runner.make_jobs(args, ROOT, Path('unused'))}
+        heap = jobs['tgl_heap_depth_native']
+        self.assertEqual(heap.requires, ('accelerator','macos','x86_64_process'))
+        for system, machine, expected in [('darwin','arm64',['x86_64_process']),
+                                           ('darwin','x86_64',[]),
+                                           ('linux','x86_64',['macos'])]:
+            with patch.object(runner.sys, 'platform', system), patch.object(runner.platform, 'machine', return_value=machine):
+                self.assertEqual(runner.missing_inputs(heap,args), expected)
+        self.assertNotIn('x86_64_process', jobs['tgl_blit_copy_native'].requires)
+        self.assertNotIn('x86_64_process', jobs['tgl_push_wait_native'].requires)
 
     def test_missing_required_replay_is_failure_not_success(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
@@ -95,14 +118,40 @@ class RunnerContract(unittest.TestCase):
             self.assertEqual(report['summary']['skipped']['host_power_native'],['host','hde_source'])
             self.assertFalse(report['summary']['fully_executed'])
 
-    def fixture(self, root, name, source):
+    def test_arm_accelerator_audits_run_with_native_execution_omitted(self):
+        for name in ('tgl_blit_copy_native', 'tgl_push_wait_native'):
+            with self.subTest(job=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                donor = root/'donor'
+                donor.touch()
+                output = root/'run'
+                with (patch.object(runner.sys, 'platform', 'darwin'),
+                      patch.object(runner.platform, 'machine', return_value='arm64'),
+                      patch.object(runner.checked_exec, '_run') as launch,
+                      contextlib.redirect_stdout(io.StringIO())):
+                    launch.return_value.returncode = 0
+                    rc = runner.main([
+                        '--only', name, '--require', name, '--accelerator', str(donor),
+                        '--output', str(output),
+                    ])
+                launch.assert_called_once()
+                data = json.loads((output/'results.json').read_text())
+                self.assertEqual(rc, 1)
+                self.assertEqual(data['summary']['required_skips'], [name])
+                self.assertEqual(data['jobs'][name]['status'], 'skipped')
+                self.assertEqual(data['jobs'][name]['missing'], ['x86_64_process'])
+                self.assertEqual(data['jobs'][name]['stages'], [{'stage': 'script', 'returncode': 0}])
+
+    @staticmethod
+    def fixture(root, name, source):
         directory = root/'tests'
         directory.mkdir(exist_ok=True)
         path = directory/name
         path.write_text(source)
         return path
 
-    def compile_job(self, root, output, name, source):
+    @staticmethod
+    def compile_job(root, output, name, source):
         exe = str(output/name/'test')
         return runner.Job(name, 'cpu', [
             ('compile', ['clang++', *runner.COMPILE_FLAGS, *runner.SANITIZER_FLAGS,
@@ -170,7 +219,8 @@ class RunnerContract(unittest.TestCase):
             ('script', [sys.executable, str(source)]),
             ('script', [sys.executable, str(later)])]), sentinel
 
-    def descendant_exited(self, witness, timeout=2):
+    @staticmethod
+    def descendant_exited(witness, timeout=2):
         # In this fixture only child exit releases the lock. Zombies have
         # already closed their descriptors; stopped processes have not.
         deadline = time.monotonic() + timeout

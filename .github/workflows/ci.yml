@@ -111,6 +111,9 @@ jobs:
           PYTHONPYCACHEPREFIX="$PWD/build/python-syntax" build/quality-venv/bin/python -m compileall -q tools tests
           build/quality-venv/bin/ruff check --select F601,F602 tools tests
           build/quality-venv/bin/ruff check tools/plist_safe.py tests/plist_safe.py
+          build/quality-venv/bin/ruff check tools/build.py tools/package.py tests/kext_build_symbols.py tests/kext_package.py
+          build/quality-venv/bin/python -O tests/kext_build_symbols.py
+          build/quality-venv/bin/python -O tests/kext_package.py
           for module in hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe install_preflight; do
             build/quality-venv/bin/ruff check "tools/$module.py" "tests/$module.py"
           done
@@ -145,12 +148,29 @@ jobs:
         run: >-
           build/quality-venv/bin/python -m pip install --disable-pip-version-check
           --only-binary=:all: --no-deps -r requirements-diagnostics.txt
+      - name: Qualify 0.8.7 accelerator fixes against pinned donors
+        shell: bash
+        run: |
+          set -euo pipefail
+          fetch_donor() {
+            local version="$1" expected_blob="$2"
+            donor="$RUNNER_TEMP/AppleIntelTGLGraphics-$version"
+            curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 120 --max-filesize 67108864 -o "$donor" "https://raw.githubusercontent.com/b00t0x/WhateverXe-Graphics/85767abfcebaa200b4fee22a1a198d08c9bdb1b0/payloads/$version/Library/Extensions/AppleIntelTGLGraphics.kext/Contents/MacOS/AppleIntelTGLGraphics"
+            test "$(git hash-object "$donor")" = "$expected_blob"
+          }
+          fetch_donor Tahoe 20c8d40e71c66a671bd274b431c6586c92464ecb
+          build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require tgl_heap_depth_native --require tgl_blit_copy_native --require tgl_push_wait_native --only tgl_heap_depth_native --only tgl_blit_copy_native --only tgl_push_wait_native --output "$PWD/build/upstream087-replays"
+          fetch_donor Monterey 46a6bf2778f024b632b698a3d5e8ec100c5c07df
+          build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require tgl_heap_depth_native --only tgl_heap_depth_native --output "$PWD/build/upstream087-heap-monterey"
+          fetch_donor Ventura c92abe1b69c2d562433102fb2f03b74a8a1ad774
+          build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require tgl_heap_depth_native --only tgl_heap_depth_native --output "$PWD/build/upstream087-heap-ventura"
       - name: CPU tests
         run: >-
           build/quality-venv/bin/python tools/test.py
           --require checked_exec
           --require plist_safe
           --require test_runner_contract
+          --require tgl_heap_depth
           --require pvs_gate_test
           --require xelp_video_irq_host
           --require xelp_video_irq_host_ndebug
@@ -263,6 +283,10 @@ jobs:
           path: |
             build/tests/**/test.log
             build/tests/**/results.json
+            build/upstream087-replays/**/test.log
+            build/upstream087-replays/results.json
+            build/upstream087-heap-*/**/test.log
+            build/upstream087-heap-*/results.json
           if-no-files-found: ignore
           retention-days: 14
 

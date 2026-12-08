@@ -5,6 +5,7 @@ import concurrent.futures
 from dataclasses import dataclass
 import fnmatch
 import json
+import platform
 import re
 from pathlib import Path
 import subprocess
@@ -20,7 +21,7 @@ COMPILE_FLAGS = ('-std=c++17', '-O1', '-g')
 SANITIZER_FLAGS = ('-fsanitize=address,undefined', '-fno-omit-frame-pointer')
 REPLAY_FLAGS = frozenset(('--linux-tables', '--audit-copy', '--donor', '--kernel', '--hde-source', '--host'))
 PYTHON_TESTS = """
-tgl_aux_observer tgl_aux_parent tgl_ccs
+tgl_aux_observer tgl_heap_depth tgl_blit_copy tgl_push_wait tgl_aux_parent tgl_ccs
 tgl_gt2_urb framebuffer_training_registration framebuffer_common display13_shared_registration
 profile_admission firmware_readout display13_offline adlp_fb_candidate display13_tc_native
 display13_ddc adlp_load_only small_gt_urb display_backend_dispatch tgl_agdc_port_status
@@ -45,8 +46,8 @@ display13_retirement display13_trial_retirement display13_port_wait display13_ag
 display13_boot_handoff display13_clock_runtime display13_training_frontend framebuffer_donor_runtime compat_bundle_version dsi_backlight_adapter
 dsi_restart dsi_panel dsi_command_adapter dsi_irq_live dsi_surface_adapter dsi_aperture_adapter
 display13_shutdown display13_wake_notifications released_physical_admission released_topology
-accelerator_resources display13_power_dispatch tgl_recovery test_runner_contract sleepable_delay
-hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe xelp_flight_recorder_mutants install_preflight tgl_csb_integration tgl_csb_guard_mutants e51_qualification e6_display_probe e6_qualification e6_ui_probe e6_visual_model plist_safe checked_exec pvs_gate_test
+accelerator_resources display13_power_dispatch tgl_recovery test_runner_contract kext_build_symbols kext_package sleepable_delay
+hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe xelp_flight_recorder_mutants install_preflight tgl_csb_integration tgl_csb_guard_mutants tgl_rps_notify e51_qualification e6_display_probe e6_qualification e6_ui_probe e6_visual_model plist_safe checked_exec pvs_gate_test
 """.split()
 MACOS_HOST_TESTS = set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter'.split())
 FAMILIES = {'BigSur':'bigsur', 'Monterey':'monterey', 'Ventura':'ventura',
@@ -63,7 +64,7 @@ adls_donor adls_clock_native dp_training_interval tgl_display_retention""".split
 ACCELERATOR_TESTS = """xelp_video_irq adlp_video_route tgl_ccs tgl_completion_cache tgl_cps_color_pipe tgl_ff_dop
 tgl_ff_mode tgl_object_preemption tgl_object_selector tgl_render_flush
 dsi_backing_adapter dsi_backing_native tgl_rpcs_native small_gt_urb
-tgl_tlb_preparser tgl_semaphore_tlb tgl_iosurface_compression tgl_gt2_urb""".split()
+tgl_tlb_preparser tgl_semaphore_tlb tgl_iosurface_compression tgl_gt2_urb tgl_heap_depth tgl_blit_copy tgl_push_wait""".split()
 
 @dataclass
 class Job:
@@ -71,6 +72,7 @@ class Job:
     kind: str
     steps: list
     requires: tuple = ()
+    x86_replay_after_audit: bool = False
 
 
 def make_jobs(args, root, output):
@@ -108,7 +110,11 @@ def make_jobs(args, root, output):
         if args.accelerator:
             command.append(str(args.accelerator))
         label = name if name in {'dsi_backing_native','tgl_rpcs_native'} else name+'_native'
-        jobs.append(Job(label, 'binary-check', [('script', command)], ('accelerator',)))
+        requirements = ('accelerator','macos') if name in {'tgl_heap_depth','tgl_blit_copy','tgl_push_wait'} else ('accelerator',)
+        if name == 'tgl_heap_depth':
+            requirements += ('x86_64_process',)
+        jobs.append(Job(label, 'binary-check', [('script', command)], requirements,
+                        x86_replay_after_audit=name in {'tgl_blit_copy', 'tgl_push_wait'}))
     # Replays with additional evidence or a distinct original input. Their
     # dependencies are visible even when these modes cannot be selected yet.
     for name, requirements, values in [
@@ -149,7 +155,14 @@ def make_jobs(args, root, output):
 
 def missing_inputs(job, args):
     return [key for key in job.requires if not (sys.platform == 'darwin' if key == 'macos' else
+            platform.machine() == 'x86_64' if key == 'x86_64_process' else
             args.kernels.get(key) if key in FAMILIES else getattr(args,key))]
+
+
+def missing_replay_inputs(job):
+    if job.x86_replay_after_audit and platform.machine() != 'x86_64':
+        return ['x86_64_process']
+    return []
 
 
 def _stage_argv(stage, command, directory, compiled, allowed_inputs):
@@ -230,6 +243,8 @@ def run_job(job, output, allowed_inputs=(), *, cancel=None):
                 result.update(status='failed',failed_stage=stage)
                 break
     result['seconds'] = round(time.monotonic()-start,3)
+    if result['status'] == 'passed' and (missing := missing_replay_inputs(job)):
+        result.update(status='skipped', missing=missing)
     return job.name, result
 
 
@@ -273,7 +288,8 @@ def main(argv=None):
     def selected(job):return not args.only or required(job) or any(fnmatch.fnmatchcase(job.name,p) for p in args.only)
     if args.list:
         print(json.dumps({'jobs':[{'name':j.name,'kind':j.kind,'requires':list(j.requires),
-              'missing':missing_inputs(j,args),'selected':selected(j),'required':required(j)} for j in planned]},indent=2))
+              'missing':missing_inputs(j,args),'replay_missing':missing_replay_inputs(j),
+              'selected':selected(j),'required':required(j)} for j in planned]},indent=2))
         return 0
     if args.output:
         output = args.output.resolve();output.mkdir(parents=True,exist_ok=False)
@@ -282,13 +298,11 @@ def main(argv=None):
         output = Path(tempfile.mkdtemp(prefix='run-',dir=parent))
     results = {}
     runnable = []
-    required_skips = []
     for job in make_jobs(args,ROOT,output):
         if not selected(job):
             results[job.name] = {'kind':job.kind,'status':'not_selected'}
         elif missing := missing_inputs(job,args):
             results[job.name] = {'kind':job.kind,'status':'skipped','missing':missing}
-            if required(job):required_skips.append(job.name)
         else:
             runnable.append(job)
     inputs = [getattr(args, key) for key in
@@ -302,6 +316,7 @@ def main(argv=None):
         interruption = cancelled()
     failed = [name for name,result in results.items() if result['status']=='failed']
     skipped = {name:result['missing'] for name,result in results.items() if result['status']=='skipped'}
+    required_skips = [job.name for job in planned if job.name in skipped and required(job)]
     summary = {'passed':sum(r['status']=='passed' for r in results.values()),'failed':failed,
                'skipped':skipped,'required_skips':required_skips,
                'fully_executed':not skipped and not any(r['status']=='not_selected' for r in results.values()),

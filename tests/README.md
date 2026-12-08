@@ -56,6 +56,45 @@ The physical takeover and subsequent scanout require a separate hardware run.
 
 ## Enhanced experimental checks
 
+### CI486 / 0.8.7 accelerator qualification
+
+Run `python3 tools/test.py --require tgl_heap_depth` with Clang and Python
+assertions enabled to exercise the production installer and admission
+publication on synthetic render and compute instruction windows. The fixture
+checks refusal before writes, partial write and restore failures, and clearing
+the atomic blit replay target after rejected admission. The patch writer and
+IORegistry are modeled. The fixture does not execute donor instructions or
+establish kernel write-protection behavior.
+
+Run the default `tgl_blit_copy` and `tgl_push_wait` CPU fixtures without a
+donor. The fixtures build host code with Clang and exercise recorded or modeled
+queue behavior. Use Python with assertions enabled for these replay fixtures.
+
+For the pinned Tahoe accelerator, use an Intel macOS host or an x86_64 Python
+process on macOS with the matching compiler and the exact donor file qualified
+by CI:
+
+```sh
+python3 tools/test.py --accelerator /path/to/Tahoe/AppleIntelTGLGraphics \
+  --only tgl_heap_depth_native --only tgl_blit_copy_native --only tgl_push_wait_native \
+  --require tgl_heap_depth_native --require tgl_blit_copy_native --require tgl_push_wait_native
+```
+
+For each pinned Monterey and Ventura accelerator, run the heap replay
+independently with the corresponding donor file:
+
+```sh
+python3 tools/test.py --accelerator /path/to/AppleIntelTGLGraphics \
+  --only tgl_heap_depth_native --require tgl_heap_depth_native
+```
+
+The heap mode executes render and compute donor blocks. Blit and scheduler
+native modes first audit donor bytes and then execute selected original
+instructions in an x86_64 Python process. An ARM macOS process still runs the
+Blit and scheduler byte audits. Its results record the x86_64 replay as
+skipped, and `--require` rejects that omission. Hardware scheduling, GPU
+execution and kernel patching remain separate evidence requirements.
+
 `sleepable_delay` extracts the three real thread-context delay methods from
 `kern_xe.cpp`. Modeled IOSleep and IODelay must account for the complete
 requested interval, including zero, sub-millisecond and remainder values.
@@ -276,6 +315,13 @@ An ambiguous initial word must remain untouched, pending restoration must
 remain set, and engine enable must not proceed until a valid retry.
 This does not prove physical MMIO or sleep/wake behavior.
 
+`display13_fb_sysmem` checks fixed-window GGTT retirement with an owned,
+published backing descriptor and stopped display consumers. A discarded scratch
+write can be retried once while the original PTE and authorization still hold.
+The fixture checks the resulting mappings and backing-release decision at the
+first, middle and last page. A second failure, unreadable PTE or ownership loss
+retains the backing. The test models MMIO delivery and the owner lock.
+
 The offline `python3 tools/display_power_probe.py snapshot.json` accepts
 layout `intel-display12-13-dmc`, before/after objects with time_ns, epoch,
 and optional unsigned dc5/dc6 words. Register layout follows Linux v6.12
@@ -433,6 +479,13 @@ the same host fixture is compiled with strict warnings. Configuration files
 provide formatting defaults; whole-tree formatting is not enforced or
 applied automatically. Extend the scoped checks as new code is introduced.
 The runner image is not a pinned compiler build; log actual tool versions.
+
+The `kext_build_symbols` host test checks the builder's lifecycle symbols
+and forbidden imports against recorded `nm` output. The `kext_package` host
+test checks archive validation and publication with a synthetic bundle. It
+checks that changed executable or plist copies preserve an existing archive,
+and that a concurrent publication does not change the reported archive digest.
+CI repeats both with Python optimization enabled.
 
 The CPU test runner still executes its full default suite and explicitly
 requires every E5 registered CPU contract (including shared restoration,

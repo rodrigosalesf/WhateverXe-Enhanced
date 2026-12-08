@@ -54,5 +54,11 @@ int main() {
   page(inaccessible,0,0,cpu,gpu,0x7ffffff000ULL,true,maxPhysical,allOnes);
   assert(inaccessible.q[6]==1 && inaccessible.q[5]==1 && inaccessible.rows[0][7]==5);
  }
+ // The same address bits in local memory do not describe the CPU RAM page.
+ {Capture local{};
+  auto localPTE=[&](uint64_t){return pa|3;};
+  page(local,0,0,cpu,gpu,pa,true,physical,localPTE);
+  assert(local.rows[0][7]==4 && local.q[5]==1 && local.q[6]==0 && local.q[7]==0);
+ }
  c.q[4]=29;const auto end=reads;page(c,1,0,cpu,gpu,pa,true,physical,pte);assert(reads==end);
 }

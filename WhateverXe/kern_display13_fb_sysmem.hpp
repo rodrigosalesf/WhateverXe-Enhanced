@@ -110,10 +110,21 @@ template<class IO> Result remove(IO &io,const Display13FBMemory::PoolLayout &lay
     for(unsigned i=0;i<p.pages;++i) {
         r.firstBadPage=i;
         if(!io.ownsWindow(slot,p) || !io.consumersStopped(slot,p)) {r.status=Status::Ownership;return r;}
-        const auto address=reg(p,i);r.expected=Display13FBGTT::pte(pages[i],0);r.observed=io.readPTE(address);
-        if(r.observed!=r.expected) {r.status=Status::Occupied;return r;}
+        const auto address=reg(p,i);
+        const auto mapped=Display13FBGTT::pte(pages[i],0);
+        r.expected=mapped;r.observed=io.readPTE(address);
+        if(r.observed!=mapped) {r.status=Status::Occupied;return r;}
         r.expected=scratchPTE;
         io.writePTE(address,scratchPTE);++r.written;r.observed=io.readPTE(address);
+        if(r.observed==mapped) {
+            // Retry only when the original mapping is still visible. A new
+            // owner, active consumer or unrelated PTE prevents another write.
+            if(!io.ownsWindow(slot,p) || !io.consumersStopped(slot,p)) {r.status=Status::Ownership;return r;}
+            r.observed=io.readPTE(address);
+            if(r.observed==mapped) {
+                io.writePTE(address,scratchPTE);++r.written;r.observed=io.readPTE(address);
+            }
+        }
         if(r.observed!=scratchPTE) {r.status=Status::Readback;return r;}
         ++r.verified;
     }

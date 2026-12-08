@@ -125,6 +125,8 @@ void endTGLBootMode(void *path) {
 #include "kern_tgl_submit_history.hpp"
 #include "kern_tgl_hang_select.hpp"
 #include "kern_tgl_recovery.hpp"
+#include "kern_tgl_push_wait.hpp"
+#include <kern/sched_prim.h>
 #include "kern_tgl_reset_poll.hpp"
 #include "kern_tgl_aux_call.hpp"
 #include "kern_xelp_video_irq.hpp"
@@ -346,7 +348,12 @@ void XE::tglRecordStartOrder(unsigned stage,void *object,unsigned ddi,
 }
 
 
-// Exact donor parameter, initialized by its C++ constructor before start().
+struct TGLPushImportRead {
+    TGLPushWait::NoFaultCopy copy;
+    bool operator()(uintptr_t address,void *output,size_t size) const {
+        return TGLPushWait::kernelRead(copy,address,output,size);
+    }
+};
 static uint64_t *tglBlitScratchSize;
 static uint64_t tglPPGTTClass;
 static uintptr_t tglExtendedBufferReturn;
@@ -11951,6 +11958,61 @@ void *XE::wrapBootResourceInit(void *pipe,uint32_t index,void *resource) {
     return result;
 }
 
+static bool installTGLHeapDepthResolve(KernelPatcher &patcher, KernelPatcher::KextInfo *graphics, size_t index, mach_vm_address_t address, size_t size, bool &rollbackFailed) {
+    rollbackFailed=false;
+    // ResourceInfoEntry owns the selected texture's Hi-Z offset, including
+    // heap suballocations. Keep the native dirty tests, replay and resolver.
+    const uint8_t renderFind[] {0x41,0x83,0xBF,0x9C,0x01,0,0,0,0x74,0x4A};
+    const uint8_t renderReplace[] {0x83,0x7B,0x1C,0,0x90,0x90,0x90,0x90,0x74,0x4A};
+    const uint8_t computeFind[] {0x83,0xBF,0x9C,0x01,0,0,0,0x74,0x3A};
+    const uint8_t computeReplace[] {0x41,0x83,0x7E,0x1C,0,0x90,0x90,0x74,0x3A};
+    const char *renderSymbol="__ZN23IntelMTLRenderFunctions7executeEN14IntelMTLRender7eTokensER19IGAccelCommandQueueR26IGAccelSegmentResourceListRK20IOAccelKernelCommandR24IGAccelCommandDescriptorR13IGHeapsAccessR22IOGraphicsAccelerator2R17IGHardwareContextR12IOAccelEvent";
+    const char *computeSymbol="__ZN24IntelMTLComputeFunctions7executeEN15IntelMTLCompute7eTokensER19IGAccelCommandQueueR26IGAccelSegmentResourceListRK20IOAccelKernelCommandR24IGAccelCommandDescriptorR22IOGraphicsAccelerator2R17IGHardwareContextR12IOAccelEvent";
+    if (size <= 0x6C44A ||
+        patcher.solveSymbol<mach_vm_address_t>(index,renderSymbol,address,size) != address+0x4F1F0 ||
+        patcher.solveSymbol<mach_vm_address_t>(index,computeSymbol,address,size) != address+0x6BF20) {
+        patcher.clearError();
+        return false;
+    }
+    auto renderSite=reinterpret_cast<uint8_t *>(address+0x500C1);
+    auto computeSite=reinterpret_cast<uint8_t *>(address+0x6C407);
+    if (memcmp(renderSite,renderFind,sizeof(renderFind)) ||
+        memcmp(computeSite,computeFind,sizeof(computeFind))) {
+        patcher.clearError();
+        return false;
+    }
+    auto apply = [&](uint8_t *site,const uint8_t *from,const uint8_t *to,size_t length) {
+        KernelPatcher::LookupPatch patch {graphics,from,to,length,1};
+        patcher.clearError();
+        patcher.applyLookupPatch(&patch,site,length+1);
+        return patcher.getError()==KernelPatcher::Error::NoError && !memcmp(site,to,length);
+    };
+    const bool renderReady=apply(renderSite,renderFind,renderReplace,sizeof(renderFind));
+    const bool ready=renderReady && apply(computeSite,computeFind,computeReplace,sizeof(computeFind));
+    if (!ready) {
+        // A failed write (including a restore) may have changed only part of
+        // the instruction. Compare the whole snapshot again in the patcher.
+        auto restore = [&](uint8_t *site,const auto &original,const auto &replacement) {
+            for (unsigned attempt=0;attempt<2 && memcmp(site,original,sizeof(original))!=0;++attempt) {
+                uint8_t observed[sizeof(original)];
+                memcpy(observed,site,sizeof(observed));
+                for (size_t i=0;i<sizeof(observed);++i) {
+                    if (observed[i]!=original[i] && observed[i]!=replacement[i])
+                        return;
+                }
+                apply(site,observed,original,sizeof(observed));
+            }
+        };
+        if (renderReady)
+            restore(computeSite,computeFind,computeReplace);
+        restore(renderSite,renderFind,renderReplace);
+        rollbackFailed=memcmp(renderSite,renderFind,sizeof(renderFind))!=0 ||
+            memcmp(computeSite,computeFind,sizeof(computeFind))!=0;
+    }
+    patcher.clearError();
+    return ready;
+}
+
 // XELP video IRQ ownership: shared bank1 latch, retry and lifecycle.
 namespace {
 struct XELPVideoIRQIO {
@@ -12351,7 +12413,7 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 			// but requests only the *remaining* pool space, so the pool never
 			// rotates before the emitter runs across its mapped 4 KiB page.
 			// Reserve the full usable page, as for the r124 color resolver.
-			const uint8_t hizFind[] {0x48,0x8B,0xB3,0x50,0x18,0,0,0x48,0x2B,0xB3,0x58,0x18,0,0,0x48,0xC1,0xEE,0x02,0x83,0xC6,0xFE};
+			static const uint8_t hizFind[] {0x48,0x8B,0xB3,0x50,0x18,0,0,0x48,0x2B,0xB3,0x58,0x18,0,0,0x48,0xC1,0xEE,0x02,0x83,0xC6,0xFE};
 			uint8_t hizReplace[sizeof(hizFind)];memset(hizReplace,0x90,sizeof(hizReplace));
 			hizReplace[0]=0xBE;hizReplace[1]=0xFE;hizReplace[2]=0x03;hizReplace[3]=0;hizReplace[4]=0;
 			auto hizSite=reinterpret_cast<uint8_t *>(address+0x85AFA);
@@ -12367,6 +12429,13 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 			}
 			IORegistryEntry::getRegistryRoot()->setProperty("TGLHiZPageReservationReady",hizReady);
 			patcher.clearError();
+            // The native wait owns the enqueue and its retry budget. The
+            // experimental flag requests a read-only audit of the donor ABI.
+            const bool pushWaitRequested=checkKernelArgument("-wex-experimental-push-wait");
+            const bool nativePushQualified=pushWaitRequested && qualifyTGLSchedulerPush(patcher,index,address,size);
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLSchedulerPushWaitRequested",pushWaitRequested);
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLSchedulerPushWaitReady",false);
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLSchedulerNativePushQualified",nativePushQualified);
 			// The original block emits type2 with Fast Clear Enable=0, a
 			// forbidden pairing. Only this exact emitter's type2 gains bit8.
 			const uint8_t ccsPSBlock[] {0xC1,0xE0,0x06,0x83,0xC8,0x02,0x66,0x41,0x89,0x87,0xA0,0,0,0,0x66,0x41,0xC7,0x87,0xA2,0,0,0,0x80,0x1F};
@@ -13138,7 +13207,18 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 			// accelerator rejected before either native lifecycle callback.
 			const bool resourcesReady=(!tglGT2Detected || tglGT2Ready) &&
 				(!display12SmallGTDetected || display12SmallGTReady);
-			tglAcceleratorReady = resourcesReady && surfaceABIReady && adlnObserved && skuReady && urbReady && videoRoutingReady && ccsReady && hizReady && ccsPSReady && ggttOK && observed && ok && gucOK && dmaWriteOK && hostOK && scratchOK && blitInitOK && tglMMIOUCReady && copyOK && auxAlignOK && iosCCSOK && ffModeOK && cpsOK && flushOK && tlbPreparserOK && semaphoreTLBOK && hangOK && recoveryOK && completionCacheOK && contextCacheOK;
+            bool heapRollbackFailed=false;
+			const bool candidateReady = resourcesReady && surfaceABIReady && adlnObserved && skuReady && urbReady && videoRoutingReady && ccsReady && hizReady && ccsPSReady && ggttOK && observed && ok && gucOK && dmaWriteOK && hostOK && scratchOK && blitInitOK && tglMMIOUCReady && copyOK && auxAlignOK && iosCCSOK && ffModeOK && cpsOK && flushOK && tlbPreparserOK && semaphoreTLBOK && hangOK && recoveryOK && completionCacheOK && contextCacheOK &&
+                installTGLBlitCopy(patcher,index,address,size) &&
+                installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed);
+            // Lilu can leave a callable route after reporting an error. Keep
+            // the wrapper native-only until the complete candidate is ready.
+            __atomic_store_n(&tglMTLBlitReplay,candidateReady ? address+0x5ADAC : 0,__ATOMIC_RELEASE);
+            tglAcceleratorReady = candidateReady;
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLBlitCopyReplayReady",candidateReady);
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLHeapDepthResolveReady",candidateReady);
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLHeapDepthRollbackFailed",heapRollbackFailed);
+            if (heapRollbackFailed) SYSLOG("igfx", "Heap depth rollback incomplete; boot the known-good configuration to restore the donor");
 			// r201: resource/copy diagnostics are absent, not admission requirements.
 			IORegistryEntry::getRegistryRoot()->setProperty("TGLResourceDiagnosticsRemoved",true);
 			IORegistryEntry::getRegistryRoot()->setProperty("TGLAcceleratorAdmissionReady", tglAcceleratorReady);
@@ -16975,6 +17055,113 @@ void XE::wrapTGLSurfaceAux(void *resource,void *entry,uint32_t *surface,uint32_t
  __atomic_fetch_add(&tglCCSAlignmentCounts[0],1,__ATOMIC_RELAXED);
  if ((surface[6]&7U)==5) __atomic_fetch_add(&tglCCSAlignmentCounts[1],1,__ATOMIC_RELAXED);
  if (tglCorrectCCSAlignment(surface)) __atomic_fetch_add(&tglCCSAlignmentCounts[2],1,__ATOMIC_RELAXED);
+}
+
+bool XE::qualifyTGLSchedulerPush(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size) {
+    // Keep native enqueue/notify and its no-progress retry allowance.
+    // Qualify the queue, stamp stride and wait-record consumer layouts.
+    const char *schedulerPush="__ZN12IGScheduler54pushEP17IGHardwareContextjjbb";
+    const char *getStamps="__ZNK11IGAccelTask9getStampsEv";
+    const uint8_t pushHead[] {0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xEC,0x28,0x44,0x89,0x4D,0xC8,0x44,0x89,0x45,0xCC,0x89,0x4D,0xD0,0x89,0x55,0xD4,0x48,0x89,0x75,0xC0};
+    const uint8_t queueLayout[] {0x48,0x8B,0x86,0xB8,0x00,0x00,0x00,0x48,0x63,0x40,0x20,0x48,0x89,0x7D,0xB8,0x4C,0x8B,0xBC,0xC7,0xA0,0x0A,0x00,0x00,0x4D,0x8B,0xB7,0x48,0x40,0x00,0x00,0x41,0xFF,0xC6,0x41,0x81,0xE6,0xFF,0x01,0x00,0x00,0xBB,0xA8,0x61,0x00,0x00};
+    const uint8_t nativeSleep[] {0x4C,0x89,0xE7,0x31,0xF6,0xBA,0x64,0x00,0x00,0x00,0xB9,0xE8,0x03,0x00,0x00,0xE8,0x00,0x00,0x00,0x00,0x31,0xFF,0xE8,0x00,0x00,0x00,0x00,0x48,0xFF,0xCB,0x75,0xD4,0xEB,0x7B};
+    const uint8_t nativeNotify[] {0x4D,0x89,0xB7,0x48,0x40,0x00,0x00,0x0F,0xB6,0x73,0x6C,0x48,0x8B,0x7D,0xB8,0xE8,0x8D,0xF1,0xFF,0xFF};
+    const uint8_t waitLayout[] {0x49,0xC1,0xE6,0x05,0x4E,0x8D,0xA4,0x33,0x00,0x14,0x00,0x00};
+    const uint8_t dependencyFlag[] {0x4A,0x8D,0xBC,0x33,0x08,0x14,0x00,0x00,0x8B,0x07,0x0F,0xBA,0xE0,0x10,0x72,0x6A};
+    const uint8_t dependencyConsumer[] {0x48,0x89,0x7C,0x24,0x10,0x4C,0x89,0x54,0x24,0x28,0x48,0x8B,0x43,0x10,0x48,0x8B,0xB0,0x50,0x01,0x00,0x00,0x89,0xCA,0x48,0x8D,0x7C,0x24,0x40,0xE8,0xF0,0xCA,0xFC,0xFF,0x8B,0x44,0x24,0x40,0x42,0x3B,0x84,0x33,0x0C,0x14,0x00,0x00,0x78,0x24};
+    const uint8_t stampStride[] {0x48,0x89,0xD9,0x48,0xC1,0xE1,0x06,0x44,0x8B,0x2C,0x08,0x45,0x39,0xAC,0x9C,0x78,0x14,0x00,0x00};
+    const uint8_t getStampsHead[] {0x55,0x48,0x89,0xE5,0x48,0x8B,0xBF,0x88,0x02,0x00,0x00,0x5D,0xE9,0x07,0x89,0x00,0x00};
+    const uint8_t schedulerOwner[] {0x4C,0x8B,0x7F,0x10,0x49,0x8B,0x87,0x00,0x13,0x00,0x00};
+    const uint8_t streamerOwner[] {0x48,0x8B,0x43,0x10,0xF7,0x80,0x90,0x11,0x00,0x00,0x00,0x80,0x01,0x00};
+    const uint8_t streamerScheduler[] {0x48,0x8B,0x7B,0x20,0x44,0x89,0xEE,0xE8,0x0B,0xBE,0xFF,0xFF};
+    TGLPushImportRead importRead {reinterpret_cast<TGLPushWait::NoFaultCopy>(
+        patcher.solveSymbol(KernelPatcher::KernelID,"_ml_nofault_copy"))};
+    patcher.clearError();
+    const bool qualified=size>0x3CA33 &&
+        patcher.solveSymbol<mach_vm_address_t>(index,schedulerPush,address,size)==address+0x38C52 &&
+        patcher.solveSymbol<mach_vm_address_t>(index,getStamps,address,size)==address+0x8248 &&
+        !memcmp(reinterpret_cast<void *>(address+0x38C52),pushHead,sizeof(pushHead)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x38C75),queueLayout,sizeof(queueLayout)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x38CB5),nativeSleep,16) &&
+        !memcmp(reinterpret_cast<void *>(address+0x38CC9),nativeSleep+20,3) &&
+        !memcmp(reinterpret_cast<void *>(address+0x38CD0),nativeSleep+27,7) &&
+        XELPCall::importedCall(reinterpret_cast<const uint8_t *>(address+0x38CC4),5,address+0x38CC4,reinterpret_cast<uintptr_t>(&assert_wait_timeout),importRead) &&
+        XELPCall::importedCall(reinterpret_cast<const uint8_t *>(address+0x38CCB),5,address+0x38CCB,reinterpret_cast<uintptr_t>(&thread_block),importRead) &&
+        !memcmp(reinterpret_cast<void *>(address+0x38D3B),nativeNotify,sizeof(nativeNotify)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x3B5F1),waitLayout,sizeof(waitLayout)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x3B66A),dependencyFlag,sizeof(dependencyFlag)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x3B749),dependencyConsumer,sizeof(dependencyConsumer)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x2ABDB),stampStride,sizeof(stampStride)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x8248),getStampsHead,sizeof(getStampsHead)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x38D8A),schedulerOwner,sizeof(schedulerOwner)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x3C920),streamerOwner,sizeof(streamerOwner)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x3C9E9),streamerScheduler,sizeof(streamerScheduler));
+    patcher.clearError();
+    return qualified;
+}
+
+bool XE::installTGLBlitCopy(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size) {
+    // A deferred render must be submitted before the copy decoder reads
+    // its resource events. Native fill and buffer-copy tokens already
+    // replay here; texture-copy otherwise does so only for CCS/dirty
+    // resolve paths. Keep native events, validation and engine selection.
+    const char *blitExecute="__ZN21IntelMTLBlitFunctions7executeEN12IntelMTLBlit7eTokensER19IGAccelCommandQueueR26IGAccelSegmentResourceListRK20IOAccelKernelCommandR24IGAccelCommandDescriptorR13IGHeapsAccessR22IOGraphicsAccelerator2R17IGHardwareContextR12IOAccelEvent";
+    static const uint8_t blitExecuteHead[] {0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x81,0xEC,0xD8,0x01,0,0};
+    static const uint8_t replayHead[] {0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xEC,0x48,0x4C,0x8B,0xBF,0x48,0x07,0,0};
+    static const uint8_t textureCopyHeader[] {0x41,0x83,0x7D,0x04,0x38,0x0F,0x85,0x52,0x02,0,0};
+    static const uint8_t sourceLookup[] {
+        0x41,0x8B,0x55,0x24,0x41,0x8B,0x4E,0x0C,0x39,0xD1,0x0F,0x86,0xA0,0x02,0,0,
+        0x49,0x8B,0x7E,0x10,0x48,0x8B,0x3C,0xD7,0xE9,0x95,0x02,0,0
+    };
+    static const uint8_t destinationLookup[] {
+        0x31,0xFF,0x41,0x8B,0x55,0x28,0x41,0xBF,0x09,0,0,0,0x39,0xD1,0x76,0x94,
+        0x48,0x85,0xFF,0x74,0x8F,0x49,0x8B,0x4E,0x10,0x4C,0x8B,0x34,0xD1,
+        0x4D,0x85,0xF6,0x74,0x82
+    };
+    bool blitCopyReady=size>0x5B018 &&
+        patcher.solveSymbol<mach_vm_address_t>(index,blitExecute,address,size)==address+0x59950 &&
+        !memcmp(reinterpret_cast<void *>(address+0x59950),blitExecuteHead,sizeof(blitExecuteHead)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x5ADAC),replayHead,sizeof(replayHead)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x59A0A),textureCopyHeader,sizeof(textureCopyHeader)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x59A19),sourceLookup,sizeof(sourceLookup)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x59CC9),destinationLookup,sizeof(destinationLookup));
+    patcher.clearError();
+    if (blitCopyReady) {
+        KernelPatcher::RouteRequest routes[] {{blitExecute,wrapTGLMTLBlitExecute,orgTGLMTLBlitExecute}};
+        blitCopyReady=patcher.routeMultiple(index,routes,arrsize(routes),address,size);
+    }
+    patcher.clearError();
+    return blitCopyReady;
+}
+
+uint32_t XE::wrapTGLMTLBlitExecute(uint32_t token, void *queue, void *resources,
+    const void *command, void *descriptor, void *heaps, void *accelerator,
+    void *context, void *event) {
+    const auto replay=__atomic_load_n(&callbackXE->tglMTLBlitReplay,__ATOMIC_ACQUIRE);
+    if (replay && token==0x30001 && command && queue && resources) {
+        const auto *bytes=static_cast<const uint8_t *>(command);
+        uint32_t length;
+        memcpy(&length,bytes+4,sizeof(length));
+        if (length==0x38) {
+            // The qualified decoder borrows this segment list synchronously.
+            // Mirror its early bounds/null checks before advancing the queue.
+            const auto *segment=static_cast<const uint8_t *>(resources);
+            uint32_t source,destination,count;
+            memcpy(&source,bytes+0x24,sizeof(source));
+            memcpy(&destination,bytes+0x28,sizeof(destination));
+            memcpy(&count,segment+0xC,sizeof(count));
+            if (source<count && destination<count) {
+                const void *const *entries;
+                memcpy(&entries,segment+0x10,sizeof(entries));
+                if (entries && entries[source] && entries[destination]) {
+                    using Replay=void (*)(void *,bool);
+                    reinterpret_cast<Replay>(replay)(queue,false);
+                }
+            }
+        }
+    }
+    return FunctionCast(wrapTGLMTLBlitExecute,callbackXE->orgTGLMTLBlitExecute)(
+        token,queue,resources,command,descriptor,heaps,accelerator,context,event);
 }
 
 void XE::wrapTGLBlitDeferredInit(void *context,void *params,const void *rects) {
