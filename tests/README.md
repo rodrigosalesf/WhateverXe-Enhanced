@@ -591,7 +591,11 @@ and x86_64 Python. The production installer changes only the CCS0 slot in
 acquire for CCS0. The candidate returns diagnostic unavailable through the
 donor's existing epilogue, leaving RCS and VCS2 behavior intact. The replay
 checks the complete jump table, exact-byte rejection and attempted rollback
-after failed writes. ForceWake and BAR memory are modeled. RC6 residency and
+after failed writes. It also executes the production admission and publication
+block with modeled prerequisites. A successful restore preserves native
+fallback. A failed restore publishes `TGLCCS0DiagnosticWakeRollbackFailed`,
+rejects accelerator admission and clears the blit replay target. ForceWake,
+BAR memory and IORegistry are modeled. RC6 residency and
 recovery on the physical 46A3 remain separate checks. The original finding
 and jump-table approach were contributed by coolchenK. [Upstream #298](https://github.com/b00t0x/WhateverXe/issues/298)
 
