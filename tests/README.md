@@ -400,7 +400,12 @@ evidence.
 Observed bytes do not establish physical residency, GART usage or complete
 per-process VRAM; shared bytes are not duplicated in exclusive totals.
 The optional macOS collector samples `ioreg -r -c IOAccelerator -d 1 -l -w0` without
-changing system state. For example, `python3 tools/gpu_memory_probe.py
+changing system state. The live collector uses the qualified executor (Python
+3.13+ on macOS). It bounds the combined stdout and stderr of each subprocess
+to 4 MiB while reading. Overflow terminates the process group and leaves a gap
+without parsing a partial snapshot. The host regression substitutes an output
+producer at launch and checks that the next scheduled sample still runs.
+For example, `python3 tools/gpu_memory_probe.py
 --collect-duration 600 --interval 5 --output memory-series.json` captures
 with a ten-minute monotonic capture budget (no new capture starts at or after
 its deadline; each subprocess timeout is capped by the remaining budget and 15 s).
