@@ -1,0 +1,96 @@
+name: Publish approved CI739 preview
+on:
+  push:
+    branches: [publish/ci739-preview]
+    paths: ['.github/workflows/publish-ci739-preview.yml']
+permissions:
+  contents: read
+concurrency:
+  group: publish-ci739-preview
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'rodrigosalesf/WhateverXe-Enhanced' && github.ref == 'refs/heads/publish/ci739-preview'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: 8f19810e8137f101ca24c17134bc2acc2b1bd74d
+      RUN_ID: '48184776050'
+      TAG: enhanced-ci739-preview
+    steps:
+      - name: Verify provenance and publish exact approved packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" > run.json
+          jq -e --arg sha "$SOURCE" '.head_sha == $sha and .conclusion == "success" and .status == "completed" and .name == "CI"' run.json
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" > jobs.json
+          for job in 'Test and build' 'HDMI reference ABI audit (read only)' 'Packaged artifact security audit (read only)'; do
+            jq -e --arg job "$job" 'any(.jobs[]; .name == $job and .conclusion == "success")' jobs.json
+          done
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts" > artifacts.json
+          jq -e 'any(.artifacts[]; .id == 16229302768 and .name == "Artifacts" and .expired == false)' artifacts.json
+          gh run download "$RUN_ID" --name Artifacts --dir dist
+          python3 - <<'PY'
+          import hashlib, pathlib, re
+          root = pathlib.Path("dist")
+          entries = {}
+          for line in (root / "SHA256SUMS").read_text().splitlines():
+              m = re.fullmatch(r"([0-9a-f]{64}) [ *]([A-Za-z0-9_.+-]+\.zip)", line)
+              if not m or m[2] in entries:
+                  raise SystemExit("Invalid checksum manifest")
+              entries[m[2]] = m[1]
+          names = set(entries)
+          if len(names) != 2 or sum("DEBUG" in n for n in names) != 1 or sum("RELEASE" in n for n in names) != 1:
+              raise SystemExit("Expected exactly DEBUG and RELEASE packages")
+          if {p.name for p in root.iterdir()} != names | {"SHA256SUMS"}:
+              raise SystemExit("Unexpected package files")
+          for name, expected in entries.items():
+              p = root / name
+              if not p.is_file() or p.is_symlink() or p.stat().st_size > 268435456 or hashlib.sha256(p.read_bytes()).hexdigest() != expected:
+                  raise SystemExit("Package integrity failure")
+          PY
+          cat > notes.md <<'EOF'
+          # WhateverXe-Enhanced — CI739 Community Preview
+
+          **Experimental pre-release / pré-lançamento experimental.** Not a stable release or a claim of universal compatibility.
+
+          This preview consolidates the CI486-based Enhanced development, selected upstream 0.8.7 improvements, and E6 display, scheduler and diagnostic work. It contains the exact DEBUG and RELEASE packages from [CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050), with SHA256SUMS; no repackaging.
+
+          ## Highlights
+          - Display13: MBUS power groups, qualified GPU-scaled logical surfaces, HiDPI, scaler/CDCLK and physical watermark timing.
+          - Scheduler and memory: bounded CSB/submission history, GGTT retirement and mapping safeguards, RPS input integrity and scanout qualification.
+          - Visual quality: E6 research on dithering, gradients and color continuity; availability depends on hardware and eligible configuration. Earlier short physical trials reported subjective improvements, not calibrated before/after measurements of this build.
+          - Safari/WebGL: narrowly scoped CS dependency admission for the signed WebKit GPU process (ACC-21 / #73); physical WebGL 2 validation remains pending.
+          - Video: opt-in H.264 encoder SurfacePitch candidate for the exact supported Tahoe VA donor; not a new decoder or DRM feature.
+          - Diagnostics: bounded memory capture (ACC-26 / #72), and separate callback-entry versus receipt-lock latency (ACC-17 / #74). These improve measurement quality, not proven FPS or memory savings.
+
+          ## Validation and limitations
+          Source: 8f19810e8137f101ca24c17134bc2acc2b1bd74d.
+          CI739 and [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) passed; PVS-Studio and OpenSSF Scorecard were skipped. Host tests, donor replay, package security and compilation are not physical GPU certification. No measured performance or battery-life gain is claimed for this exact build.
+
+          ACC-19 ForceWake CCS0 (CI741 / PR #75) remains excluded because shared diagnostic validity and physical recovery/RC6 are still under review. Advanced Metal, experimental GuC and VP9 research are not new supported features. HDMI audio and sleep/wake remain qualification targets.
+
+          ## Installation and community testing
+          Use RELEASE for ordinary preview testing, DEBUG for investigation. Verify SHA256SUMS before extracting. Use a separate test EFI with a proven bootable recovery EFI and backup; never combine WhateverXe with WhateverGreen. Keep macOS security enabled and use the compatible official Graphics 0.4.6 stack, Lilu and AMFIAnchor/injector according to the [source installation/configuration instructions](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/8f19810e8137f101ca24c17134bc2acc2b1bd74d/README.md). Do not install on an unsupported GPU or copy another machine's EFI. Stop if artifacts, hangs or boot failures occur; revert to the known-good EFI.
+
+          PT-BR: teste com cautela. Esta versão consolida melhorias de display, scheduler, memória, Safari e diagnóstico. Ganhos físicos, suspensão e estabilidade prolongada ainda dependem de validação. O candidato ForceWake CI741 não está incluído. Relate GPU/PCI ID, versão do macOS, versões da pilha, configuração, passos para reproduzir e logs redigidos, sem seriais ou dados privados.
+
+          [Report issues](https://github.com/rodrigosalesf/WhateverXe-Enhanced/issues) · [Test contracts](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/8f19810e8137f101ca24c17134bc2acc2b1bd74d/tests/README.md) · [Rollback CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)
+
+          Thanks to b00t0x, upstream contributors, Acidanthera and the community. See source license and attribution.
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite"
+            exit 1
+          fi
+          gh release create "$TAG" dist/*.zip dist/SHA256SUMS --target "$SOURCE" --draft --prerelease --latest=false --title "WhateverXe-Enhanced — CI739 Community Preview" --notes-file notes.md
+          gh release view "$TAG" --json isDraft,isPrerelease,assets | jq -e '.isDraft and .isPrerelease and (.assets | length == 3)'
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+          gh release view "$TAG" --json url,isDraft,isPrerelease,assets | jq -e 'select(.isDraft == false and .isPrerelease == true and (.assets | length == 3))'
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$SOURCE"
