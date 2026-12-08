@@ -4,6 +4,8 @@ import Metal
 import Dispatch
 import Darwin
 
+let maxProbeIterations = 1000
+
 // Timings measure host submission-to-completion latency, not frame rate.
 struct Timing {
     let hostMs: Double
@@ -115,9 +117,17 @@ vertex float4 wex_vertex(uint index [[vertex_id]]) {
 }
 fragment float4 wex_fragment(float4 position [[position]], constant uint &seed [[buffer(0)]]) {
     uint2 pixel = uint2(position.xy);
-    return float4(float((pixel.x ^ seed) & 1u), float((pixel.y ^ (seed >> 1)) & 1u), 1.0, 1.0);
+    uint blue = (seed >> ((pixel.x & 1u) * 8u)) & 255u;
+    return float4(float((pixel.x ^ seed) & 1u), float((pixel.y ^ (seed >> 1)) & 1u),
+                  float(blue) / 255.0, 1.0);
 }
 """
+
+// Adjacent pixels carry both bytes of the iteration ID. Red and green still
+// check the horizontal and vertical raster pattern independently.
+func renderBlue(_ x: Int, _ seed: UInt32) -> UInt8 {
+    UInt8(truncatingIfNeeded: seed >> ((x & 1) * 8))
+}
 
 func probeRender(_ device: MTLDevice, iterations: Int) throws -> [Timing] {
     func failure(_ message: String) -> NSError {
@@ -187,7 +197,7 @@ func probeRender(_ device: MTLDevice, iterations: Int) throws -> [Timing] {
                 let offset = y * rowBytes + x * 4
                 guard pixels[offset] == UInt8(((x ^ Int(seed)) & 1) * 255),
                       pixels[offset + 1] == UInt8(((y ^ Int(seed >> 1)) & 1) * 255),
-                      pixels[offset + 2] == 255, pixels[offset + 3] == 255 else {
+                      pixels[offset + 2] == renderBlue(x, seed), pixels[offset + 3] == 255 else {
                     throw failure("render-pixel-mismatch-at-\(x),\(y) iteration=\(iteration + 1)")
                 }
             }
@@ -353,6 +363,15 @@ if args == ["--self-test"] {
           mipColor(0) == [0, 0, 173, 255],
           mipColor(256) == [0, 1, 173, 255],
           mipColor(999) == [231, 3, 173, 255] else { exit(1) }
+    for iteration in 0..<maxProbeIterations {
+        let seed = UInt32(iteration)
+        let first = renderBlue(0, seed)
+        let second = renderBlue(1, seed)
+        guard UInt32(first) + 256 * UInt32(second) == seed,
+              renderBlue(2, seed) == first,
+              renderBlue(3, seed) == second else { exit(1) }
+    }
+    print("PASS host-only render iteration signatures")
     print("PASS host-only timing statistics and advanced expected-value fixtures")
     exit(0)
 }
@@ -374,7 +393,7 @@ while index < args.count {
         requested = value.hasPrefix("0x") ? UInt64(value.dropFirst(2), radix: 16) : UInt64(value)
         guard requested != nil else { usage() }
     case "--iterations":
-        guard let n = Int(value), (1...1000).contains(n) else { usage() }
+        guard let n = Int(value), (1...maxProbeIterations).contains(n) else { usage() }
         iterations = n
     case "--suite":
         guard value == "standard" || value == "advanced" else { usage() }

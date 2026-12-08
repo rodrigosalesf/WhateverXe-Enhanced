@@ -330,7 +330,11 @@ counter collection is enabled. Hardware power savings are not established.
 ### E5.8 advanced Metal resource validation
 
 The existing `tools/metal_probe.swift` keeps its standard compute/render
-workload by default. On a suitable physical GPU, `metal_probe --suite advanced
+workload by default. The render readback stores the low and high bytes of the
+iteration number in alternating blue pixels. The host self-test checks all
+1,000 supported signatures. An older rendered frame with the same red and
+green checkerboard can then be distinguished by its blue bytes.
+On a suitable physical GPU, `metal_probe --suite advanced
 --iterations 10` also checks a buffer-backed R32Uint texture: CPU writes to
 aligned shared backing storage are read by a compute shader and verified
 after command completion. A separate private RGBA8 texture is uploaded,

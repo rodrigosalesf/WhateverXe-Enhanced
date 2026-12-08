@@ -1,0 +1,33 @@
+name: Metal 2 render validation
+
+on:
+  push:
+    branches: [lab/metal2-render-validation]
+
+permissions:
+  contents: read
+
+jobs:
+  macos-host:
+    name: Compile Metal probe and run host self-test
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Compile and check all render iteration signatures
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/metal2-validation
+          xcrun swiftc --version | tee build/metal2-validation/host.txt
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/metal_probe.swift \
+            -o build/metal2-validation/metal_probe
+          build/metal2-validation/metal_probe --self-test | tee -a build/metal2-validation/host.txt
+          grep -Fx 'PASS host-only render iteration signatures' build/metal2-validation/host.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: metal2-host-validation
+          path: build/metal2-validation/host.txt
+          if-no-files-found: error
