@@ -449,9 +449,8 @@ class MemoryTests(unittest.TestCase):
             self.assertEqual(json.loads(r.stdout)["schema"], "wex-memory-registry-text-v1")
             module = subprocess.run(
                 [sys.executable, "-m", "tools.gpu_memory_probe", "--registry-text", str(path)],
-                cwd=ROOT, capture_output=True,
+                cwd=ROOT, capture_output=True, check=True,
             )
-            self.assertEqual(module.returncode, 0, module.stderr)
             self.assertEqual(json.loads(module.stdout), json.loads(r.stdout))
             path.write_bytes(b"\xff")
             self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
