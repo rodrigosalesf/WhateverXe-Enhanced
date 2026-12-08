@@ -30,9 +30,12 @@ separate source/bundle locations do not create a weaker quality boundary.
 
 Run `python3 tests/xe_data_access.py <expanded-graphics-pkg>` against a
 standard Graphics package expanded with `pkgutil --expand-full`. This follows
-the mandatory local dependencies of each OS's actual VA driver and exercises
-the production WebKit GPU access decision for their installed paths. The
-kernel signing queries are modeled. Safari playback requires a separate test.
+the mandatory local dependencies of each OS's actual VA driver and verifies
+that packages whose Metal driver requires `@loader_path/CS` contain the file.
+The host check exercises the production WebKit GPU decision for those paths,
+including the native mapping result, private X/RX protection, read denial,
+path lookalikes and kernel signing-query outcomes for `CS`. Actual code
+signature enforcement, WebGL 2 and Safari playback require macOS validation.
 
 `tgl_retained_depth` exercises the Display12 partial-mode callback for RGB
 eDP, fixed external DP and DP Alt Mode. It checks 6/8/10 bpc and a 12-bpc stream

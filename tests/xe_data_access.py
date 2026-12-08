@@ -3,20 +3,32 @@
 import pathlib, re, subprocess, sys, tempfile
 root = pathlib.Path(__file__).resolve().parents[1]
 source = (root/'WhateverXe/kern_xe_data_access.cpp').read_text()
-functions = source[source.index('bool knownOS()'):source.index('int checkOpen(')]
+functions = source[source.index('bool knownOS()'):source.index('\n}\n\nvoid XeDataAccess::init()')]
 harness = r'''
 #include "kern_xe_data_policy.hpp"
 #include <cassert>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 namespace KernelVersion { enum { Catalina=19, BigSur, Monterey, Ventura, Sonoma, Sequoia, Tahoe }; }
 int version=20; int getKernelVersion() { return version; }
 bool ready=true, processPresent=true, platform=true, valid=true, pathError=false;
+int nativeResult=1, nativeMaps=0, nativeOpens=0;
+int readGrants=0, mapGrants=0;
+int OSIncrementAtomic(int *value) { return (*value)++; }
+#define SYSLOG(...) ((void)0)
 const char *identity="com.apple.WebKit.GPU";
 const char *target="/Library/GPUBundles/AppleIntelTGLGraphicsVADriver.bundle/Contents/MacOS/P";
 const char *imagePath="/arbitrary/updated/Safari/WebKitGPU";
 int imageReads=0, releases=0;
 void *currentProcess() { return processPresent ? (void*)2 : nullptr; }
+void *fileVnode(void *file) { return file; }
+int originalOpen(void *, void *, void *, int) { ++nativeOpens; return nativeResult; }
+int originalMap(void *, void *, void *, int, int, uint64_t, int *maxprot) {
+    ++nativeMaps;
+    *maxprot=5;
+    return nativeResult;
+}
 void *executableVnode(void*) { ++imageReads; return (void*)3; }
 int getPath(void *node,char *path,int*) { if(pathError)return 1; strcpy(path,node==(void*)1?target:imagePath);return 0; }
 int putVnode(void*) { ++releases; return 0; }
@@ -33,6 +45,39 @@ int main(int argc, char **argv) {
         assert(allowed((void*)1,true));
         assert(!allowed((void*)1,false));
     }
+    const char *csPaths[] {
+        "/Library/GPUBundles/AppleIntelTGLGraphicsMTLDriver.bundle/Contents/MacOS/CS",
+        "/System/Volumes/Data/Library/GPUBundles/AppleIntelTGLGraphicsMTLDriver.bundle/Contents/MacOS/CS"
+    };
+    auto map = [](int prot, int flags) {
+        int maxprot=7;
+        const int calls=nativeMaps;
+        const int result=checkMap(nullptr,(void*)1,nullptr,prot,flags,0,&maxprot);
+        assert(nativeMaps==calls+1 && maxprot==5);
+        return result;
+    };
+    for (const char *path : csPaths) {
+        target=path;
+        assert(map(5,2)==0 && map(4,2)==0);
+        nativeResult=13;
+        assert(map(5,2)==13);
+        nativeResult=1;
+        assert(map(7,2)==1 && map(3,2)==1 && map(5,1)==1);
+        assert(checkOpen(nullptr,(void*)1,nullptr,1)==1);
+        valid=false; assert(map(5,2)==1); valid=true;
+        platform=false; assert(map(5,2)==1); platform=true;
+        identity="com.apple.WebKit.WebContent"; assert(map(5,2)==1);
+        identity="com.apple.WebKit.GPU";
+    }
+    for (const char *path : {
+        "/Library/GPUBundles/AppleIntelTGLGraphicsMTLDriver.bundle/Contents/MacOS/CS.old",
+        "/Library/GPUBundles/AppleIntelTGLGraphicsMTLDriver.bundle/Contents/MacOS/cs",
+        "/Library/GPUBundles/AppleIntelTGLGraphicsMTLDriver.bundle/Contents/MacOS/../MacOS/CS",
+        "/Library/GPUBundles/AppleIntelTGLGraphicsVADriver.bundle/Contents/MacOS/CS"}) {
+        target=path;
+        assert(map(5,2)==1);
+    }
+    assert(mapGrants==4 && nativeOpens==2 && readGrants==0);
     target="/Library/GPUBundles/AppleIntelTGLGraphicsVADriver.bundle/Contents/MacOS/P";
     for(version=19;version<=26;++version) {
         assert(knownOS()==(version>=20&&version<=25));
@@ -63,25 +108,31 @@ int main(int argc, char **argv) {
     for(version=20;version<=25;++version) assert(allowed((void*)1,true)==(version>=23));
     imagePath="/tmp/MTLCompilerService"; assert(!allowed((void*)1,true));
     assert(imageReads==releases);
-    puts("PASS: production access decision, six OS gates, relocation, trust failures, compiler boundary");
+    puts("PASS: production CS mapping and access decisions, six OS gates, relocation, trust and compiler boundary");
 }
 '''
-def va_dependencies(expanded):
-    bundle = pathlib.Path('Library/GPUBundles/AppleIntelTGLGraphicsVADriver.bundle/Contents/MacOS')
+
+
+def required_dylibs(image):
+    output = subprocess.check_output(['otool', '-arch', 'x86_64', '-l', image], text=True)
+    for command in re.split(r'^Load command \d+$', output, flags=re.M):
+        if re.search(r'^\s*cmd LC_(LOAD|REEXPORT|LOAD_UPWARD)_DYLIB$', command, re.M):
+            yield re.search(r'^\s*name (.+) \(offset \d+\)$', command, re.M).group(1)
+
+
+def graphics_dependencies(expanded):
+    va = pathlib.Path('Library/GPUBundles/AppleIntelTGLGraphicsVADriver.bundle/Contents/MacOS')
+    metal = pathlib.Path('Library/GPUBundles/AppleIntelTGLGraphicsMTLDriver.bundle/Contents/MacOS')
     for family in ('BigSur', 'Monterey', 'Ventura', 'Sonoma', 'Sequoia', 'Tahoe'):
         payload = expanded / (family+'.pkg') / 'Payload'
-        pending = [bundle / 'AppleIntelTGLGraphicsVADriver']
+        pending = [va / 'AppleIntelTGLGraphicsVADriver']
         visited = set()
         while pending:
             image = pending.pop()
             if image in visited:
                 continue
             visited.add(image)
-            output = subprocess.check_output(['otool','-arch','x86_64','-l',payload/image], text=True)
-            for command in re.split(r'^Load command \d+$',output,flags=re.M):
-                if not re.search(r'^\s*cmd LC_(LOAD|REEXPORT|LOAD_UPWARD)_DYLIB$',command,re.M):
-                    continue
-                name = re.search(r'^\s*name (.+) \(offset \d+\)$',command,re.M).group(1)
+            for name in required_dylibs(payload / image):
                 if name.startswith('@loader_path/'):
                     pending.append(image.parent / name.removeprefix('@loader_path/'))
                 elif name.startswith('/Library/GPUBundles/'):
@@ -90,11 +141,17 @@ def va_dependencies(expanded):
                     raise ValueError(f'{family}: unresolved dependency {name}')
         print(f'{family}: '+', '.join(sorted(p.name for p in visited)),flush=True)
         yield from ('/'+str(p) for p in sorted(visited))
+        if '@loader_path/CS' in required_dylibs(payload / metal / 'AppleIntelTGLGraphicsMTLDriver'):
+            cs = metal / 'CS'
+            if not (payload / cs).is_file():
+                raise ValueError(f'{family}: missing required {cs}')
+            print(f'{family}: Metal driver requires @loader_path/CS', flush=True)
+            yield '/' + str(cs)
 
 harness = harness.replace('#include <cstring>', '#include <cstring>\n#include <initializer_list>')
 with tempfile.TemporaryDirectory() as temp:
     cpp=pathlib.Path(temp)/'test.cpp'; exe=pathlib.Path(temp)/'test'
     cpp.write_text(harness)
     subprocess.run(['clang++','-std=c++17','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(cpp),'-o',str(exe)],check=True)
-    paths = list(va_dependencies(pathlib.Path(sys.argv[1]))) if len(sys.argv)>1 else []
+    paths = list(graphics_dependencies(pathlib.Path(sys.argv[1]))) if len(sys.argv)>1 else []
     subprocess.run([str(exe),*paths],check=True)
