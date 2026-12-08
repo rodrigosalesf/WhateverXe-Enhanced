@@ -161,5 +161,6 @@
   "-wex-e6-st2": [],
   "-wex-e6-csb-post": [],
   "-wex-e6-rps-rpe": [],
-  "-wex-experimental-push-wait": []
+  "-wex-experimental-push-wait": [],
+  "-wex-h264-pitch-fix": []
 }
