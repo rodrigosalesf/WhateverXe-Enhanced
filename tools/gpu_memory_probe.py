@@ -12,7 +12,10 @@ import subprocess
 import sys
 import time
 
-import checked_exec
+if __package__:
+    from . import checked_exec
+else:
+    import checked_exec
 
 MAX_INPUT = 4 * 1024 * 1024
 MAX_RECORDS = 8192

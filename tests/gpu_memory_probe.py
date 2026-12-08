@@ -11,8 +11,8 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
-import checked_exec
+sys.path.insert(0, str(ROOT))
+from tools import checked_exec
 from tools import gpu_memory_probe as probe
 
 
@@ -447,6 +447,12 @@ class MemoryTests(unittest.TestCase):
             r = subprocess.run(cmd, capture_output=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(json.loads(r.stdout)["schema"], "wex-memory-registry-text-v1")
+            module = subprocess.run(
+                [sys.executable, "-m", "tools.gpu_memory_probe", "--registry-text", str(path)],
+                cwd=ROOT, capture_output=True,
+            )
+            self.assertEqual(module.returncode, 0, module.stderr)
+            self.assertEqual(json.loads(module.stdout), json.loads(r.stdout))
             path.write_bytes(b"\xff")
             self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
 
