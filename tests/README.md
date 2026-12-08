@@ -573,6 +573,16 @@ the VECS bit above bit 7 and detects timeout, truncation and cleanup mutants.
 MMIO acknowledgement, time/forcewake and the scheduler replay leaf are models;
 this does not establish electrical reset or GPU progress.
 
+`tgl_ccs0_forcewake_native` uses the pinned Tahoe Graphics 0.4.6 accelerator
+and x86_64 Python. The production installer changes only the CCS0 slot in
+`gatherKeyRingData`. The original donor calls ForceWake release without an
+acquire for CCS0. The candidate returns diagnostic unavailable through the
+donor's existing epilogue, leaving RCS and VCS2 behavior intact. The replay
+checks the complete jump table, exact-byte rejection and attempted rollback
+after failed writes. ForceWake and BAR memory are modeled. RC6 residency and
+recovery on the physical 46A3 remain separate checks. The original finding
+and jump-table approach were contributed by coolchenK. [Upstream #298](https://github.com/b00t0x/WhateverXe/issues/298)
+
 `tgl_recovery_native` takes `--accelerator` and `--ioaccel`.
 The accepted Big Sur through Tahoe originals execute eventTimeout, FIFO restart,
 diagnosis selection, native stamp resubmission, stamp comparison/deduplication,

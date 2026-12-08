@@ -133,6 +133,7 @@ def make_jobs(args, root, output):
     jobs.append(Job('xelp_forcewake_irq_native','binary-check',[('script',command)],('accelerator',)))
     for name,requirements,values in [
         ('tgl_reset_poll_native',('accelerator',),[args.accelerator]),
+        ('tgl_ccs0_forcewake_native',('accelerator','x86_64_process'),[args.accelerator]),
         ('tgl_h264_surface_pitch',('accelerator','h264_va','x86_64_process'),[args.accelerator,args.h264_va]),
         ('tgl_recovery_native',('accelerator','ioaccel'),[args.accelerator,args.ioaccel])]:
         command=[sys.executable,str(root/'tests'/(name+'.py'))]+[str(v) for v in values if v is not None]
