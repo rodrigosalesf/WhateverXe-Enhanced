@@ -3,13 +3,17 @@
 import copy
 import json
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-import gpu_memory_probe as probe
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools import checked_exec
+from tools import gpu_memory_probe as probe
 
 
 def snapshot():
@@ -26,6 +30,49 @@ def snapshot():
 
 
 class MemoryTests(unittest.TestCase):
+    def test_collection_caps_combined_process_output_before_parsing(self):
+        clock_ns = 0
+        launches = []
+        popen = subprocess.Popen
+        registry = b'"inUseSysMemoryBytes"=100'
+        command = ("/usr/sbin/ioreg", "-r", "-c", "IOAccelerator", "-d", "1", "-l", "-w0")
+
+        def sleep(seconds):
+            nonlocal clock_ns
+            clock_ns += round(seconds * 1_000_000_000)
+
+        def launch(argv, **kwargs):
+            self.assertEqual(tuple(argv), command)
+            launches.append(argv)
+            stderr = b"x" if len(launches) == 1 else b""
+            script = f"import os; os.write(1, {registry!r}); os.write(2, {stderr!r})"
+            return popen([sys.executable, "-c", script], **kwargs)
+
+        with (patch.object(probe, "MAX_INPUT", len(registry)),
+              patch.object(subprocess, "Popen", side_effect=launch),
+              patch.object(checked_exec, "_cleanup_failed_launch",
+                           wraps=checked_exec._cleanup_failed_launch) as cleanup):
+            report = probe.collect_registry_series(2, 1, sleep=sleep, monotonic_ns=lambda: clock_ns)
+
+        self.assertEqual(len(launches), 2)
+        self.assertEqual([row["capture_status"] for row in report["samples"]], ["capture-failed", "ok"])
+        self.assertIsNone(report["samples"][0]["counters"])
+        counter = report["samples"][1]["counters"]["inUseSysMemoryBytes"]
+        self.assertEqual(counter["distinct_values"][0]["raw_decimal"], "100")
+        self.assertEqual(counter["delta_from_previous"], {"status": "missing-observation"})
+        cleanup.assert_called_once()
+        self.assertIsInstance(cleanup.call_args.args[2], checked_exec.OutputLimitError)
+
+    def test_collection_cancellation_is_not_a_sample_gap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "series.json"
+            argv = [probe.__file__, "--collect-duration", "2", "--output", str(output)]
+            with (patch.object(sys, "argv", argv),
+                  patch.object(checked_exec, "_run", side_effect=checked_exec.Cancelled(signal.SIGTERM)) as run):
+                self.assertEqual(probe.main(), 128 + signal.SIGTERM)
+            run.assert_called_once()
+            self.assertFalse(output.exists())
+
     def test_texture_accounting_high_bit(self):
         value = 18446744072802095104
         report = probe.analyze_registry_text(f'"agpTextureCreationBytes"={value}')
@@ -84,7 +131,7 @@ class MemoryTests(unittest.TestCase):
             with self.subTest(samples=samples), self.assertRaises(ValueError):
                 probe.analyze_registry_series(samples)
 
-    def test_temporal_collector_uses_read_only_ioreg_and_keeps_failures_as_gaps(self):
+    def test_temporal_collector_keeps_failures_as_gaps(self):
         class Clock:
             elapsed = 0
 
@@ -97,28 +144,27 @@ class MemoryTests(unittest.TestCase):
         clock = Clock()
         calls = []
 
-        class Result:
-            stdout = '"inUseSysMemoryBytes"=100'
-
-        def run(command, **kwargs):
-            calls.append((command, kwargs))
+        def run(**kwargs):
+            calls.append(kwargs)
             if len(calls) == 2:
                 raise OSError("fixture failure")
-            return Result()
+            return b'"inUseSysMemoryBytes"=100'
 
-        timestamps = iter(("2026-01-01T00:00:00+00:00", "2026-01-01T00:00:01+00:00",
-                           "2026-01-01T00:00:02+00:00"))
+        def utc_now():
+            return f"2026-01-01T00:00:{clock.elapsed // 1_000_000_000:02d}+00:00"
+
         result = probe.collect_registry_series(3, 1, run_capture=run, sleep=clock.sleep,
                                                monotonic_ns=clock.monotonic_ns,
-                                               utc_now=lambda: next(timestamps))
+                                               utc_now=utc_now)
         self.assertEqual(len(calls), 3)
-        self.assertEqual(calls[0][0], ["/usr/sbin/ioreg", "-r", "-c", "IOAccelerator", "-d", "1", "-l", "-w0"])
-        self.assertTrue(calls[0][1]["check"])
+        self.assertEqual(calls[0], {"timeout": 3, "limit": probe.MAX_INPUT})
         self.assertEqual([sample["capture_status"] for sample in result["samples"]],
                          ["ok", "capture-failed", "ok"])
         self.assertIsNone(result["samples"][1]["counters"])
         self.assertEqual([sample["elapsed_ns"] for sample in result["samples"]],
                          [0, 1_000_000_000, 2_000_000_000])
+        self.assertEqual([sample["captured_at_utc"] for sample in result["samples"]],
+                         [f"2026-01-01T00:00:{second:02d}+00:00" for second in range(3)])
 
     def test_collection_budget_limits_timeouts_and_stops_at_deadline(self):
         elapsed = 0
@@ -128,11 +174,11 @@ class MemoryTests(unittest.TestCase):
             nonlocal elapsed
             elapsed += round(seconds * 1_000_000_000)
 
-        def run(command, **kwargs):
+        def run(**kwargs):
             timeout = kwargs["timeout"]
             timeouts.append(timeout)
             sleep(timeout)
-            raise subprocess.TimeoutExpired(command, timeout)
+            raise subprocess.TimeoutExpired("ioreg", timeout)
 
         report = probe.collect_registry_series(
             17, 1, run_capture=run, sleep=sleep, monotonic_ns=lambda: elapsed,
@@ -151,10 +197,10 @@ class MemoryTests(unittest.TestCase):
             nonlocal elapsed
             elapsed += round(seconds * 1_000_000_000)
 
-        def run(command, **kwargs):
+        def run(**kwargs):
             starts.append(elapsed)
             sleep(2.5 if len(starts) == 1 else 0.1)
-            return subprocess.CompletedProcess(command, 0, '"inUseSysMemoryBytes"=100')
+            return b'"inUseSysMemoryBytes"=100'
 
         report = probe.collect_registry_series(
             5, 1, run_capture=run, sleep=sleep, monotonic_ns=lambda: elapsed,
@@ -174,9 +220,9 @@ class MemoryTests(unittest.TestCase):
             nonlocal elapsed
             elapsed += round(seconds * 1_000_000_000)
 
-        def run(command, **kwargs):
+        def run(**kwargs):
             calls.append(kwargs["timeout"])
-            return subprocess.CompletedProcess(command, 0, '"inUseSysMemoryBytes"=1')
+            return b'"inUseSysMemoryBytes"=1'
 
         report = probe.collect_registry_series(
             2, 1, run_capture=run, sleep=sleep, monotonic_ns=lambda: elapsed,
@@ -189,11 +235,11 @@ class MemoryTests(unittest.TestCase):
         elapsed = 0
         calls = []
 
-        def run(command, **kwargs):
+        def run(**kwargs):
             nonlocal elapsed
             calls.append(kwargs["timeout"])
             elapsed = 2_500_000_000
-            return subprocess.CompletedProcess(command, 0, '"inUseSysMemoryBytes"=1')
+            return b'"inUseSysMemoryBytes"=1'
 
         report = probe.collect_registry_series(
             2, 1, run_capture=run, monotonic_ns=lambda: elapsed,
@@ -211,9 +257,9 @@ class MemoryTests(unittest.TestCase):
             nonlocal elapsed
             elapsed = 2_100_000_000
 
-        def run(command, **kwargs):
+        def run(**kwargs):
             calls.append(kwargs["timeout"])
-            return subprocess.CompletedProcess(command, 0, '"inUseSysMemoryBytes"=1')
+            return b'"inUseSysMemoryBytes"=1'
 
         report = probe.collect_registry_series(
             2, 1, run_capture=run, sleep=sleep, monotonic_ns=lambda: elapsed,
@@ -230,9 +276,9 @@ class MemoryTests(unittest.TestCase):
             delay = 2.2 if elapsed == 0 else seconds
             elapsed += round(delay * 1_000_000_000)
 
-        def run(command, **kwargs):
+        def run(**kwargs):
             starts.append(elapsed)
-            return subprocess.CompletedProcess(command, 0, '"inUseSysMemoryBytes"=100')
+            return b'"inUseSysMemoryBytes"=100'
 
         report = probe.collect_registry_series(
             4, 1, run_capture=run, sleep=sleep, monotonic_ns=lambda: elapsed,
@@ -398,27 +444,30 @@ class MemoryTests(unittest.TestCase):
             path = Path(directory) / "registry.txt"
             path.write_text('"inUseSysMemoryBytes"=18446744073622759680')
             cmd = [sys.executable, probe.__file__, "--registry-text", str(path)]
-            r = subprocess.run(cmd, capture_output=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
+            r = subprocess.run(cmd, capture_output=True, check=True)
             self.assertEqual(json.loads(r.stdout)["schema"], "wex-memory-registry-text-v1")
+            module = subprocess.run(
+                [sys.executable, "-m", "tools.gpu_memory_probe", "--registry-text", str(path)],
+                cwd=ROOT, capture_output=True, check=True,
+            )
+            self.assertEqual(json.loads(module.stdout), json.loads(r.stdout))
             path.write_bytes(b"\xff")
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(subprocess.run(cmd, capture_output=True, check=False).returncode, 2)
 
     def test_cli_and_privacy(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "memory.json"
             cmd = [sys.executable, probe.__file__, str(path)]
             path.write_text(json.dumps(snapshot()))
-            r = subprocess.run(cmd, capture_output=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
+            r = subprocess.run(cmd, capture_output=True, check=True)
             self.assertEqual(json.loads(r.stdout)["bytes"]["shared"], 8192)
             self.assertNotIn(b"900001", r.stdout)
             path.write_text(json.dumps({"private": "SECRET"}))
-            r = subprocess.run(cmd, capture_output=True)
+            r = subprocess.run(cmd, capture_output=True, check=False)
             self.assertEqual(r.returncode, 2)
             self.assertNotIn(b"SECRET", r.stderr)
             path.write_bytes(b" " * (probe.MAX_INPUT + 1))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(subprocess.run(cmd, capture_output=True, check=False).returncode, 2)
 
 
 if __name__ == "__main__":

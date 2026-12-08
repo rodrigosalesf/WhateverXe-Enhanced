@@ -10,8 +10,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-import e6_ui_probe as probe
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools import e6_ui_probe as probe
 
 
 def sample():
@@ -204,6 +204,31 @@ class RepeatContract(unittest.TestCase):
         self.assertIsNone(legacy["kernel_schedule_ms"])
         self.assertIsNone(probe.compare(legacy, report)["timing_delta_ms"]["kernel_schedule_ms"])
         self.assertEqual(probe.compare(report, report)["timing_delta_ms"]["kernel_schedule_ms"]["p99"], 0)
+
+    def test_callback_entry_excludes_probe_lock_contention(self):
+        reference, candidate = capture(100), capture(200)
+        for row in reference["rows"]:
+            row["completion_lock_wait_ms"] = 0
+        for row in candidate["rows"]:
+            row["completed_s"] += 0.002
+            row["completion_lock_wait_ms"] = 2
+
+        before, after = probe.analyze(reference), probe.analyze(candidate)
+        delta = probe.compare(before, after)["timing_delta_ms"]
+        self.assertEqual(delta["commit_to_completion_callback_ms"]["p99"], 2)
+        self.assertEqual(after["commit_to_completion_entry_ms"],
+                         {"samples": 90, "median": 5, "p95": 5, "p99": 5})
+        self.assertEqual(delta["commit_to_completion_entry_ms"]["p99"], 0)
+
+        del candidate["rows"][0]["completion_lock_wait_ms"]
+        partial = probe.analyze(candidate)
+        self.assertEqual(partial["commit_to_completion_entry_ms"]["samples"], 89)
+        self.assertIsNone(probe.compare(before, partial)["timing_delta_ms"]["commit_to_completion_entry_ms"])
+        self.assertIsNone(probe.analyze(capture(300))["commit_to_completion_entry_ms"])
+
+        candidate["rows"][0]["completion_lock_wait_ms"] = 8
+        with self.assertRaises(ValueError):
+            probe.analyze(candidate)
 
     def test_stage_timing_series_preserves_partial_evidence(self):
         reference = [capture(n) for n in (100, 200, 300)]
