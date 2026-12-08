@@ -10,9 +10,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-import gpu_memory_probe as probe
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import checked_exec
+from tools import gpu_memory_probe as probe
 
 
 def snapshot():
@@ -149,11 +150,12 @@ class MemoryTests(unittest.TestCase):
                 raise OSError("fixture failure")
             return b'"inUseSysMemoryBytes"=100'
 
-        timestamps = iter(("2026-01-01T00:00:00+00:00", "2026-01-01T00:00:01+00:00",
-                           "2026-01-01T00:00:02+00:00"))
+        def utc_now():
+            return f"2026-01-01T00:00:{clock.elapsed // 1_000_000_000:02d}+00:00"
+
         result = probe.collect_registry_series(3, 1, run_capture=run, sleep=clock.sleep,
                                                monotonic_ns=clock.monotonic_ns,
-                                               utc_now=lambda: next(timestamps))
+                                               utc_now=utc_now)
         self.assertEqual(len(calls), 3)
         self.assertEqual(calls[0], {"timeout": 3, "limit": probe.MAX_INPUT})
         self.assertEqual([sample["capture_status"] for sample in result["samples"]],
@@ -161,6 +163,8 @@ class MemoryTests(unittest.TestCase):
         self.assertIsNone(result["samples"][1]["counters"])
         self.assertEqual([sample["elapsed_ns"] for sample in result["samples"]],
                          [0, 1_000_000_000, 2_000_000_000])
+        self.assertEqual([sample["captured_at_utc"] for sample in result["samples"]],
+                         [f"2026-01-01T00:00:{second:02d}+00:00" for second in range(3)])
 
     def test_collection_budget_limits_timeouts_and_stops_at_deadline(self):
         elapsed = 0
