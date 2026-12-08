@@ -50,7 +50,7 @@ if mutation and mutation not in {'early_install', 'lost_rollback_publication', '
     before, after = mutations[mutation]
     assert before in installer
     installer = installer.replace(before, after)
-production_gate = re.search(r'const bool candidateReady = resourcesReady &&[^;]+;', source)[0]
+production_gate = re.search(r'bool candidateReady = resourcesReady &&[^;]+;', source)[0]
 production_gate = production_gate.replace('installTGLBlitCopy(patcher,index,address,size)', 'blitCopyReady')
 publication = re.search(
     r'__atomic_store_n\(&tglMTLBlitReplay,[^;]+;\s*'

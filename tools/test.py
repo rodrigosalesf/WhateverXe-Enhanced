@@ -20,6 +20,8 @@ STAGE_TIMEOUT_SECONDS = 300
 COMPILE_FLAGS = ('-std=c++17', '-O1', '-g')
 SANITIZER_FLAGS = ('-fsanitize=address,undefined', '-fno-omit-frame-pointer')
 REPLAY_FLAGS = frozenset(('--linux-tables', '--audit-copy', '--donor', '--kernel', '--hde-source', '--host'))
+REPLAY_FILES = ('donor', 'accelerator', 'h264_va', 'ioaccel', 'hde_source', 'ccs_records',
+                'outer_source', 'linux_tables', 'pcode_donor')
 PYTHON_TESTS = """
 tgl_aux_observer tgl_heap_depth tgl_blit_copy tgl_push_wait tgl_aux_parent tgl_ccs
 tgl_gt2_urb framebuffer_training_registration framebuffer_common display13_shared_registration
@@ -131,6 +133,7 @@ def make_jobs(args, root, output):
     jobs.append(Job('xelp_forcewake_irq_native','binary-check',[('script',command)],('accelerator',)))
     for name,requirements,values in [
         ('tgl_reset_poll_native',('accelerator',),[args.accelerator]),
+        ('tgl_h264_surface_pitch',('accelerator','h264_va','x86_64_process'),[args.accelerator,args.h264_va]),
         ('tgl_recovery_native',('accelerator','ioaccel'),[args.accelerator,args.ioaccel])]:
         command=[sys.executable,str(root/'tests'/(name+'.py'))]+[str(v) for v in values if v is not None]
         jobs.append(Job(name,'binary-check',[('script',command)],requirements))
@@ -252,6 +255,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--donor',type=Path)
     parser.add_argument('--accelerator',type=Path)
+    parser.add_argument('--h264-va',type=Path,help='exact Tahoe VA driver for SurfacePitch replay')
     parser.add_argument('--ioaccel',type=Path,help='exact native IOAcceleratorFamily2 for recovery callback replay')
     parser.add_argument('--kernel',action='append',default=[],metavar='FAMILY=PATH')
     parser.add_argument('--host',action='append',type=Path,default=[])
@@ -272,7 +276,7 @@ def main(argv=None):
         if not separator or family not in FAMILIES or family in args.kernels or not Path(path).is_file():
             parser.error('expected unique supported FAMILY=existing-kernel path')
         args.kernels[family] = Path(path).resolve()
-    for key in ['donor','accelerator','ioaccel','hde_source','ccs_records','outer_source','linux_tables','pcode_donor']:
+    for key in REPLAY_FILES:
         value = getattr(args,key)
         if value:
             if not value.is_file():parser.error('--'+key.replace('_','-')+' requires a file')
@@ -305,9 +309,7 @@ def main(argv=None):
             results[job.name] = {'kind':job.kind,'status':'skipped','missing':missing}
         else:
             runnable.append(job)
-    inputs = [getattr(args, key) for key in
-              ('donor','accelerator','ioaccel','hde_source','ccs_records',
-               'outer_source','linux_tables','pcode_donor')]
+    inputs = [getattr(args, key) for key in REPLAY_FILES]
     allowed_inputs = frozenset(str(path) for path in
                                [*inputs, *args.kernels.values(), *args.host] if path is not None)
     with checked_exec.cancellation_scope() as cancelled:

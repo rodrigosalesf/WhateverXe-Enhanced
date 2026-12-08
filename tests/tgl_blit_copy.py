@@ -128,9 +128,14 @@ if len(sys.argv)>1:
   raise SystemExit('Unqualified blit donor digest')
  installer=re.search(r'bool XE::installTGLBlitCopy\(.*?\n}',sourcetext,re.S)[0]
  installer=installer.split('{',1)[1].rsplit('}',1)[0]
- production_gate=re.search(
-     r'const bool candidateReady = resourcesReady &&.*?setProperty\("TGLBlitCopyReplayReady",candidateReady\);',
-     sourcetext,re.S,
+ production_gate=re.search(r'bool candidateReady = resourcesReady &&[^;]+;',sourcetext)[0]
+ # The opt-in SurfacePitch route has its own donor replay. Use the normal
+ # unrequested path here and retain the real Blit pointer publication.
+ production_gate+='\n'+re.search(
+     r'__atomic_store_n\(&tglMTLBlitReplay,[^;]+;\s*'
+     r'tglAcceleratorReady = candidateReady;\s*'
+     r'IORegistryEntry::getRegistryRoot\(\)->setProperty\("TGLBlitCopyReplayReady",candidateReady\);',
+     sourcetext,
  )[0]
  production_gate=production_gate.replace(
      'installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed)',
@@ -234,8 +239,8 @@ int main(int argc,char **argv){
   if r.returncode:print(r.stderr);raise SystemExit(r.returncode)
   print(r.stdout,end='')
   for name,old,new,marker in (
-      ('route_before_prerequisites','const bool candidateReady',
-       'const bool routeReady=installTGLBlitCopy(patcher,index,address,size); const bool candidateReady',
+      ('route_before_prerequisites','bool candidateReady',
+       'const bool routeReady=installTGLBlitCopy(patcher,index,address,size); bool candidateReady',
        'p.routes==0'),
       ('publish_on_failed_heap','candidateReady ? address+0x5ADAC : 0',
        '(candidateReady || !allowHeap) ? address+0x5ADAC : 0','x.tglMTLBlitReplay==0'),

@@ -320,7 +320,7 @@ if len(sys.argv)>1:
   r'const bool pushWaitRequested=checkKernelArgument.*?setProperty\("TGLSchedulerNativePushQualified",nativePushQualified\);',
   source,re.S,
  )[0]
- production_gate=re.search(r'const bool candidateReady = resourcesReady &&[^;]+;',source)[0]
+ production_gate=re.search(r'bool candidateReady = resourcesReady &&[^;]+;',source)[0]
  production_gate=production_gate.replace('installTGLBlitCopy(patcher,index,address,size)','blitCopyReady').replace(
      'installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed)',
      'heapDepthReady',

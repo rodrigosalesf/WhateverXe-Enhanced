@@ -21,7 +21,7 @@ import test as runner
 class RunnerContract(unittest.TestCase):
     @staticmethod
     def args():
-        return argparse.Namespace(donor=None,accelerator=None,ioaccel=None,kernels={},host=[],hde_source=None,ccs_records=None,outer_source=None,linux_tables=None,pcode_donor=None)
+        return argparse.Namespace(donor=None,accelerator=None,h264_va=None,ioaccel=None,kernels={},host=[],hde_source=None,ccs_records=None,outer_source=None,linux_tables=None,pcode_donor=None)
 
     def test_every_registered_script_exists_and_names_are_unique(self):
         jobs = runner.make_jobs(self.args(),ROOT,Path('unused'))
@@ -99,6 +99,18 @@ class RunnerContract(unittest.TestCase):
                 self.assertEqual(runner.missing_inputs(heap,args), expected)
         self.assertNotIn('x86_64_process', jobs['tgl_blit_copy_native'].requires)
         self.assertNotIn('x86_64_process', jobs['tgl_push_wait_native'].requires)
+
+    def test_h264_replay_requires_both_donors_and_intel_execution(self):
+        args = self.args()
+        jobs = {job.name: job for job in runner.make_jobs(args, ROOT, Path('unused'))}
+        pitch = jobs['tgl_h264_surface_pitch']
+        self.assertEqual(pitch.requires, ('accelerator', 'h264_va', 'x86_64_process'))
+        with patch.object(runner.platform, 'machine', return_value='arm64'):
+            self.assertEqual(runner.missing_inputs(pitch, args), list(pitch.requires))
+        args.accelerator = Path('accelerator')
+        args.h264_va = Path('va')
+        with patch.object(runner.platform, 'machine', return_value='x86_64'):
+            self.assertEqual(runner.missing_inputs(pitch, args), [])
 
     def test_missing_required_replay_is_failure_not_success(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):

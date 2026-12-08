@@ -48,6 +48,7 @@
 #include "kern_display13_fb_memory.hpp"
 #include "kern_display13_handoff.hpp"
 #include "kern_tgl_edp_handoff.hpp"
+#include "kern_tgl_h264_surface_pitch.inc"
 
 namespace {
 enum TGLBootPhase : unsigned { Unseen, Available, Checking, Retained, Finished };
@@ -13208,9 +13209,22 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 			const bool resourcesReady=(!tglGT2Detected || tglGT2Ready) &&
 				(!display12SmallGTDetected || display12SmallGTReady);
             bool heapRollbackFailed=false;
-			const bool candidateReady = resourcesReady && surfaceABIReady && adlnObserved && skuReady && urbReady && videoRoutingReady && ccsReady && hizReady && ccsPSReady && ggttOK && observed && ok && gucOK && dmaWriteOK && hostOK && scratchOK && blitInitOK && tglMMIOUCReady && copyOK && auxAlignOK && iosCCSOK && ffModeOK && cpsOK && flushOK && tlbPreparserOK && semaphoreTLBOK && hangOK && recoveryOK && completionCacheOK && contextCacheOK &&
+            bool candidateReady = resourcesReady && surfaceABIReady && adlnObserved && skuReady && urbReady && videoRoutingReady && ccsReady && hizReady && ccsPSReady && ggttOK && observed && ok && gucOK && dmaWriteOK && hostOK && scratchOK && blitInitOK && tglMMIOUCReady && copyOK && auxAlignOK && iosCCSOK && ffModeOK && cpsOK && flushOK && tlbPreparserOK && semaphoreTLBOK && hangOK && recoveryOK && completionCacheOK && contextCacheOK &&
                 installTGLBlitCopy(patcher,index,address,size) &&
                 installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed);
+            if (checkKernelArgument("-wex-h264-pitch-fix")) {
+                using TGLH264SurfacePitch::Status;
+                const bool eligible = candidateReady && XELP::kernelOS(version) == XELP::OS::Tahoe &&
+                    !xeProfile.overridden();
+                const auto pitchFix = TGLH264SurfacePitch::install(patcher, index, address, size,
+                    eligible, xeProfile.identity);
+                const bool pitchRollbackFailed = pitchFix == Status::RollbackFailed;
+                candidateReady = candidateReady && !pitchRollbackFailed;
+                IORegistryEntry::getRegistryRoot()->setProperty("TGLH264SurfacePitchReady",
+                    pitchFix == Status::Installed);
+                IORegistryEntry::getRegistryRoot()->setProperty("TGLH264SurfacePitchRollbackFailed",
+                    pitchRollbackFailed);
+            }
             // Lilu can leave a callable route after reporting an error. Keep
             // the wrapper native-only until the complete candidate is ready.
             __atomic_store_n(&tglMTLBlitReplay,candidateReady ? address+0x5ADAC : 0,__ATOMIC_RELEASE);

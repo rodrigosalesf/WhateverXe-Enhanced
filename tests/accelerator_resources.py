@@ -15,7 +15,7 @@ qualification=source.split('            const bool readoutReady=')[1].split('   
 qualification='const bool readoutReady='+qualification+'}'
 probe=re.search(r'IOService \*XE::wrapTGLAcceleratorProbe\(.*?\n\}',source,re.S)[0]
 start=re.search(r'bool XE::wrapTGLAcceleratorStart\(.*?\n\}',source,re.S)[0]
-aggregate=re.search(r'const bool candidateReady = resourcesReady &&[^;]+;',source)[0]
+aggregate=re.search(r'bool candidateReady = resourcesReady &&[^;]+;',source)[0]
 aggregate=aggregate.replace('installTGLBlitCopy(patcher,index,address,size)','blitCopyReady').replace(
     'installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed)',
     'heapDepthReady',

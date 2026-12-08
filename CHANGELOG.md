@@ -22,6 +22,10 @@
 - CI #213 passed host tests/build/analyzer; physical CI #211 failed prolonged scheduler test. Same-identity rejection, recovery ABI and red shutdown logo remain unresolved. No final release, merge or claim of sustained stability.
 - EFI/audio frozen; former E7 audio/wake roadmap retired on 30 Nov 2026; Metal 3/media renumbered E7.
 
+## 0.8.7
+
+- Add an opt-in Tahoe workaround for the duplicate H.264 encoding surface pitch on the qualified Intel accelerator ABI. Based on [moliyu's investigation and hardware verification](https://github.com/b00t0x/WhateverXe/issues/235#issuecomment-7506029912). See [compatibility and activation](docs/H264-SURFACE-PITCH.md).
+
 ## 0.8.6-enhanced-e5.1
 
 - Final candidate: preserves RC2–RC9 CSB admission, reset deadline, sample consistency, recursive drain and reset overlap guards, and opt-in recent receipts.

@@ -56,6 +56,8 @@ AMFIPass 1.4.1 Modから移行する場合は、OpenCoreから旧Mod版の項目
 
 Graphicsは`/Library`への配置とAuxKC生成を行い、Systemファイルやsnapshotにはパッチしません。旧Xe System patchは先に復元してください。他のroot patchに[OCLP](https://github.com/dortania/OpenCore-Legacy-Patcher)を使う場合は、AMFIAnchorとInjectorの後にOCLPのAMFIPassを読み込んでください。
 
+実験的なSurfacePitch修正とその対象については、[TahoeのH.264ハードウェアエンコード](docs/H264-SURFACE-PITCH.md)を参照してください。
+
 ## 設定
 
 ### 必須ブート引数

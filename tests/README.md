@@ -500,6 +500,17 @@ its own configured workflow actually executes.
 
 ## Maintaining test contracts
 
+`tgl_h264_surface_pitch` requires both exact Tahoe Graphics 0.4.6 binaries
+(`--accelerator` and `--h264-va`) and x86_64 Python. It verifies their SHA-256,
+audits the VA PatchList producer, then executes the actual native kernel
+decoder and installed bridge in process memory with modeled resource lookup.
+The unmodified decoder reproduces double pitch. The patched decoder preserves
+the sideband input, other opcodes/directions/shifts and already-clear bases,
+including the expected MFX DW3 from decode and VCS PAK. It also exercises
+length, symbol, installed bytes, opt-in, PCI identity and partial-write/restore
+guards. This replay does not execute the VA encoder, measure VideoToolbox
+output or exercise macOS kernel write protection.
+
 `tgl_recovery` runs the production wrapper and helper against ABI-matched
 reset, scheduler, event-machine, submit and wait callees. The exact TGL donor's
 successful non-render branch provides the increment/submit/one-second wait

@@ -60,6 +60,8 @@ If upgrading from AMFIPass 1.4.1 Mod, remove its OpenCore entry. Keep AMFI enabl
 
 Graphics installs under `/Library` and rebuilds AuxKC without patching System files or snapshots. Restore an old Xe System patch before installing. If you use [OCLP](https://github.com/dortania/OpenCore-Legacy-Patcher) for other root patches, load OCLP's AMFIPass after AMFIAnchor and its injector.
 
+See [H.264 hardware encoding on Tahoe](docs/H264-SURFACE-PITCH.md) for the experimental SurfacePitch correction and its scope.
+
 ## Configuration
 
 ### Required boot arguments
