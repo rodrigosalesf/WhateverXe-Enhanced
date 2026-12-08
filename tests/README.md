@@ -358,8 +358,9 @@ and the fraction of intervals strictly longer than 1.5 nominal periods.
 Integer arithmetic preserves fractional refresh thresholds (e.g. 60000/1001 Hz).
 An optional `--reference baseline.json` compares matching source and nominal
 refresh; equivalent capture conditions and workloads are not established.
-The nine host-only test methods cover literal statistics, fractional thresholds,
-large timestamp origins, invalid inputs, comparison and bounded CLI.
+Duplicate JSON keys anywhere in either input cause rejection. Host-only tests
+cover literal statistics, fractional thresholds, large timestamp origins,
+invalid inputs, comparison and the bounded CLI.
 No live capture, variable-refresh interpretation, presentation hooks, actual
 dropped-frame counts or performance gains are claimed. VBlank cadence is not
 application FPS; Metal command-buffer timing must not be used as presentation
@@ -381,7 +382,7 @@ and links, invalid schemas, excessive input and aggregate overflow fail
 closed. Invalid byte sizes are counted separately. Client IDs are replaced
 by local ordinals in the report; these are not stable across captures.
 
-Twenty host-only tests exercise the actual accounting, registry parser,
+Host-only tests exercise the actual accounting, registry parser,
 time-series analyzer and CLI, including conflicts, missing links, shared
 allocations, duplicate observations, failed captures, bounds and redaction.
 These are synthetic allocation graphs and registry text, not live ownership
@@ -393,6 +394,9 @@ changing system state. For example, `python3 tools/gpu_memory_probe.py
 --collect-duration 600 --interval 5 --output memory-series.json` captures
 with a ten-minute monotonic capture budget (no new capture starts at or after
 its deadline; each subprocess timeout is capped by the remaining budget and 15 s).
+Slots that pass during an earlier capture are skipped and counted in
+`skipped_schedule_slots`. The next reading follows the original schedule, and
+deltas use the actual elapsed times of adjacent observations.
 Late results become gaps. OS process creation/cleanup, scheduling and final JSON
 serialization may exceed the nominal duration; this is not a hard real-time
 process deadline. It discards the raw registry dump and writes only UTC/elapsed

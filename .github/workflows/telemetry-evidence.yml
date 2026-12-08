@@ -1,0 +1,30 @@
+name: Graphics telemetry evidence
+
+on:
+  push:
+    branches: [lab/telemetry-evidence]
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: Check graphics telemetry on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Test memory sampling, pacing, frequency and power contracts
+        run: |
+          python3 tools/test.py --only frame_pacing_probe \
+            --require frame_pacing_probe --require e6_ui_probe --require gpu_memory_probe \
+            --require gpu_frequency_probe --require gpu_rc6_probe --require display_power_probe \
+            --output build/telemetry-evidence
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: graphics-telemetry-results
+          path: build/telemetry-evidence/
+          if-no-files-found: error

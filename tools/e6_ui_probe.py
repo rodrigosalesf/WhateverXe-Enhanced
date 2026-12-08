@@ -255,21 +255,12 @@ def compare_series(reference, candidate):
     }
 
 
-def unique_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate capture key")
-        result[key] = value
-    return result
-
-
 def read_capture(path):
     with path.open("rb") as stream:
         data = stream.read(256 * 1024 + 1)
     if len(data) > 256 * 1024:
         raise ValueError("capture too large")
-    return json.loads(data, object_pairs_hook=unique_object)
+    return json.loads(data, object_pairs_hook=pacing.unique_object)
 
 
 def load(path):

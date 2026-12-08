@@ -290,16 +290,23 @@ def collect_registry_series(duration_seconds, interval_seconds, run_capture=subp
     deadline = start + duration_seconds * 1_000_000_000
 
     def captures():
+        previous_finished = start
         for index in range(sample_count):
             target = start + index * interval_ns
             now = monotonic_ns()
             if now >= deadline:
                 break
+            # Missed slots cannot be recovered by issuing back-to-back reads.
+            if target < previous_finished:
+                continue
             if target > now:
                 sleep((target - now) / 1_000_000_000)
-            remaining_ns = deadline - monotonic_ns()
+            now = monotonic_ns()
+            remaining_ns = deadline - now
             if remaining_ns <= 0:
                 break
+            if now >= target + interval_ns:
+                continue
             text = None
             try:
                 result = run_capture(["/usr/sbin/ioreg", "-r", "-c", "IOAccelerator", "-d", "1", "-l", "-w0"],
@@ -314,9 +321,12 @@ def collect_registry_series(duration_seconds, interval_seconds, run_capture=subp
             # Keep the true timestamp, but do not accept late observations.
             if finished > deadline:
                 text = None
+            previous_finished = finished
             yield {"elapsed_ns": finished - start,
                    "captured_at_utc": utc_now(), "registry_text": text}
-    return analyze_registry_series(captures())
+    report = analyze_registry_series(captures())
+    report["skipped_schedule_slots"] = sample_count - len(report["samples"])
+    return report
 
 
 def main():
