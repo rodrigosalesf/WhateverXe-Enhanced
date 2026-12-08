@@ -72,6 +72,7 @@ class Job:
     kind: str
     steps: list
     requires: tuple = ()
+    x86_replay_after_audit: bool = False
 
 
 def make_jobs(args, root, output):
@@ -112,7 +113,8 @@ def make_jobs(args, root, output):
         requirements = ('accelerator','macos') if name in {'tgl_heap_depth','tgl_blit_copy','tgl_push_wait'} else ('accelerator',)
         if name == 'tgl_heap_depth':
             requirements += ('x86_64_process',)
-        jobs.append(Job(label, 'binary-check', [('script', command)], requirements))
+        jobs.append(Job(label, 'binary-check', [('script', command)], requirements,
+                        x86_replay_after_audit=name in {'tgl_blit_copy', 'tgl_push_wait'}))
     # Replays with additional evidence or a distinct original input. Their
     # dependencies are visible even when these modes cannot be selected yet.
     for name, requirements, values in [
@@ -155,6 +157,12 @@ def missing_inputs(job, args):
     return [key for key in job.requires if not (sys.platform == 'darwin' if key == 'macos' else
             platform.machine() == 'x86_64' if key == 'x86_64_process' else
             args.kernels.get(key) if key in FAMILIES else getattr(args,key))]
+
+
+def missing_replay_inputs(job):
+    if job.x86_replay_after_audit and platform.machine() != 'x86_64':
+        return ['x86_64_process']
+    return []
 
 
 def _stage_argv(stage, command, directory, compiled, allowed_inputs):
@@ -235,6 +243,8 @@ def run_job(job, output, allowed_inputs=(), *, cancel=None):
                 result.update(status='failed',failed_stage=stage)
                 break
     result['seconds'] = round(time.monotonic()-start,3)
+    if result['status'] == 'passed' and (missing := missing_replay_inputs(job)):
+        result.update(status='skipped', missing=missing)
     return job.name, result
 
 
@@ -278,7 +288,8 @@ def main(argv=None):
     def selected(job):return not args.only or required(job) or any(fnmatch.fnmatchcase(job.name,p) for p in args.only)
     if args.list:
         print(json.dumps({'jobs':[{'name':j.name,'kind':j.kind,'requires':list(j.requires),
-              'missing':missing_inputs(j,args),'selected':selected(j),'required':required(j)} for j in planned]},indent=2))
+              'missing':missing_inputs(j,args),'replay_missing':missing_replay_inputs(j),
+              'selected':selected(j),'required':required(j)} for j in planned]},indent=2))
         return 0
     if args.output:
         output = args.output.resolve();output.mkdir(parents=True,exist_ok=False)
@@ -287,13 +298,11 @@ def main(argv=None):
         output = Path(tempfile.mkdtemp(prefix='run-',dir=parent))
     results = {}
     runnable = []
-    required_skips = []
     for job in make_jobs(args,ROOT,output):
         if not selected(job):
             results[job.name] = {'kind':job.kind,'status':'not_selected'}
         elif missing := missing_inputs(job,args):
             results[job.name] = {'kind':job.kind,'status':'skipped','missing':missing}
-            if required(job):required_skips.append(job.name)
         else:
             runnable.append(job)
     inputs = [getattr(args, key) for key in
@@ -307,6 +316,7 @@ def main(argv=None):
         interruption = cancelled()
     failed = [name for name,result in results.items() if result['status']=='failed']
     skipped = {name:result['missing'] for name,result in results.items() if result['status']=='skipped'}
+    required_skips = [job.name for job in planned if job.name in skipped and required(job)]
     summary = {'passed':sum(r['status']=='passed' for r in results.values()),'failed':failed,
                'skipped':skipped,'required_skips':required_skips,
                'fully_executed':not skipped and not any(r['status']=='not_selected' for r in results.values()),

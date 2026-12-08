@@ -118,6 +118,30 @@ class RunnerContract(unittest.TestCase):
             self.assertEqual(report['summary']['skipped']['host_power_native'],['host','hde_source'])
             self.assertFalse(report['summary']['fully_executed'])
 
+    def test_arm_accelerator_audits_run_with_native_execution_omitted(self):
+        for name in ('tgl_blit_copy_native', 'tgl_push_wait_native'):
+            with self.subTest(job=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                donor = root/'donor'
+                donor.touch()
+                output = root/'run'
+                with (patch.object(runner.sys, 'platform', 'darwin'),
+                      patch.object(runner.platform, 'machine', return_value='arm64'),
+                      patch.object(runner.checked_exec, '_run') as launch,
+                      contextlib.redirect_stdout(io.StringIO())):
+                    launch.return_value.returncode = 0
+                    rc = runner.main([
+                        '--only', name, '--require', name, '--accelerator', str(donor),
+                        '--output', str(output),
+                    ])
+                launch.assert_called_once()
+                data = json.loads((output/'results.json').read_text())
+                self.assertEqual(rc, 1)
+                self.assertEqual(data['summary']['required_skips'], [name])
+                self.assertEqual(data['jobs'][name]['status'], 'skipped')
+                self.assertEqual(data['jobs'][name]['missing'], ['x86_64_process'])
+                self.assertEqual(data['jobs'][name]['stages'], [{'stage': 'script', 'returncode': 0}])
+
     @staticmethod
     def fixture(root, name, source):
         directory = root/'tests'
