@@ -7,12 +7,16 @@ from pathlib import Path
 import statistics
 import sys
 
-import frame_pacing_probe as pacing
+if __package__:
+    from . import frame_pacing_probe as pacing
+else:
+    import frame_pacing_probe as pacing
 
 STAGE_TIMINGS = ("drawable_acquire_ms", "command_setup_ms", "post_setup_to_commit_ms",
                  "kernel_schedule_ms", "completion_lock_wait_ms")
-TIMING_KEYS = ("gpu_ms", "prepare_ms", "commit_to_present_ms",
-               "commit_to_completion_callback_ms", "commit_to_completion_entry_ms") + STAGE_TIMINGS
+COMMAND_TIMINGS = ("gpu_ms", "prepare_ms", "commit_to_present_ms",
+                   "commit_to_completion_callback_ms", "commit_to_completion_entry_ms")
+TIMING_KEYS = COMMAND_TIMINGS + STAGE_TIMINGS
 
 
 def number(value):
@@ -34,67 +38,104 @@ def stage_timing_samples(rows):
     values = {key: [] for key in STAGE_TIMINGS}
     for row in rows:
         for key in STAGE_TIMINGS:
-            value = row.get(key)
+            value = optional_duration(row, key)
             if value is not None:
-                if not number(value) or value < 0:
-                    raise ValueError("invalid stage duration")
                 values[key].append(value)
     return {key: summary(samples) for key, samples in values.items()}
 
 
-def analyze(data):
+def capture_counts(data):
     if data.get("schema") != 1 or data.get("workload") != "windowed-clear-v1":
         raise ValueError("unsupported probe")
     attempts, submitted = data["attempts"], data["submitted"]
     if (type(attempts) is not int or type(submitted) is not int or
             not 0 < submitted <= attempts <= 90 or len(data["rows"]) != submitted):
         raise ValueError("invalid sample counts")
+    return attempts, submitted
+
+
+def presentation_time(row, ready):
+    stamp = row.get("presented_s")
+    if stamp is None:
+        return None
+    if not number(stamp) or (stamp != 0 and stamp < ready):
+        raise ValueError("invalid presentation time")
+    return stamp
+
+
+def optional_duration(row, key):
+    value = row.get(key)
+    if value is not None and (not number(value) or value < 0):
+        raise ValueError(f"invalid {key} duration")
+    return value
+
+
+def completion_timings(row, commit):
+    done = row.get("completed_s")
+    if done is None:
+        return None, None
+    if commit is None or not number(done) or done < commit:
+        raise ValueError("invalid completion clock")
+    recorded = (done - commit) * 1000
+    lock_wait = optional_duration(row, "completion_lock_wait_ms")
+    if lock_wait is None:
+        return recorded, None
+    if lock_wait > recorded:
+        raise ValueError("invalid completion lock duration")
+    # completed_s is recorded after acquiring the receipt lock.
+    return recorded, recorded - lock_wait
+
+
+def presentation_latency(stamp, commit):
+    if commit is None or not stamp:
+        return None
+    if stamp < commit:
+        raise ValueError("presentation before commit")
+    return (stamp - commit) * 1000
+
+
+def frame_timings(rows, ready):
+    stamps = []
+    timings = {key: [] for key in COMMAND_TIMINGS}
+    for index, row in enumerate(rows):
+        if row["index"] != index:
+            raise ValueError("invalid submission order")
+        stamp = presentation_time(row, ready)
+        if stamp:
+            stamps.append(round(stamp * 1e9))
+        commit = row.get("commit_s")
+        if commit is not None and (not number(commit) or commit < ready):
+            raise ValueError("invalid commit clock")
+        durations = (optional_duration(row, "gpu_ms"), optional_duration(row, "prepare_ms"),
+                     presentation_latency(stamp, commit), *completion_timings(row, commit))
+        for key, value in zip(COMMAND_TIMINGS, durations):
+            if value is not None:
+                timings[key].append(value)
+    if len(stamps) < 2:
+        raise ValueError("insufficient presented frames")
+    return stamps, {key: summary(samples) for key, samples in timings.items()}
+
+
+def capture_queue(data, attempts, submitted):
+    queue = {key: data.get(key) for key in ("max_in_flight", "peak_in_flight", "pending_commands", "admission_skips")}
+    if all(value is None for value in queue.values()):
+        return queue
+    if any(type(value) is not int or value < 0 for value in queue.values()):
+        raise ValueError("invalid queue counters")
+    cap, peak, pending, skips = queue.values()
+    if cap > 3 or not 1 <= peak <= submitted or pending > peak or skips > attempts - submitted or (cap and peak > cap):
+        raise ValueError("inconsistent queue counters")
+    return queue
+
+
+def analyze(data):
+    attempts, submitted = capture_counts(data)
     start, ready = data["started_s"], data["queue_ready_s"]
     if not number(start) or not number(ready) or not 0 < start <= ready:
         raise ValueError("invalid host clock")
     if data["same_display"] is not True or data["command_errors"] != 0:
         raise ValueError("display changed or command error")
-    stamps, gpu, prepare, submit_to_present, submit_to_complete = [], [], [], [], []
-    submit_to_completion_entry = []
-    for index, row in enumerate(data["rows"]):
-        if row["index"] != index:
-            raise ValueError("invalid submission order")
-        stamp = row.get("presented_s")
-        if stamp is not None:
-            if not number(stamp) or (stamp != 0 and stamp < ready):
-                raise ValueError("invalid presentation time")
-            if stamp:
-                stamps.append(round(stamp * 1e9))
-        duration = row.get("gpu_ms")
-        if duration is not None:
-            if not number(duration) or duration < 0:
-                raise ValueError("invalid GPU duration")
-            gpu.append(duration)
-        commit, done, prep = (row.get(k) for k in ("commit_s", "completed_s", "prepare_ms"))
-        if commit is not None and (not number(commit) or commit < ready):
-            raise ValueError("invalid commit clock")
-        if done is not None:
-            if commit is None or not number(done) or done < commit:
-                raise ValueError("invalid completion clock")
-            recorded_ms = (done - commit) * 1000
-            submit_to_complete.append(recorded_ms)
-            # The producer records completed_s after acquiring the receipt lock.
-            # Separate that probe overhead using the wait measured on this row.
-            lock_wait = row.get("completion_lock_wait_ms")
-            if lock_wait is not None:
-                if not number(lock_wait) or not 0 <= lock_wait <= recorded_ms:
-                    raise ValueError("invalid completion lock duration")
-                submit_to_completion_entry.append(recorded_ms - lock_wait)
-        if commit is not None and stamp:
-            if stamp < commit:
-                raise ValueError("presentation before commit")
-            submit_to_present.append((stamp - commit) * 1000)
-        if prep is not None:
-            if not number(prep) or prep < 0:
-                raise ValueError("invalid preparation duration")
-            prepare.append(prep)
-    if len(stamps) < 2:
-        raise ValueError("insufficient presented frames")
+    stamps, timings = frame_timings(data["rows"], ready)
     report = pacing.analyze({"source": "presentation", "refresh": data["refresh"],
                              "timestamps_ns": stamps})
     hz = data["refresh_hz"]
@@ -110,25 +151,15 @@ def analyze(data):
     report["missing_or_zero_presentation"] = submitted - len(stamps)
     report["queue_ready_ms"] = round((ready - start) * 1000, 3)
     report["first_present_ms"] = round((stamps[0] / 1e9 - start) * 1000, 3)
-    report["gpu_duration_samples"] = len(gpu)
-    report["gpu_median_ms"] = round(statistics.median(gpu), 3) if gpu else None
+    gpu = timings["gpu_ms"]
+    report["gpu_duration_samples"] = gpu["samples"] if gpu is not None else 0
+    report["gpu_median_ms"] = gpu["median"] if gpu is not None else None
     report["status"] = "bounded-observation-not-qualification"
-    report["gpu_ms"] = summary(gpu)
-    report["prepare_ms"] = summary(prepare)
-    report["commit_to_present_ms"] = summary(submit_to_present)
-    report["commit_to_completion_callback_ms"] = summary(submit_to_complete)
-    report["commit_to_completion_entry_ms"] = summary(submit_to_completion_entry)
+    report.update(timings)
     report.update(stage_timing_samples(data["rows"]))
     identity = {key: data.get(key) for key in ("registry_id", "vendor", "product", "width", "height", "workload")}
     report["identity"] = identity
-    queue = {key: data.get(key) for key in ("max_in_flight", "peak_in_flight", "pending_commands", "admission_skips")}
-    if any(v is not None for v in queue.values()):
-        if any(type(v) is not int or v < 0 for v in queue.values()):
-            raise ValueError("invalid queue counters")
-        cap, peak, pending, skips = queue.values()
-        if cap > 3 or not 1 <= peak <= submitted or pending > peak or skips > attempts - submitted or (cap and peak > cap):
-            raise ValueError("inconsistent queue counters")
-    report["queue"] = queue
+    report["queue"] = capture_queue(data, attempts, submitted)
     report["limitations"].append(
         "Simple clear workload; not whole-desktop FPS or third-party app launch. "
         "Missing callbacks and zero presentations remain unresolved, not a drop count. "
@@ -138,17 +169,15 @@ def analyze(data):
     return report
 
 
-def compare(reference, candidate):
-    """Compare one pair only; never certify an improvement from incomplete captures."""
-    for report in (reference, candidate):
-        if (report["presented"] < 60 or report["missing_or_zero_presentation"]
-                or report["attempts"] != 90 or report["mode_refresh_consistent"] is not True
-                or report["queue"]["pending_commands"] != 0
-                or any(v is None for v in report["identity"].values())):
-            raise ValueError("incomplete comparison evidence")
-    if (reference["identity"] != candidate["identity"] or reference["refresh"] != candidate["refresh"]
-            or reference["mode_refresh_hz"] != candidate["mode_refresh_hz"]):
-        raise ValueError("incompatible GPU/display/mode/workload")
+def validate_comparison_capture(report):
+    if (report["presented"] < 60 or report["missing_or_zero_presentation"]
+            or report["attempts"] != 90 or report["mode_refresh_consistent"] is not True
+            or report["queue"]["pending_commands"] != 0
+            or any(v is None for v in report["identity"].values())):
+        raise ValueError("incomplete comparison evidence")
+
+
+def paired_timing_deltas(reference, candidate):
     # Only compare a timing distribution when every submitted command has a
     # receipt in both arms. Partial timing is not a zero or an improvement.
     timing = {}
@@ -159,8 +188,17 @@ def compare(reference, candidate):
             timing[key] = {p: round(b[p] - a[p], 3) for p in ("median", "p95", "p99")}
         else:
             timing[key] = None
+    return timing
+
+
+def compare(reference, candidate):
+    """Compare one pair only; never certify an improvement from incomplete captures."""
+    for report in (reference, candidate):
+        validate_comparison_capture(report)
+    if any(reference[key] != candidate[key] for key in ("identity", "refresh", "mode_refresh_hz")):
+        raise ValueError("incompatible GPU/display/mode/workload")
     return {"status": "paired-observation-not-qualification",
-            "timing_delta_ms": timing,
+            "timing_delta_ms": paired_timing_deltas(reference, candidate),
             "frame_pacing": pacing.compare(reference, candidate),
             "first_present_delta_ms": round(candidate["first_present_ms"] - reference["first_present_ms"], 3),
             "submitted_delta": candidate["submitted"] - reference["submitted"],
@@ -224,8 +262,7 @@ def summarize_series(captures):
     }
 
 
-def compare_series(reference, candidate):
-    """Summarize explicitly ordered, configuration-matched A/B pairs."""
+def paired_series_reports(reference, candidate):
     if len(reference) != len(candidate) or not 3 <= len(reference) <= 10:
         raise ValueError("paired series requires 3 to 10 captures per arm")
     refs, candidates = series_reports(reference), series_reports(candidate)
@@ -235,12 +272,22 @@ def compare_series(reference, candidate):
         raise ValueError("capture start reused across arms")
     if refs[0]["queue"]["max_in_flight"] != candidates[0]["queue"]["max_in_flight"]:
         raise ValueError("paired series requires the same queue cap")
-    pairs = [compare(a, b) for a, b in zip(refs, candidates)]
+    return refs, candidates
+
+
+def summarize_paired_timings(pairs):
     timing = {}
     for key in TIMING_KEYS:
         values = [pair["timing_delta_ms"][key] for pair in pairs]
         timing[key] = ({p: across_runs([v[p] for v in values]) for p in ("median", "p95", "p99")}
                        if all(v is not None for v in values) else None)
+    return timing
+
+
+def compare_series(reference, candidate):
+    """Summarize explicitly ordered, configuration-matched A/B pairs."""
+    refs, candidates = paired_series_reports(reference, candidate)
+    pairs = [compare(a, b) for a, b in zip(refs, candidates)]
     intervals = {p: across_runs([pair["frame_pacing"]["candidate_minus_reference"][p+"_interval_ms"]
                                 for pair in pairs]) for p in ("median", "p95", "p99")}
     return {
@@ -249,7 +296,7 @@ def compare_series(reference, candidate):
         "identity": refs[0]["identity"], "refresh": refs[0]["refresh"],
         "mode_refresh_hz": refs[0]["mode_refresh_hz"],
         "max_in_flight": refs[0]["queue"]["max_in_flight"],
-        "interval_delta_ms": intervals, "timing_delta_ms": timing,
+        "interval_delta_ms": intervals, "timing_delta_ms": summarize_paired_timings(pairs),
         "long_gap_fraction_delta": across_runs([
             pair["frame_pacing"]["candidate_minus_reference"]["long_gap_fraction"] for pair in pairs]),
         "first_present_delta_ms": across_runs([pair["first_present_delta_ms"] for pair in pairs]),

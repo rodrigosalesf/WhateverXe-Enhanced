@@ -10,8 +10,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-import e6_ui_probe as probe
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tools import e6_ui_probe as probe
 
 
 def sample():
