@@ -105,3 +105,9 @@ A maior utilidade imediata do material fornecido é organizar referências de ar
 ## 7. Acervo de correções upstream e backlog de aceleração
 
 - [Pesquisa upstream de 08/12/2026 — ACC-01 a ACC-16](UPSTREAM-ACCELERATION-RESEARCH-2026-12-08.md): evidências dos e-mails GitHub, fontes, commits, prioridades, dependências e critérios de aceitação; distingue patches implementados, candidatos e estudos suspensos.
+
+
+## 8. Inventário upstream e auditoria visual (08/12/2026)
+
+- [Inventário de issues, commits, PRs e releases](UPSTREAM-INVENTORY-2026-12-08.md) — 293 issues, 523 commits da branch principal, 17 PRs, 15 releases.
+- [Auditoria de desempenho perceptível e qualidade — ACC-17 a ACC-32](UPSTREAM-VISUAL-PERFORMANCE-AUDIT-2026-12-08.md) — backlog complementar, evidências, limites e critérios comparativos com upstream.
