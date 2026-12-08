@@ -590,7 +590,8 @@ and x86_64 Python. The production installer changes only the CCS0 slot in
 `gatherKeyRingData`. The original donor calls ForceWake release without an
 acquire for CCS0. The candidate returns diagnostic unavailable through the
 donor's existing epilogue, leaving RCS and VCS2 behavior intact. The replay
-checks the complete jump table, exact-byte rejection and attempted rollback
+checks the complete jump table, the native engine-index setup, the full
+diagnostic tail, and exact-byte rejection and attempted rollback
 after failed writes. It also executes the production admission and publication
 block with modeled prerequisites. A successful restore preserves native
 fallback. A failed restore publishes `TGLCCS0DiagnosticWakeRollbackFailed`,

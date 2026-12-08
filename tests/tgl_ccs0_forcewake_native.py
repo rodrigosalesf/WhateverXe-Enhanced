@@ -141,7 +141,8 @@ with tempfile.TemporaryDirectory(prefix="xe-ccs0-wake-") as directory:
     assert install(base, length, entry, False, 0) == 0
     assert install(base, 0x43960, entry, True, 0) == 0
     assert install(base, length, entry + 1, True, 0) == 0
-    for offset in (0x2DBAC, 0x2DBE9, 0x2E3D1, 0x2E431, 0x2E438, 0x2E44D, 0x4395F):
+    for offset in (0x2DBAC, 0x2DBC1, 0x2DBE9, 0x2E3D1, 0x2E414, 0x2E431,
+                   0x2E438, 0x2E44D, 0x4395F):
         original = image.mem[offset]
         try:
             image.mem[offset] = original ^ 1

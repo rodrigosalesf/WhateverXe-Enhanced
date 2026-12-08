@@ -301,6 +301,8 @@ jobs:
             build/tests/**/results.json
             build/upstream087-replays/**/test.log
             build/upstream087-replays/results.json
+            build/ccs0-forcewake-replay/**/test.log
+            build/ccs0-forcewake-replay/results.json
             build/upstream087-h264-pitch/**/test.log
             build/upstream087-h264-pitch/results.json
             build/upstream087-heap-*/**/test.log
