@@ -100,3 +100,8 @@ Aplicabilidade indireta: padrões de gerenciamento de recursos, DMA, interrupç�
 ## 6. Conclusão
 
 A maior utilidade imediata do material fornecido é organizar referências de arquitetura macOS e práticas da comunidade. Para a Xe-LP, o maior ganho potencial de conhecimento vem dos PRMs Intel e do código/documentação Intel Display e i915, em conjunto com a inspeção do donor macOS e a validação física. Nenhuma melhoria de runtime é alegada por este documento. Este acervo é uma referência para os próximos trabalhos do Codex Cloud, não um novo roadmap de implementação.
+
+
+## 7. Acervo de correções upstream e backlog de aceleração
+
+- [Pesquisa upstream de 08/12/2026 — ACC-01 a ACC-16](UPSTREAM-ACCELERATION-RESEARCH-2026-12-08.md): evidências dos e-mails GitHub, fontes, commits, prioridades, dependências e critérios de aceitação; distingue patches implementados, candidatos e estudos suspensos.
