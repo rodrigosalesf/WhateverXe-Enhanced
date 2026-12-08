@@ -444,8 +444,7 @@ class MemoryTests(unittest.TestCase):
             path = Path(directory) / "registry.txt"
             path.write_text('"inUseSysMemoryBytes"=18446744073622759680')
             cmd = [sys.executable, probe.__file__, "--registry-text", str(path)]
-            r = subprocess.run(cmd, capture_output=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
+            r = subprocess.run(cmd, capture_output=True, check=True)
             self.assertEqual(json.loads(r.stdout)["schema"], "wex-memory-registry-text-v1")
             module = subprocess.run(
                 [sys.executable, "-m", "tools.gpu_memory_probe", "--registry-text", str(path)],
@@ -453,23 +452,22 @@ class MemoryTests(unittest.TestCase):
             )
             self.assertEqual(json.loads(module.stdout), json.loads(r.stdout))
             path.write_bytes(b"\xff")
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(subprocess.run(cmd, capture_output=True, check=False).returncode, 2)
 
     def test_cli_and_privacy(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "memory.json"
             cmd = [sys.executable, probe.__file__, str(path)]
             path.write_text(json.dumps(snapshot()))
-            r = subprocess.run(cmd, capture_output=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
+            r = subprocess.run(cmd, capture_output=True, check=True)
             self.assertEqual(json.loads(r.stdout)["bytes"]["shared"], 8192)
             self.assertNotIn(b"900001", r.stdout)
             path.write_text(json.dumps({"private": "SECRET"}))
-            r = subprocess.run(cmd, capture_output=True)
+            r = subprocess.run(cmd, capture_output=True, check=False)
             self.assertEqual(r.returncode, 2)
             self.assertNotIn(b"SECRET", r.stderr)
             path.write_bytes(b" " * (probe.MAX_INPUT + 1))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(subprocess.run(cmd, capture_output=True, check=False).returncode, 2)
 
 
 if __name__ == "__main__":

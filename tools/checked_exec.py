@@ -198,13 +198,7 @@ def _run(command, *, timeout, capture_output, check, limit=MAX_OUTPUT, log=None,
                             cancelled, graceful, inspect_darwin)
 
 
-def _run_checked(command, timeout, capture_output, check, limit, log, cancelled, graceful,
-                 inspect_darwin):
-    """Internal POSIX launch primitive; callers construct qualified argv.
-
-    Cooperative scripts can unwind one nested checked launch on termination.
-    Deliberately detached or uncooperative sessions are not contained.
-    """
+def _qualified_argv(command):
     # Reject accidental PATH lookup and non-argv launch at the final sink.
     # This is defense in depth; the callers still own operation authorization.
     if (type(command) not in (list, tuple) or not command or
@@ -215,17 +209,10 @@ def _run_checked(command, timeout, capture_output, check, limit, log, cancelled,
     if not all(hasattr(os, name) for name in
                ("waitid", "P_PID", "WEXITED", "WNOHANG", "WNOWAIT", "CLD_EXITED")):
         raise RuntimeError("qualified launches require POSIX waitid/WNOWAIT (Python 3.13+ on macOS)")
-    deadline = time.monotonic() + _timeout(timeout)
-    if type(limit) is not int or not 0 < limit <= MAX_OUTPUT:
-        raise ValueError("invalid output limit")
-    def remaining_time():
-        return _remaining(deadline, command, timeout, cancelled)
+    return command
 
-    # Do not inherit PATH, dynamic-loader, compiler/SDK, or Python injection variables.
-    safe_env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"}
-    remaining_time()
-    proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, env=safe_env, shell=False, start_new_session=True)
+
+def _collect_process(proc, limit, log, remaining_time, cancelled, graceful, inspect_darwin):
     try:
         buffers = _capture_streams(proc, limit, log, remaining_time)
         observed = _wait_for_exit(proc, remaining_time)
@@ -251,6 +238,30 @@ def _run_checked(command, timeout, capture_output, check, limit, log, cancelled,
     finally:
         proc.stdout.close()
         proc.stderr.close()
+    return code, buffers
+
+
+def _run_checked(command, timeout, capture_output, check, limit, log, cancelled, graceful,
+                 inspect_darwin):
+    """Internal POSIX launch primitive; callers construct qualified argv.
+
+    Cooperative scripts can unwind one nested checked launch on termination.
+    Deliberately detached or uncooperative sessions are not contained.
+    """
+    command = _qualified_argv(command)
+    deadline = time.monotonic() + _timeout(timeout)
+    if type(limit) is not int or not 0 < limit <= MAX_OUTPUT:
+        raise ValueError("invalid output limit")
+
+    def remaining_time():
+        return _remaining(deadline, command, timeout, cancelled)
+
+    # Do not inherit PATH, dynamic-loader, compiler/SDK, or Python injection variables.
+    safe_env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"}
+    remaining_time()
+    proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, env=safe_env, shell=False, start_new_session=True)
+    code, buffers = _collect_process(proc, limit, log, remaining_time, cancelled, graceful, inspect_darwin)
     stdout, stderr = map(bytes, buffers)
     if not capture_output:
         sys.stdout.buffer.write(stdout)

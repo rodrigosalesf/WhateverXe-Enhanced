@@ -43,16 +43,7 @@ def records(items, keys, identity):
     return result
 
 
-def analyze(snapshot):
-    if (not isinstance(snapshot, dict) or
-            set(snapshot) != {"schema", "clients", "contexts", "queues", "allocations"} or
-            snapshot["schema"] != SCHEMA):
-        raise ValueError("unsupported memory snapshot")
-    clients = records(snapshot["clients"], {"id"}, "id")
-    contexts = records(snapshot["contexts"], {"id", "client"}, "id")
-    queues = records(snapshot["queues"], {"id", "context", "client"}, "id")
-    allocations = records(snapshot["allocations"], {"id", "bytes", "queues"}, "id")
-
+def resolve_owners(clients, contexts, queues):
     good_contexts = {}
     for cid, c in contexts.items():
         owner = c["client"]
@@ -64,40 +55,63 @@ def analyze(snapshot):
         if (uint(owner, positive=True) and uint(ctx, positive=True) and
                 good_contexts.get(ctx) == owner):
             good_queues[qid] = owner
+    return good_contexts, good_queues
 
-    # Count each allocation once, independent of the number of queue references.
-    # A bad or unresolved link makes the whole allocation unattributed.
-    # Do not assign shared allocation bytes to each owner as exclusive memory.
+
+def allocation_links(qids, previous_links):
+    if not isinstance(qids, list) or any(not uint(q, positive=True) for q in qids):
+        raise ValueError("invalid allocation link")
+    links = previous_links + len(qids)
+    if links > MAX_LINKS:
+        raise ValueError("too many allocation links")
+    if len(qids) != len(set(qids)):
+        raise ValueError("duplicate allocation link")
+    return links
+
+def account_allocations(clients, allocations, queues):
+    """Count each allocation once and retain unattributed bytes for unresolved links."""
     exclusive = {client: 0 for client in clients}
     shared_bytes = unattributed_bytes = total_bytes = 0
     exclusive_count = shared_count = unattributed_count = invalid_sizes = links = 0
     for allocation in allocations.values():
         size = allocation["bytes"]
         qids = allocation["queues"]
-        if not isinstance(qids, list) or any(not uint(q, positive=True) for q in qids):
-            raise ValueError("invalid allocation link")
-        links += len(qids)
-        if links > MAX_LINKS:
-            raise ValueError("too many allocation links")
-        if len(qids) != len(set(qids)):
-            raise ValueError("duplicate allocation link")
+        links = allocation_links(qids, links)
         if not uint(size, positive=True):
             invalid_sizes += 1
             continue
         if total_bytes > U64_MAX - 1 - size:
             raise ValueError("aggregate byte count exceeds range")
         total_bytes += size
-        if not qids or any(q not in good_queues for q in qids):
+        owners = {queues.get(q) for q in qids}
+        if not owners or None in owners:
             unattributed_bytes += size
             unattributed_count += 1
             continue
-        owners = {good_queues[q] for q in qids}
         if len(owners) == 1:
             exclusive[next(iter(owners))] += size
             exclusive_count += 1
         else:
             shared_bytes += size
             shared_count += 1
+    counts = {"observed": len(allocations), "invalid_size": invalid_sizes,
+              "exclusive": exclusive_count, "shared": shared_count, "unattributed": unattributed_count}
+    byte_counts = {"valid_observed_total": total_bytes, "exclusive": sum(exclusive.values()),
+                   "shared": shared_bytes, "unattributed": unattributed_bytes}
+    return exclusive, counts, byte_counts
+
+
+def analyze(snapshot):
+    if (not isinstance(snapshot, dict) or
+            set(snapshot) != {"schema", "clients", "contexts", "queues", "allocations"} or
+            snapshot["schema"] != SCHEMA):
+        raise ValueError("unsupported memory snapshot")
+    clients = records(snapshot["clients"], {"id"}, "id")
+    contexts = records(snapshot["contexts"], {"id", "client"}, "id")
+    queues = records(snapshot["queues"], {"id", "context", "client"}, "id")
+    allocations = records(snapshot["allocations"], {"id", "bytes", "queues"}, "id")
+    good_contexts, good_queues = resolve_owners(clients, contexts, queues)
+    exclusive, allocation_counts, byte_counts = account_allocations(clients, allocations, good_queues)
 
     # Export ordinal clients in the input order, never original identifiers.
     return {
@@ -106,12 +120,8 @@ def analyze(snapshot):
                     for i, cid in enumerate(clients)],
         "contexts": {"observed": len(contexts), "resolved": len(good_contexts)},
         "queues": {"observed": len(queues), "resolved": len(good_queues)},
-        "allocations": {"observed": len(allocations), "invalid_size": invalid_sizes,
-                        "exclusive": exclusive_count, "shared": shared_count,
-                        "unattributed": unattributed_count},
-        "bytes": {"valid_observed_total": total_bytes,
-                  "exclusive": sum(exclusive.values()), "shared": shared_bytes,
-                  "unattributed": unattributed_bytes},
+        "allocations": allocation_counts,
+        "bytes": byte_counts,
         "limitations": [
             "Caller-supplied identities, ownership links and byte sizes are unverified.",
             "Use a single coherent snapshot; IDs are local and must not be correlated across captures.",
@@ -204,67 +214,71 @@ def analyze_registry_text(snapshot):
             ]}
 
 
+def validate_registry_timestamp(timestamp):
+    if not isinstance(timestamp, str) or len(timestamp) > 64:
+        raise ValueError("invalid registry sample values")
+    try:
+        parsed_timestamp = datetime.fromisoformat(timestamp)
+    except ValueError as exc:
+        raise ValueError("invalid registry timestamp") from exc
+    if parsed_timestamp.tzinfo is None or parsed_timestamp.utcoffset() != timedelta(0):
+        raise ValueError("registry timestamp must be UTC")
+
+
+def singleton_counter(counter):
+    values = counter["distinct_values"]
+    if counter["invalid_tokens"] == 0 and len(values) == 1 and values[0]["occurrences"] == 1:
+        return values[0]
+    return None
+
+
+def registry_counter_delta(previous, key, current, elapsed):
+    if previous is None:
+        return {"status": "no-previous-sample"}
+    if previous["counters"] is None or not current["distinct_values"]:
+        return {"status": "missing-observation"}
+    old = singleton_counter(previous["counters"][key])
+    new = singleton_counter(current)
+    if old is None or new is None:
+        return {"status": "ambiguous-observation"}
+    if old["status"] != "unsigned-observed" or new["status"] != "unsigned-observed":
+        return {"status": "suspicious-value"}
+    return {"status": "computed", "bytes": int(new["raw_decimal"]) - int(old["raw_decimal"]),
+            "elapsed_ns": elapsed - previous["elapsed_ns"]}
+
+
+def registry_sample_report(sample, previous):
+    if not isinstance(sample, dict) or set(sample) != {"elapsed_ns", "captured_at_utc", "registry_text"}:
+        raise ValueError("invalid registry sample")
+    elapsed, timestamp, text = (sample[key] for key in ("elapsed_ns", "captured_at_utc", "registry_text"))
+    previous_elapsed = -1 if previous is None else previous["elapsed_ns"]
+    if type(elapsed) is not int or not previous_elapsed < elapsed < U64_MAX:
+        raise ValueError("invalid registry sample values")
+    if text is not None and not isinstance(text, str):
+        raise ValueError("invalid registry sample values")
+    validate_registry_timestamp(timestamp)
+    item = {"elapsed_ns": elapsed, "captured_at_utc": timestamp, "capture_status": "capture-failed",
+            "counters": None, "gart_relation": None}
+    if text is None:
+        return item
+    observation = analyze_registry_text(text)
+    counters = observation["counters"]
+    for key, current in counters.items():
+        current["delta_from_previous"] = registry_counter_delta(previous, key, current, elapsed)
+    return {**item, "capture_status": "ok", "counters": counters, "gart_relation": observation["gart_relation"]}
+
+
 def analyze_registry_series(samples):
     """Analyze ordered, timestamped raw captures without inferring device identity."""
     if isinstance(samples, (str, bytes, dict)) or not hasattr(samples, "__iter__"):
         raise ValueError("invalid registry series")
     report_samples = []
     previous = None
-    previous_elapsed = -1
     for sample in samples:
         if len(report_samples) >= MAX_SERIES_SAMPLES:
             raise ValueError("too many registry samples")
-        if (not isinstance(sample, dict) or
-                set(sample) != {"elapsed_ns", "captured_at_utc", "registry_text"}):
-            raise ValueError("invalid registry sample")
-        elapsed = sample["elapsed_ns"]
-        timestamp = sample["captured_at_utc"]
-        text = sample["registry_text"]
-        if (type(elapsed) is not int or not 0 <= elapsed < U64_MAX or
-                elapsed <= previous_elapsed or not isinstance(timestamp, str) or
-                len(timestamp) > 64 or not isinstance(text, (str, type(None)))):
-            raise ValueError("invalid registry sample values")
-        try:
-            parsed_timestamp = datetime.fromisoformat(timestamp)
-        except ValueError as exc:
-            raise ValueError("invalid registry timestamp") from exc
-        if parsed_timestamp.tzinfo is None or parsed_timestamp.utcoffset() != timedelta(0):
-            raise ValueError("registry timestamp must be UTC")
-        observation = analyze_registry_text(text) if text is not None else None
-        counters = observation["counters"] if observation is not None else None
-        item = {"elapsed_ns": elapsed, "captured_at_utc": timestamp,
-                "capture_status": "ok" if counters is not None else "capture-failed",
-                "counters": counters,
-                "gart_relation": observation["gart_relation"] if observation is not None else None}
-        for key in COUNTER_KEYS:
-            if counters is None:
-                continue
-            prior = previous["counters"][key] if previous and previous["counters"] else None
-            current = counters[key]
-            delta = {"status": "missing-observation"}
-            if previous is None:
-                delta = {"status": "no-previous-sample"}
-            elif prior is not None and current["distinct_values"]:
-                one_prior = (prior["invalid_tokens"] == 0 and
-                             len(prior["distinct_values"]) == 1 and
-                             prior["distinct_values"][0]["occurrences"] == 1)
-                one_current = (current["invalid_tokens"] == 0 and
-                               len(current["distinct_values"]) == 1 and
-                               current["distinct_values"][0]["occurrences"] == 1)
-                if not one_prior or not one_current:
-                    delta = {"status": "ambiguous-observation"}
-                else:
-                    old, new = prior["distinct_values"][0], current["distinct_values"][0]
-                    if old["status"] != "unsigned-observed" or new["status"] != "unsigned-observed":
-                        delta = {"status": "suspicious-value"}
-                    else:
-                        delta = {"status": "computed",
-                                 "bytes": int(new["raw_decimal"]) - int(old["raw_decimal"]),
-                                 "elapsed_ns": elapsed - previous["elapsed_ns"]}
-            current["delta_from_previous"] = delta
-        report_samples.append(item)
-        previous = item
-        previous_elapsed = elapsed
+        previous = registry_sample_report(sample, previous)
+        report_samples.append(previous)
     if not report_samples:
         raise ValueError("empty registry series")
     return {"schema": "wex-memory-registry-series-v1", "samples": report_samples,
