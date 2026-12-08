@@ -200,3 +200,289 @@ with tempfile.TemporaryDirectory(prefix="wex-csb-integrated-") as directory:
                     "-I" + str(ROOT / "WhateverXe"), str(cpp), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
 print("PASS native CSB admission, error schema and one-shot observation fast paths (host-only)")
+
+# History ordinals must not wrap at the legacy 32-bit property boundary.
+# Exercise the actual field declaration and both reservation expressions.
+counter = re.search(r"volatile uint64_t csbs \{\};", source)
+assert counter, "CSB history ordinal must retain 64-bit precision"
+clamp = native_function("static uint32_t tglHostCSBCount32(")
+assert wrapper.count("__sync_fetch_and_add(&tglHost.csbs,1)") == 1
+legacy = native_function("void XE::wrapTGLHostCSB(")
+assert "uint64_t n=arrsize(tglHost.csb)" in legacy
+assert "__sync_fetch_and_add(&tglHost.csbs,1)" in legacy
+assert 'setProperty("TGLHostCSBCount",tglHostCSBCount32(),32)' in source
+history_fixture = r'''
+#include <stdint.h>
+#include <cassert>
+struct { COUNTER } tglHost;
+CLAMP
+int main() {
+ tglHost.csbs=UINT32_MAX-1ULL;
+ assert(__sync_fetch_and_add(&tglHost.csbs,1)==UINT32_MAX-1ULL);
+ assert(tglHostCSBCount32()==UINT32_MAX);
+ assert(__sync_fetch_and_add(&tglHost.csbs,1)==UINT32_MAX);
+ assert(__sync_fetch_and_add(&tglHost.csbs,1)==UINT32_MAX+1ULL);
+ assert(tglHostCSBCount32()==UINT32_MAX);
+ assert(tglHost.csbs==UINT32_MAX+2ULL);
+}
+'''.replace("COUNTER", counter[0]).replace("CLAMP", clamp)
+with tempfile.TemporaryDirectory(prefix="wex-csb-ordinal-") as directory:
+    out = Path(directory)
+    cpp, exe = out / "test.cpp", out / "test"
+    cpp.write_text(history_fixture)
+    subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
+                    str(cpp), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+print("PASS CSB history ordinal survives 32-bit boundary; legacy count saturates")
+
+# A live writer can advance the counter between the comparison and a second
+# volatile read. Every reverse scan must use a single bounded snapshot.
+assert not re.search(
+    r"tglHost\.(submits|loads)<arrsize\(tglHost\.(submit|load)\) \? "
+    r"tglHost\.\1 : arrsize\(tglHost\.\2\)", source)
+bound = native_function("static uint32_t tglHostHistoryLimit(")
+assert source.count("tglHostHistoryLimit(tglHost.submits,arrsize(tglHost.submit))") == 3
+assert source.count("tglHostHistoryLimit(tglHost.loads,arrsize(tglHost.load))") == 2
+bound_fixture = r'''
+#include <stdint.h>
+#include <cassert>
+#include <thread>
+BOUND
+int main() {
+ volatile uint32_t counter=0;
+ assert(tglHostHistoryLimit(counter,128)==0);
+ counter=127;
+ assert(tglHostHistoryLimit(counter,128)==127);
+ counter=128;
+ assert(tglHostHistoryLimit(counter,128)==128);
+ counter=UINT32_MAX;
+ assert(tglHostHistoryLimit(counter,128)==128);
+ assert(tglHostHistoryLimit(counter,0)==0);
+ __atomic_store_n(&counter,0,__ATOMIC_RELAXED);
+ std::thread writer([&] {
+  for(unsigned i=0;i<100000;++i)
+   __atomic_fetch_add(&counter,1,__ATOMIC_RELAXED);
+ });
+ for(unsigned i=0;i<100000;++i)
+  assert(tglHostHistoryLimit(counter,128)<=128);
+ writer.join();
+ assert(tglHostHistoryLimit(counter,128)==128);
+}
+'''.replace("BOUND", bound)
+with tempfile.TemporaryDirectory(prefix="wex-host-history-bound-") as directory:
+    out = Path(directory)
+    cpp, exe = out / "test.cpp", out / "test"
+    cpp.write_text(bound_fixture)
+    subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
+                    "-pthread", str(cpp), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+print("PASS history scans use one atomic, capacity-limited snapshot")
+
+# Behavioral replay: execute the real legacy wrapper and admitted CSB consume
+# lambda. Only the hardware/native callback boundary is replaced by CPU stubs.
+# The previous declaration/call-count checks are structural lint.
+consume = wrapper[consume_start:wrapper.index(" const auto initialHead=", consume_start)]
+record_start = source.index("struct TGLHostRecord {")
+record_type = source[record_start:source.index("\n", record_start)]
+dispatch_fixture = r'''
+#include "kern_tgl_csb.hpp"
+#include <cassert>
+#include <cstddef>
+#include <cstdlib>
+#include <cstring>
+template<class T, size_t N> constexpr size_t arrsize(const T (&)[N]) {return N;}
+RECORD
+static struct {void *owner; COUNTER TGLHostRecord csb[1024];} tglHost;
+static unsigned calls;
+static void tglHostClock(uint64_t *q){*q=123;}
+static void *current_thread(){return tglHost.owner;}
+static void tglHostBanks(uint8_t *,uint64_t *q){for(unsigned i=0;i<12;++i)q[i]=i;}
+static void tglHostCSBFatal(const char *,const uint32_t *,void *,unsigned){std::abort();}
+static void nativeHandler(void *,const TGLCSB::LegacyEntry *){++calls;}
+static void (*tglCSBMethods[4])(void *,const TGLCSB::LegacyEntry *)={nativeHandler,nativeHandler,nativeHandler,nativeHandler};
+static void nativeLegacy(void *,uint32_t *entry,uint32_t *index){++calls;entry[0]=17;entry[1]=23;*index=2;}
+#define FunctionCast(a,b) nativeLegacy
+struct XE {static void wrapTGLHostCSB(void *,uint32_t *,uint32_t *);};
+LEGACY
+CLAMP
+static bool replay(void *streamer,uint8_t *owner,const TGLCSB::Sample &sample) {
+ struct {uint8_t *streamer,*owner;unsigned engine=0;bool mmioTail=true;void *hwsp=nullptr;} io{static_cast<uint8_t *>(streamer),owner};
+ struct {TGLCSB::State state;uint64_t previousAcceptedRaw=0;unsigned consumed=0;} engine;
+ const auto event=TGLCSB::classify(sample.raw);
+ unsigned handler=0;
+ CONSUME
+ const bool ok=consume(sample);
+ return ok && engine.consumed==1 && engine.previousAcceptedRaw==sample.raw;
+}
+int main(){
+ alignas(8) uint8_t owner[0x1194]{},streamer[0x1C08]{},descriptor[1]{0};
+ tglHost.owner=owner;
+ *reinterpret_cast<void **>(streamer+0x10)=owner;
+ *reinterpret_cast<uint8_t **>(streamer+0x28)=descriptor;
+ owner[0x1190]=0x80; // legacy MMIO mode: no hardware reads in the fixture
+ const TGLCSB::Sample sample{0x03FF800000008001ULL,3,0,TGLCSB::Source::HWSP};
+ for(bool native:{false,true}) {
+  auto invoke=[&]{
+   if(native)assert(replay(streamer,owner,sample));
+   else {uint32_t entry[2]{},index=1;XE::wrapTGLHostCSB(streamer,entry,&index);
+         assert(entry[0]==17 && entry[1]==23 && index==2);}
+  };
+  memset(tglHost.csb,0,sizeof(tglHost.csb));
+  tglHost.csbs=0;calls=0;invoke();
+  assert(calls==1 && tglHost.csbs==1 && tglHost.csb[0].ready==1);
+  assert(tglHost.csb[0].q[0]==123);
+  assert(tglHost.csb[0].q[20]==(native?3U:2U));
+  if(native)assert(tglHost.csb[0].q[51]==1);
+  const auto first=tglHost.csb[0].q[0];
+  tglHost.csb[0].q[0]=first+99;
+  tglHost.csbs=UINT32_MAX-1ULL;
+  for(unsigned i=0;i<4;++i)invoke();
+  assert(calls==5 && tglHost.csbs==UINT32_MAX+3ULL);
+  assert(tglHost.csb[0].q[0]==first+99 && tglHost.csb[1].ready==0);
+  assert(tglHostCSBCount32()==UINT32_MAX);
+ }
+}
+'''.replace("#include <cstring>", "#include <cstring>\n#include <initializer_list>")
+dispatch_fixture = (dispatch_fixture.replace("RECORD", record_type)
+                    .replace("COUNTER", counter[0]).replace("LEGACY", legacy)
+                    .replace("CLAMP", clamp).replace("CONSUME", consume))
+with tempfile.TemporaryDirectory(prefix="wex-csb-production-ordinal-") as directory:
+    out = Path(directory)
+    cpp, exe = out / "test.cpp", out / "test"
+    cpp.write_text(dispatch_fixture)
+    subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
+                    "-I" + str(ROOT / "WhateverXe"), str(cpp), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+print("PASS production CSB recording and native dispatch preserve slots across rollover")
+
+# Execute each of the five real loop bodies, including their index arithmetic
+# and record selection. A CPU fixture supplies immutable published records;
+# only the live hardware boundary is stubbed.
+def history_loop(start):
+    opening = source.index("{", start)
+    depth = 1
+    end = opening + 1
+    while depth:
+        depth += (source[end] == "{") - (source[end] == "}")
+        end += 1
+    return source[start:end]
+
+scans = [history_loop(m.start()) for m in re.finditer(
+    r"for \(uint32_t i=tglHostHistoryLimit\(tglHost\.(?:submits|loads),", source)]
+assert len(scans) == 5
+scan_fixture = r'''
+#include <stdint.h>
+#include <cstddef>
+#include <cinttypes>
+#include <cassert>
+#include <cstdio>
+#include <thread>
+template<class T, size_t N> constexpr size_t arrsize(const T (&)[N]) {return N;}
+RECORD
+static struct {
+ volatile uint32_t submits{},loads{};
+ TGLHostRecord submit[128],load[128];
+} tglHost;
+static const volatile uint32_t *crossingCounter=nullptr;
+static unsigned crossingReads=0;
+static uint32_t controlledLoad(const volatile uint32_t *counter,int order) {
+ const auto value=__atomic_load_n(counter,order);
+ if(counter==crossingCounter && ++crossingReads==1)
+  __atomic_store_n(&tglHost.loads,129U,__ATOMIC_RELEASE);
+ return value;
+}
+#define __atomic_load_n(counter,order) controlledLoad(counter,order)
+BOUND
+#undef __atomic_load_n
+static void tglHostBanks(uint8_t *,uint64_t *q){for(unsigned i=0;i<12;++i)q[i]=i;}
+static void check(uint8_t *target,uint8_t *owner,const uint8_t *d,bool found) {
+ const uint64_t thread=123,streamer=reinterpret_cast<uintptr_t>(target);
+ const auto expected=found?streamer:0;
+ {
+  uint64_t q[128]{};
+  SCAN0
+  assert(q[16]==expected);
+ }
+ {
+  TGLHostRecord *record=nullptr;
+  SCAN1
+  assert(record==(found?&tglHost.load[126]:nullptr));
+ }
+ {
+  uint64_t q[128]{};q[1]=thread;q[4]=d[0];
+  SCAN2
+  assert(q[16]==expected);
+  if(found)assert(q[17]==7 && q[30]==9);
+ }
+ {
+  char loads[4096]{};size_t loadUsed=0;unsigned keptLoads=0;
+  const TGLHostRecord *latestLoad=nullptr;
+  SCAN3
+  assert(latestLoad==(found?&tglHost.load[126]:nullptr));
+  assert(keptLoads==unsigned(found));
+ }
+ {
+  const uint64_t *wake=nullptr;
+  SCAN4
+  assert(wake==(found?&tglHost.submit[126].q[0]:nullptr));
+ }
+}
+int main(){
+ alignas(8) uint8_t target[0x1C08]{},owner[8]{},descriptor[1]{5};
+ *reinterpret_cast<const uint8_t **>(target+0x28)=descriptor;
+ *reinterpret_cast<uint32_t *>(target+0x50)=7;
+ *reinterpret_cast<uint32_t *>(target+0x1C04)=9;
+ auto &s=tglHost.submit[126];s.ready=1;s.q[1]=reinterpret_cast<uintptr_t>(target);
+ s.q[46]=123;s.q[3]=5;s.q[47]=97;
+ auto &r=tglHost.load[126];r.ready=1;r.q[1]=123;
+ r.q[2]=reinterpret_cast<uintptr_t>(owner);r.q[3]=reinterpret_cast<uintptr_t>(descriptor);
+ r.q[16]=reinterpret_cast<uintptr_t>(target);r.q[92]=1;
+ // A matching but unpublished slot must not displace the published one.
+ tglHost.submit[127].q[1]=s.q[1];tglHost.submit[127].q[46]=123;
+ tglHost.submit[127].q[3]=5;tglHost.submit[127].q[47]=97;
+ tglHost.load[127].q[1]=123;tglHost.load[127].q[2]=r.q[2];
+ tglHost.load[127].q[3]=r.q[3];tglHost.load[127].q[16]=r.q[16];
+ check(target,owner,descriptor,false);
+ // Advance past array capacity between the first and any second load.
+ tglHost.loads=127;crossingCounter=&tglHost.loads;
+ if(tglHostHistoryLimit(tglHost.loads,arrsize(tglHost.load))!=127 ||
+    crossingReads!=1 || tglHost.loads!=129) {
+  std::fputs("history bound crossed capacity\n",stderr);return 41;
+ }
+ crossingCounter=nullptr;
+ tglHost.submits=tglHost.loads=128;
+ check(target,owner,descriptor,true);
+ std::thread writer([]{
+  for(unsigned i=0;i<100000;++i){
+   __atomic_fetch_add(&tglHost.submits,1,__ATOMIC_RELAXED);
+   __atomic_fetch_add(&tglHost.loads,1,__ATOMIC_RELAXED);
+  }
+ });
+ for(unsigned i=0;i<1000;++i)check(target,owner,descriptor,true);
+ writer.join();
+ check(target,owner,descriptor,true);
+}
+'''.replace("RECORD", record_type).replace("BOUND", bound)
+for i, scan in enumerate(scans):
+    # The native log uses Darwin's uint64_t format. Match the host ABI for
+    # the extracted loop while preserving every selection and index operation.
+    scan = scan.replace("%llu", '%" PRIu64 "').replace("%llx", '%" PRIx64 "')
+    scan_fixture = scan_fixture.replace(f"SCAN{i}", scan)
+with tempfile.TemporaryDirectory(prefix="wex-host-production-scans-") as directory:
+    out = Path(directory)
+    cpp, exe = out / "test.cpp", out / "test"
+    cpp.write_text(scan_fixture)
+    subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
+                    "-pthread", str(cpp), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+    bounded_return = "return observed<capacity ? observed : capacity;"
+    assert bound.count(bounded_return) == 1
+    mutant = bound.replace(bounded_return,
+        "return observed<capacity ? __atomic_load_n(&counter,__ATOMIC_ACQUIRE) : capacity;")
+    cpp.write_text(scan_fixture.replace(bound, mutant))
+    subprocess.run(["clang++", "-std=c++17", "-O1", "-fsanitize=address,undefined",
+                    "-pthread", str(cpp), "-o", str(exe)], check=True)
+    result = subprocess.run([str(exe)], capture_output=True, text=True, check=False)
+    assert result.returncode == 41 and result.stderr == "history bound crossed capacity\n", result
+print("PASS controlled capacity crossing rejects a second read")
+print("PASS five production history scans select published records under counter advancement")

@@ -4,6 +4,9 @@
 #include <stdint.h>
 #include <string.h>
 namespace TGLSubmitHistory {
+// All-ones MMIO is inaccessible, not an acknowledged render wake.
+// A readable ACK alone is not an ownership or lifetime guarantee.
+inline bool captureReadable(uint32_t ack) { return ack!=UINT32_MAX && (ack&2U); }
 constexpr uint32_t Registers[] {0x2030,0x2034,0x2038,0x203c,0x2064,0x2068,
  0x2074,0x2078,0x2084,0x209c,0x2234,0x2238,0x2510,0x2514,0x21c4,0x21c8};
 struct Record {
@@ -49,11 +52,20 @@ template<unsigned Capacity=256,unsigned Early=64> struct History {
   __atomic_store_n(&s.busy,0U,__ATOMIC_RELEASE);return sequence;
  }
 };
+// Read only native byte, dword or qword fields into bounded temporary storage.
 template<class Read>
-void contextSlots(Record &r,Read read) {
+bool readScalar(Read &readBytes,uint64_t p,unsigned off,uint64_t &v,unsigned n) {
+ v=0;
+ if((n!=1 && n!=4 && n!=sizeof(v)) || !p || p>UINT64_MAX-off-n)return false;
+ uint64_t candidate=0;
+ if(readBytes(p+off,&candidate,n)!=n)return false;
+ v=candidate;
+ return true;
+}
+template<class Read>
+void contextSlots(Record &r,Read readBytes) {
  auto field=[&](uint64_t p,unsigned off,uint64_t &v,unsigned n=8) {
-  v=0;
-  if(!p || p+off+n<p || read(p+off,&v,n)!=n) {++r.q[10];return false;}
+  if(!readScalar(readBytes,p,off,v,n)) {++r.q[10];return false;}
   return true;
  };
  uint64_t owner=0,desc=0,engine=255;

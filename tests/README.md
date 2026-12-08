@@ -527,6 +527,16 @@ length, symbol, installed bytes, opt-in, PCI identity and partial-write/restore
 guards. This replay does not execute the VA encoder, measure VideoToolbox
 output or exercise macOS kernel write protection.
 
+`tgl_csb_integration` executes the production CSB recording and selection
+across the 32-bit legacy counter boundary. Its LOAD and submission scans use
+modeled publishers advancing the counters while readers select already
+published entries. `tgl_submit_history` checks that partial no-fault copies
+leave the receipt invalid, with no incomplete scalar or pointer traversal,
+and that render ACK cannot authorize a capture when MMIO returns all ones.
+These checks model memory and callback leaves and do not reproduce a GPU hang.
+`tgl_rps_notify` runs the production callback through sentinel fallback,
+preserving the native status and outputs, with valid idle and RP0 controls.
+
 `tgl_recovery` runs the production wrapper and helper against ABI-matched
 reset, scheduler, event-machine, submit and wait callees. The exact TGL donor's
 successful non-render branch provides the increment/submit/one-second wait

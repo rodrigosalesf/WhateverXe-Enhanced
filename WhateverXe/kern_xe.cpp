@@ -479,11 +479,23 @@ struct TGLHostObservation {
  void *owner {}; uint64_t barSize {}; uintptr_t startThread {};
  volatile bool startupDone {};
  bool captureStarted {}; void *startingOwner {};
- volatile uint32_t maps {}, submits {}, waits {}, csbs {}, loads {};
+ volatile uint32_t maps {}, submits {}, waits {}, loads {};
+ // The history ordinal must never wrap at the legacy 32-bit export boundary.
+ volatile uint64_t csbs {};
  TGLHostRecord map[1024], submit[128], wait[128], csb[1024], load[128];
  volatile uint32_t irqCount[3] {};
  TGLHostRecord irq[3][32];
 } tglHost;
+// Take one atomic snapshot before indexing an immutable history prefix.
+// A second read after the comparison could exceed the array capacity.
+static uint32_t tglHostHistoryLimit(const volatile uint32_t &counter,uint32_t capacity) {
+ const auto observed=__atomic_load_n(&counter,__ATOMIC_ACQUIRE);
+ return observed<capacity ? observed : capacity;
+}
+static uint32_t tglHostCSBCount32() {
+ const auto count=__atomic_load_n(&tglHost.csbs,__ATOMIC_ACQUIRE);
+ return count>UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(count);
+}
 // r127: CCS_E requires HALIGN16. Restrict this candidate to single-level,
 // single-layer, uncompressed color formats with widths already divisible by16.
 // Their level0 placement/pitch/extent is unchanged; do not relabel mip layouts.
@@ -2530,7 +2542,7 @@ bool tglIRQLiveSerialize(void *,void *,OSSerialize *serializer) {
  for (unsigned k=0;k<7;++k) header[1+k]=__atomic_load_n(&tglFBIRQCount[k],__ATOMIC_RELAXED);
  for (unsigned k=0;k<3;++k) header[8+k]=__atomic_load_n(&tglHost.irqCount[k],__ATOMIC_RELAXED);
  header[11]=tglHost.loads;header[12]=tglHost.submits;header[13]=tglHost.waits;
- header[14]=tglHost.csbs;header[15]=tglHost.maps;
+ header[14]=__atomic_load_n(&tglHost.csbs,__ATOMIC_ACQUIRE);header[15]=tglHost.maps;
  auto data=OSData::withCapacity(1012480);if (!data) return false;
  bool ok=data->appendBytes(header,sizeof(header));
  for (unsigned k=0;k<7 && ok;++k) for (unsigned i=0;i<16 && ok;++i) ok=tglIRQLiveRecord(data,tglFBIRQ[k][i],32,true);
@@ -3138,12 +3150,12 @@ void tglHostPublish() {
  root->setProperty("TGLHostMapCount",tglHost.maps,32);
  root->setProperty("TGLHostSubmitCount",tglHost.submits,32);
  root->setProperty("TGLHostWaitCount",tglHost.waits,32);
- root->setProperty("TGLHostCSBCount",tglHost.csbs,32);
+ root->setProperty("TGLHostCSBCount",tglHostCSBCount32(),32);
  root->setProperty("TGLHostLoadCount",tglHost.loads,32);
  struct Group {const char *name; TGLHostRecord *r; uint32_t count,limit,words;};
  const Group groups[] {{"Map",tglHost.map,tglHost.maps,256,16},
   {"Submit",tglHost.submit,tglHost.submits,16,64},{"Wait",tglHost.wait,tglHost.waits,16,32},
-  {"CSB",tglHost.csb,tglHost.csbs,256,64},{"Load",tglHost.load,tglHost.loads,16,96}};
+  {"CSB",tglHost.csb,tglHostCSBCount32(),256,64},{"Load",tglHost.load,tglHost.loads,16,96}};
  for (const auto &g:groups) for (uint32_t i=0;i<g.count && i<g.limit;++i) {
   const auto ready=__atomic_load_n(&g.r[i].ready,__ATOMIC_ACQUIRE); if (!ready) continue;
   char key[40];snprintf(key,sizeof(key),"TGLHost%s%u",g.name,i);
@@ -3815,7 +3827,7 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
  if (before) {
   const auto n=__sync_fetch_and_add(&tglHost.loads,1);if (n>=arrsize(tglHost.load)) return;
   auto &record=tglHost.load[n];auto q=record.q;tglHostClock(q+90);q[0]=q[90];q[76]=2;
-  for (uint32_t i=tglHost.submits<arrsize(tglHost.submit) ? tglHost.submits : arrsize(tglHost.submit);i;--i) {
+  for (uint32_t i=tglHostHistoryLimit(tglHost.submits,arrsize(tglHost.submit));i;--i) {
    const auto &s=tglHost.submit[i-1];
    if (!__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE) || s.q[46]!=thread) continue;
    auto x=reinterpret_cast<uint8_t *>(s.q[1]);
@@ -3846,7 +3858,7 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
  // Native per-streamer serialization prevents overlapping submissions to the
  // same descriptor on one thread. Other engines/threads have separate keys.
  TGLHostRecord *record=nullptr;
- for (uint32_t i=tglHost.loads<arrsize(tglHost.load) ? tglHost.loads : arrsize(tglHost.load);i;--i) {
+ for (uint32_t i=tglHostHistoryLimit(tglHost.loads,arrsize(tglHost.load));i;--i) {
   auto &r=tglHost.load[i-1];auto q=r.q;
   if (__atomic_load_n(q+92,__ATOMIC_ACQUIRE)==1 && q[1]==thread &&
    q[2]==reinterpret_cast<uintptr_t>(owner) && q[3]==reinterpret_cast<uintptr_t>(d)) {record=&r;break;}
@@ -3860,7 +3872,7 @@ extern "C" __attribute__((noinline, used)) void tglHostLoadSnapshot(void *owner,
   q[8+i]=static_cast<uint64_t>(hi)<<32|lo;
  }
  q[17]=q[30]=q[32]=UINT64_MAX;
- for (uint32_t i=tglHost.submits<arrsize(tglHost.submit) ? tglHost.submits : arrsize(tglHost.submit);i;--i) {
+ for (uint32_t i=tglHostHistoryLimit(tglHost.submits,arrsize(tglHost.submit));i;--i) {
   const auto &s=tglHost.submit[i-1];if (!__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE)) continue;
   if (s.q[46]!=q[1] || s.q[3]!=q[4]) continue;
   auto x=reinterpret_cast<uint8_t *>(s.q[1]);
@@ -16893,7 +16905,7 @@ static void tglSubmitHistoryRecord(void *owner,void *streamer,uint32_t ordinal,u
  r.q[11]=tglCSBEngines[0].consumed;r.q[12]=tglCSBEngines[0].state.head;
  r.q[13]=tglCSBEngines[0].lastRaw;r.q[14]=*reinterpret_cast<volatile uint32_t *>(base+0xd84);
  r.q[15]=reinterpret_cast<uintptr_t>(current_thread());r.q[9]=4;
- if(r.q[14]&2) {
+ if(TGLSubmitHistory::captureReadable(static_cast<uint32_t>(r.q[14]))) {
   auto read=[](uint64_t p,void *out,unsigned n)->uint64_t {
    return TGLHangPending::kernelRange(p,n) ? tglVM.nofault(p,reinterpret_cast<uint64_t>(out),n) : 0;
   };
@@ -17237,7 +17249,7 @@ void XE::wrapTGLFastCopy(void *context,void *params,const void *rects,void *work
 // pointers/entries. Memory mode only for raw pre/post reads; MMIO mode is marked
 // unknown to avoid an extra forcewake or read of a status register here.
 void XE::wrapTGLHostCSB(void *streamer,uint32_t *entry,uint32_t *index) {
- auto x=static_cast<uint8_t *>(streamer);uint32_t n=arrsize(tglHost.csb);
+ auto x=static_cast<uint8_t *>(streamer);uint64_t n=arrsize(tglHost.csb);
  if (tglHost.owner && *reinterpret_cast<void **>(x+0x10)==tglHost.owner && entry && index)
   n=__sync_fetch_and_add(&tglHost.csbs,1);
  volatile uint32_t *raw=nullptr;
@@ -17307,7 +17319,8 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
  auto &trail=tglFatalLogStorage.bytes.csb.trail;size_t used=0;uint32_t kept=0;uint64_t streamer=reinterpret_cast<uintptr_t>(failedStreamer);
  // Locate this failure's streamer, then retain its history across interrupt
  // threads. Fixed records are read only here, after the native fatal decision.
- for (uint32_t i=tglHost.csbs<arrsize(tglHost.csb) ? tglHost.csbs : arrsize(tglHost.csb);i && kept<6;--i) {
+ const auto csbCount=tglHostCSBCount32();
+ for (uint32_t i=csbCount<arrsize(tglHost.csb) ? csbCount : arrsize(tglHost.csb);i && kept<6;--i) {
   const auto &r=tglHost.csb[i-1];if (!__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)) continue;
   const auto q=r.q;
   if (!streamer && q[1]==reinterpret_cast<uintptr_t>(current_thread())) streamer=q[2];
@@ -17339,7 +17352,7 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
  }
  auto &loads=tglFatalLogStorage.bytes.csb.loads;size_t loadUsed=0;unsigned keptLoads=0;
  const TGLHostRecord *latestLoad=nullptr;
- for (uint32_t i=tglHost.loads<arrsize(tglHost.load) ? tglHost.loads : arrsize(tglHost.load);i && keptLoads<1;--i) {
+ for (uint32_t i=tglHostHistoryLimit(tglHost.loads,arrsize(tglHost.load));i && keptLoads<1;--i) {
   const auto &r=tglHost.load[i-1];if (!__atomic_load_n(&r.ready,__ATOMIC_ACQUIRE)) continue;
   const auto q=r.q;if (q[16]!=streamer) continue;
   if (!latestLoad) latestLoad=&r;
@@ -17356,13 +17369,13 @@ static void tglHostCSBFatal(const char *reason,const uint32_t *entry,void *faile
  // stack buffers. They precede older history to survive panic-text truncation.
  const auto q=latestLoad ? latestLoad->q : tglHost.load[0].q;
  const uint64_t *wake=nullptr;
- for (uint32_t i=tglHost.submits<arrsize(tglHost.submit) ? tglHost.submits : arrsize(tglHost.submit);i;--i) {
+ for (uint32_t i=tglHostHistoryLimit(tglHost.submits,arrsize(tglHost.submit));i;--i) {
   const auto &s=tglHost.submit[i-1];
   if (__atomic_load_n(&s.ready,__ATOMIC_ACQUIRE) && s.q[1]==streamer && s.q[47]==97) {wake=s.q;break;}
  }
  PANIC("igfx","r113 %s recentCSB=%s entry=%x:%x maps=%u before=%llu writes=%llu immediateBad=%llu finalBad=%llu submits=%u waits=%u csbs=%u loads=%u irq=%u,%u,%u firstContextBad=%llu,%llu firstHWSBad=%llu wakeRefs=%llu/%llu/%llu lastLoadValid=%u lastHWS=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx lastMMIO=%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx,%llx trail(early-retained)=%s preLOAD(early-retained)=%s VM(firstLOAD)=%s",
   reason,tglFatalLogStorage.bytes.csb.recent,entry ? entry[1] : 0,entry ? entry[0] : 0,tglHost.maps,before,writes,immediate,finalBad,
-  tglHost.submits,tglHost.waits,tglHost.csbs,tglHost.loads,tglHost.irqCount[0],tglHost.irqCount[1],tglHost.irqCount[2],submitted ? submit.q[28] : UINT64_MAX,
+  tglHost.submits,tglHost.waits,tglHostCSBCount32(),tglHost.loads,tglHost.irqCount[0],tglHost.irqCount[1],tglHost.irqCount[2],submitted ? submit.q[28] : UINT64_MAX,
   submitted ? submit.q[35] : UINT64_MAX,submitted ? submit.q[42] : UINT64_MAX,
   wake ? wake[48] : UINT64_MAX,wake ? wake[49] : UINT64_MAX,wake ? wake[114] : UINT64_MAX,latestLoad!=nullptr,
   q[34],q[35],q[36],q[37],q[38],q[39],q[40],q[41],q[42],q[43],q[44],q[45],
