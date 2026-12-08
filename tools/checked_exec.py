@@ -295,6 +295,17 @@ def _regular(path, *, executable=False):
     return path
 
 
+def validate_test_executable(directory):
+    """Check the executable in one qualified test job's output directory."""
+    _regular(directory/'test', executable=True)
+
+
+def run_test_stage(command, *, timeout, log, cancel, script):
+    """Run a stage already admitted by the test runner and return its exit status."""
+    return _run(command, timeout=timeout, capture_output=True, check=False,
+                log=log, cancel=cancel, graceful=script).returncode
+
+
 def find_compiler():
     # Do not use arbitrary PATH entries. Keep argv[0] clang++ even when the
     # qualified installation is a symlink to the versioned clang driver.
