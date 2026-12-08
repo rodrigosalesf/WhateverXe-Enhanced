@@ -104,6 +104,21 @@ class FramePacingTests(unittest.TestCase):
             path.write_bytes(b" " * (probe.MAX_INPUT + 1))
             self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
 
+    def test_cli_rejects_ambiguous_trace_and_reference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            clean = Path(directory) / "valid.json"
+            ambiguous = Path(directory) / "ambiguous.json"
+            raw = json.dumps(trace([16_000_000, 17_000_000]))
+            clean.write_text(raw)
+            for payload in ('{"timestamps_ns": [0, 1], ' + raw[1:],
+                            raw.replace('"numerator": 60', '"numerator": 120, "numerator": 60')):
+                ambiguous.write_text(payload)
+                for args in ([ambiguous], [clean, "--reference", ambiguous]):
+                    with self.subTest(payload=payload, args=args):
+                        r = subprocess.run([sys.executable, probe.__file__, *args], capture_output=True)
+                        self.assertEqual(r.returncode, 2, r.stderr)
+                        self.assertEqual(r.stdout, b"")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -143,6 +143,29 @@ class MemoryTests(unittest.TestCase):
         self.assertTrue(all(x["capture_status"] == "capture-failed"
                             for x in report["samples"]))
 
+    def test_slow_capture_does_not_replay_missed_slots(self):
+        elapsed = 0
+        starts = []
+
+        def sleep(seconds):
+            nonlocal elapsed
+            elapsed += round(seconds * 1_000_000_000)
+
+        def run(command, **kwargs):
+            starts.append(elapsed)
+            sleep(2.5 if len(starts) == 1 else 0.1)
+            return subprocess.CompletedProcess(command, 0, '"inUseSysMemoryBytes"=100')
+
+        report = probe.collect_registry_series(
+            5, 1, run_capture=run, sleep=sleep, monotonic_ns=lambda: elapsed,
+            utc_now=lambda: "2026-01-01T00:00:00+00:00")
+        self.assertEqual(starts, [0, 3_000_000_000, 4_000_000_000])
+        self.assertEqual(report["skipped_schedule_slots"], 2)
+        self.assertEqual([item["elapsed_ns"] for item in report["samples"]],
+                         [2_500_000_000, 3_100_000_000, 4_100_000_000])
+        delta = report["samples"][1]["counters"]["inUseSysMemoryBytes"]["delta_from_previous"]
+        self.assertEqual(delta, {"status": "computed", "bytes": 0, "elapsed_ns": 600_000_000})
+
     def test_collection_does_not_start_at_exact_deadline(self):
         elapsed = 0
         calls = []
@@ -197,6 +220,25 @@ class MemoryTests(unittest.TestCase):
             utc_now=lambda: "2026-01-01T00:00:00+00:00")
         self.assertEqual(calls, [2])
         self.assertEqual(len(report["samples"]), 1)
+
+    def test_stalled_sleep_skips_expired_slots(self):
+        elapsed = 0
+        starts = []
+
+        def sleep(seconds):
+            nonlocal elapsed
+            delay = 2.2 if elapsed == 0 else seconds
+            elapsed += round(delay * 1_000_000_000)
+
+        def run(command, **kwargs):
+            starts.append(elapsed)
+            return subprocess.CompletedProcess(command, 0, '"inUseSysMemoryBytes"=100')
+
+        report = probe.collect_registry_series(
+            4, 1, run_capture=run, sleep=sleep, monotonic_ns=lambda: elapsed,
+            utc_now=lambda: "2026-01-01T00:00:00+00:00")
+        self.assertEqual(starts, [0, 2_200_000_000, 3_000_000_000])
+        self.assertEqual(report["skipped_schedule_slots"], 1)
 
     def test_partition_no_double_count(self):
         r = probe.analyze(snapshot())

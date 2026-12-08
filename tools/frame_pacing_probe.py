@@ -82,12 +82,21 @@ def compare(reference, candidate):
     }
 
 
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate capture key")
+        result[key] = value
+    return result
+
+
 def load(path):
     with open(path, "rb") as f:
         data = f.read(MAX_INPUT + 1)
     if len(data) > MAX_INPUT:
         raise ValueError("input exceeds limit")
-    return analyze(json.loads(data))
+    return analyze(json.loads(data, object_pairs_hook=unique_object))
 
 
 def main():
