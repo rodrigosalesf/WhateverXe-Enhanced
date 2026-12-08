@@ -21,7 +21,7 @@ COMPILE_FLAGS = ('-std=c++17', '-O1', '-g')
 SANITIZER_FLAGS = ('-fsanitize=address,undefined', '-fno-omit-frame-pointer')
 REPLAY_FLAGS = frozenset(('--linux-tables', '--audit-copy', '--donor', '--kernel', '--hde-source', '--host'))
 PYTHON_TESTS = """
-tgl_aux_observer tgl_blit_copy tgl_push_wait tgl_aux_parent tgl_ccs
+tgl_aux_observer tgl_heap_depth tgl_blit_copy tgl_push_wait tgl_aux_parent tgl_ccs
 tgl_gt2_urb framebuffer_training_registration framebuffer_common display13_shared_registration
 profile_admission firmware_readout display13_offline adlp_fb_candidate display13_tc_native
 display13_ddc adlp_load_only small_gt_urb display_backend_dispatch tgl_agdc_port_status

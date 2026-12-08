@@ -58,6 +58,14 @@ The physical takeover and subsequent scanout require a separate hardware run.
 
 ### CI486 / 0.8.7 accelerator qualification
 
+Run `python3 tools/test.py --require tgl_heap_depth` with Clang and Python
+assertions enabled to exercise the production installer and admission
+publication on synthetic render and compute instruction windows. The fixture
+checks refusal before writes, partial write and restore failures, and clearing
+the atomic blit replay target after rejected admission. The patch writer and
+IORegistry are modeled. The fixture does not execute donor instructions or
+establish kernel write-protection behavior.
+
 Run the default `tgl_blit_copy` and `tgl_push_wait` CPU fixtures without a
 donor. The fixtures build host code with Clang and exercise recorded or modeled
 queue behavior. Use Python with assertions enabled for these replay fixtures.
