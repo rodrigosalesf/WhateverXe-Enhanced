@@ -24,6 +24,7 @@
 
 ## 0.8.7
 
+- Keep the full Display13 MBUS slice group powered for active scanout, including partial allocations shared by secondary pipes. Based on [coolchenK's Display13 fix](https://github.com/b00t0x/WhateverXe/issues/297).
 - Add an opt-in Tahoe workaround for the duplicate H.264 encoding surface pitch on the qualified Intel accelerator ABI. Based on [moliyu's investigation and hardware verification](https://github.com/b00t0x/WhateverXe/issues/235#issuecomment-7506029912). See [compatibility and activation](docs/H264-SURFACE-PITCH.md).
 
 ## 0.8.6-enhanced-e5.1

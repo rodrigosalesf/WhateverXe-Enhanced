@@ -190,6 +190,7 @@ jobs:
           --require gpu_rc6_probe
           --require display_power_probe
           --require display13_shared_restore
+          --require display13_dbuf
           --require frame_pacing_probe
           --require gpu_memory_probe
           --require xelp_flight_recorder

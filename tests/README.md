@@ -500,6 +500,12 @@ its own configured workflow actually executes.
 
 ## Maintaining test contracts
 
+`display13_dbuf` verifies that a partial allocation retains its full active
+MBUS slice pair in 2×2 hashing mode, and that joined mode needs all four
+slices. The power mask expands independently of the consumer and retirement
+records. Peer-stop and last-consumer-stop checks protect shared-bank lifetime,
+including a failed readback and preservation of inherited requests.
+
 `tgl_h264_surface_pitch` requires both exact Tahoe Graphics 0.4.6 binaries
 (`--accelerator` and `--h264-va`) and x86_64 Python. It verifies their SHA-256,
 audits the VA PatchList producer, then executes the actual native kernel
