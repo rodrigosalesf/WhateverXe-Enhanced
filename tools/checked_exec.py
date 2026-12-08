@@ -275,6 +275,11 @@ def system(args, timeout=30):
     return _run(list(cmd), capture_output=True, timeout=_timeout(timeout), check=False)
 
 
+def ioaccelerator_registry(*, timeout, limit):
+    command = ('/usr/sbin/ioreg', '-r', '-c', 'IOAccelerator', '-d', '1', '-l', '-w0')
+    return _run(command, capture_output=True, check=True, timeout=timeout, limit=limit).stdout
+
+
 def _private(directory):
     path = Path(directory)
     if path.is_symlink() or not path.is_absolute():

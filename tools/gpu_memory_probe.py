@@ -12,6 +12,8 @@ import subprocess
 import sys
 import time
 
+import checked_exec
+
 MAX_INPUT = 4 * 1024 * 1024
 MAX_RECORDS = 8192
 MAX_LINKS = 32768
@@ -274,7 +276,8 @@ def analyze_registry_series(samples):
             ]}
 
 
-def collect_registry_series(duration_seconds, interval_seconds, run_capture=subprocess.run,
+def collect_registry_series(duration_seconds, interval_seconds,
+                            run_capture=checked_exec.ioaccelerator_registry,
                             sleep=time.sleep, monotonic_ns=time.monotonic_ns,
                             utc_now=lambda: datetime.now(timezone.utc).isoformat(timespec="milliseconds")):
     """Capture read-only ioreg snapshots on an absolute monotonic schedule."""
@@ -309,11 +312,10 @@ def collect_registry_series(duration_seconds, interval_seconds, run_capture=subp
                 continue
             text = None
             try:
-                result = run_capture(["/usr/sbin/ioreg", "-r", "-c", "IOAccelerator", "-d", "1", "-l", "-w0"],
-                                     capture_output=True, text=True, check=True,
-                                     timeout=min(15, remaining_ns / 1_000_000_000))
-                if isinstance(result.stdout, str) and len(result.stdout) <= MAX_INPUT:
-                    text = result.stdout
+                data = run_capture(timeout=min(15, remaining_ns / 1_000_000_000), limit=MAX_INPUT)
+                text = data.decode("utf-8")
+            except checked_exec.Cancelled:
+                raise
             except (OSError, subprocess.SubprocessError, UnicodeError):
                 pass
             finished = monotonic_ns()
@@ -358,6 +360,8 @@ def main():
             raise ValueError("input exceeds limit")
         report = (analyze_registry_text(data.decode('utf-8')) if args.registry_text
                   else analyze(json.loads(data)))
+    except checked_exec.Cancelled as exc:
+        return 128 + exc.signum
     except (OSError, ValueError, RecursionError):
         parser.exit(2, "Invalid or unsupported memory snapshot.\n")
     print(json.dumps(report, indent=2, sort_keys=True))
