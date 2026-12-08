@@ -29,9 +29,11 @@ if hashlib.sha256(donor_data).hexdigest() not in {
     'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0',
 }:
     raise SystemExit('Unqualified heap donor digest')
+if not __debug__:
+    raise SystemExit('Heap replay requires Python assertions')
 source = (root/'WhateverXe/kern_xe.cpp').read_text()
 installer = re.search(r'static bool installTGLHeapDepthResolve\(.*?\n}', source, re.S)[0]
-if len(sys.argv) > 2 and sys.argv[2] != 'early_install':
+if len(sys.argv) > 2 and sys.argv[2] not in {'early_install', 'lost_rollback_publication'}:
     mutations = {
         'render_parent': ('0x83,0x7B,0x1C,0,0x90,0x90,0x90,0x90', '0x41,0x83,0xBF,0x9C,0x01,0,0,0'),
         'compute_parent': ('0x41,0x83,0x7E,0x1C,0,0x90,0x90', '0x83,0xBF,0x9C,0x01,0,0,0'),
@@ -48,6 +50,13 @@ if len(sys.argv) > 2 and sys.argv[2] != 'early_install':
     installer = installer.replace(before, after)
 production_gate = re.search(r'const bool candidateReady = resourcesReady &&[^;]+;', source)[0]
 production_gate = production_gate.replace('installTGLBlitCopy(patcher,index,address,size)', 'blitCopyReady')
+publication = re.search(
+    r'IORegistryEntry::getRegistryRoot\(\)->setProperty\("TGLHeapDepthResolveReady"[^;]+;\s*'
+    r'IORegistryEntry::getRegistryRoot\(\)->setProperty\("TGLHeapDepthRollbackFailed"[^;]+;',
+    source,
+)[0]
+if len(sys.argv) > 2 and sys.argv[2] == 'lost_rollback_publication':
+    publication = publication.replace('heapRollbackFailed);', 'false);')
 if len(sys.argv) > 2 and sys.argv[2] == 'early_install':
     production_gate = (
         'installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed); '
@@ -94,6 +103,16 @@ INSTALLER
 static KernelPatcher patcher;
 static bool heapRollbackFailed;
 static bool resourcesReady=true;
+static int publishedReady=-1,publishedRollback=-1;
+struct IORegistryEntry {
+    static IORegistryEntry *getRegistryRoot() {static IORegistryEntry root;return &root;}
+    void setProperty(const char *name,bool value) {
+        if (!strcmp(name,"TGLHeapDepthResolveReady")) publishedReady=value;
+        if (!strcmp(name,"TGLHeapDepthRollbackFailed")) publishedRollback=value;
+    }
+};
+extern "C" int rollbackPublication() {return publishedRollback;}
+extern "C" int readinessPublication() {return publishedReady;}
 extern "C" void setResourcesReady(bool ready) {resourcesReady=ready;}
 extern "C" int writes() {return patcher.writes;}
 extern "C" void setRestoreFailures(int n,size_t bytes) {
@@ -106,8 +125,10 @@ extern "C" bool install(uintptr_t base,size_t size,int fail,size_t failedBytes) 
     auto *currentGraphics=static_cast<KernelPatcher::KextInfo *>(nullptr);
     const size_t index=0; const auto address=base;
     heapRollbackFailed=false;
+    publishedReady=publishedRollback=-1;
     MODELED_PREREQUISITES
     PRODUCTION_GATE
+    PUBLICATION
     return candidateReady;
 }
 extern "C" __attribute__((naked)) void render(void*,void*,void*,void*) {
@@ -119,7 +140,9 @@ extern "C" __attribute__((naked)) void compute(void*,void*,void*,void*) {
         "movq %rdi,%rax\n movq %rcx,%rbp\n movq %rsi,%rdi\n movq %rdx,%r14\n"
         "leaq 0x100(%rbp),%r15\n movq %r15,%r10\n leaq 0x200(%rbp),%rdx\n leaq 0x300(%rbp),%r12\n jmpq *%rax");
 }
-'''.replace('INSTALLER', installer).replace('MODELED_PREREQUISITES', modeled).replace('PRODUCTION_GATE', production_gate)
+'''.replace('INSTALLER', installer).replace('MODELED_PREREQUISITES', modeled).replace(
+    'PRODUCTION_GATE', production_gate,
+).replace('PUBLICATION', publication)
 
 with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
     directory = Path(temporary)
@@ -141,6 +164,10 @@ with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
     library.writes.restype = C.c_int
     library.rollbackFailed.argtypes = []
     library.rollbackFailed.restype = C.c_bool
+    library.rollbackPublication.argtypes = []
+    library.rollbackPublication.restype = C.c_int
+    library.readinessPublication.argtypes = []
+    library.readinessPublication.restype = C.c_int
     for path in ('render','compute'):
         getattr(library,path).argtypes = [C.c_void_p]*4
 
@@ -185,7 +212,7 @@ with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
             assert image.mem[:] == before, ('WEX_HEAP_ROLLBACK',fail,failed_bytes)
     # Failures during either restore may leave a partially restored instruction.
     # The other site must still be restored and admission must stay closed.
-    if len(sys.argv) == 2:
+    if len(sys.argv) == 2 or sys.argv[2] == 'lost_rollback_publication':
         for failed_bytes, unrestored_site in ((0, 0x500c1), (9, 0x6c407)):
             for failures in (1, 2):
                 image = configured()
@@ -195,6 +222,9 @@ with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
                 assert library.rollbackFailed() == (failures == 2), (
                     'WEX_HEAP_RESTORE_STATUS', failed_bytes, failures,
                 )
+                assert (library.readinessPublication(), library.rollbackPublication()) == (
+                    0, int(failures == 2),
+                ), ('WEX_HEAP_RESTORE_PUBLICATION', failed_bytes, failures)
                 changed = {i for i, (a, b) in enumerate(zip(before, image.mem[:])) if a != b}
                 if failures == 2:
                     assert changed and changed <= set(range(unrestored_site + 2, unrestored_site + 8))
@@ -209,6 +239,7 @@ with tempfile.TemporaryDirectory(prefix='xe-heap-depth-') as temporary:
             before = image.mem[:]
             if patched:
                 assert library.install(image.base,len(image.mem),0,False)
+                assert (library.readinessPublication(), library.rollbackPublication()) == (1, 0)
                 changed = {i for i,(a,b) in enumerate(zip(before,image.mem[:])) if a!=b}
                 assert changed <= set(range(0x500c1,0x500c9)) | set(range(0x6c407,0x6c40e))
                 assert changed
@@ -262,6 +293,7 @@ if len(sys.argv) == 2:
                                ('wrong_entry_field','WEX_HEAP_SELECTED_ENTRY'),
                                ('omit_rollback','WEX_HEAP_ROLLBACK'),
                                ('reject_partial_restore','WEX_HEAP_ROLLBACK'),
+                               ('lost_rollback_publication','WEX_HEAP_RESTORE_PUBLICATION'),
                                ('early_install','WEX_HEAP_EARLY_WRITE')):
             result = subprocess.run([sys.executable, str(Path(__file__).resolve()),
                                      str(verified), mutant], capture_output=True,

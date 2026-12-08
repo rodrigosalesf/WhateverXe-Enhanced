@@ -12,6 +12,19 @@ from pathlib import Path
 import platform
 from native_macho import Image, address, get, put
 import re,subprocess,tempfile,sys,hashlib,signal
+PUSH_SYMBOL = '__ZN12IGScheduler54pushEP17IGHardwareContextjjbb'
+if len(sys.argv) > 1:
+    data = Path(sys.argv[1]).read_bytes()
+    if hashlib.sha256(data).hexdigest() not in {
+        'b4893d74f6a52ba01bcf7c18b019445c61f39b754a7cfab62d9d97ff5b5338a0',
+        '630ae465b0d0ea8fad72ad4eb1be3d56da361fe8f4ae69acfd59a125e6831ca1',
+        'ee7cc11bac5281733239824d71eed6f968bef4e5148395caf3e61407d7f2ce89',
+        '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449',
+    }:
+        raise SystemExit('Unqualified scheduler donor digest')
+if not __debug__:
+    raise SystemExit('Scheduler qualification requires Python assertions')
+
 root=Path(__file__).resolve().parents[1]
 source=(root/'WhateverXe/kern_xe.cpp').read_text()
 header=(root/'WhateverXe/kern_tgl_push_wait.hpp').read_text()
@@ -278,14 +291,31 @@ def replay_native_push(image, push_symbol, notify_symbol, pushed, retire_after, 
         assert get(ring, 0x4048, 'Q') == pushed and not observed['refs'] and not observed['notify']
 
 
+def verify_scheduler_symbol_owner(text):
+    qualifier = re.search(r'bool XE::qualifyTGLSchedulerPush\(.*?\n}', text, re.S)[0]
+    if qualifier.count(PUSH_SYMBOL) != 1 or PUSH_SYMBOL in text.replace(qualifier, '', 1):
+        raise ValueError('Native push symbol referenced outside the read-only audit')
+    return qualifier
+
+
+qualifier_definition = verify_scheduler_symbol_owner(source)
+late_route = (
+    '    KernelPatcher::RouteRequest pushRoute[] {{"' + PUSH_SYMBOL + '", wrapTGLMTLBlitExecute}};\n'
+    '    patcher.routeMultiple(index,pushRoute,1,address,size);'
+)
+audit_publication = 'setProperty("TGLSchedulerNativePushQualified",nativePushQualified);'
+assert source.count(audit_publication) == 1
+try:
+    verify_scheduler_symbol_owner(source.replace(audit_publication, audit_publication+'\n'+late_route))
+except ValueError as exc:
+    if str(exc) != 'Native push symbol referenced outside the read-only audit':
+        raise
+    print('DETECTED late_scheduler_route')
+else:
+    raise AssertionError('Startup symbol check missed a route after audit publication')
+
 if len(sys.argv)>1:
- donor=Path(sys.argv[1]);data=donor.read_bytes()
- assert hashlib.sha256(data).hexdigest() in {
- 'b4893d74f6a52ba01bcf7c18b019445c61f39b754a7cfab62d9d97ff5b5338a0',
- '630ae465b0d0ea8fad72ad4eb1be3d56da361fe8f4ae69acfd59a125e6831ca1',
- 'ee7cc11bac5281733239824d71eed6f968bef4e5148395caf3e61407d7f2ce89',
- '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449'}
- qualifier=re.search(r'bool XE::qualifyTGLSchedulerPush\(.*?\n}',source,re.S)[0].split('{',1)[1].rsplit('}',1)[0]
+ qualifier=qualifier_definition.split('{',1)[1].rsplit('}',1)[0]
  production_call=re.search(
   r'const bool pushWaitRequested=checkKernelArgument.*?setProperty\("TGLSchedulerNativePushQualified",nativePushQualified\);',
   source,re.S,
@@ -330,9 +360,10 @@ struct TGLPushImportRead {
 };
 struct KernelPatcher {
  static constexpr size_t KernelID=SIZE_MAX;
- enum class Error{NoError,Failed};Error error=Error::NoError;unsigned routes=0,wrong=0;
+ enum class Error{NoError,Failed};Error error=Error::NoError;unsigned routes=0,wrong=0,lookups=0;
  Error getError(){return error;}void clearError(){error=Error::NoError;}
  uintptr_t solveSymbol(size_t index,const char*n){
+  ++lookups;
   assert(index==KernelID&&!strcmp(n,"_ml_nofault_copy"));return nofaultMissing?0:(uintptr_t)nativeCopy;
  }
  template<class T>T solveSymbol(size_t index,const char*n,uintptr_t address,size_t){
@@ -377,6 +408,7 @@ int main(int argc,char**argv){
   publishedRequest=!requested;publishedWait=true;publishedAudit=!qualified;
   const bool returned=x.start(p,(uintptr_t)bytes.data(),length);
   assert(!p.routes&&"native push must own the only retry allowance");
+  assert(p.lookups==unsigned(requested)&&"disabled audit reached kernel symbol lookup");
   assert(returned&&publications==3&&p.error==KernelPatcher::Error::NoError);
   assert(publishedRequest==requested&&!publishedWait&&publishedAudit==qualified);
   assert(bytes==before);
@@ -399,7 +431,11 @@ int main(int argc,char**argv){
  thread_block.value=(uintptr_t)bytes.data()+0x500000;
  check(false,0,size);
  relocate((uintptr_t)bytes.data()+0x400000,(uintptr_t)bytes.data()+0x500000);
- check(true,0,size);check(false,1,size);check(false,2,size);
+ check(true,0,size);
+ requested=false;
+ check(false,0,size);
+ requested=true;
+ check(false,1,size);check(false,2,size);
  check(false,0,0x3CA33);
  // Independently selected consumer ranges for the layout/retry contract.
  for(auto span:std::vector<std::pair<size_t,size_t>>{{0x38C52,0x38C75},{0x38C75,0x38CA2},{0x38CB5,0x38CD7},{0x38D3B,0x38D4F},{0x3B5F1,0x3B5FD},{0x3B66A,0x3B67A},{0x3B749,0x3B778},{0x2ABDB,0x2ABEE},{0x8248,0x8259},{0x38D8A,0x38D95},{0x3C920,0x3C92E},{0x3C9E9,0x3C9F5}}){
@@ -430,6 +466,13 @@ int main(int argc,char**argv){
  with tempfile.TemporaryDirectory(prefix='tgl-push-native-') as directory:
   d=Path(directory);cpp=d/'test.cpp';exe=d/'test'
   verified=d/'verified-donor';verified.write_bytes(data)
+  changed=d/'changed-donor'
+  changed.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+  invalid=subprocess.run([sys.executable,'-O',str(Path(__file__).resolve()),str(changed)],
+                         capture_output=True,text=True,check=False)
+  if invalid.returncode!=1 or invalid.stderr.strip()!='Unqualified scheduler donor digest':
+   raise AssertionError(('WEX_SCHEDULER_DIGEST',invalid.returncode,invalid.stderr))
+  print('DETECTED changed_scheduler_donor_under_optimization')
   (d/'kern_tgl_push_wait.hpp').write_text(header)
   (d/'kern_xelp_call_target.hpp').write_text(call_header)
   text=native_fixture.replace('// QUALIFIER',qualifier).replace('// MODELED_PREREQUISITES',modeled).replace('// PRODUCTION_CALL',production_call).replace('// PRODUCTION_GATE',production_gate)
@@ -438,6 +481,8 @@ int main(int argc,char**argv){
   subprocess.run([str(exe),str(verified)],check=True)
   for label,old,bad in [
       ('forced_audit','pushWaitRequested && qualifyTGLSchedulerPush(patcher,index,address,size)','true'),
+      ('audit_without_opt_in','pushWaitRequested && qualifyTGLSchedulerPush(patcher,index,address,size)',
+       'qualifyTGLSchedulerPush(patcher,index,address,size)'),
       ('false_ready','"TGLSchedulerPushWaitReady",false','"TGLSchedulerPushWaitReady",true'),
       ('route_push','return qualified;',
        'if (qualified) patcher.routeMultiple(index,nullptr,0,address,size); return qualified;'),
@@ -464,7 +509,7 @@ int main(int argc,char**argv){
  # retain and notification are recording leaves. ARM can still audit bytes.
  if platform.machine() == 'x86_64':
     image = Image(data)
-    push_symbol = '__ZN12IGScheduler54pushEP17IGHardwareContextjjbb'
+    push_symbol = PUSH_SYMBOL
     notify_symbol = '__ZN12IGScheduler56notifyE10IGHwCsType'
     assert image.symbols[push_symbol] == 0x38c52
     assert image.symbols[notify_symbol] == 0x37edc

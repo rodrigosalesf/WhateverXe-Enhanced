@@ -12,6 +12,8 @@ from pathlib import Path
 import platform
 from native_macho import Image, address, put
 import re, subprocess, tempfile, sys, hashlib, signal
+if not __debug__:
+    raise SystemExit('Blit qualification requires Python assertions')
 root=Path(__file__).resolve().parents[1]
 sourcetext=(root/'WhateverXe/kern_xe.cpp').read_text()
 s=sourcetext

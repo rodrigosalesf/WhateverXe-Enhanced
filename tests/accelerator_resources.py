@@ -116,7 +116,7 @@ const Capacity inputs[]={
  {true,{1,0x01,0,0xf0,0xe00fa},1,16,4}
 };
 int main(){IOPCIDevice pci;IOService accelerator;SInt32 score=0;
- for(const auto &input:inputs)for(unsigned failure=0;failure<11;++failure){
+ for(const auto &input:inputs)for(unsigned failure=0;failure<12;++failure){
   XE xe;XE::callbackXE=&xe;
   xe.selectProfile(XELP::identify(((input.small?0x9a60U:0x9a49U)<<16)|0x8086,1));
   assert(xe.tglGT2Detected==!input.small && xe.display12SmallGTDetected==input.small);
@@ -139,15 +139,16 @@ int main(){IOPCIDevice pci;IOService accelerator;SInt32 score=0;
   if(failure==8)xe.videoRoutingReady=false;
   if(failure==9)xe.heapDepthReady=false;
   if(failure==10)xe.blitCopyReady=false;
+  if(failure==11)xe.ggttOK=false;
   selected=failure!=7;nativeCalls=0;xe.report();
   // Admission reporting must include pre-probe resource rejection. This
   // caught the misleading Ready=true report independently of decoder tests.
-  assert(xe.tglAcceleratorReady==(capacityReady && failure!=6 && failure!=8 && failure!=9 && failure!=10));
+  assert(xe.tglAcceleratorReady==(capacityReady && failure!=6 && failure!=8 && failure!=9 && failure!=10 && failure!=11));
   const auto result=XE::wrapTGLAcceleratorProbe(&accelerator,&pci,&score);
   assert((result==&accelerator)==(failure==0));
   assert(nativeCalls==(failure==0?1U:0U));
   nativeStartCalls=0;nativeStartThat=nativeStartProvider=nullptr;nativeStartResult=true;
-  const bool startExpected=capacityReady && failure!=6 && failure!=8 && failure!=9 && failure!=10;
+  const bool startExpected=capacityReady && failure!=6 && failure!=8 && failure!=9 && failure!=10 && failure!=11;
   assert(XE::wrapTGLAcceleratorStart(&accelerator,&pci)==startExpected);
   assert(nativeStartCalls==unsigned(startExpected));
   assert(nativeStartThat==(startExpected?&accelerator:nullptr));
@@ -169,14 +170,18 @@ with tempfile.TemporaryDirectory(prefix='wex-accelerator-resources-') as t:
     p=Path(t);(p/'test.cpp').write_text(code)
     subprocess.run(['clang++','-std=c++17','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
     subprocess.run([str(p/'test')],check=True)
-    # Negative control: removing admission must actually reach the recording
-    # native leaf for an otherwise valid device with a failed prerequisite.
     guard = 'if (!callbackXE->tglAcceleratorReady) return false;'
-    if code.count(guard) != 1:
-        raise SystemExit('Expected exactly one native start admission guard')
-    (p/'test.cpp').write_text(code.replace(guard, 'if (false) return false;', 1))
-    subprocess.run(['clang++','-std=c++17','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'mutant')],check=True)
-    mutant = subprocess.run([str(p/'mutant')],capture_output=True,text=True,check=False)
-    if mutant.returncode == 0 or 'XE::wrapTGLAcceleratorStart' not in mutant.stderr:
-        raise SystemExit('Admission negative control was not detected')
-    print('DETECTED missing native start admission guard')
+    for label, before, after, marker in (
+        ('missing native start admission guard', guard, 'if (false) return false;',
+         'XE::wrapTGLAcceleratorStart'),
+        ('missing GGTT prerequisite', ' && ggttOK &&', ' && true &&',
+         'xe.tglAcceleratorReady'),
+    ):
+        if code.count(before) != 1:
+            raise SystemExit(f'Missing or ambiguous mutation site for {label}')
+        (p/'test.cpp').write_text(code.replace(before, after, 1))
+        subprocess.run(['clang++','-std=c++17','-fsanitize=address,undefined','-I'+str(root/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'mutant')],check=True)
+        mutant = subprocess.run([str(p/'mutant')],capture_output=True,text=True,check=False)
+        if mutant.returncode == 0 or marker not in mutant.stderr:
+            raise SystemExit(f'Admission negative control was not detected for {label}')
+        print('DETECTED', label)

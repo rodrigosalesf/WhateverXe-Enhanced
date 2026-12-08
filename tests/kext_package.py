@@ -88,6 +88,27 @@ class PackageTests(unittest.TestCase):
             self.package(uuid_matches=False)
         self.assertEqual(archive.read_bytes(), b"prior archive")
 
+    def test_write_failure_after_first_member_preserves_existing_archive(self):
+        self.output.mkdir()
+        archive = self.output / "WhateverXe-0.8.7-DEBUG.zip"
+        original = b"prior archive"
+        archive.write_bytes(original)
+        write_member = ZipFile.write
+        written = []
+
+        def write_then_fail(staged_zip, path, name):
+            if written:
+                raise OSError("injected ZIP write failure")
+            write_member(staged_zip, path, name)
+            written.append(name)
+
+        with patch.object(ZipFile, "write", write_then_fail):
+            with self.assertRaisesRegex(OSError, "injected ZIP write failure"):
+                self.package()
+        self.assertEqual(len(written), 1)
+        self.assertEqual(archive.read_bytes(), original)
+        self.assertEqual(list(self.output.iterdir()), [archive])
+
     def test_packaging_rejects_a_source_symlink(self):
         (self.bundle / "alias").symlink_to(self.exe)
         with self.assertRaisesRegex(ValueError, "symlink"):
