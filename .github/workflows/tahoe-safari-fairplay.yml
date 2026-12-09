@@ -1,0 +1,42 @@
+name: Safari FairPlay capability observatory
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/tahoe-intel-graphics-observatory]
+    paths:
+      - '.github/workflows/tahoe-safari-fairplay.yml'
+      - 'research/tahoe-intel-observatory/safari-fairplay*'
+permissions:
+  contents: read
+jobs:
+  safari:
+    runs-on: macos-26-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify environment and parser
+        run: |
+          test "$(uname -m)" = x86_64
+          [[ "$(sw_vers -productVersion)" == 26.* ]]
+          python3 research/tahoe-intel-observatory/safari-fairplay.py --self-test
+      - name: Enable documented Safari WebDriver on disposable runner
+        run: |
+          mkdir -p safari-evidence
+          if /usr/bin/safaridriver --enable > safari-evidence/webdriver-enable.txt 2>&1; then
+            echo "enabled" >> safari-evidence/webdriver-enable.txt
+          elif sudo -n /usr/bin/safaridriver --enable >> safari-evidence/webdriver-enable.txt 2>&1; then
+            echo "enabled via runner administrator" >> safari-evidence/webdriver-enable.txt
+          else
+            echo "enable unavailable; probe will report session status" >> safari-evidence/webdriver-enable.txt
+          fi
+      - name: Observe Safari EME configurations
+        run: python3 research/tahoe-intel-observatory/safari-fairplay.py safari-evidence
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: safari-fairplay-evidence
+          path: safari-evidence/
+          retention-days: 90

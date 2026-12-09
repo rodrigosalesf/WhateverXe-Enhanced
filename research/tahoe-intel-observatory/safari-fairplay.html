@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>Safari FairPlay capability check</title><script>
+(async()=>{
+const video=document.createElement("video");
+const codecs={h264:'video/mp4; codecs="avc1.42E01E"',hevc:'video/mp4; codecs="hvc1.1.6.L93.B0"',aac:'audio/mp4; codecs="mp4a.40.2"'};
+const report={secureContext:isSecureContext,eme:typeof navigator.requestMediaKeySystemAccess==="function",legacyWebKitMediaKeys:typeof window.WebKitMediaKeys!=="undefined",clearMedia:{},configurations:{}};
+for(const [name,type] of Object.entries(codecs))report.clearMedia[name]=video.canPlayType(type);
+report.clearMedia.hls=video.canPlayType("application/vnd.apple.mpegurl");
+if(report.eme){
+const configs=[["fairplay_h264_sinf","com.apple.fps","sinf","h264"],["fairplay_h264_skd","com.apple.fps","skd","h264"],["fairplay_hevc_sinf","com.apple.fps","sinf","hevc"],["fairplay_hevc_skd","com.apple.fps","skd","hevc"],["clearkey_control","org.w3.clearkey","cenc","h264"],["widevine_control","com.widevine.alpha","cenc","h264"]];
+await Promise.all(configs.map(async ([label,system,init,codec])=>{
+const config={initDataTypes:[init],videoCapabilities:[{contentType:codecs[codec]}],sessionTypes:["temporary"]};
+let timer;
+try{
+const access=await Promise.race([navigator.requestMediaKeySystemAccess(system,[config]),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("timeout")),5000);})]);
+report.configurations[label]={status:"configuration_accepted",configuration:access.getConfiguration()};
+}catch(e){report.configurations[label]={status:e.message==="timeout"?"timeout":"not_accepted",error:e.name};}
+finally{clearTimeout(timer);}
+}));
+}
+window.fairPlayReport=report;
+})();
+</script>
