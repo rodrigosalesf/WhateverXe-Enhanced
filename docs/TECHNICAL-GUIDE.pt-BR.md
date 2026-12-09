@@ -7,7 +7,27 @@
 
 Fork independente do [WhateverXe original](https://github.com/b00t0x/WhateverXe), derivado do WhateverGreen, baseado no Lilu e licenciado sob BSD-3-Clause. O objetivo é superar a referência original onde testes comparativos comprovarem melhorias, com implementações reais, código legível, comunicação correta com a GPU e resultados reproduzíveis.
 
-**Última versão pública:** [E5 0.8.6 experimental](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5). **Meta:** v1.0.0, primeira versão oficial estável do fork Enhanced, ainda em desenvolvimento e não qualificada.
+**Última versão pública:** [CI739 Community Preview (0.8.7)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview). **Meta:** v1.0.0, primeira versão oficial estável do fork Enhanced, ainda em desenvolvimento e não qualificada.
+
+## Release CI739 e validação reproduzível
+
+**WhateverXe-Enhanced 0.8.7 · Versão pública experimental.** Consolida correções selecionadas do original 0.8.7 e melhorias Enhanced posteriores à CI486.
+
+| Área | O que esta versão inclui |
+| --- | --- |
+| Degradês e cores | Dithering e proteções de display conscientes do painel; testes curtos anteriores relataram melhora visual subjetiva. |
+| Interface e HiDPI | Correções Display13 de scaling, MBUS, CDCLK e temporização física dos watermarks. |
+| Estabilidade gráfica | Histórico CSB/submissões limitado, proteções GGTT e qualificação RPS e scanout. |
+| Safari e WebGL | Admissão restrita da dependência CS do Graphics 0.4.6; WebGL 2 ainda requer validação física. |
+| Multimídia | Candidato opt-in SurfacePitch do encoder H.264, para configurações Tahoe elegíveis. |
+| Diagnósticos | Coleta de memória limitada e medições de latência de callback mais precisas (não comprovam ganho de FPS). |
+
+**[Baixar CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [CI739 aprovada](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050) · [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) · [Referência de recuperação CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)
+
+A CI741 ForceWake CCS0 **não está incluída**; o [PR #75](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/75) continua em revisão. Metal avançado permanece suspenso. Estabilidade prolongada, repouso, áudio HDMI e desempenho ainda exigem qualificação. Não há comparação óptica calibrada nem ganho de FPS ou bateria comprovado nesta build exata.
+
+Acervo: [ACC-01–32 e inventário de fontes](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/docs/intel-macos-driver-research/docs/research). Use a [branch de integração](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/codex/next-release) para desenvolvimento e o [código-fonte fixado](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview) para reproduzir a preview. Registre SHA/UUID, OS, PCI ID, dependências, modo do painel, energia e workload. Separe testes host, replay donor e evidência física. Veja [contratos de teste](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/tests/README.md), [qualidade visual E6](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/docs/E6-VISUAL-PERFORMANCE.md) e [frame pacing](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/docs/V1-FRAME-PACING.md). PVS-Studio e OpenSSF Scorecard não foram executados; não contabilizá-los como aprovados. Pesquisa não equivale a funcionalidade publicada.
+
 
 ## Consolidação E1–E6
 
@@ -25,7 +45,7 @@ Integrar seletivamente as correções aprovadas na base de desenvolvimento e pre
 
 ## Escopo de validação
 
-A E5 pública continua experimental. Metal 2, qualidade gráfica e mídia suportada são áreas de qualificação. Travamentos, alteração de cor no desligamento, áudio HDMI, repouso prolongado e fluidez continuam pendentes. CI e testes de CPU não substituem evidência física. Registros de investigação e resultados específicos de equipamentos não fazem parte das instruções públicas.
+A preview CI739 pública continua experimental. Metal 2, qualidade gráfica e mídia suportada são áreas de qualificação. Travamentos, alteração de cor no desligamento, áudio HDMI, repouso prolongado e fluidez continuam pendentes. CI e testes de CPU não substituem evidência física. Registros de investigação e resultados específicos de equipamentos não fazem parte das instruções públicas.
 
 ## Roadmap v1.0.0
 
@@ -53,7 +73,7 @@ A — fundação (01); B — correção de falhas (02–04, 06–07); C — otim
 ## Política de engenharia
 
 - Comunicação com a GPU fundamentada em documentação, ABI exata, propriedade de recursos e estados observados. Código tipado, claro, com limites, tratamento de erros e fallback nativo; sem alterações especulativas nem capacidades artificiais.
-- GitHub: Actions DEBUG/RELEASE, CodeQL, Clang-Tidy, Cppcheck, PVS-Studio, Ruff, SwiftLint, sanitizadores, CodSpeed, Codecov, Codacy e CodeRabbit, conforme aplicabilidade.
+- GitHub: Actions DEBUG/RELEASE, CodeQL, Clang-Tidy, Cppcheck, PVS-Studio, Ruff, SwiftLint, sanitizadores, CodSpeed, Codecov, SonarQube Cloud, DeepSource, Qodana e CodeRabbit, conforme aplicabilidade.
 - GitLab: validação independente, SAST, Secret Detection, Trivy, Gitleaks, OSV Scanner, GCC Analyzer, Valgrind, AFL++, LLVM LibFuzzer, GCovr e comparação de compiladores.
 - Pesquisa técnica em Intel, Linux i915, Apple, upstream e comunidade, com ferramentas de pesquisa e revisão assistida por IA. Registrar ferramentas efetivamente executadas, falhas e limitações. Respeitar licenças e créditos.
 - Testes físicos em configurações de referência e, quando necessário, Linux para estudo de hardware. Linux e CI não substituem validação macOS. Usar identidade exata do binário, OS e configuração, ocultar identificadores privados da EFI e manter recuperação por mídia inicializável.
@@ -72,15 +92,15 @@ Use somente as instruções da versão instalada e mantenha uma EFI de recupera�
 
 ## Instalação e configuração da versão pública
 
-Referências da tag E5 (em inglês): [instalação](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#installation), [configuração](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#configuration), [compatibilidade](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#compatibility), [recursos e limitações](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#tested-features-and-known-issues), [testes](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/tests/README.md). Não equivalem à qualificação da próxima versão.
+Referências da tag CI739 (em inglês): [instalação](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#installation), [configuração](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#configuration), [compatibilidade](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#compatibility), [recursos e limitações](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#tested-features-and-known-issues), [testes](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/tests/README.md). Não equivalem à qualificação da próxima versão.
 
 ## Compilação e testes (avançado)
 
-Para desenvolvedores: use a [tag de código E5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.6-enhanced-e5), não a branch da página inicial. Requisitos: macOS, ferramentas de linha de comando do Xcode, Python 3.9+, MacKernelSDK e cabeçalhos/biblioteca de desenvolvimento do Lilu 1.7.2.
+Para desenvolvedores: use a [tag de código CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview), não a branch da página inicial. Requisitos: macOS, ferramentas de linha de comando do Xcode, Python 3.9+, MacKernelSDK e cabeçalhos/biblioteca de desenvolvimento do Lilu 1.7.2.
 
 ```sh
 python3 tools/build.py --release
 python3 tools/test.py
 ```
 
-[Instruções completas](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#build-and-test) · [Contratos de teste](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/tests/README.md)
+[Instruções completas](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#build-and-test) · [Contratos de teste](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/tests/README.md)

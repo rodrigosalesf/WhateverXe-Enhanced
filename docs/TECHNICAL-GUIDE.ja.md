@@ -5,7 +5,27 @@
 
 Intel Xe-LP内蔵GPU向けの独立したWhateverXeフォークです。安定性、画質、性能、安全な開発および再現可能な検証を重視します。上流の[WhateverXe](https://github.com/b00t0x/WhateverXe)と比較し、実測で確認された改善のみを主張します。
 
-現在の公開版は[E5 0.8.6（試験版）](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5)です。最初の安定版v1.0.0は開発目標であり、未公開・未認定です。E1〜E6の成果を一つの製品版に統合します。
+現在の公開版は[CI739 Community Preview 0.8.7（試験版）](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)です。最初の安定版v1.0.0は開発目標であり、未公開・未認定です。E1〜E6の成果を一つの製品版に統合します。
+
+## CI739と再現可能な検証
+
+**WhateverXe-Enhanced 0.8.7 · 公開試験版。** CI486以降のEnhanced開発と上流0.8.7の選択した修正を統合しました。
+
+| 分野 | 試験版の内容 |
+| --- | --- |
+| 画質 | パネルに応じたディザリングと表示保護。従来の短時間試験では主観的な改善を報告。 |
+| 操作感・HiDPI | Display13のスケーリング、MBUS、CDCLK、watermark修正。 |
+| 安定性 | CSB・送信履歴の制限、GGTT、RPSとscanoutの検証。 |
+| Safari/WebGL | Graphics 0.4.6のCS依存ファイルを限定的に許可。WebGL 2の実機検証は未完了。 |
+| 動画 | 対応Tahoe構成で任意のH.264 SurfacePitch試験修正。 |
+| 診断 | メモリ収集の制限とcallback遅延測定の改善。性能向上の証明ではありません。 |
+
+**[CI739をダウンロード](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050) · [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) · [復旧用CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)
+
+CI741のForceWake CCS0は含まれず、[PR #75](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/75)で検証中です。高度なMetalの研究は停止中です。長時間安定性、スリープ、HDMI音声、実機性能は未認定です。このビルドの光学測定、FPS、省電力向上は未確認です。
+
+[研究資料ACC-01–32](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/docs/intel-macos-driver-research/docs/research)、[統合ブランチ](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/codex/next-release)、[正確なソース](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview)、[テスト契約](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/tests/README.md)を参照してください。OS、PCI ID、UUID、依存関係、電源条件と負荷を記録してください。ホスト試験・donor replay・実機を区別し、PVS-StudioとOpenSSF Scorecardは未実行と記録します。
+
 
 ## 開発計画
 
@@ -28,7 +48,7 @@ Intel Xe-LP内蔵GPU向けの独立したWhateverXeフォークです。安定�
 
 ## 検証範囲
 
-公開E5は試験版です。Metal 2、画質、描画、動画機能を検証対象とし、停止、シャットダウン時の色異常、HDMI音声、長時間スリープ復帰と操作感は未解決の課題です。CIとホスト試験は実機での動作を証明しません。個別機器の観察記録と内部調査は公開手順に含めません。
+公開CI739は試験版です。Metal 2、画質、描画、動画機能を検証対象とし、停止、シャットダウン時の色異常、HDMI音声、長時間スリープ復帰と操作感は未解決の課題です。CIとホスト試験は実機での動作を証明しません。個別機器の観察記録と内部調査は公開手順に含めません。
 
 ## 安定版の条件
 
@@ -40,18 +60,18 @@ Intel Xe-LP内蔵GPU向けの独立したWhateverXeフォークです。安定�
 
 ## 公開版の設定・互換性・ビルド
 
-E5公開ソースの[導入](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#インストール)、[設定](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#設定)、[対応範囲](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#対応範囲)、[既知の問題](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#動作確認済みの機能と既知の問題)、[テスト契約](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/tests/README.md)を参照してください。次期安定版の認定結果ではありません。
+CI739公開ソースの[導入](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#インストール)、[設定](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#設定)、[対応範囲](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#対応範囲)、[既知の問題](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#動作確認済みの機能と既知の問題)、[テスト契約](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/tests/README.md)を参照してください。次期安定版の認定結果ではありません。
 
 ## ビルドとテスト（開発者向け）
 
-ホームページのブランチではなく、[E5ソースタグ](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.6-enhanced-e5)を使用します。macOS、Xcode Command Line Tools、Python 3.9以上、MacKernelSDK、Lilu 1.7.2開発用ヘッダー／ライブラリが必要です。
+ホームページのブランチではなく、[CI739ソースタグ](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview)を使用します。macOS、Xcode Command Line Tools、Python 3.9以上、MacKernelSDK、Lilu 1.7.2開発用ヘッダー／ライブラリが必要です。
 
 ```sh
 python3 tools/build.py --release
 python3 tools/test.py
 ```
 
-[詳細なビルド手順](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#ビルドとテスト) · [テスト契約](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/tests/README.md)
+[詳細なビルド手順](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#ビルドとテスト) · [テスト契約](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/tests/README.md)
 
 ## ライセンスとクレジット
 

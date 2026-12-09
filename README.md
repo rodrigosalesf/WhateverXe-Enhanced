@@ -6,29 +6,26 @@
 
 An independent, open-source fork of [WhateverXe](https://github.com/b00t0x/WhateverXe), built for people who want to enjoy macOS on compatible Intel integrated graphics.
 
-[![Download experimental E5](https://img.shields.io/badge/Download-E5%20experimental-blue?style=for-the-badge)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5) [![Stable release in development](https://img.shields.io/badge/v1.0.0-In%20development-orange?style=for-the-badge)](docs/TECHNICAL-GUIDE.md#roadmap-to-v100)
+[![Download CI739 Community Preview](https://img.shields.io/badge/Download-CI739%20Preview-blue?style=for-the-badge)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview) [![Stable release in development](https://img.shields.io/badge/v1.0.0-In%20development-orange?style=for-the-badge)](docs/TECHNICAL-GUIDE.md#roadmap-to-v100)
 
-[Download & installation](#download--installation) · [Compatibility](#compatibility) · [Technical details for enthusiasts](docs/TECHNICAL-GUIDE.md)
+[Download & installation](#download--installation) · [Compatibility](#compatibility) · [Developer guide](docs/TECHNICAL-GUIDE.md)
 
-## What makes Enhanced different?
+## What's new — CI739 Community Preview
 
-| | Our focus |
+**WhateverXe-Enhanced 0.8.7 · Experimental public test build.** Consolidates selected upstream 0.8.7 fixes and Enhanced improvements beyond CI486.
+
+| Area | Included in this preview |
 | --- | --- |
-| **Beautiful visuals** | Development focuses on smoother gradients and reduced visible color banding. |
-| **A responsive desktop** | We are working to reduce stutter when moving windows, switching apps and using macOS animations. |
-| **Reliable graphics** | Defensive driver improvements and verified graphics workloads help establish a more dependable foundation. |
-| **Everyday compatibility** | Targets Metal 2 acceleration and HDMI picture on compatible configurations. |
-| **Careful releases** | Each production candidate must pass code review, security checks, real hardware tests and a verified rollback procedure. |
+| Gradients & colors | Panel-aware dithering and display safeguards; earlier short trials reported subjective improvements. |
+| Desktop & HiDPI | Display13 scaling, MBUS, CDCLK and physical watermark timing corrections. |
+| Reliability | Bounded CSB/submission history, GGTT safeguards, qualified RPS and scanout inputs. |
+| Safari & WebGL | Scoped Graphics 0.4.6 CS dependency admission; physical WebGL 2 validation remains pending. |
+| Multimedia | Opt-in H.264 encoder SurfacePitch candidate on eligible Tahoe configurations. |
+| Diagnostics | Bounded memory collection and more precise callback latency measurement (not proven performance gains). |
 
-E6 display-quality work is not all included in the current public E5 download. Performance and reliability gains vary by system and configuration.
+**[Download CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [CI739 passed](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050) · [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) · [Recovery reference CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)
 
-## Where we are today
-
-- **Available now:** E5 (0.8.6), an experimental release, with graphics reliability and diagnostic improvements.
-- **In development:** v1.0.0, our first official stable Enhanced release, bringing together the work from E1 through E6 in one package.
-- **Still being improved:** unexpected freezes, shutdown-logo discoloration, HDMI audio, long sleep/wake reliability, display artifacts and desktop smoothness.
-
-We will only label v1.0.0 stable after it meets our documented acceptance criteria. There is no claim of universal compatibility or guaranteed freedom from bugs.
+CI741 ForceWake CCS0 is **not included**; [PR #75](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/75) remains under review. Advanced Metal is paused. Prolonged stability, sleep/wake, HDMI audio and performance remain qualification targets. No calibrated visual comparison, FPS gain or battery improvement has been established for this exact build.
 
 ## Compatibility
 
@@ -41,19 +38,26 @@ Enhanced targets selected Intel Xe-LP integrated GPUs. The following **upstream 
 | Rocket Lake-S | Further display implementation required |
 | Xe-LPG (including Meteor Lake), Xe2 and later | No support planned |
 
-[Supported macOS versions and GPU details](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#compatibility) · [Tested features and known issues](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#tested-features-and-known-issues) · [Device selection](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/docs/device-selection.md)
+[Supported macOS versions and GPU details](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#compatibility) · [Tested features and known issues](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#tested-features-and-known-issues) · [Device selection](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/docs/device-selection.md)
 
-**MIPI DSI (experimental):** upstream support is limited to the tested internal panels of the GPD MicroPC 2 and CHUWI MiniBook X N100/U300. Do not expect it to work on other devices. See the [E5 compatibility reference](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#tested-features-and-known-issues).
+**MIPI DSI (experimental):** upstream support is limited to the tested internal panels of the GPD MicroPC 2 and CHUWI MiniBook X N100/U300. Do not expect it to work on other devices. See the [preview compatibility reference](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#tested-features-and-known-issues).
 
 HDMI audio, prolonged sleep/wake and desktop stability remain qualification targets. Check your exact GPU and OS before installing.
 
 ## Download & installation
 
-**[Download E5 — experimental release](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5)** · [All releases](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases)
+**[Download CI739 — experimental preview](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [All releases](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases)
 
-Requirements: OpenCore, Lilu 1.7.2 or later, compatible WhateverXe Graphics, AMFIAnchor and its injector. Follow the E5 [installation guide](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#installation) and [configuration guide](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#configuration). Keep AMFI enabled. Keep a bootable EFI backup, and never enable WhateverGreen and WhateverXe together. The main branch is documentation, not a stable binary.
+Requirements: OpenCore, Lilu 1.7.2 or later, [WhateverXe Graphics 0.4.6](https://github.com/b00t0x/WhateverXe-Graphics/releases/tag/v0.4.6), AMFIAnchor and its injector. Follow the CI739 [installation guide](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#installation) and [configuration guide](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#configuration). Keep AMFI enabled. Keep a bootable EFI backup, and never enable WhateverGreen and WhateverXe together. The main branch is documentation, not a stable binary.
 
-## For enthusiasts and developers
+## For enthusiasts
+
+- Check your GPU PCI ID and OS against the [device list](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/docs/device-selection.md).
+- Use RELEASE for normal preview testing and DEBUG for troubleshooting; verify SHA256SUMS. Use a separate bootable test EFI and keep a working recovery EFI.
+- Test everyday graphics, gradients, animations, Safari and video with unchanged settings. Stop and revert if hangs or artifacts appear.
+- Share reproducible reports in [Issues](https://github.com/rodrigosalesf/WhateverXe-Enhanced/issues) with exact build, hardware, OS, dependencies, steps and redacted logs, not private EFI identifiers.
+
+## For developers
 
 Want to know how it works, what we tested, or how the next release is being built?
 
@@ -64,14 +68,14 @@ It includes the E1–E6 history, complete v1.0.0 roadmap, validation criteria, d
 <details>
 <summary>Build and test (advanced)</summary>
 
-For developers, check out the intended [E5 source tag](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.6-enhanced-e5), not the homepage branch. Requires macOS, Xcode command-line tools, Python 3.9+, MacKernelSDK and Lilu 1.7.2 development headers/library.
+For developers, check out the intended [CI739 source tag](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview), not the homepage branch. Requires macOS, Xcode command-line tools, Python 3.9+, MacKernelSDK and Lilu 1.7.2 development headers/library.
 
 ```sh
 python3 tools/build.py --release
 python3 tools/test.py
 ```
 
-[Full build instructions](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#build-and-test) · [Test contracts](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/tests/README.md)
+[Full build instructions](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#build-and-test) · [Test contracts](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/tests/README.md)
 
 </details>
 
