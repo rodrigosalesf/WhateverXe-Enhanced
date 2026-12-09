@@ -1,0 +1,52 @@
+name: Tahoe Intel Graphics Observatory
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/tahoe-intel-graphics-observatory]
+    paths:
+      - '.github/workflows/tahoe-intel-observatory.yml'
+      - 'research/tahoe-intel-observatory/**'
+permissions:
+  contents: read
+jobs:
+  observe:
+    runs-on: macos-26-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify runner and test collector
+        run: |
+          test "$(uname -m)" = x86_64
+          [[ "$(sw_vers -productVersion)" == 26.* ]]
+          python3 research/tahoe-intel-observatory/collect.py --self-test
+      - name: Collect metadata and observed services
+        run: python3 research/tahoe-intel-observatory/collect.py observatory-reports
+      - name: Compile and run graphics API probe
+        run: |
+          mkdir -p observatory-reports
+          if xcrun swiftc research/tahoe-intel-observatory/probe.swift -o "$RUNNER_TEMP/graphics-probe" > observatory-reports/07-probe-build.txt 2>&1; then
+            python3 -c 'import subprocess, pathlib, os, json; p = subprocess.run([os.environ["RUNNER_TEMP"]+"/graphics-probe"], capture_output=True, timeout=90); pathlib.Path("observatory-reports/08-api-probe.json").write_bytes(p.stdout); pathlib.Path("observatory-reports/09-probe-status.json").write_text(json.dumps({"exit":p.returncode})); raise SystemExit(p.returncode)'
+            python3 -m json.tool observatory-reports/08-api-probe.json >/dev/null
+          else
+            cat observatory-reports/07-probe-build.txt
+            exit 1
+          fi
+      - name: Publish selected reports in job log
+        if: always()
+        run: |
+          if [ -d observatory-reports ]; then
+            for f in observatory-reports/*.json; do
+              echo "=== $(basename "$f") ==="
+              cat "$f"
+            done
+          fi
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tahoe-intel-graphics-evidence
+          path: observatory-reports/
+          retention-days: 90
+          if-no-files-found: error
