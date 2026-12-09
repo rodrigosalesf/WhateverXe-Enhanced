@@ -96,12 +96,21 @@ def presentation_latency(stamp, commit):
 
 def frame_timings(rows, ready):
     stamps = []
+    first_confirmed = None
+    zero_timestamps = []
+    missing_timestamps = []
     timings = {key: [] for key in COMMAND_TIMINGS}
     for index, row in enumerate(rows):
         if row["index"] != index:
             raise ValueError("invalid submission order")
         stamp = presentation_time(row, ready)
-        if stamp:
+        if stamp is None:
+            missing_timestamps.append(index)
+        elif stamp == 0:
+            zero_timestamps.append(index)
+        else:
+            if first_confirmed is None:
+                first_confirmed = index
             stamps.append(round(stamp * 1e9))
         commit = row.get("commit_s")
         if commit is not None and (not number(commit) or commit < ready):
@@ -113,7 +122,9 @@ def frame_timings(rows, ready):
                 timings[key].append(value)
     if len(stamps) < 2:
         raise ValueError("insufficient presented frames")
-    return stamps, {key: summary(samples) for key, samples in timings.items()}
+    receipts = {"first_confirmed_index": first_confirmed, "zero_timestamp_indices": zero_timestamps,
+                "missing_timestamp_indices": missing_timestamps}
+    return stamps, {key: summary(samples) for key, samples in timings.items()}, receipts
 
 
 def capture_queue(data, attempts, submitted):
@@ -135,7 +146,7 @@ def analyze(data):
         raise ValueError("invalid host clock")
     if data["same_display"] is not True or data["command_errors"] != 0:
         raise ValueError("display changed or command error")
-    stamps, timings = frame_timings(data["rows"], ready)
+    stamps, timings, receipts = frame_timings(data["rows"], ready)
     report = pacing.analyze({"source": "presentation", "refresh": data["refresh"],
                              "timestamps_ns": stamps})
     hz = data["refresh_hz"]
@@ -149,6 +160,7 @@ def analyze(data):
     report["submitted"] = submitted
     report["presented"] = len(stamps)
     report["missing_or_zero_presentation"] = submitted - len(stamps)
+    report["presentation_receipts"] = receipts
     report["queue_ready_ms"] = round((ready - start) * 1000, 3)
     report["first_present_ms"] = round((stamps[0] / 1e9 - start) * 1000, 3)
     gpu = timings["gpu_ms"]

@@ -383,6 +383,13 @@ from paired comparisons. The fixture models receipt-lock delay and exercises
 single-capture and paired analysis. Actual fence signaling and GPU execution
 require separate evidence.
 
+The single-capture report exposes the first confirmed submission index and the
+indices with a zero or absent presentation timestamp. Zero is the value
+recorded by the Swift callback. An absent value means the snapshot carried no
+timestamp for that submission. The offline tests check both cases before and
+after confirmed samples. Neither case proves a dropped frame. Pair and series
+comparison still require a valid timestamp for every submission.
+
 ### E5.10 GPU memory ownership accounting
 
 Run `python3 tools/test.py --only gpu_memory_probe --require gpu_memory_probe`.
