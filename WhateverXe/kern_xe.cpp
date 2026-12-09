@@ -10409,25 +10409,31 @@ void XE::wrapDisplay13WMArmUpdate(IOService *fb) {
 
 void XE::display13WMArmUpdate(IOService *fb) {
 	auto &c=display13FBPower;bool owner=false,recordDirectCursor=false;
-	const auto pipe=Display13FBMemory::boundPipe(c.pipe,fb);
+	const auto candidatePipe=Display13FBMemory::boundPipe(c.pipe,fb);
+	unsigned pipe=UINT32_MAX;
 	Display13WM::TriggerSurfaces intent;OSObject *path=nullptr;uint32_t packetCount=0;
 	uint64_t trigger[12] {1};
 	uint64_t directCursor[14] {1};
-	auto mutex=fb && pipe<3 && fb->getMetaClass()->getClassSize()>=0x4B90 ?
+	auto mutex=fb && candidatePipe<3 && fb->getMetaClass()->getClassSize()>=0x4B90 ?
 		Display13FBMemory::field<IORecursiveLock *>(fb,0x4220) : nullptr;
 	// Native writers use this recursive mutex. Keep their layout stable across
 	// trigger flush and latch sampling, with framebuffer mutex before owner lock.
 	if(mutex)IORecursiveLockLock(mutex);
-	if(c.lock && pipe<3) {
-		IOLockLock(c.lock);
-		owner=mutex &&
+	auto ownerLock=mutex ? c.lock : nullptr;
+	if(ownerLock) {
+		IOLockLock(ownerLock);
+		// A path can be withdrawn while waiting for the framebuffer mutex.
+		if(Display13FBMemory::boundPipe(c.pipe,fb)==candidatePipe)pipe=candidatePipe;
+	}
+	if(pipe<3) {
+		owner=
 			c.pipe[pipe].wmPending && !c.pipe[pipe].wmCommitting && !c.watermarkFaulted && !c.bridge.state.faulted &&
 			!c.memoryFaulted && !c.clockFaulted && c.engineEnabled && c.map && c.access && !c.dbuf.updating && !c.dbuf.faulted;
 		if(owner)c.pipe[pipe].wmCommitting=true;
         recordDirectCursor=Display13WM::directCursorReceipt(owner,display13TraceEnabled);
 		// Track ordinary flips even without a pending WM transaction. A later
 		// cursor-only commit must still verify the latest native primary intent.
-		if(mutex && c.engineEnabled && c.map && c.access && !c.memoryFaulted && !c.clockFaulted &&
+		if(c.engineEnabled && c.map && c.access && !c.memoryFaulted && !c.clockFaulted &&
 			!c.bridge.state.faulted && (owner || !c.pipe[pipe].wmCommitting)) {
 			path=Display13FBMemory::singlePath<OSObject *>(fb);
 			const auto binding=adlnInspectPathBinding(fb,path,callbackXE->adlnPlatform,callbackXE->adlnOutputWiring);
@@ -10473,9 +10479,9 @@ void XE::display13WMArmUpdate(IOService *fb) {
 			trigger[6]=intent.primary;trigger[7]=intent.cursor;trigger[8]=intent.changed;
 			if(intent.valid) {c.pipe[pipe].wmSurface[0]=intent.primary;c.pipe[pipe].wmSurface[1]=intent.cursor;}
 		}
-		IOLockUnlock(c.lock);
 	}
-    if(mutex && pipe<3 && recordDirectCursor) {
+	if(ownerLock)IOLockUnlock(ownerLock);
+    if(pipe<3 && recordDirectCursor) {
         adlnPublishMemory("N97FBDirectCursorIntent",pipe,directCursor,sizeof(directCursor));
     }
 	// This entry's 14-byte donor prologue contains no RIP-relative operand.

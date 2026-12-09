@@ -556,6 +556,13 @@ and rejecting a malformed packet still forbids publishing its intent.
 The fixture models the register read and runs the packet decoder used under
 the native framebuffer and bridge locks. It does not run native scanout.
 
+`display13_wm_arm` runs the production entry through native flush dispatch.
+A modeled withdrawal and replacement while acquiring the framebuffer mutex
+must leave the replacement's pending watermarks and intended surface intact,
+while a stable owner still enters the commit. The fixture checks lock order
+and native delegation. The native callback and post-flush latch are outside
+this fixture.
+
 `display13_wm` tests the physical line-time readback and VBlank
 deadline separately from the scaler-adjusted CDCLK budget.
 
