@@ -88,8 +88,9 @@ separately. These counts do not establish a missed display deadline or explain
 why a callback or timestamp was unavailable. Pair and repeat admission still
 requires complete presentation receipts.
 
-The same analyzer rejects reversed commit times and noninteger receipt
-counters. Its submission coverage reports attempted draws without a
+The same analyzer accepts the exact Core Video nominal period at nanosecond
+scale and separately checks agreement with the Core Graphics mode. It rejects
+reversed commit times and noninteger receipt counters. Its submission coverage reports attempted draws without a
 submission, distinguishing known admission skips where queue counters exist.
 The live `gpu_memory_probe` publishes the scheduled slot, actual start and
 duration of each read alongside the existing finish-relative time. The

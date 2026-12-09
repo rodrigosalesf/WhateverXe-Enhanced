@@ -149,6 +149,22 @@ class ProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe.compare(result, result)
 
+    def test_cvdisplaylink_nanosecond_scale_from_tahoe_runner(self):
+        data = sample()
+        data.update(refresh_hz=30, refresh={"numerator": 1_000_000_000, "denominator": 32_370_904})
+        timestamps = [101.0, 101.048556356, 101.097112713, 101.129483617]
+        for row, presented in zip(data["rows"], timestamps):
+            row["presented_s"] = presented
+        report = probe.analyze(data)
+        self.assertEqual(report["refresh"], {"numerator": 125_000_000, "denominator": 4_046_363})
+        self.assertEqual(report["nominal_period_ms"], 32.370904)
+        self.assertFalse(report["mode_refresh_consistent"])
+        self.assertEqual(report["long_gaps"], 1)
+        for ratio in ({"numerator": 2**31, "denominator": 32_370_904},
+                      {"numerator": 1_000_000_000, "denominator": 1}):
+            with self.subTest(ratio=ratio), self.assertRaises(ValueError):
+                probe.analyze({**data, "refresh": ratio})
+
     def test_unknown_refresh_is_not_60(self):
         data = sample()
         data["refresh"] = {"numerator": 0, "denominator": 0}

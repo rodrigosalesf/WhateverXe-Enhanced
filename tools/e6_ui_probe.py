@@ -162,7 +162,7 @@ def analyze(data):
     confirmed, timings, receipts = frame_timings(data["rows"], ready)
     stamps = [stamp for _, stamp in confirmed]
     report = pacing.analyze({"source": "presentation", "refresh": data["refresh"],
-                             "timestamps_ns": stamps})
+                             "timestamps_ns": stamps}, cvtime=True)
     hz = data["refresh_hz"]
     if not number(hz) or hz < 0:
         raise ValueError("invalid CoreGraphics refresh")

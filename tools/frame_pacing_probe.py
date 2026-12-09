@@ -17,12 +17,15 @@ def is_long_gap(gap_ns, numerator, denominator):
     return 2 * gap_ns * numerator > 3 * 10**9 * denominator
 
 
-def normalized_refresh(refresh):
+def normalized_refresh(refresh, *, cvtime=False):
     if not isinstance(refresh, dict) or set(refresh) != {"numerator", "denominator"}:
         raise ValueError("invalid refresh ratio")
     n, d = refresh["numerator"], refresh["denominator"]
+    # CVDisplayLink exports the exact nominal period as Int32 scale / Int64 value.
+    # A valid rate of at least 1 Hz bounds both terms by the scale.
+    max_scale, max_value = (2**31 - 1, 2**31 - 1) if cvtime else (1_000_000, 10_000)
     if (type(n) is not int or type(d) is not int or
-            not 1 <= n <= 1000000 or not 1 <= d <= 10000 or not d <= n <= 1000 * d):
+            not 1 <= n <= max_scale or not 1 <= d <= max_value or not d <= n <= 1000 * d):
         raise ValueError("refresh out of range")
     divisor = math.gcd(n, d)
     return n // divisor, d // divisor
@@ -42,13 +45,13 @@ def timestamp_intervals(samples):
     return intervals, duration
 
 
-def analyze(trace):
+def analyze(trace, *, cvtime=False):
     if not isinstance(trace, dict) or set(trace) != {"source", "refresh", "timestamps_ns"}:
         raise ValueError("invalid trace schema")
     source, refresh, samples = (trace[k] for k in ("source", "refresh", "timestamps_ns"))
     if not isinstance(source, str) or source not in SOURCES:
         raise ValueError("unsupported timestamp source")
-    n, d = normalized_refresh(refresh)
+    n, d = normalized_refresh(refresh, cvtime=cvtime)
     intervals, duration = timestamp_intervals(samples)
     count = len(intervals)
     sorted_gaps = sorted(intervals)
