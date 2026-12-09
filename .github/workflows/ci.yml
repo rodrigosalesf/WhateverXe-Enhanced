@@ -235,6 +235,8 @@ jobs:
           build/diagnostics/video_decode_probe --self-test
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/image_integrity_probe.swift -o build/diagnostics/image_integrity_probe
           build/diagnostics/image_integrity_probe --self-test
+          xcrun swiftc -parse-as-library -swift-version 5 -target x86_64-apple-macos11.0 tools/webgl_probe.swift -o build/diagnostics/webgl_probe
+          node tests/webgl_probe.js
           for n in 0 601 invalid; do
             status=0
             build/diagnostics/video_decode_probe --file unused --mode required --frames "$n" || status=$?
