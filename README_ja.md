@@ -6,20 +6,34 @@
 
 [WhateverXe](https://github.com/b00t0x/WhateverXe)を基にした独立したオープンソースフォークです。
 
-[![Download experimental E5](https://img.shields.io/badge/Download-E5%20experimental-blue?style=for-the-badge)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5)
+[![Download CI739 Community Preview](https://img.shields.io/badge/Download-CI739%20Preview-blue?style=for-the-badge)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)
 
-## 特長
+![WhateverXe-Enhanced — project concept](docs/images/WhateverXe-pagina-inicial.png)
 
-- **画質:** グラデーションを滑らかにし、色の段差を軽減することを目標とします。
-- **操作感:** ウィンドウ移動やアニメーションの引っかかりを減らすことを目標としています。
-- **信頼性:** 防御的な実装と実機での描画検証を重視します。
-- **グラフィックス:** 対応構成でMetal 2とHDMI映像を目指します。
+*プロジェクトのコンセプト画像（ポルトガル語）です。実際のサイトのスクリーンショットではありません。公開試験版はCI739で、CI741は別の開発候補です。*
 
-E6の画質開発は、現在の公開E5にすべて含まれているわけではありません。
+## 新機能 — CI739 Community Preview
 
-## 現在の状況
+**WhateverXe-Enhanced 0.8.7 · 公開試験版。** CI486以降のEnhanced開発と上流0.8.7の選択した修正を統合しました。
 
-E5 0.8.6は試験版として公開中です。E1〜E6の成果を統合した最初の安定版v1.0.0は開発中です。停止、シャットダウン時の色異常、HDMI音声、長時間スリープ復帰、画面の乱れ、操作感は引き続き検証・改善の対象です。
+| 分野 | 試験版の内容 |
+| --- | --- |
+| 画質 | 対応パネルの画質改善。従来の短時間試験では滑らかなグラデーションを報告。 |
+| 操作感・HiDPI | 表示とスケーリングの安定性を目指した修正。 |
+| 安定性 | グラフィックスの安定性とリソース管理の防御的な修正。 |
+| Safari/WebGL | 互換性の改善。WebGL 2の実機検証は未完了。 |
+| 動画 | 対応Tahoe構成でのH.264エンコードの任意の試験的修正（既定では無効）。 |
+| 診断 | より信頼性の高い測定。性能向上の証明ではありません。 |
+
+**[CI739をダウンロード](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050) · [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) · [復旧用CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)
+
+CI741のForceWake CCS0は含まれず、[PR #75](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/75)で検証中です。高度なMetalの研究は停止中です。長時間安定性、スリープ、HDMI音声、実機性能は未認定です。このビルドの光学測定、FPS、省電力向上は未確認です。
+
+## 画質：グラデーション、色、透明効果
+
+![Illustrative comparison of gradients, colors and transparency](docs/images/WhateverXe-degrades-cores.png)
+
+*画質改善の目標を示す生成イラストです。実測による比較画像ではなく、結果はハードウェアや設定により異なります。*
 
 ## 対応範囲
 
@@ -32,19 +46,32 @@ E5 0.8.6は試験版として公開中です。E1〜E6の成果を統合した�
 | Rocket Lake-S | 表示制御の追加実装が必要 |
 | Xe-LPG（Meteor Lakeを含む）、Xe2以降 | 対応予定なし |
 
-[対応macOS・GPU](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#対応範囲) · [確認済み機能と既知の問題](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#動作確認済みの機能と既知の問題) · [デバイス選択](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/docs/device-selection.md)
+[対応macOS・GPU](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#対応範囲) · [確認済み機能と既知の問題](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#動作確認済みの機能と既知の問題) · [デバイス選択](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/docs/device-selection.md)
 
-**MIPI DSI（試験的）:** 上流の対応範囲は、検証済みのGPD MicroPC 2およびCHUWI MiniBook X N100/U300の内蔵パネルに限ります。他の機器での動作を期待しないでください。[E5の対応情報](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#動作確認済みの機能と既知の問題)を参照してください。
+**MIPI DSI（試験的）:** 上流の対応範囲は、検証済みのGPD MicroPC 2およびCHUWI MiniBook X N100/U300の内蔵パネルに限ります。他の機器での動作を期待しないでください。[試験版の対応情報](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#動作確認済みの機能と既知の問題)を参照してください。
 
 HDMI音声、長時間スリープ復帰と操作の安定性は引き続き検証対象です。
 
 ## ダウンロードと導入
 
-[試験版E5をダウンロード](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5) · [公開版一覧](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases)
+[CI739試験版をダウンロード](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview) · [公開版一覧](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases)
 
-OpenCore、Lilu 1.7.2以降、互換性のあるWhateverXe Graphics、AMFIAnchorとInjectorが必要です。選択した公開版の[導入手順](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#インストール)と[設定](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#設定)を確認してください。起動可能なEFIバックアップを保持し、WhateverGreenとWhateverXeを併用しないでください。AMFIは有効に保ちます。
+OpenCore、Lilu 1.7.2以降、[WhateverXe Graphics 0.4.6](https://github.com/b00t0x/WhateverXe-Graphics/releases/tag/v0.4.6)、AMFIAnchorとInjectorが必要です。選択した公開版の[導入手順](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#インストール)と[設定](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#設定)を確認してください。起動可能なEFIバックアップを保持し、WhateverGreenとWhateverXeを併用しないでください。AMFIは有効に保ちます。
 
-## 技術情報・開発者向け
+## 愛好家向け
+
+[デバイス一覧](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/docs/device-selection.md)でPCI IDを確認し、RELEASEとSHA256SUMSを確認してください。復旧可能なEFIを保持し、画面の乱れや停止があれば元に戻してください。[Issues](https://github.com/rodrigosalesf/WhateverXe-Enhanced/issues)への報告にはビルド、OS、GPU、再現手順、匿名化したログを添えてください。
+
+<details>
+<summary>開発候補のイメージ — CI741</summary>
+
+![CI741 development candidate artwork](docs/images/WhateverXe-banner-release.png)
+
+*CI741開発候補のイメージであり、公開版CI739ではありません。ForceWake CCS0と実機検証は継続中です。*
+
+</details>
+
+## 開発者向け
 
 **[技術ガイドと開発計画 →](docs/TECHNICAL-GUIDE.ja.md)**
 
@@ -53,14 +80,14 @@ OpenCore、Lilu 1.7.2以降、互換性のあるWhateverXe Graphics、AMFIAnchor
 <details>
 <summary>ビルドとテスト（開発者向け）</summary>
 
-ホームページのブランチではなく、[E5ソースタグ](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.6-enhanced-e5)を使用します。macOS、Xcode Command Line Tools、Python 3.9以上、MacKernelSDK、Lilu 1.7.2開発用ヘッダー／ライブラリが必要です。
+ホームページのブランチではなく、[CI739ソースタグ](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview)を使用します。macOS、Xcode Command Line Tools、macOSのホスト試験（`tools/test.py`）にはPython 3.13以上、MacKernelSDK、Lilu 1.7.2開発用ヘッダー／ライブラリが必要です。
 
 ```sh
 python3 tools/build.py --release
 python3 tools/test.py
 ```
 
-[詳細なビルド手順](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README_ja.md#ビルドとテスト) · [テスト契約](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/tests/README.md)
+[詳細なビルド手順](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#ビルドとテスト) · [テスト契約](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/tests/README.md)
 
 </details>
 

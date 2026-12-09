@@ -3,7 +3,7 @@
 [← Back to homepage](../README.md)
 [Português (Brasil)](TECHNICAL-GUIDE.pt-BR.md) · [日本語](TECHNICAL-GUIDE.ja.md)
 
-[![Latest experimental release: E5](https://img.shields.io/badge/Download-E5%200.8.6-blue)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5)
+[![Latest experimental release: CI739](https://img.shields.io/badge/Download-CI739%20Preview-blue)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)
 [![Target: v1.0.0](https://img.shields.io/badge/Target-v1.0.0%20stable-blueviolet)](#roadmap-to-v100)
 [![Status: in development](https://img.shields.io/badge/Status-in%20development-orange)](#release-acceptance)
 [![Metal 2 baseline](https://img.shields.io/badge/Metal-2%20baseline-informational)](#validation-scope)
@@ -12,9 +12,29 @@
 
 WhateverXe-Enhanced is an independent BSD-3-Clause fork of [b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe), derived from WhateverGreen and powered by Lilu. Its goal is to deliver a carefully qualified daily-use graphics solution through defensive engineering, accurate communication with the GPU, measurable improvements and reproducible validation. We aim to exceed the upstream baseline where evidence supports it, not to claim superiority before comparative tests.
 
-**Current public release:** [Enhanced E5 (0.8.6), experimental](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5). **Development target:** the first official stable release of this independent fork, v1.0.0. It has not been released or qualified yet.
+**Current public release:** [CI739 Community Preview (0.8.7), experimental](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview). **Development target:** the first official stable release of this independent fork, v1.0.0. It has not been released or qualified yet.
 
 [Releases](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases) · [CI](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions) · [Upstream](https://github.com/b00t0x/WhateverXe)
+
+## CI739 release and reproducible validation
+
+**WhateverXe-Enhanced 0.8.7 · Experimental public test build.** Consolidates selected upstream 0.8.7 fixes and Enhanced improvements beyond CI486.
+
+| Area | Included in this preview |
+| --- | --- |
+| Gradients & colors | Panel-aware dithering and display safeguards; earlier short trials reported subjective improvements. |
+| Desktop & HiDPI | Display13 scaling, MBUS, CDCLK and physical watermark timing corrections. |
+| Reliability | Bounded CSB/submission history, GGTT safeguards, qualified RPS and scanout inputs. |
+| Safari & WebGL | Scoped Graphics 0.4.6 CS dependency admission; physical WebGL 2 validation remains pending. |
+| Multimedia | Opt-in H.264 encoder SurfacePitch candidate on eligible Tahoe configurations. |
+| Diagnostics | Bounded memory collection and more precise callback latency measurement (not proven performance gains). |
+
+**[Download CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [CI739 passed](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050) · [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) · [Recovery reference CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)
+
+CI741 ForceWake CCS0 is **not included**; [PR #75](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/75) remains under review. Advanced Metal is paused. Prolonged stability, sleep/wake, HDMI audio and performance remain qualification targets. No calibrated visual comparison, FPS gain or battery improvement has been established for this exact build.
+
+Research archive: [ACC-01–32 and source inventory](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/docs/intel-macos-driver-research/docs/research). Use the [integration branch](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/codex/next-release) for development and the [pinned source](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview) for reproducing the preview. Record exact source/UUID, OS, PCI ID, dependencies, display mode, power and workload. Separate host fixtures, donor replay and physical GPU evidence. See [test contracts](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/tests/README.md), [E6 visual research](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/docs/E6-VISUAL-PERFORMANCE.md) and [frame pacing](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/docs/V1-FRAME-PACING.md). PVS-Studio and OpenSSF Scorecard were skipped in the preview's engineering pipeline; do not count them as passed. Research topics are not shipped features.
+
 
 ## From E1–E6 to one stable release
 
@@ -34,7 +54,7 @@ Integrate only reviewed fixes from the accepted development baseline. Retain com
 
 ## Validation scope
 
-The public E5 release remains experimental. Metal 2, display quality, graphics correctness and media support are qualification areas. Unexpected freezes, shutdown discoloration, HDMI audio, prolonged sleep/wake and desktop responsiveness remain open release targets. Host checks and successful builds do not establish physical GPU behavior. Detailed investigation records and machine-specific results are not part of the public instructions.
+The public CI739 preview remains experimental. Metal 2, display quality, graphics correctness and media support are qualification areas. Unexpected freezes, shutdown discoloration, HDMI audio, prolonged sleep/wake and desktop responsiveness remain open release targets. Host checks and successful builds do not establish physical GPU behavior. Detailed investigation records and machine-specific results are not part of the public instructions.
 
 ## Roadmap to v1.0.0
 
@@ -69,7 +89,7 @@ Each batch has an explicit scope, acceptance criteria, evidence review, implemen
 
 - **GPU communication:** establish documented hardware behavior, exact OS/driver ABI, ownership and state transitions before changing kernel code. Prefer bounded, readable, typed code, minimal justified changes and native fallback. Do not treat simulated behavior as physical evidence.
 - **Real implementations:** reproduce defects first, write targeted regression tests, implement the smallest correct fix, review resource lifetimes and error paths, then compare before/after evidence. No cosmetic claims, fabricated capabilities, placeholder fixes or warning suppression to force a pass.
-- **GitHub:** use applicable Actions DEBUG/RELEASE builds, compiler diagnostics, CodeQL, Clang-Tidy, Cppcheck, PVS-Studio, Ruff, SwiftLint, sanitizers, CodSpeed, Codecov, Codacy and CodeRabbit. Record which tools actually ran and which were unavailable or inapplicable.
+- **GitHub:** use applicable Actions DEBUG/RELEASE builds, compiler diagnostics, CodeQL, Clang-Tidy, Cppcheck, PVS-Studio, Ruff, SwiftLint, sanitizers, CodSpeed, Codecov, SonarQube Cloud, DeepSource, Qodana and CodeRabbit. Record which tools actually ran and which were unavailable or inapplicable.
 - **GitLab:** independent host validation with SAST, secret and dependency scanning, Trivy, Gitleaks, OSV Scanner, GCC Analyzer, Valgrind, AFL++, LLVM LibFuzzer, GCovr and compiler comparisons as applicable. Investigate failures, distinguish actionable findings from unfixable dependency issues, document justified dispositions.
 - **Research:** use public Intel documentation, Linux i915, Apple developer interfaces, upstream sources and licensed community evidence; use AI-assisted review and research tools to cross-check hypotheses, never as a substitute for tests. Review licenses and retain attribution.
 - **Physical tests:** macOS tests on supported reference configurations; Linux can corroborate hardware behavior, but cannot prove macOS compatibility. Use pinned OS, boot configuration, dependencies, loaded binary UUID and comparable workloads. Keep a bootable fallback. Redact private EFI identifiers and logs before public sharing.
@@ -98,24 +118,24 @@ The proposed release tag is `v1.0.0` of the Enhanced fork. The package contains 
 
 ## Downloads, installation and compatibility
 
-The latest available binary is [E5 experimental 0.8.6](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-e5); [E4 experimental 0.8.5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4) remains a historical fallback. The `main` branch is the homepage, not a stable production binary. Use the chosen release's own installation instructions and compatible [WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases), [Lilu](https://github.com/acidanthera/Lilu) and upstream configuration guidance. Back up a bootable EFI before changes; do not combine WhateverGreen and WhateverXe. Do not treat security settings as universally applicable.
+The latest available binary is [CI739 Community Preview (0.8.7)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview); [E4 experimental 0.8.5](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.5-enhanced-e4) remains a historical fallback. The `main` branch is the homepage, not a stable production binary. Use the chosen release's own installation instructions and compatible [WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases), [Lilu](https://github.com/acidanthera/Lilu) and upstream configuration guidance. Back up a bootable EFI before changes; do not combine WhateverGreen and WhateverXe. Do not treat security settings as universally applicable.
 
 The original project's hardware and macOS coverage are inherited references, not proof of Enhanced v1.0.0 support. See [upstream compatibility and known issues](https://github.com/b00t0x/WhateverXe), [device selection](../docs/device-selection.md) and [release history](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases). Contributions with redacted logs, exact binary/OS identity, repeatable steps and workload results are welcome.
 
 ## Release-specific setup, compatibility and build
 
-For the public E5 release: [installation](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#installation), [configuration](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#configuration), [OS and GPU coverage](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#compatibility), [tested features and known issues](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#tested-features-and-known-issues), [build and test](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#build-and-test), [test contracts](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/tests/README.md). These are pinned to the published source tag and do not certify the next release.
+For the public CI739 preview: [installation](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#installation), [configuration](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#configuration), [OS and GPU coverage](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#compatibility), [tested features and known issues](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#tested-features-and-known-issues), [build and test](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#build-and-test), [test contracts](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/tests/README.md). These are pinned to the published source tag and do not certify the next release.
 
 ## Build and test (advanced)
 
-For developers, check out the intended [E5 source tag](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.8.6-enhanced-e5), not the homepage branch. Requires macOS, Xcode command-line tools, Python 3.9+, MacKernelSDK and Lilu 1.7.2 development headers/library.
+For developers, check out the intended [CI739 source tag](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview), not the homepage branch. Requires macOS, Xcode command-line tools, Python 3.13+ for macOS host tests (`tools/test.py`), MacKernelSDK and Lilu 1.7.2 development headers/library.
 
 ```sh
 python3 tools/build.py --release
 python3 tools/test.py
 ```
 
-[Full build instructions](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/README.md#build-and-test) · [Test contracts](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.8.6-enhanced-e5/tests/README.md)
+[Full build instructions](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#build-and-test) · [Test contracts](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/tests/README.md)
 
 ## License and credits
 
