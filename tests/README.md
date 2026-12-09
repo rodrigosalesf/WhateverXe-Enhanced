@@ -59,6 +59,27 @@ The physical takeover and subsequent scanout require a separate hardware run.
 
 ## Enhanced experimental checks
 
+The Metal probe's `--suite readback` checks a generated 67×35 image in private
+and shared RGBA8 and BGRA8 textures, plus BGRA8 backed by IOSurface. It checks
+every active pixel in the staged copy and reports shared-texture `getBytes`
+independently. The IOSurface case also checks its CPU read lock, stride and
+unlock. A direct texture mismatch is observational; staged or IOSurface pixel
+mismatches fail the case. The host self-test checks the byte order and padded
+stride with fixed byte literals. The sample covers offscreen storage; physical
+scanout requires display evidence.
+
+The image integrity probe checks generated grayscale stripes after Core Image
+color inversion, an exact PNG roundtrip in canonical RGBA and sampled HEIC
+decoding at 1080p and 4K. Its self-test exercises a software Core Image context,
+a PNG roundtrip, a damaged sample and truncated encoded input. The HEIC
+tolerance applies to stripe interiors in this fixture.
+
+The WKWebView probe runs local Canvas 2D, WebGL 1 and WebGL 2 clear and
+readback operations. `node tests/webgl_probe.js` exercises context loss,
+graphics errors, reported exceptions, pixel failures and known readback
+coordinates using scripted fixtures. CI compiles the WKWebView runner.
+Live WKWebView and Safari behavior require separate observations.
+
 `e6_ui_probe` checks the offline analyzer against historical schema 1 capture
 rows. Long gaps retain their confirmed submission endpoints and the count of
 unconfirmed submissions between them, using the same strict rational threshold

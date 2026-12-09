@@ -3,6 +3,8 @@ import Foundation
 import Metal
 import Dispatch
 import Darwin
+import IOSurface
+import CoreVideo
 
 // Timings measure host submission-to-completion latency, not frame rate.
 struct Timing {
@@ -119,12 +121,42 @@ fragment float4 wex_fragment(float4 position [[position]], constant uint &seed [
 }
 """
 
-func probeRender(_ device: MTLDevice, iterations: Int) throws -> [Timing] {
+func renderMismatch(_ bytes: UnsafePointer<UInt8>, width: Int, height: Int,
+                    stride: Int, bgra: Bool, seed: Int) -> String? {
+    for y in 0..<height {
+        for x in 0..<width {
+            let offset = y * stride + x * 4
+            let red = UInt8(((x ^ seed) & 1) * 255)
+            let green = UInt8(((y ^ (seed >> 1)) & 1) * 255)
+            if bytes[offset] != (bgra ? 255 : red) || bytes[offset + 1] != green ||
+                bytes[offset + 2] != (bgra ? red : 255) || bytes[offset + 3] != 255 {
+                return "\(x),\(y)"
+            }
+        }
+    }
+    return nil
+}
+
+func renderReadback(_ path: String, device: MTLDevice, stride: Int, mismatch: String?) {
+    let id = String(device.registryID, radix: 16)
+    let status = mismatch.map { "pixel-mismatch-at=\($0)" } ?? "pixels-verified"
+    print("READBACK registry-id=0x\(id) path=\(path) stride=\(stride) \(status)")
+}
+
+struct RenderCommandFailure: LocalizedError {
+    let underlying: Error
+    var errorDescription: String? { underlying.localizedDescription }
+}
+
+func probeRender(_ device: MTLDevice, iterations: Int, format: MTLPixelFormat = .rgba8Unorm,
+                 backing: String = "private", width: Int = 16, height: Int = 16,
+                 inspectPaths: Bool = false) throws -> [Timing] {
     func failure(_ message: String) -> NSError {
         NSError(domain: "WhateverXeMetalRenderProbe", code: 1,
                 userInfo: [NSLocalizedDescriptionKey: message])
     }
-    let width = 16, height = 16, rowBytes = 256
+    let rowBytes = (width * 4 + 255) / 256 * 256
+    let bgra = format == .bgra8Unorm
     let library: MTLLibrary
     do { library = try device.makeLibrary(source: renderSource, options: nil) }
     catch { throw failure("render-shader-compilation: \(error.localizedDescription)") }
@@ -135,16 +167,35 @@ func probeRender(_ device: MTLDevice, iterations: Int) throws -> [Timing] {
     let descriptor = MTLRenderPipelineDescriptor()
     descriptor.vertexFunction = vertex
     descriptor.fragmentFunction = fragment
-    descriptor.colorAttachments[0].pixelFormat = .rgba8Unorm
+    descriptor.colorAttachments[0].pixelFormat = format
     let pipeline: MTLRenderPipelineState
     do { pipeline = try device.makeRenderPipelineState(descriptor: descriptor) }
     catch { throw failure("render-pipeline-compilation: \(error.localizedDescription)") }
 
     let textureDescriptor = MTLTextureDescriptor.texture2DDescriptor(
-        pixelFormat: .rgba8Unorm, width: width, height: height, mipmapped: false)
-    textureDescriptor.storageMode = .private
+        pixelFormat: format, width: width, height: height, mipmapped: false)
+    textureDescriptor.storageMode = backing == "private" ? .private : .shared
     textureDescriptor.usage = .renderTarget
-    guard let target = device.makeTexture(descriptor: textureDescriptor),
+    let surface: IOSurfaceRef?
+    let texture: MTLTexture?
+    if backing == "iosurface" {
+        let stride = IOSurfaceAlignProperty(kIOSurfaceBytesPerRow, width * 4)
+        let size = IOSurfaceAlignProperty(kIOSurfaceAllocSize, stride * height)
+        let properties: [CFString: Any] = [
+            kIOSurfaceWidth: width, kIOSurfaceHeight: height, kIOSurfaceBytesPerElement: 4,
+            kIOSurfaceBytesPerRow: stride, kIOSurfaceAllocSize: size,
+            kIOSurfacePixelFormat: kCVPixelFormatType_32BGRA
+        ]
+        guard let allocated = IOSurfaceCreate(properties as CFDictionary) else {
+            throw failure("iosurface-allocation-unavailable")
+        }
+        surface = allocated
+        texture = device.makeTexture(descriptor: textureDescriptor, iosurface: allocated, plane: 0)
+    } else {
+        surface = nil
+        texture = device.makeTexture(descriptor: textureDescriptor)
+    }
+    guard let target = texture,
           let readback = device.makeBuffer(length: rowBytes * height, options: .storageModeShared),
           let queue = device.makeCommandQueue() else {
         throw failure("render-resource-allocation")
@@ -181,16 +232,43 @@ func probeRender(_ device: MTLDevice, iterations: Int) throws -> [Timing] {
                   to: readback, destinationOffset: 0, destinationBytesPerRow: rowBytes,
                   destinationBytesPerImage: rowBytes * height)
         blit.endEncoding()
-        let timing = try completedTiming(command, "render-completion-timeout iteration=\(iteration + 1)")
-        for y in 0..<height {
-            for x in 0..<width {
-                let offset = y * rowBytes + x * 4
-                guard pixels[offset] == UInt8(((x ^ Int(seed)) & 1) * 255),
-                      pixels[offset + 1] == UInt8(((y ^ Int(seed >> 1)) & 1) * 255),
-                      pixels[offset + 2] == 255, pixels[offset + 3] == 255 else {
-                    throw failure("render-pixel-mismatch-at-\(x),\(y) iteration=\(iteration + 1)")
-                }
+        let timing: Timing
+        do {
+            timing = try completedTiming(command, "render-completion-timeout iteration=\(iteration + 1)")
+        } catch {
+            throw RenderCommandFailure(underlying: error)
+        }
+        let staged = renderMismatch(pixels, width: width, height: height, stride: rowBytes,
+                                    bgra: bgra, seed: Int(seed))
+        if inspectPaths {
+            renderReadback("staged", device: device, stride: rowBytes, mismatch: staged)
+        }
+        if inspectPaths && backing != "private" {
+            var direct = [UInt8](repeating: 0x7b, count: rowBytes * height)
+            let mismatch = direct.withUnsafeMutableBufferPointer { bytes -> String? in
+                target.getBytes(bytes.baseAddress!, bytesPerRow: rowBytes,
+                                from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+                return renderMismatch(bytes.baseAddress!, width: width, height: height,
+                                      stride: rowBytes, bgra: bgra, seed: Int(seed))
             }
+            renderReadback("texture-getBytes", device: device, stride: rowBytes, mismatch: mismatch)
+        }
+        if let surface = surface {
+            let lock = IOSurfaceLock(surface, .readOnly, nil)
+            guard lock == 0 else { throw failure("iosurface-lock-failed: \(lock)") }
+            let stride = IOSurfaceGetBytesPerRow(surface)
+            let valid = stride >= width * 4 && IOSurfaceGetAllocSize(surface) / stride >= height
+            let mismatch = valid ? renderMismatch(
+                IOSurfaceGetBaseAddress(surface).assumingMemoryBound(to: UInt8.self),
+                width: width, height: height, stride: stride, bgra: bgra, seed: Int(seed)) : nil
+            let unlock = IOSurfaceUnlock(surface, .readOnly, nil)
+            guard unlock == 0 else { throw failure("iosurface-unlock-failed: \(unlock)") }
+            guard valid else { throw failure("iosurface-invalid-layout") }
+            renderReadback("iosurface", device: device, stride: stride, mismatch: mismatch)
+            if let mismatch = mismatch { throw failure("iosurface-pixel-mismatch-at-\(mismatch)") }
+        }
+        if let mismatch = staged {
+            throw failure("render-pixel-mismatch-at-\(mismatch) iteration=\(iteration + 1)")
         }
         samples.append(timing)
     }
@@ -353,16 +431,25 @@ if args == ["--self-test"] {
           mipColor(0) == [0, 0, 173, 255],
           mipColor(256) == [0, 1, 173, 255],
           mipColor(999) == [231, 3, 173, 255] else { exit(1) }
-    print("PASS host-only timing statistics and advanced expected-value fixtures")
+    let padded: [UInt8] = [
+        255, 0, 0, 255, 255, 0, 255, 255, 17, 17, 17, 17,
+        255, 255, 0, 255, 255, 255, 255, 255, 17, 17, 17, 17
+    ]
+    guard padded.withUnsafeBufferPointer({ bytes in
+        renderMismatch(bytes.baseAddress!, width: 2, height: 2, stride: 12, bgra: true, seed: 0) == nil &&
+        renderMismatch(bytes.baseAddress!, width: 2, height: 2, stride: 12, bgra: false, seed: 0) == "0,0" &&
+        renderMismatch(bytes.baseAddress!, width: 2, height: 2, stride: 8, bgra: true, seed: 0) == "0,1"
+    }) else { exit(1) }
+    print("PASS host-only timing, stride, channel order and advanced expected-value fixtures")
     exit(0)
 }
 func usage() -> Never {
-    fputs("Usage: metal_probe [--registry-id decimal-or-0xhex] [--iterations 1...1000] [--suite standard|advanced]\n", stderr)
+    fputs("Usage: metal_probe [--registry-id decimal-or-0xhex] [--iterations 1...1000] [--suite standard|advanced|readback]\n", stderr)
     exit(2)
 }
 var requested: UInt64? = nil
 var iterations = 1
-var advanced = false
+var suite = "standard"
 var seen = Set<String>()
 var index = 0
 while index < args.count {
@@ -377,12 +464,13 @@ while index < args.count {
         guard let n = Int(value), (1...1000).contains(n) else { usage() }
         iterations = n
     case "--suite":
-        guard value == "standard" || value == "advanced" else { usage() }
-        advanced = value == "advanced"
+        guard ["standard", "advanced", "readback"].contains(value) else { usage() }
+        suite = value
     default: usage()
     }
     index += 2
 }
+if suite == "readback" && iterations != 1 { usage() }
 let devices = MTLCopyAllDevices()
 for device in devices {
     print("DEVICE registry-id=0x\(String(device.registryID, radix: 16)) name=\(device.name) low-power=\(device.isLowPower) unified-memory=\(device.hasUnifiedMemory)")
@@ -395,6 +483,27 @@ guard !selected.isEmpty else {
 var failures = 0
 for device in selected {
     let id = String(device.registryID, radix: 16)
+    if suite == "readback" {
+        // One bounded run per case. Stop this device after a command failure or timeout.
+        let cases: [(MTLPixelFormat, String, String)] = [
+            (.rgba8Unorm, "rgba8", "private"), (.rgba8Unorm, "rgba8", "shared"),
+            (.bgra8Unorm, "bgra8", "private"), (.bgra8Unorm, "bgra8", "shared"),
+            (.bgra8Unorm, "bgra8", "iosurface")
+        ]
+        for (format, name, backing) in cases {
+            print("CASE registry-id=0x\(id) format=\(name) backing=\(backing) width=67 height=35")
+            do {
+                let samples = try probeRender(device, iterations: 1, format: format, backing: backing,
+                                              width: 67, height: 35, inspectPaths: true)
+                report("\(name)-\(backing)", id, samples)
+            } catch {
+                failures += 1
+                print("FAIL registry-id=0x\(id) stage=readback \(error.localizedDescription)")
+                if error is RenderCommandFailure { break }
+            }
+        }
+        continue
+    }
     do {
         let samples = try probe(device, iterations: iterations)
         print("PASS registry-id=0x\(id) compute-output-verified iterations=\(iterations)")
@@ -412,9 +521,9 @@ for device in selected {
     } catch {
         failures += 1
         print("FAIL registry-id=0x\(id) stage=render \(error.localizedDescription)")
-        if advanced { continue }
+        if suite == "advanced" { continue }
     }
-    if advanced {
+    if suite == "advanced" {
         // A timed-out command may still be running: stop this device's suite
         // on a failure rather than enqueue additional advanced GPU work.
         do {
