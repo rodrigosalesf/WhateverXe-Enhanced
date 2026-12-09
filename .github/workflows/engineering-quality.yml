@@ -1,7 +1,7 @@
 name: E6 engineering quality
 on:
   push:
-    branches: [e6/advanced-display-quality, main, enhanced-e5, v1/code-assurance]
+    branches: [e6/advanced-display-quality, main, enhanced-e5, v1/code-assurance, codex/tahoe-intel-development]
   pull_request:
   workflow_dispatch:
 

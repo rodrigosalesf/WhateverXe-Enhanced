@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, enhanced-e5, e6/advanced-display-quality]
+    branches: [main, enhanced-e5, e6/advanced-display-quality, codex/tahoe-intel-development]
     tags: ['*']
   pull_request:
   workflow_dispatch:
@@ -77,8 +77,8 @@ jobs:
 
   build:
     name: Test and build
-    runs-on: macos-15-intel
-    timeout-minutes: 30
+    runs-on: ${{ github.ref == 'refs/heads/codex/tahoe-intel-development' && 'macos-26-intel' || 'macos-15-intel' }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -95,6 +95,26 @@ jobs:
           ref: e4748cc081bf060302c7d3c44a643ce1d11b7e1d # 1.7.2
           path: build/dependencies/Lilu
           persist-credentials: false
+      - name: Record and validate the Tahoe Intel build environment
+        if: github.ref == 'refs/heads/codex/tahoe-intel-development'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/tahoe-environment
+          {
+            uname -m
+            sw_vers
+            xcodebuild -version
+            xcrun clang++ --version
+            xcrun --sdk macosx --show-sdk-version
+            xcrun --sdk macosx --show-sdk-path
+          } | tee build/tahoe-environment/toolchain.txt
+          test "$(uname -m)" = x86_64
+          [[ "$(sw_vers -productVersion)" == 26.* ]]
+          [[ "$(xcrun --sdk macosx --show-sdk-version)" == 26.* ]]
+          if ! test -x "$(brew --prefix llvm@18)/bin/clang-tidy"; then
+            brew install llvm@18
+          fi
       - name: Prepare Lilu development files
         shell: bash
         run: |
@@ -289,6 +309,11 @@ jobs:
           python3 tools/package.py --build build/RELEASE --configuration RELEASE --tag "$RELEASE_TAG"
           cd build/dist
           shasum -a 256 *.zip > SHA256SUMS
+          if [[ "$GITHUB_REF" == refs/heads/codex/tahoe-intel-development ]]; then
+            git rev-parse HEAD > source-commit.txt
+            cp ../DEBUG/build-manifest.json build-manifest-DEBUG.json
+            cp ../RELEASE/build-manifest.json build-manifest-RELEASE.json
+          fi
       - name: Upload packages
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -301,6 +326,7 @@ jobs:
         with:
           name: Test-results
           path: |
+            build/tahoe-environment/toolchain.txt
             build/tests/**/test.log
             build/tests/**/results.json
             build/upstream087-replays/**/test.log
