@@ -22,7 +22,7 @@
 | 操作感・HiDPI | 表示とスケーリングの安定性を目指した修正。 |
 | 安定性 | グラフィックスの安定性とリソース管理の防御的な修正。 |
 | Safari/WebGL | 互換性の改善。WebGL 2の実機検証は未完了。 |
-| 動画 | 対応Tahoe構成でのH.264エンコードの試験的修正。 |
+| 動画 | 対応Tahoe構成でのH.264エンコードの任意の試験的修正（既定では無効）。 |
 | 診断 | より信頼性の高い測定。性能向上の証明ではありません。 |
 
 **[CI739をダウンロード](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050) · [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) · [復旧用CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)

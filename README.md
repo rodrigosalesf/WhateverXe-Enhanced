@@ -24,7 +24,7 @@ An independent, open-source fork of [WhateverXe](https://github.com/b00t0x/Whate
 | Desktop & HiDPI | Display and scaling fixes intended to improve desktop consistency. |
 | Reliability | Defensive graphics stability and resource-management corrections. |
 | Safari & WebGL | Compatibility improvements; physical WebGL 2 validation remains pending. |
-| Multimedia | Experimental H.264 encoding correction for eligible Tahoe configurations. |
+| Multimedia | Optional experimental H.264 encoding correction for eligible Tahoe configurations (off by default). |
 | Diagnostics | More reliable measurements to guide optimization; not proven performance gains. |
 
 **[Download CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [CI739 passed](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050) · [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) · [Recovery reference CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)

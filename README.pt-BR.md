@@ -24,7 +24,7 @@ Uma evolução independente e de código aberto do [WhateverXe original](https:/
 | Interface e HiDPI | Correções de exibição e escala voltadas à consistência da interface. |
 | Estabilidade gráfica | Correções defensivas de estabilidade e gerenciamento de recursos gráficos. |
 | Safari e WebGL | Melhorias de compatibilidade; WebGL 2 ainda requer validação física. |
-| Multimídia | Correção experimental de codificação H.264 para configurações Tahoe elegíveis. |
+| Multimídia | Correção experimental opcional de codificação H.264 para configurações Tahoe elegíveis (desativada por padrão). |
 | Diagnósticos | Medições mais confiáveis para orientar otimizações; não comprovam ganho de desempenho. |
 
 **[Baixar CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [CI739 aprovada](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050) · [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) · [Referência de recuperação CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)
