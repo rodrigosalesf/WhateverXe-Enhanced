@@ -49,6 +49,7 @@
 #include "kern_display13_handoff.hpp"
 #include "kern_tgl_edp_handoff.hpp"
 #include "kern_tgl_h264_surface_pitch.inc"
+#include "kern_tgl_ccs0_forcewake.inc"
 
 namespace {
 enum TGLBootPhase : unsigned { Unseen, Available, Checking, Retained, Finished };
@@ -13263,6 +13264,16 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
                 IORegistryEntry::getRegistryRoot()->setProperty("TGLH264SurfacePitchRollbackFailed",
                     pitchRollbackFailed);
             }
+            const auto ccs0Wake = TGLCCS0ForceWake::install(patcher, index, address, size,
+                candidateReady && tahoeTrialScope &&
+                xeProfile.mobileDisplay13() && !xeProfile.overridden() &&
+                xeProfile.identity == 0x46A38086U);
+            const bool ccs0WakeRollbackFailed = ccs0Wake == TGLCCS0ForceWake::Status::RollbackFailed;
+            candidateReady = candidateReady && !ccs0WakeRollbackFailed;
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLCCS0DiagnosticWakeReady",
+                ccs0Wake == TGLCCS0ForceWake::Status::Installed);
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLCCS0DiagnosticWakeRollbackFailed",
+                ccs0WakeRollbackFailed);
             // Lilu can leave a callable route after reporting an error. Keep
             // the wrapper native-only until the complete candidate is ready.
             __atomic_store_n(&tglMTLBlitReplay,candidateReady ? address+0x5ADAC : 0,__ATOMIC_RELEASE);
