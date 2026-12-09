@@ -10468,7 +10468,7 @@ void XE::display13WMArmUpdate(IOService *fb) {
                     directCursor[13]=Display13FBMemory::field<uint32_t>(path,0x170);
                 }
 			}
-			trigger[1]=associated;trigger[2]=intent.valid;trigger[3]=packetCount;
+			trigger[1]=static_cast<uint64_t>(associated);trigger[2]=static_cast<uint64_t>(intent.valid);trigger[3]=packetCount;
 			trigger[4]=c.pipe[pipe].wmSurface[0];trigger[5]=c.pipe[pipe].wmSurface[1];
 			trigger[6]=intent.primary;trigger[7]=intent.cursor;trigger[8]=intent.changed;
 			if(intent.valid) {c.pipe[pipe].wmSurface[0]=intent.primary;c.pipe[pipe].wmSurface[1]=intent.cursor;}

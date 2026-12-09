@@ -300,7 +300,7 @@ inline TriggerSurfaces triggerSurfacesWithCursor(const TriggerPacket *packets,ui
     auto intent=triggerSurfaces(packets,count,primary,baseline,pipe);
     // A same-pipe CURBASE packet supersedes the directly armed buffer.
     // Without a receipt consumer, sampling the old buffer adds no information.
-    const bool cursorQueued=intent.changed&2;
+    const bool cursorQueued=(intent.changed&2U)!=0;
     if(cursorQueued && !receipt)return intent;
     if(directCursorNeedsRead(candidate,baseline,receipt)) {
         const auto observed=readCursor();
@@ -310,7 +310,7 @@ inline TriggerSurfaces triggerSurfacesWithCursor(const TriggerPacket *packets,ui
     return intent;
 }
 inline uint64_t scanoutPixelHz(const Snapshot &s) {
-    return s.basePipePixelHz ? s.basePipePixelHz : s.pipePixelHz;
+    return s.basePipePixelHz!=0 ? s.basePipePixelHz : s.pipePixelHz;
 }
 // These linear RGB/cursor WM and PIPE_WM_LINETIME equations do not consume
 // CDCLK. An unchanged hardware-verified plan is valid at another clock when
