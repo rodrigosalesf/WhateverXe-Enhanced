@@ -1,0 +1,43 @@
+name: Tahoe graphics functional interop
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/tahoe-intel-graphics-observatory]
+    paths:
+      - 'research/tahoe-graphics-functional/**'
+      - '.github/workflows/tahoe-graphics-functional.yml'
+permissions:
+  contents: read
+jobs:
+  graphics:
+    runs-on: macos-26-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Validate environment
+        run: |
+          mkdir -p functional-evidence
+          sw_vers > functional-evidence/os.txt
+          test "$(uname -m)" = x86_64
+          [[ "$(sw_vers -productVersion)" == 26.* ]]
+      - name: Compile and execute functional graphics probes
+        run: |
+          xcrun swiftc research/tahoe-graphics-functional/graphics.swift -o "$RUNNER_TEMP/graphics-functional" > functional-evidence/graphics-build.txt 2>&1 || { cat functional-evidence/graphics-build.txt; exit 1; }
+          "$RUNNER_TEMP/graphics-functional" --self-test
+          python3 -c 'import subprocess,os,pathlib; p=subprocess.run([os.environ["RUNNER_TEMP"]+"/graphics-functional"],capture_output=True,timeout=100); pathlib.Path("functional-evidence/graphics.json").write_bytes(p.stdout); pathlib.Path("functional-evidence/graphics-stderr.txt").write_bytes(p.stderr); raise SystemExit(p.returncode)'
+          python3 -m json.tool functional-evidence/graphics.json
+      - name: WKWebView EME capability observation
+        if: always()
+        run: |
+          mkdir -p functional-evidence
+          xcrun swiftc -swift-version 5 -parse-as-library research/tahoe-graphics-functional/webkit.swift -o "$RUNNER_TEMP/webkit-probe" > functional-evidence/webkit-build.txt 2>&1 || { cat functional-evidence/webkit-build.txt; exit 1; }
+          python3 research/tahoe-graphics-functional/run_webkit.py functional-evidence "$RUNNER_TEMP/webkit-probe"
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tahoe-functional-interop-evidence
+          path: functional-evidence/
+          retention-days: 90
