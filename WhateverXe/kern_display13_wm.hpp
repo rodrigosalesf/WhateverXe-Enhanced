@@ -299,9 +299,10 @@ inline TriggerSurfaces triggerSurfacesWithCursor(const TriggerPacket *packets,ui
                                                 ReadCursor readCursor) {
     auto intent=triggerSurfaces(packets,count,primary,baseline,pipe);
     // A same-pipe CURBASE packet supersedes the directly armed buffer.
-    // Without a receipt consumer, sampling the old buffer adds no information.
+    // Invalid intent is discarded by the caller. In both cases only a receipt
+    // consumer needs the old buffer observation.
     const bool cursorQueued=(intent.changed&2U)!=0;
-    if(cursorQueued && !receipt)return intent;
+    if(!receipt && (!intent.valid || cursorQueued))return intent;
     if(directCursorNeedsRead(candidate,baseline,receipt)) {
         const auto observed=readCursor();
         candidate.applied=candidate.valid && observed==candidate.surface;

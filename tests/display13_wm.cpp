@@ -222,6 +222,15 @@ int main() {
         const auto rejected=triggerSurfacesWithCursor(malformed.data(),malformed.size(),0x41300000,baseline,
             pipe,candidate,true,[&] {return directSurface;});
         assert(!rejected.valid && rejected.changed==0 && rejected.cursor==directSurface && candidate.applied);
+
+        // Even a partially decoded packet list cannot publish any surface.
+        // Ordinary updates have no consumer for a read of the old cursor.
+        const std::array<TriggerPacket,2> incomplete {{{primaryReg,0x40401000,19},malformed[0]}};
+        candidate=directCursorSurface(base,pipe,0,directSurface,baseline,UINT32_MAX);
+        unsigned reads=0;
+        const auto discarded=triggerSurfacesWithCursor(incomplete.data(),incomplete.size(),0x41300000,baseline,
+            pipe,candidate,false,[&] {++reads;return directSurface;});
+        assert(!discarded.valid && discarded.changed==1 && reads==0 && !candidate.applied);
     }
     // Captured native RGB8888/Y-tiled control, not the GOP linear control.
     assert(supportedRGBControl(0x94001008) && supportedRGBControl(0x94000008));

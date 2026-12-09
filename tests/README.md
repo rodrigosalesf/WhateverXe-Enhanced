@@ -552,16 +552,20 @@ state inherited by subsequent updates. A valid, same-pipe CURBASE packet
 supersedes earlier direct cursor intent. An ordinary update may omit the
 power-well and CURBASE observations in this case. A peer-pipe packet cannot
 supersede it. Full observation remains mandatory for WM ownership or trace,
-and rejecting a malformed packet still forbids publishing its intent.
+and rejecting a malformed packet still forbids publishing its intent. A
+discarded packet list also skips cursor observation when there is no receipt
+consumer, even if a valid primary packet preceded the error.
 The fixture models the register read and runs the packet decoder used under
 the native framebuffer and bridge locks. It does not run native scanout.
 
-`display13_wm_arm` runs the production entry through native flush dispatch.
-A modeled withdrawal and replacement while acquiring the framebuffer mutex
-must leave the replacement's pending watermarks and intended surface intact,
-while a stable owner still enters the commit. The fixture checks lock order
-and native delegation. The native callback and post-flush latch are outside
-this fixture.
+`display13_wm_arm` runs the production transaction through flush dispatch,
+latch-result handling and the DBUF retirement helper. Withdrawal, replacement
+or migration at either lock boundary must leave peer work intact. The fixture
+also checks native fallback, wake invalidation, undrained or malformed packets,
+unavailable latch proof, DBUF readback failure and the cursor intent inherited
+by the next update. The callback, latch outcome, lifecycle transitions and
+registers are modeled. Registry diagnostics, donor execution, concurrent kernel
+scheduling and physical latch/scanout require separate evidence.
 
 `display13_wm` tests the physical line-time readback and VBlank
 deadline separately from the scaler-adjusted CDCLK budget.
