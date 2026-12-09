@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Verify the builder's lifecycle and forbidden-import checks without Xcode."""
 from pathlib import Path
+import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from build import check_kext_symbols
+from build import check_kext_symbols, source_revision
 
 MODULE_INFO = "00001000 D _kmod_info\n"
 ENTRY_POINTS = "00002000 T __realmain\n00003000 T __start\n"
@@ -15,6 +17,34 @@ COMPAT = Path("/output/AppleIntelTGLCompat")
 
 
 class BuildSymbolsTests(unittest.TestCase):
+    def test_revision_is_specific_to_clean_driver_sources(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            driver = root / "WhateverXe"
+            driver.mkdir()
+            source = driver / "kern_start.cpp"
+            source.write_text("fixture\n")
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.DEVNULL, text=True)
+
+            git("init")
+            git("add", "WhateverXe")
+            git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+                "commit", "-m", "Fixture")
+            revision = git("rev-parse", "HEAD").strip()
+            self.assertEqual(source_revision(root), revision)
+            self.assertIsNone(source_revision(driver))
+
+            (root / "notes").write_text("Outside driver sources\n")
+            self.assertEqual(source_revision(root), revision)
+            untracked = driver / "untracked.cpp"
+            untracked.touch()
+            self.assertIsNone(source_revision(root))
+            untracked.unlink()
+            source.write_text("Dirty driver sources\n")
+            self.assertIsNone(source_revision(root))
+
     def test_valid_builds_use_system_nm(self):
         with patch("build.subprocess.check_output", side_effect=[MODULE_INFO, MODULE_INFO + ENTRY_POINTS, ""]) as nm:
             check_kext_symbols(COMPAT)
