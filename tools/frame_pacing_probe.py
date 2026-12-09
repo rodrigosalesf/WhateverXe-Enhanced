@@ -16,12 +16,7 @@ def is_long_gap(gap_ns, numerator, denominator):
     return 2 * gap_ns * numerator > 3 * 10**9 * denominator
 
 
-def analyze(trace):
-    if not isinstance(trace, dict) or set(trace) != {"source", "refresh", "timestamps_ns"}:
-        raise ValueError("invalid trace schema")
-    source, refresh, samples = (trace[k] for k in ("source", "refresh", "timestamps_ns"))
-    if not isinstance(source, str) or source not in SOURCES:
-        raise ValueError("unsupported timestamp source")
+def normalized_refresh(refresh):
     if not isinstance(refresh, dict) or set(refresh) != {"numerator", "denominator"}:
         raise ValueError("invalid refresh ratio")
     n, d = refresh["numerator"], refresh["denominator"]
@@ -29,7 +24,16 @@ def analyze(trace):
             not 1 <= n <= 1000000 or not 1 <= d <= 10000 or not d <= n <= 1000 * d):
         raise ValueError("refresh out of range")
     divisor = math.gcd(n, d)
-    n, d = n // divisor, d // divisor
+    return n // divisor, d // divisor
+
+
+def analyze(trace):
+    if not isinstance(trace, dict) or set(trace) != {"source", "refresh", "timestamps_ns"}:
+        raise ValueError("invalid trace schema")
+    source, refresh, samples = (trace[k] for k in ("source", "refresh", "timestamps_ns"))
+    if not isinstance(source, str) or source not in SOURCES:
+        raise ValueError("unsupported timestamp source")
+    n, d = normalized_refresh(refresh)
     if not isinstance(samples, list) or not 2 <= len(samples) <= MAX_SAMPLES:
         raise ValueError("invalid sample count")
     if any(type(t) is not int or not 0 <= t < 2**63 for t in samples):
