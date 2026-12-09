@@ -28,6 +28,8 @@ class ProbeTests(unittest.TestCase):
         result = probe.analyze(sample())
         self.assertEqual(result["nominal_period_ms"], 16.683333)
         self.assertEqual(result["first_present_ms"], 100)
+        self.assertEqual(result["presentation_receipts"], {
+            "first_confirmed_index": 0, "zero_timestamp_indices": [], "missing_timestamp_indices": []})
         self.assertEqual(result["long_gaps"], 0)
         self.assertTrue(result["mode_refresh_consistent"])
 
@@ -37,6 +39,8 @@ class ProbeTests(unittest.TestCase):
         del data["rows"][2]["presented_s"]
         result = probe.analyze(data)
         self.assertEqual(result["missing_or_zero_presentation"], 2)
+        self.assertEqual(result["presentation_receipts"], {
+            "first_confirmed_index": 0, "zero_timestamp_indices": [1], "missing_timestamp_indices": [2]})
         self.assertEqual(result["long_gaps"], 1)
 
     def test_invalid_capture(self):
@@ -255,10 +259,18 @@ class RepeatContract(unittest.TestCase):
                 probe.analyze(data)
 
     def test_missing_presentation_rejected(self):
-        a, b, c = [capture(n) for n in (100, 200, 300)]
-        c["rows"][0]["presented_s"] = 0
-        with self.assertRaises(ValueError):
-            probe.summarize_series([a, b, c])
+        for timestamp, zero_indices, missing_indices in ((0, [0], []), (None, [], [0])):
+            with self.subTest(timestamp=timestamp):
+                a, b, c = [capture(n) for n in (100, 200, 300)]
+                c["rows"][0]["presented_s"] = timestamp
+                report = probe.analyze(c)
+                self.assertEqual(report["presentation_receipts"], {
+                    "first_confirmed_index": 1, "zero_timestamp_indices": zero_indices,
+                    "missing_timestamp_indices": missing_indices})
+                self.assertEqual(report["presented"], 89)
+                self.assertEqual(report["commit_to_present_ms"]["samples"], 89)
+                with self.assertRaisesRegex(ValueError, "incomplete comparison evidence"):
+                    probe.summarize_series([a, b, c])
 
     def test_bounded_input_and_duplicate_keys(self):
         with tempfile.TemporaryDirectory() as d:
