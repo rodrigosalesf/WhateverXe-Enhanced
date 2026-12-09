@@ -10442,37 +10442,36 @@ void XE::display13WMArmUpdate(IOService *fb) {
 				!Display13FBMemory::field<uint8_t>(fb,0x4A48) && adlnWriterMappingBound();
 			if(associated) {
 				packetCount=Display13FBMemory::field<uint32_t>(path,0x35F0);
-				// A direct native cursor swap may already have superseded the last
-				// WM trigger. Take its CPU-selected buffer as intent only when the
-				// pre-flush register proves that exact, qualified write is applied.
-				// Pending packets still override it; final latch/frame/live checks
-				// remain mandatory. Never derive intent from post-flush readback.
-				Display13FBDBUFIO readout {c.map};
-				const auto base=Display13FBMemory::field<uint32_t>(c.controller,0xDC0);
-				const auto index=Display13FBMemory::field<uint32_t>(fb,0x4AD0);
-				const auto first=Display13FBMemory::field<uint32_t>(fb,0x1F4),second=Display13FBMemory::field<uint32_t>(fb,0x1F8);
 				const auto baseline=c.pipe[pipe].wmSurface[1];
-				auto native=Display13WM::directCursorSurface(base,pipe,index,first,second,UINT32_MAX);
-				uint32_t wells=UINT32_MAX,observed=UINT32_MAX;
 				intent=Display13WM::triggerSurfacesWithCursor(
 					reinterpret_cast<const Display13WM::TriggerPacket *>(reinterpret_cast<uint8_t *>(path)+0x32F0),
-					packetCount,c.pipe[pipe].wmSurface[0],baseline,pipe,native,recordDirectCursor,[&] {
-						wells=readout.read(0x45404);
-						if(Display13FBIRQ::powered(wells,pipe))observed=readout.read(0x70084+0x1000*pipe);
-						return observed;
+					packetCount,c.pipe[pipe].wmSurface[0],baseline,pipe,recordDirectCursor,[&] {
+						// A direct swap is intent only if pre-flush CURBASE proves
+						// the write of the qualified CPU-selected buffer.
+						const auto base=Display13FBMemory::field<uint32_t>(c.controller,0xDC0);
+						const auto index=Display13FBMemory::field<uint32_t>(fb,0x4AD0);
+						const auto first=Display13FBMemory::field<uint32_t>(fb,0x1F4);
+						const auto second=Display13FBMemory::field<uint32_t>(fb,0x1F8);
+						auto native=Display13WM::directCursorSurface(base,pipe,index,first,second,UINT32_MAX);
+						Display13FBDBUFIO readout {c.map};
+						uint32_t wells=UINT32_MAX,observed=UINT32_MAX;
+						if(Display13WM::directCursorNeedsRead(native,baseline,recordDirectCursor)) {
+							wells=readout.read(0x45404);
+							if(Display13FBIRQ::powered(wells,pipe))observed=readout.read(0x70084+0x1000*pipe);
+							native.applied=native.valid && observed==native.surface;
+						}
+						if(recordDirectCursor) {
+							directCursor[1]=pipe;directCursor[2]=base;directCursor[3]=index;directCursor[4]=first;directCursor[5]=second;
+							directCursor[6]=observed;directCursor[7]=baseline;directCursor[8]=native.valid;directCursor[9]=native.applied;
+							if(Display13FBIRQ::powered(wells,pipe)) {
+								directCursor[10]=readout.read(0x70080+0x1000*pipe);
+								directCursor[11]=readout.read(0x70088+0x1000*pipe);
+							}
+							directCursor[12]=Display13FBMemory::field<uint8_t>(fb,0x4270);
+							directCursor[13]=Display13FBMemory::field<uint32_t>(path,0x170);
+						}
+						return native;
 					});
-                // Ordinary flips keep the same CPU intent and native trigger,
-                // but do not read diagnostic-only registers or publish OSData.
-                if(recordDirectCursor) {
-                    directCursor[1]=pipe;directCursor[2]=base;directCursor[3]=index;directCursor[4]=first;directCursor[5]=second;
-                    directCursor[6]=observed;directCursor[7]=c.pipe[pipe].wmSurface[1];directCursor[8]=native.valid;directCursor[9]=native.applied;
-                    if(Display13FBIRQ::powered(wells,pipe)) {
-                        directCursor[10]=readout.read(0x70080+0x1000*pipe);
-                        directCursor[11]=readout.read(0x70088+0x1000*pipe);
-                    }
-                    directCursor[12]=Display13FBMemory::field<uint8_t>(fb,0x4270);
-                    directCursor[13]=Display13FBMemory::field<uint32_t>(path,0x170);
-                }
 			}
 			trigger[1]=static_cast<uint64_t>(associated);trigger[2]=static_cast<uint64_t>(intent.valid);trigger[3]=packetCount;
 			trigger[4]=c.pipe[pipe].wmSurface[0];trigger[5]=c.pipe[pipe].wmSurface[1];

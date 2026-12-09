@@ -292,21 +292,17 @@ inline TriggerSurfaces triggerSurfaces(const TriggerPacket *packets,uint32_t cou
     }
     r.valid=true;return r;
 }
-template<class ReadCursor>
+template<class ObserveDirectCursor>
 inline TriggerSurfaces triggerSurfacesWithCursor(const TriggerPacket *packets,uint32_t count,
                                                 uint32_t primary,uint32_t baseline,unsigned pipe,
-                                                DirectCursorSurface &candidate,bool receipt,
-                                                ReadCursor readCursor) {
+                                                bool receipt,ObserveDirectCursor observeDirectCursor) {
     auto intent=triggerSurfaces(packets,count,primary,baseline,pipe);
     // A same-pipe CURBASE packet supersedes the directly armed buffer.
     // Invalid intent is discarded by the caller. In both cases only a receipt
     // consumer needs the old buffer observation.
     const bool cursorQueued=(intent.changed&2U)!=0;
     if(!receipt && (!intent.valid || cursorQueued))return intent;
-    if(directCursorNeedsRead(candidate,baseline,receipt)) {
-        const auto observed=readCursor();
-        candidate.applied=candidate.valid && observed==candidate.surface;
-    }
+    const auto candidate=observeDirectCursor();
     if(!cursorQueued && candidate.valid && candidate.applied)intent.cursor=candidate.surface;
     return intent;
 }
