@@ -196,6 +196,7 @@ jobs:
           --require display13_fb_surface
           --require display13_scanout_observer
           --require display13_wm
+          --require display13_wm_arm
           --require display13_cursor_resize
           --require tgl_fb_binding
           --require frame_pacing_probe

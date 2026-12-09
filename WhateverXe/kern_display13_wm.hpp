@@ -292,8 +292,26 @@ inline TriggerSurfaces triggerSurfaces(const TriggerPacket *packets,uint32_t cou
     }
     r.valid=true;return r;
 }
+template<class ReadCursor>
+inline TriggerSurfaces triggerSurfacesWithCursor(const TriggerPacket *packets,uint32_t count,
+                                                uint32_t primary,uint32_t baseline,unsigned pipe,
+                                                DirectCursorSurface &candidate,bool receipt,
+                                                ReadCursor readCursor) {
+    auto intent=triggerSurfaces(packets,count,primary,baseline,pipe);
+    // A same-pipe CURBASE packet supersedes the directly armed buffer.
+    // Invalid intent is discarded by the caller. In both cases only a receipt
+    // consumer needs the old buffer observation.
+    const bool cursorQueued=(intent.changed&2U)!=0;
+    if(!receipt && (!intent.valid || cursorQueued))return intent;
+    if(directCursorNeedsRead(candidate,baseline,receipt)) {
+        const auto observed=readCursor();
+        candidate.applied=candidate.valid && observed==candidate.surface;
+    }
+    if(!cursorQueued && candidate.valid && candidate.applied)intent.cursor=candidate.surface;
+    return intent;
+}
 inline uint64_t scanoutPixelHz(const Snapshot &s) {
-    return s.basePipePixelHz ? s.basePipePixelHz : s.pipePixelHz;
+    return s.basePipePixelHz!=0 ? s.basePipePixelHz : s.pipePixelHz;
 }
 // These linear RGB/cursor WM and PIPE_WM_LINETIME equations do not consume
 // CDCLK. An unchanged hardware-verified plan is valid at another clock when

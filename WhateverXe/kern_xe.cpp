@@ -10409,25 +10409,31 @@ void XE::wrapDisplay13WMArmUpdate(IOService *fb) {
 
 void XE::display13WMArmUpdate(IOService *fb) {
 	auto &c=display13FBPower;bool owner=false,recordDirectCursor=false;
-	const auto pipe=Display13FBMemory::boundPipe(c.pipe,fb);
+	const auto candidatePipe=Display13FBMemory::boundPipe(c.pipe,fb);
+	unsigned pipe=UINT32_MAX;
 	Display13WM::TriggerSurfaces intent;OSObject *path=nullptr;uint32_t packetCount=0;
 	uint64_t trigger[12] {1};
 	uint64_t directCursor[14] {1};
-	auto mutex=fb && pipe<3 && fb->getMetaClass()->getClassSize()>=0x4B90 ?
+	auto mutex=fb && candidatePipe<3 && fb->getMetaClass()->getClassSize()>=0x4B90 ?
 		Display13FBMemory::field<IORecursiveLock *>(fb,0x4220) : nullptr;
 	// Native writers use this recursive mutex. Keep their layout stable across
 	// trigger flush and latch sampling, with framebuffer mutex before owner lock.
 	if(mutex)IORecursiveLockLock(mutex);
-	if(c.lock && pipe<3) {
-		IOLockLock(c.lock);
-		owner=mutex &&
+	auto ownerLock=mutex ? c.lock : nullptr;
+	if(ownerLock) {
+		IOLockLock(ownerLock);
+		// A path can be withdrawn while waiting for the framebuffer mutex.
+		if(Display13FBMemory::boundPipe(c.pipe,fb)==candidatePipe)pipe=candidatePipe;
+	}
+	if(pipe<3) {
+		owner=
 			c.pipe[pipe].wmPending && !c.pipe[pipe].wmCommitting && !c.watermarkFaulted && !c.bridge.state.faulted &&
 			!c.memoryFaulted && !c.clockFaulted && c.engineEnabled && c.map && c.access && !c.dbuf.updating && !c.dbuf.faulted;
 		if(owner)c.pipe[pipe].wmCommitting=true;
         recordDirectCursor=Display13WM::directCursorReceipt(owner,display13TraceEnabled);
 		// Track ordinary flips even without a pending WM transaction. A later
 		// cursor-only commit must still verify the latest native primary intent.
-		if(mutex && c.engineEnabled && c.map && c.access && !c.memoryFaulted && !c.clockFaulted &&
+		if(c.engineEnabled && c.map && c.access && !c.memoryFaulted && !c.clockFaulted &&
 			!c.bridge.state.faulted && (owner || !c.pipe[pipe].wmCommitting)) {
 			path=Display13FBMemory::singlePath<OSObject *>(fb);
 			const auto binding=adlnInspectPathBinding(fb,path,callbackXE->adlnPlatform,callbackXE->adlnOutputWiring);
@@ -10448,12 +10454,13 @@ void XE::display13WMArmUpdate(IOService *fb) {
 				const auto baseline=c.pipe[pipe].wmSurface[1];
 				auto native=Display13WM::directCursorSurface(base,pipe,index,first,second,UINT32_MAX);
 				uint32_t wells=UINT32_MAX,observed=UINT32_MAX;
-				if(Display13WM::directCursorNeedsRead(native,baseline,recordDirectCursor)) {
-					wells=readout.read(0x45404);
-					if(Display13FBIRQ::powered(wells,pipe))observed=readout.read(0x70084+0x1000*pipe);
-					native.applied=native.valid && observed==native.surface;
-				}
-				const auto cursorBaseline=native.valid && native.applied ? native.surface : baseline;
+				intent=Display13WM::triggerSurfacesWithCursor(
+					reinterpret_cast<const Display13WM::TriggerPacket *>(reinterpret_cast<uint8_t *>(path)+0x32F0),
+					packetCount,c.pipe[pipe].wmSurface[0],baseline,pipe,native,recordDirectCursor,[&] {
+						wells=readout.read(0x45404);
+						if(Display13FBIRQ::powered(wells,pipe))observed=readout.read(0x70084+0x1000*pipe);
+						return observed;
+					});
                 // Ordinary flips keep the same CPU intent and native trigger,
                 // but do not read diagnostic-only registers or publish OSData.
                 if(recordDirectCursor) {
@@ -10466,17 +10473,15 @@ void XE::display13WMArmUpdate(IOService *fb) {
                     directCursor[12]=Display13FBMemory::field<uint8_t>(fb,0x4270);
                     directCursor[13]=Display13FBMemory::field<uint32_t>(path,0x170);
                 }
-				intent=Display13WM::triggerSurfaces(reinterpret_cast<const Display13WM::TriggerPacket *>(
-					reinterpret_cast<uint8_t *>(path)+0x32F0),packetCount,c.pipe[pipe].wmSurface[0],cursorBaseline,pipe);
 			}
-			trigger[1]=associated;trigger[2]=intent.valid;trigger[3]=packetCount;
+			trigger[1]=static_cast<uint64_t>(associated);trigger[2]=static_cast<uint64_t>(intent.valid);trigger[3]=packetCount;
 			trigger[4]=c.pipe[pipe].wmSurface[0];trigger[5]=c.pipe[pipe].wmSurface[1];
 			trigger[6]=intent.primary;trigger[7]=intent.cursor;trigger[8]=intent.changed;
 			if(intent.valid) {c.pipe[pipe].wmSurface[0]=intent.primary;c.pipe[pipe].wmSurface[1]=intent.cursor;}
 		}
-		IOLockUnlock(c.lock);
 	}
-    if(mutex && pipe<3 && recordDirectCursor) {
+	if(ownerLock)IOLockUnlock(ownerLock);
+    if(pipe<3 && recordDirectCursor) {
         adlnPublishMemory("N97FBDirectCursorIntent",pipe,directCursor,sizeof(directCursor));
     }
 	// This entry's 14-byte donor prologue contains no RIP-relative operand.
