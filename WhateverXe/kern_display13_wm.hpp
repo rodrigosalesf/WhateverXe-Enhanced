@@ -112,10 +112,11 @@ inline Level linearLevel(uint32_t width,uint32_t htotal,uint64_t pixelHz,uint32_
        !pixelHz || pixelHz>2000000000ULL || latencyUs>65793 || !allocation || allocation>4096)return l;
     const auto bpl=ceilDiv(uint64_t(width)*4,512)+1;
     const auto lineTime=ceilDiv(uint64_t(htotal)*1000000,pixelHz);
-    const auto method1=fixedDiv(uint64_t(latencyUs)*pixelHz*4,512000000)+65536;
-    const auto method2=ceilDiv(uint64_t(latencyUs)*pixelHz,uint64_t(htotal)*1000000)*bpl*65536;
     const bool shortLine=uint64_t(htotal)*4<512 && uint64_t(width)*4<512;
-    const auto selected=shortLine || latencyUs>=lineTime ? method2 : method1;
+    // Only the selected formula contributes to the programmed watermark.
+    const auto selected=shortLine || latencyUs>=lineTime ?
+        ceilDiv(uint64_t(latencyUs)*pixelHz,uint64_t(htotal)*1000000)*bpl*65536 :
+        fixedDiv(uint64_t(latencyUs)*pixelHz*4,512000000)+65536;
     auto blocks=ceilDiv(selected,65536)+1;
     if(blocks<bpl)blocks=bpl;
     const auto lines=ceilDiv(selected,bpl*65536);

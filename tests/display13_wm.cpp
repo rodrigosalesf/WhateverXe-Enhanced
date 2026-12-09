@@ -90,7 +90,50 @@ struct LatchIO : DisplayIO {
         return {&p,c,regs[0x7027C+pipeIndex*0x1000],regs[0x7017C+pipeIndex*0x1000],surface,cursorSurface,8,clock,only,c!=nullptr,pipeLineTime(p.htotal,p.pixelHz),p.pixelHz,pipeIndex};
     }
 };
+// Differential oracle: retain the previous eager arithmetic independently of
+// the production selection. Compare all fields, including disabled levels.
+static Level eagerLinearLevel(uint32_t width,uint32_t htotal,uint64_t pixelHz,uint32_t latencyUs,uint32_t allocation) {
+    Level l;
+    if(!latencyUs || !width || width>16384 || !htotal || htotal>16384 ||
+       !pixelHz || pixelHz>2000000000ULL || latencyUs>65793 || !allocation || allocation>4096)return l;
+    const auto bpl=ceilDiv(uint64_t(width)*4,512)+1;
+    const auto lineTime=ceilDiv(uint64_t(htotal)*1000000,pixelHz);
+    const auto method1=fixedDiv(uint64_t(latencyUs)*pixelHz*4,512000000)+65536;
+    const auto method2=ceilDiv(uint64_t(latencyUs)*pixelHz,uint64_t(htotal)*1000000)*bpl*65536;
+    const bool shortLine=uint64_t(htotal)*4<512 && uint64_t(width)*4<512;
+    const auto selected=shortLine || latencyUs>=lineTime ? method2 : method1;
+    auto blocks=ceilDiv(selected,65536)+1;
+    if(blocks<bpl)blocks=bpl;
+    const auto lines=ceilDiv(selected,bpl*65536);
+    const auto minimum=blocks+ceilDiv(blocks,10)+1;
+    if(lines>255 || blocks>4095 || minimum>allocation)return l;
+    l.blocks=static_cast<uint32_t>(blocks);l.lines=static_cast<uint32_t>(lines);
+    l.minimum=static_cast<uint32_t>(minimum);l.enable=true;return l;
+}
+static void linearSelectionEquivalence() {
+    const auto compare=[](uint32_t w,uint32_t h,uint64_t hz,uint32_t latency,uint32_t allocation) {
+        const auto a=eagerLinearLevel(w,h,hz,latency,allocation);
+        const auto b=linearLevel(w,h,hz,latency,allocation);
+        assert(a.blocks==b.blocks && a.lines==b.lines && a.minimum==b.minimum &&
+               a.enable==b.enable && a.encoded()==b.encoded());
+    };
+    for(uint32_t latency=0;latency<=65794;++latency)
+        compare(1920,2200,148500000,latency,2008);
+    uint32_t seed=0x6937da41U;
+    const auto next=[&] {seed=seed*1664525U+1013904223U;return seed;};
+    for(unsigned i=0;i<100000;++i) {
+        const auto w=next()%18000U;
+        const auto h=next()%18000U;
+        const auto latency=next()%70000U;
+        const auto allocation=next()%4500U;
+        const auto hz=next()%2100000001U;
+        compare(w,h,hz,latency,allocation);
+    }
+    compare(64,100,10000000,3,100);
+}
+
 int main() {
+    linearSelectionEquivalence();
     for(unsigned bits=0;bits<4;++bits)
         assert(directCursorReceipt(bits&1,bits&2)==(bits!=0));
     assert(arbitrationControl(0x84001000)==0x94001000);
