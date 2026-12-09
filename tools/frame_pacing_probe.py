@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+from pathlib import Path
 import sys
 
 MAX_INPUT = 4 * 1024 * 1024
@@ -27,7 +28,7 @@ def normalized_refresh(refresh):
     return n // divisor, d // divisor
 
 
-def presentation_intervals(samples):
+def timestamp_intervals(samples):
     if not isinstance(samples, list) or not 2 <= len(samples) <= MAX_SAMPLES:
         raise ValueError("invalid sample count")
     if any(type(t) is not int or not 0 <= t < 2**63 for t in samples):
@@ -48,7 +49,7 @@ def analyze(trace):
     if not isinstance(source, str) or source not in SOURCES:
         raise ValueError("unsupported timestamp source")
     n, d = normalized_refresh(refresh)
-    intervals, duration = presentation_intervals(samples)
+    intervals, duration = timestamp_intervals(samples)
     count = len(intervals)
     sorted_gaps = sorted(intervals)
     long_gaps = sum(is_long_gap(gap, n, d) for gap in intervals)
@@ -104,8 +105,9 @@ def unique_object(pairs):
 
 
 def load(path):
-    with open(path, "rb") as f:
-        data = f.read(MAX_INPUT + 1)
+    # The offline CLI reads the trace selected by its caller.
+    with Path(path).open("rb") as stream:
+        data = stream.read(MAX_INPUT + 1)
     if len(data) > MAX_INPUT:
         raise ValueError("input exceeds limit")
     return analyze(json.loads(data, object_pairs_hook=unique_object))
