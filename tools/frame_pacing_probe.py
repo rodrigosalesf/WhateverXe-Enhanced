@@ -11,6 +11,11 @@ MAX_DURATION_NS = 24 * 60 * 60 * 10**9
 SOURCES = {"presentation", "vblank", "synthetic"}
 
 
+def is_long_gap(gap_ns, numerator, denominator):
+    # Use the exact rational period, including at the strict 1.5-period boundary.
+    return 2 * gap_ns * numerator > 3 * 10**9 * denominator
+
+
 def analyze(trace):
     if not isinstance(trace, dict) or set(trace) != {"source", "refresh", "timestamps_ns"}:
         raise ValueError("invalid trace schema")
@@ -37,9 +42,7 @@ def analyze(trace):
         raise ValueError("timestamps must be strictly increasing")
     count = len(intervals)
     sorted_gaps = sorted(intervals)
-    # Compare exactly against 1.5 nominal refresh periods. Do not round the
-    # threshold before counting; 60000/1001 Hz must not become 60 Hz.
-    long_gaps = sum(2 * gap * n > 3 * 10**9 * d for gap in intervals)
+    long_gaps = sum(is_long_gap(gap, n, d) for gap in intervals)
     median = (sorted_gaps[(count - 1) // 2] + sorted_gaps[count // 2]) / 2
     p95 = sorted_gaps[(95 * count + 99) // 100 - 1]
     return {

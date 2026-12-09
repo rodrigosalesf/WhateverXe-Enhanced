@@ -95,8 +95,7 @@ def presentation_latency(stamp, commit):
 
 
 def frame_timings(rows, ready):
-    stamps = []
-    first_confirmed = None
+    confirmed = []
     zero_timestamps = []
     missing_timestamps = []
     timings = {key: [] for key in COMMAND_TIMINGS}
@@ -109,9 +108,7 @@ def frame_timings(rows, ready):
         elif stamp == 0:
             zero_timestamps.append(index)
         else:
-            if first_confirmed is None:
-                first_confirmed = index
-            stamps.append(round(stamp * 1e9))
+            confirmed.append((index, round(stamp * 1e9)))
         commit = row.get("commit_s")
         if commit is not None and (not number(commit) or commit < ready):
             raise ValueError("invalid commit clock")
@@ -120,11 +117,23 @@ def frame_timings(rows, ready):
         for key, value in zip(COMMAND_TIMINGS, durations):
             if value is not None:
                 timings[key].append(value)
-    if len(stamps) < 2:
+    if len(confirmed) < 2:
         raise ValueError("insufficient presented frames")
-    receipts = {"first_confirmed_index": first_confirmed, "zero_timestamp_indices": zero_timestamps,
+    receipts = {"first_confirmed_index": confirmed[0][0], "zero_timestamp_indices": zero_timestamps,
                 "missing_timestamp_indices": missing_timestamps}
-    return stamps, {key: summary(samples) for key, samples in timings.items()}, receipts
+    return confirmed, {key: summary(samples) for key, samples in timings.items()}, receipts
+
+
+def presentation_coverage(confirmed, submitted, refresh):
+    long_gap_spans = []
+    for (before, start_ns), (after, end_ns) in zip(confirmed, confirmed[1:]):
+        duration_ns = end_ns - start_ns
+        if pacing.is_long_gap(duration_ns, refresh["numerator"], refresh["denominator"]):
+            long_gap_spans.append({"from_index": before, "to_index": after, "duration_ns": duration_ns,
+                                   "unconfirmed_between": after - before - 1})
+    last = confirmed[-1][0]
+    return {"last_confirmed_index": last, "unconfirmed_before_first": confirmed[0][0],
+            "unconfirmed_after_last": submitted - last - 1, "long_gap_spans": long_gap_spans}
 
 
 def capture_queue(data, attempts, submitted):
@@ -146,7 +155,8 @@ def analyze(data):
         raise ValueError("invalid host clock")
     if data["same_display"] is not True or data["command_errors"] != 0:
         raise ValueError("display changed or command error")
-    stamps, timings, receipts = frame_timings(data["rows"], ready)
+    confirmed, timings, receipts = frame_timings(data["rows"], ready)
+    stamps = [stamp for _, stamp in confirmed]
     report = pacing.analyze({"source": "presentation", "refresh": data["refresh"],
                              "timestamps_ns": stamps})
     hz = data["refresh_hz"]
@@ -161,6 +171,7 @@ def analyze(data):
     report["presented"] = len(stamps)
     report["missing_or_zero_presentation"] = submitted - len(stamps)
     report["presentation_receipts"] = receipts
+    report["presentation_coverage"] = presentation_coverage(confirmed, submitted, report["refresh"])
     report["queue_ready_ms"] = round((ready - start) * 1000, 3)
     report["first_present_ms"] = round((stamps[0] / 1e9 - start) * 1000, 3)
     gpu = timings["gpu_ms"]
@@ -175,6 +186,7 @@ def analyze(data):
     report["limitations"].append(
         "Simple clear workload; not whole-desktop FPS or third-party app launch. "
         "Missing callbacks and zero presentations remain unresolved, not a drop count. "
+        "Long-gap spans locate unresolved submissions between confirmed endpoints. "
         "Callback entry excludes measured receipt-lock wait and is not a GPU fence timestamp. "
         "Kernel scheduling is the Metal-reported CPU driver interval, not queue residence. "
         "Stage timings are probe observations, may overlap and must not be added to infer total latency.")
