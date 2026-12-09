@@ -10,6 +10,10 @@ An independent, open-source fork of [WhateverXe](https://github.com/b00t0x/Whate
 
 [Download & installation](#download--installation) · [Compatibility](#compatibility) · [Developer guide](docs/TECHNICAL-GUIDE.md)
 
+![WhateverXe-Enhanced — project concept](docs/images/WhateverXe-pagina-inicial.png)
+
+*Project vision — conceptual artwork in Portuguese, not a screenshot of the live website. CI739 is the public preview; CI741 remains a separate development candidate.*
+
 ## What's new — CI739 Community Preview
 
 **WhateverXe-Enhanced 0.8.7 · Experimental public test build.** Consolidates selected upstream 0.8.7 fixes and Enhanced improvements beyond CI486.
@@ -26,6 +30,12 @@ An independent, open-source fork of [WhateverXe](https://github.com/b00t0x/Whate
 **[Download CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [CI739 passed](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050) · [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) · [Recovery reference CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)
 
 CI741 ForceWake CCS0 is **not included**; [PR #75](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/75) remains under review. Advanced Metal is paused. Prolonged stability, sleep/wake, HDMI audio and performance remain qualification targets. No calibrated visual comparison, FPS gain or battery improvement has been established for this exact build.
+
+## Visual quality: gradients, colors and transparency
+
+![Illustrative comparison of gradients, colors and transparency](docs/images/WhateverXe-degrades-cores.png)
+
+*Generated illustration of the visual improvements we are investigating, not measured before/after screenshots. Actual results vary by hardware and configuration.*
 
 ## Compatibility
 
@@ -56,6 +66,15 @@ Requirements: OpenCore, Lilu 1.7.2 or later, [WhateverXe Graphics 0.4.6](https:/
 - Use RELEASE for normal preview testing and DEBUG for troubleshooting; verify SHA256SUMS. Use a separate bootable test EFI and keep a working recovery EFI.
 - Test everyday graphics, gradients, animations, Safari and video with unchanged settings. Stop and revert if hangs or artifacts appear.
 - Share reproducible reports in [Issues](https://github.com/rodrigosalesf/WhateverXe-Enhanced/issues) with exact build, hardware, OS, dependencies, steps and redacted logs, not private EFI identifiers.
+
+<details>
+<summary>Development artwork — CI741</summary>
+
+![CI741 development candidate artwork](docs/images/WhateverXe-banner-release.png)
+
+*This artwork describes the experimental CI741 candidate, not the downloadable CI739 release. ForceWake CCS0 and its physical validation remain under review.*
+
+</details>
 
 ## For developers
 

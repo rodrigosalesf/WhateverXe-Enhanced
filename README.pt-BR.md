@@ -10,6 +10,10 @@ Uma evolução independente e de código aberto do [WhateverXe original](https:/
 
 [Download e instalação](#download-e-instalação) · [Compatibilidade](#compatibilidade) · [Guia para programadores](docs/TECHNICAL-GUIDE.pt-BR.md)
 
+![WhateverXe-Enhanced — project concept](docs/images/WhateverXe-pagina-inicial.png)
+
+*Visão do projeto — arte conceitual, não captura da página real. A CI739 é a versão pública; a CI741 permanece um candidato de desenvolvimento separado.*
+
 ## Novidades — CI739 Community Preview
 
 **WhateverXe-Enhanced 0.8.7 · Versão pública experimental.** Consolida correções selecionadas do original 0.8.7 e melhorias Enhanced posteriores à CI486.
@@ -26,6 +30,12 @@ Uma evolução independente e de código aberto do [WhateverXe original](https:/
 **[Baixar CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [CI739 aprovada](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050) · [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) · [Referência de recuperação CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)
 
 A CI741 ForceWake CCS0 **não está incluída**; o [PR #75](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/75) continua em revisão. Metal avançado permanece suspenso. Estabilidade prolongada, repouso, áudio HDMI e desempenho ainda exigem qualificação. Não há comparação óptica calibrada nem ganho de FPS ou bateria comprovado nesta build exata.
+
+## Qualidade visual: degradês, cores e transparências
+
+![Illustrative comparison of gradients, colors and transparency](docs/images/WhateverXe-degrades-cores.png)
+
+*Ilustração gerada das melhorias visuais investigadas, não capturas reais comparativas nem medições de desempenho. Os resultados variam conforme o hardware e a configuração.*
 
 ## Compatibilidade
 
@@ -56,6 +66,15 @@ Requisitos: OpenCore, Lilu 1.7.2 ou posterior, [WhateverXe Graphics 0.4.6](https
 - Use RELEASE para testes normais e DEBUG para investigação; verifique SHA256SUMS. Utilize EFI de teste separada e preserve a EFI funcional.
 - Observe gradientes, animações, Safari e vídeo em condições iguais. Interrompa e reverta se houver artefatos ou travamentos.
 - Envie relatos reproduzíveis em [Issues](https://github.com/rodrigosalesf/WhateverXe-Enhanced/issues), com build, hardware, OS, dependências, passos e logs redigidos, sem identificadores privados.
+
+<details>
+<summary>Arte de desenvolvimento — CI741</summary>
+
+![CI741 development candidate artwork](docs/images/WhateverXe-banner-release.png)
+
+*Esta arte representa o candidato experimental CI741, não a release CI739 disponível para download. ForceWake CCS0 e sua validação física continuam em revisão.*
+
+</details>
 
 ## Para programadores
 

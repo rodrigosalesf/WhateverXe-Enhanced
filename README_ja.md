@@ -8,6 +8,10 @@
 
 [![Download CI739 Community Preview](https://img.shields.io/badge/Download-CI739%20Preview-blue?style=for-the-badge)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)
 
+![WhateverXe-Enhanced — project concept](docs/images/WhateverXe-pagina-inicial.png)
+
+*プロジェクトのコンセプト画像（ポルトガル語）です。実際のサイトのスクリーンショットではありません。公開試験版はCI739で、CI741は別の開発候補です。*
+
 ## 新機能 — CI739 Community Preview
 
 **WhateverXe-Enhanced 0.8.7 · 公開試験版。** CI486以降のEnhanced開発と上流0.8.7の選択した修正を統合しました。
@@ -24,6 +28,12 @@
 **[CI739をダウンロード](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050) · [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) · [復旧用CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)
 
 CI741のForceWake CCS0は含まれず、[PR #75](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/75)で検証中です。高度なMetalの研究は停止中です。長時間安定性、スリープ、HDMI音声、実機性能は未認定です。このビルドの光学測定、FPS、省電力向上は未確認です。
+
+## 画質：グラデーション、色、透明効果
+
+![Illustrative comparison of gradients, colors and transparency](docs/images/WhateverXe-degrades-cores.png)
+
+*画質改善の目標を示す生成イラストです。実測による比較画像ではなく、結果はハードウェアや設定により異なります。*
 
 ## 対応範囲
 
@@ -51,6 +61,15 @@ OpenCore、Lilu 1.7.2以降、[WhateverXe Graphics 0.4.6](https://github.com/b00
 ## 愛好家向け
 
 [デバイス一覧](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/docs/device-selection.md)でPCI IDを確認し、RELEASEとSHA256SUMSを確認してください。復旧可能なEFIを保持し、画面の乱れや停止があれば元に戻してください。[Issues](https://github.com/rodrigosalesf/WhateverXe-Enhanced/issues)への報告にはビルド、OS、GPU、再現手順、匿名化したログを添えてください。
+
+<details>
+<summary>開発候補のイメージ — CI741</summary>
+
+![CI741 development candidate artwork](docs/images/WhateverXe-banner-release.png)
+
+*CI741開発候補のイメージであり、公開版CI739ではありません。ForceWake CCS0と実機検証は継続中です。*
+
+</details>
 
 ## 開発者向け
 

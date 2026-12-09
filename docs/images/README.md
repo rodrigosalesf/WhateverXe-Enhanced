@@ -1,9 +1,9 @@
-# Community preview artwork
+# Project artwork
 
-This directory is reserved for the project's supplied promotional artwork. The original PNG files are pending upload.
+The three original PNGs are included in this directory and referenced by the English, Brazilian Portuguese and Japanese homepages.
 
-- `WhateverXe-banner-release.png`: artwork for the CI741 development candidate, not the released CI739 preview.
-- `WhateverXe-pagina-inicial.png`: conceptual homepage mockup, not the actual rendered GitHub page.
-- `WhateverXe-degrades-cores.png`: generated illustration of visual-quality goals, not measured screenshots or a calibrated before/after comparison.
+- [Project concept](WhateverXe-pagina-inicial.png) — conceptual homepage mockup, not an actual screenshot.
+- [Visual quality illustration](WhateverXe-degrades-cores.png) — generated illustrative comparison, not calibrated measurements or screenshots of actual output.
+- [CI741 development artwork](WhateverXe-banner-release.png) — separate experimental candidate, not the public CI739 release.
 
-Use the original assets unchanged and display these qualifications alongside them. Do not embed the PNG paths in public documentation until the corresponding files exist.
+The public release is [CI739 Community Preview](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview). Keep the original images and their explanatory captions together.
