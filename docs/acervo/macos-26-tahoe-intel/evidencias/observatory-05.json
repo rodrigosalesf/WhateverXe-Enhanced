@@ -1,0 +1,1979 @@
+{
+  "provenance": {
+    "label": "observatory-05",
+    "run_id": 48419715417,
+    "job_id": 148717336934,
+    "artifact_id": 16343445096,
+    "workflow_conclusion": "success",
+    "note": "system integration",
+    "source": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48419715417",
+    "artifact_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48419715417/artifacts/16343445096",
+    "report_count": 18,
+    "extraction": "JSON parsed from original workflow logs; not byte-identical ZIP; does not include stderr/build files"
+  },
+  "reports": {
+    "01-environment.json": {
+      "arch": {
+        "exit": 0,
+        "status": "ok",
+        "value": "x86_64"
+      },
+      "cpu": {
+        "exit": 0,
+        "status": "ok",
+        "value": "Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz"
+      },
+      "model": {
+        "exit": 0,
+        "status": "ok",
+        "value": "Macmini6,2"
+      },
+      "os": {
+        "exit": 0,
+        "status": "ok",
+        "value": "ProductName:\t\tmacOS\nProductVersion:\t\t26.7.3\nBuildVersion:\t\t25G342"
+      },
+      "xcode": {
+        "exit": 0,
+        "status": "ok",
+        "value": "Xcode 26.6\nBuild version 17F113"
+      }
+    },
+    "02-installed-driver-metadata.json": [
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleGraphicsControl",
+        "CFBundleShortVersionString": "8.1.12",
+        "CFBundleVersion": "8.1.12",
+        "bundle": "AppleGraphicsControl.kext",
+        "dependencies": {
+          "com.apple.kpi.bsd": "8.3.1",
+          "com.apple.kpi.iokit": "8.3.1",
+          "com.apple.kpi.libkern": "8.3.1",
+          "com.apple.kpi.mach": "8.3.1",
+          "com.apple.kpi.unsupported": "8.3.1"
+        },
+        "personalities": [],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AGPM",
+        "CFBundleShortVersionString": "137",
+        "CFBundleVersion": "137",
+        "bundle": "AppleGraphicsPowerManagement.kext",
+        "dependencies": {
+          "com.apple.AppleGraphicsDeviceControl": "1.0",
+          "com.apple.driver.IOPlatformPluginFamily": "1.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.1",
+          "com.apple.iokit.IONDRVSupport": "1.1",
+          "com.apple.iokit.IOPCIFamily": "1.0",
+          "com.apple.kpi.bsd": "8.3.1",
+          "com.apple.kpi.iokit": "8.3.1",
+          "com.apple.kpi.libkern": "8.3.1",
+          "com.apple.kpi.mach": "8.3.1",
+          "com.apple.kpi.private": "14.0.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "AGPMController",
+            "IONameMatch": "AGPMEnabler",
+            "IOProviderClass": "IOPlatformPluginDevice",
+            "name": "AGPM"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleIntelCFLGraphicsFramebuffer",
+        "CFBundleShortVersionString": "24.5.9",
+        "CFBundleVersion": "24.0.5",
+        "bundle": "AppleIntelCFLGraphicsFramebuffer.kext",
+        "dependencies": {
+          "com.apple.AppleGraphicsDeviceControl": "1.0",
+          "com.apple.iokit.IOACPIFamily": "1.2",
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.3",
+          "com.apple.iokit.IOPCIFamily": "1.1",
+          "com.apple.iokit.IOReportFamily": "1.0",
+          "com.apple.kpi.bsd": "10.0.0",
+          "com.apple.kpi.iokit": "10.0.0",
+          "com.apple.kpi.libkern": "10.0.0",
+          "com.apple.kpi.mach": "10.0.0",
+          "com.apple.kpi.private": "10.0.0",
+          "com.apple.kpi.unsupported": "10.0.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "AppleIntelFramebufferController",
+            "IOPCIPrimaryMatch": "0x3E9B8086 0x3EA58086 0x3EA68086 0x3E928086 0x3E918086 0x3E988086 0x9BC88086 0x9BC58086 0x9BC48086",
+            "IOProviderClass": "IOPCIDevice",
+            "name": "AppleIntelFramebufferController"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleIntelICLGraphics",
+        "CFBundleShortVersionString": "24.5.9",
+        "CFBundleVersion": "24.0.5",
+        "bundle": "AppleIntelICLGraphics.kext",
+        "dependencies": {
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.0.0b1",
+          "com.apple.iokit.IOPCIFamily": "1.0.0b1",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.bsd": "8.0.0",
+          "com.apple.kpi.iokit": "8.0.0",
+          "com.apple.kpi.libkern": "8.0.0",
+          "com.apple.kpi.mach": "8.0.0",
+          "com.apple.kpi.private": "10.0.0",
+          "com.apple.kpi.unsupported": "8.0.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "IntelAccelerator",
+            "IOPCIPrimaryMatch": "0xff028086 0xff058086 0x8A508086 0x8A518086 0x8A5c8086 0x8A5d8086 0x8A528086 0x8A538086 0x8A5a8086 0x8A5b8086 0x8A708086 0x8A718086",
+            "IOProviderClass": "IOPCIDevice",
+            "name": "Gen7"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleIntelICLLPGraphicsFramebuffer",
+        "CFBundleShortVersionString": "24.5.9",
+        "CFBundleVersion": "24.0.5",
+        "bundle": "AppleIntelICLLPGraphicsFramebuffer.kext",
+        "dependencies": {
+          "com.apple.AppleGraphicsDeviceControl": "1.0",
+          "com.apple.iokit.IOACPIFamily": "1.2",
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.3",
+          "com.apple.iokit.IOPCIFamily": "1.1",
+          "com.apple.iokit.IOReportFamily": "1.0",
+          "com.apple.kpi.bsd": "10.0.0",
+          "com.apple.kpi.iokit": "10.0.0",
+          "com.apple.kpi.libkern": "10.0.0",
+          "com.apple.kpi.mach": "10.0.0",
+          "com.apple.kpi.private": "10.0.0",
+          "com.apple.kpi.unsupported": "10.0.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "AppleIntelFramebufferController",
+            "IOPCIPrimaryMatch": "0xff058086 0x8A708086 0x8A718086 0x8A518086 0x8A5C8086 0x8A5D8086 0x8A528086 0x8A538086 0x8A5A8086 0x8A5B8086",
+            "IOProviderClass": "IOPCIDevice",
+            "name": "AppleIntelFramebufferController"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleIntelKBLGraphics",
+        "CFBundleShortVersionString": "24.5.9",
+        "CFBundleVersion": "24.0.5",
+        "bundle": "AppleIntelKBLGraphics.kext",
+        "dependencies": {
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.0.0b1",
+          "com.apple.iokit.IOPCIFamily": "1.0.0b1",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.bsd": "8.0.0",
+          "com.apple.kpi.iokit": "8.0.0",
+          "com.apple.kpi.libkern": "8.0.0",
+          "com.apple.kpi.mach": "8.0.0",
+          "com.apple.kpi.private": "10.0.0",
+          "com.apple.kpi.unsupported": "8.0.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "IntelAccelerator",
+            "IOPCIPrimaryMatch": "0x59128086 0x59168086 0x591B8086 0x591C8086 0x591E8086 0x59268086 0x59278086 0x59238086 0x87C08086 0x3E9B8086 0x3EA58086 0x3EA68086 0x3E918086 0x3E928086 0x3E988086 0x9B418086 0x9BCA8086 0x9BCC8086 0x9BC88086 0x9BC58086 0x9BC48086",
+            "IOProviderClass": "IOPCIDevice",
+            "name": "Gen7"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleIntelKBLGraphicsFramebuffer",
+        "CFBundleShortVersionString": "24.5.9",
+        "CFBundleVersion": "24.0.5",
+        "bundle": "AppleIntelKBLGraphicsFramebuffer.kext",
+        "dependencies": {
+          "com.apple.AppleGraphicsDeviceControl": "1.0",
+          "com.apple.iokit.IOACPIFamily": "1.2",
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.3",
+          "com.apple.iokit.IOPCIFamily": "1.1",
+          "com.apple.iokit.IOReportFamily": "1.0",
+          "com.apple.kpi.bsd": "10.0.0",
+          "com.apple.kpi.iokit": "10.0.0",
+          "com.apple.kpi.libkern": "10.0.0",
+          "com.apple.kpi.mach": "10.0.0",
+          "com.apple.kpi.private": "10.0.0",
+          "com.apple.kpi.unsupported": "10.0.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "AppleIntelFramebufferController",
+            "IOPCIPrimaryMatch": "0x59128086 0x59168086 0x591B8086 0x591C8086 0x591E8086 0x59268086 0x59278086 0x59238086 0x87C08086",
+            "IOProviderClass": "IOPCIDevice",
+            "name": "AppleIntelFramebufferController"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleParavirtGPU",
+        "CFBundleShortVersionString": "15.0.0",
+        "CFBundleVersion": "15.0.0",
+        "bundle": "AppleParavirtGPU.kext",
+        "dependencies": {
+          "com.apple.AppleGraphicsDeviceControl": "3.0.0",
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "515.3",
+          "com.apple.iokit.IOPCIFamily": "1.0.0b1",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.iokit": "16.7",
+          "com.apple.kpi.libkern": "16.7",
+          "com.apple.kpi.mach": "9.0.0b1",
+          "com.apple.kpi.private": "10.0.0d3"
+        },
+        "personalities": [
+          {
+            "IOClass": "AppleParavirtGPUControl",
+            "IOPCIMatch": "0xEEEE106B",
+            "IOProviderClass": "IOPCIDevice",
+            "name": "AppleParavirtGPUControl"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleParavirtGPUIOGPUFamily",
+        "CFBundleShortVersionString": "15.0.0",
+        "CFBundleVersion": "15.0.0",
+        "bundle": "AppleParavirtGPUIOGPUFamily.kext",
+        "dependencies": {
+          "com.apple.driver.AppleARMPlatform": "1.0.0",
+          "com.apple.iokit.AppleParavirtIOSurface": "1.0",
+          "com.apple.iokit.IOAVFamily": "1.0.0",
+          "com.apple.iokit.IOGPUFamily": "2.0.0",
+          "com.apple.iokit.IOMobileGraphicsFamily": "1.0",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.iokit": "16.7",
+          "com.apple.kpi.libkern": "16.7",
+          "com.apple.kpi.mach": "9.0.0b1",
+          "com.apple.kpi.private": "10.0.0d3"
+        },
+        "personalities": [
+          {
+            "IOClass": "AppleParavirtGPU",
+            "IONameMatch": "paravirtualizedgraphics,gpu",
+            "IOProviderClass": "AppleARMIODevice",
+            "name": "AppleParavirtGPUARM"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.iokit.AppleParavirtIOSurface",
+        "CFBundleShortVersionString": "15.0.0",
+        "CFBundleVersion": "15.0.0",
+        "bundle": "AppleParavirtIOSurface.kext",
+        "dependencies": {
+          "com.apple.driver.AppleARMPlatform": "1.0.0",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.bsd": "9.0.0b1",
+          "com.apple.kpi.iokit": "9.0.0b1",
+          "com.apple.kpi.libkern": "9.0.0b1",
+          "com.apple.kpi.mach": "9.0.0b1",
+          "com.apple.kpi.private": "9.0.0b1",
+          "com.apple.kpi.unsupported": "9.0.0b1"
+        },
+        "personalities": [
+          {
+            "IOClass": "IOSurfaceParavirtMapperDevice",
+            "IONameMatch": "paravirtualizedgraphics,iosurface",
+            "IOProviderClass": "AppleARMIODevice",
+            "name": "ParavirtMapperDevice"
+          },
+          {
+            "IOClass": "IOSurfaceParavirtMapperService",
+            "IOProviderClass": "IOSurfaceParavirtMapperDevice",
+            "name": "ParavirtMapperService"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.iokit.IOAcceleratorFamily2",
+        "CFBundleShortVersionString": "487.4.4",
+        "CFBundleVersion": "487.4.4",
+        "bundle": "IOAcceleratorFamily2.kext",
+        "dependencies": {
+          "com.apple.driver.AppleMobileFileIntegrity": "1.0.1",
+          "com.apple.iokit.IOGraphicsFamily": "1.0.0b1",
+          "com.apple.iokit.IOPCIFamily": "1.0.0b1",
+          "com.apple.iokit.IOReportFamily": "1.0",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.bsd": "9.0.0b1",
+          "com.apple.kpi.iokit": "9.0.0b1",
+          "com.apple.kpi.libkern": "9.0.0b1",
+          "com.apple.kpi.mach": "9.0.0b1",
+          "com.apple.kpi.private": "10.0.0d3",
+          "com.apple.kpi.unsupported": "9.0.0b1"
+        },
+        "personalities": [],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.iokit.IOGraphicsFamily",
+        "CFBundleShortVersionString": "600",
+        "CFBundleVersion": "600",
+        "bundle": "IOGraphicsFamily.kext",
+        "dependencies": {
+          "com.apple.iokit.IOPCIFamily": "1.1",
+          "com.apple.kpi.bsd": "8.0.0",
+          "com.apple.kpi.iokit": "8.0.0",
+          "com.apple.kpi.libkern": "8.0.0",
+          "com.apple.kpi.mach": "8.0.0",
+          "com.apple.kpi.unsupported": "8.0.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "AppleBacklightDisplay",
+            "IOProviderClass": "IODisplayConnect",
+            "name": "AppleBacklightDisplay"
+          },
+          {
+            "IOClass": "AppleDisplay",
+            "IOProviderClass": "IODisplayConnect",
+            "name": "AppleDisplay"
+          },
+          {
+            "IOClass": "IODisplayWrangler",
+            "IOProviderClass": "IOResources",
+            "name": "IODisplayWrangler"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.iokit.IOReportFamily",
+        "CFBundleShortVersionString": "1.0",
+        "CFBundleVersion": "47",
+        "bundle": "IOReportFamily.kext",
+        "dependencies": {
+          "com.apple.kpi.iokit": "8.0",
+          "com.apple.kpi.libkern": "8.0",
+          "com.apple.kpi.mach": "8.0",
+          "com.apple.kpi.private": "8.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "IOReportHub",
+            "IOProviderClass": "IOResources",
+            "name": "IOReportHub"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.iokit.IOSurface",
+        "CFBundleShortVersionString": "393.5.11",
+        "CFBundleVersion": "393.5.11",
+        "bundle": "IOSurface.kext",
+        "dependencies": {
+          "com.apple.kpi.bsd": "9.0.0b1",
+          "com.apple.kpi.iokit": "9.0.0b1",
+          "com.apple.kpi.libkern": "9.0.0b1",
+          "com.apple.kpi.mach": "9.0.0b1",
+          "com.apple.kpi.private": "9.0.0b1",
+          "com.apple.kpi.unsupported": "9.0.0b1"
+        },
+        "personalities": [
+          {
+            "IOClass": "IOSurfaceRoot",
+            "IOProviderClass": "IOResources",
+            "name": "FirstPersonality"
+          }
+        ],
+        "status": "metadata_read"
+      }
+    ],
+    "03-loaded-graphics.json": {
+      "bundle_ids": [
+        "com.apple.AppleGraphicsDeviceControl",
+        "com.apple.driver.AppleGraphicsControl",
+        "com.apple.driver.AppleGraphicsDevicePolicy",
+        "com.apple.driver.AppleParavirtGPU",
+        "com.apple.iokit.IOAcceleratorFamily2",
+        "com.apple.iokit.IOGraphicsFamily",
+        "com.apple.iokit.IOReportFamily",
+        "com.apple.iokit.IOSurface"
+      ],
+      "exit": 0,
+      "status": "ok"
+    },
+    "04-iokit-services.json": {
+      "AppleParavirtAccelerator": {
+        "entries": [
+          {
+            "class": "AppleParavirtAccelerator",
+            "name": "AppleParavirtAccelerator"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "AppleParavirtFramebuffer": {
+        "entries": [
+          {
+            "class": "AppleParavirtFramebuffer",
+            "name": "AppleParavirtFramebuffer"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "IOAccelerator": {
+        "entries": [
+          {
+            "class": "AppleParavirtAccelerator",
+            "name": "AppleParavirtAccelerator"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "IODisplayConnect": {
+        "entries": [
+          {
+            "class": "IODisplayConnect",
+            "name": "display0"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "IOFramebuffer": {
+        "entries": [
+          {
+            "class": "AppleParavirtFramebuffer",
+            "name": "AppleParavirtFramebuffer"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "IOGraphicsAccelerator2": {
+        "entries": [
+          {
+            "class": "AppleParavirtAccelerator",
+            "name": "AppleParavirtAccelerator"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "IOGraphicsDevice": {
+        "entries": [
+          {
+            "class": "AppleParavirtFramebuffer",
+            "name": "AppleParavirtFramebuffer"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "IOReportHub": {
+        "entries": [
+          {
+            "class": "IOReportHub",
+            "name": "IOReportHub"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "IOSurfaceRoot": {
+        "entries": [
+          {
+            "class": "IOSurfaceRoot",
+            "name": "IOSurfaceRoot"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      }
+    },
+    "05-display-inventory.json": {
+      "adapters": [
+        {
+          "_name": "Apple Paravirtualized Graphics Device",
+          "spdisplays_device-id": "0xeeee",
+          "spdisplays_vendor": "sppci_vendor_Apple",
+          "spdisplays_vram": "64 MB",
+          "sppci_model": "Apple Paravirtualized Graphics Device"
+        }
+      ],
+      "exit": 0,
+      "status": "ok"
+    },
+    "06-windowserver.json": {
+      "process_query": {
+        "exit": 0,
+        "status": "ok"
+      }
+    },
+    "08-api-probe.json": {
+      "core_animation": {
+        "layer_created": true
+      },
+      "core_image_cpu": {
+        "rendered": true
+      },
+      "display": {
+        "builtin": true,
+        "height": 1080,
+        "id": 25165824,
+        "width": 1920
+      },
+      "display_mode": {
+        "height": 1080,
+        "pixel_height": 1080,
+        "pixel_width": 1920,
+        "refresh_hz": 30,
+        "width": 1920
+      },
+      "iosurface": {
+        "allocation": 1024,
+        "bytes_per_row": 64,
+        "cpu_readback": true,
+        "created": true,
+        "unlock": 0
+      },
+      "metal_devices": [
+        {
+          "blit_readback": "pass",
+          "headless": false,
+          "low_power": false,
+          "mac2": false,
+          "max_buffer_length": 1073741824,
+          "max_threads_per_group": [
+            1024,
+            1024,
+            1024
+          ],
+          "name": "Apple Paravirtual device",
+          "recommended_working_set_bytes": 1073741824,
+          "registry_id": "4294968043",
+          "removable": false,
+          "unified_memory": false
+        }
+      ],
+      "video_decode": {
+        "av1": false,
+        "h264": false,
+        "hevc": false,
+        "vp9": false
+      },
+      "video_encode_capability_query": "not_tested"
+    },
+    "11-sdk-tools.json": {
+      "metal": {
+        "exit": 0,
+        "status": "ok",
+        "value": "Apple metal version 32023.883 (metalfe-32023.883)\nTarget: air64-apple-darwin25.6.0\nThread model: posix\nInstalledDir: /Users/runner/Library/Developer/DVTDownloads/MetalToolchain/mounts/5f4a441a6d0a11f2e9b28c67384263afe92320f7/Metal.xctoolchain/usr/metal/current/bin"
+      },
+      "sdk_version": {
+        "exit": 0,
+        "status": "ok",
+        "value": "26.5"
+      },
+      "swift": {
+        "exit": 0,
+        "status": "ok",
+        "value": "Apple Swift version 6.3.3 (swiftlang-6.3.3.1.3 clang-2100.1.1.101)\nTarget: x86_64-apple-macosx26.0"
+      }
+    },
+    "13-lifecycle.json": {
+      "actual_shutdown": "not_tested",
+      "boot_time": "{ sec = 1796854521, usec = 0 } Wed Dec  9 22:15:21 2026",
+      "boot_time_query": {
+        "exit": 0,
+        "status": "ok"
+      },
+      "graphics_log_counts": {
+        "counts": {
+          "color": 5,
+          "display": 224,
+          "framebuffer": 86,
+          "graphics": 5,
+          "handoff": 0,
+          "restart": 0,
+          "shutdown": 0,
+          "sleep": 2,
+          "wake": 1,
+          "windowserver": 3671
+        },
+        "exit": 0,
+        "scope": "last_10_minutes; lines, not event proof",
+        "status": "ok"
+      },
+      "physical_boot_logo": "not_observable_in_vm",
+      "power_capabilities": {
+        "exit": 0,
+        "status": "ok",
+        "text": "Capabilities for AC Power:\n displaysleep\n disksleep\n sleep\n autorestart\n standby\n standbydelayhigh\n standbydelaylow\n highstandbythreshold\n ttyskeepawake\n hibernatemode\n hibernatefile\n proximitywake"
+      },
+      "power_event_counts": {
+        "counts": {
+          "color": 0,
+          "display": 26,
+          "framebuffer": 0,
+          "graphics": 0,
+          "handoff": 0,
+          "restart": 0,
+          "shutdown": 8,
+          "sleep": 69,
+          "wake": 7,
+          "windowserver": 9
+        },
+        "exit": 0,
+        "status": "ok"
+      }
+    },
+    "14-browser-eme.json": {
+      "Firefox": {
+        "eme": {
+          "status": "not_tested"
+        },
+        "installed": true
+      },
+      "Google Chrome": {
+        "context": "fresh headless profile; no license, asset or key session",
+        "eme": {
+          "result": {
+            "codecs": {
+              "video/mp4; codecs=\"av01.0.05M.08\"": "probably",
+              "video/mp4; codecs=\"avc1.42E01E\"": "probably",
+              "video/mp4; codecs=\"hvc1.1.6.L93.B0\"": "",
+              "video/webm; codecs=\"vp9\"": "probably"
+            },
+            "eme": true,
+            "keySystems": {
+              "com.apple.fps": {
+                "error": "NotSupportedError",
+                "status": "not_accepted"
+              },
+              "com.widevine.alpha": {
+                "status": "configuration_accepted"
+              },
+              "org.w3.clearkey": {
+                "status": "configuration_accepted"
+              }
+            },
+            "secureContext": true
+          },
+          "status": "observed"
+        },
+        "installed": true,
+        "invocation": {
+          "exit": 0,
+          "status": "ok"
+        }
+      },
+      "Safari": {
+        "eme": {
+          "status": "not_tested_no_interactive_browser"
+        },
+        "installed": true
+      }
+    },
+    "15-offline-msl.json": {
+      "2.0": {
+        "air_exists": true,
+        "compile": {
+          "exit": 0,
+          "status": "ok"
+        },
+        "diagnostic": "",
+        "link": {
+          "diagnostic": "",
+          "exit": 0,
+          "metallib_exists": true,
+          "status": "ok"
+        }
+      },
+      "2.1": {
+        "air_exists": true,
+        "compile": {
+          "exit": 0,
+          "status": "ok"
+        },
+        "diagnostic": "",
+        "link": {
+          "diagnostic": "",
+          "exit": 0,
+          "metallib_exists": true,
+          "status": "ok"
+        }
+      },
+      "2.2": {
+        "air_exists": true,
+        "compile": {
+          "exit": 0,
+          "status": "ok"
+        },
+        "diagnostic": "",
+        "link": {
+          "diagnostic": "",
+          "exit": 0,
+          "metallib_exists": true,
+          "status": "ok"
+        }
+      },
+      "2.3": {
+        "air_exists": true,
+        "compile": {
+          "exit": 0,
+          "status": "ok"
+        },
+        "diagnostic": "",
+        "link": {
+          "diagnostic": "",
+          "exit": 0,
+          "metallib_exists": true,
+          "status": "ok"
+        }
+      },
+      "2.4": {
+        "air_exists": true,
+        "compile": {
+          "exit": 0,
+          "status": "ok"
+        },
+        "diagnostic": "",
+        "link": {
+          "diagnostic": "",
+          "exit": 0,
+          "metallib_exists": true,
+          "status": "ok"
+        }
+      },
+      "3.0": {
+        "air_exists": true,
+        "compile": {
+          "exit": 0,
+          "status": "ok"
+        },
+        "diagnostic": "",
+        "link": {
+          "diagnostic": "",
+          "exit": 0,
+          "metallib_exists": true,
+          "status": "ok"
+        }
+      },
+      "3.1": {
+        "air_exists": true,
+        "compile": {
+          "exit": 0,
+          "status": "ok"
+        },
+        "diagnostic": "",
+        "link": {
+          "diagnostic": "",
+          "exit": 0,
+          "metallib_exists": true,
+          "status": "ok"
+        }
+      },
+      "3.2": {
+        "air_exists": true,
+        "compile": {
+          "exit": 0,
+          "status": "ok"
+        },
+        "diagnostic": "",
+        "link": {
+          "diagnostic": "",
+          "exit": 0,
+          "metallib_exists": true,
+          "status": "ok"
+        }
+      },
+      "4.0": {
+        "air_exists": true,
+        "compile": {
+          "exit": 0,
+          "status": "ok"
+        },
+        "diagnostic": "",
+        "link": {
+          "diagnostic": "",
+          "exit": 0,
+          "metallib_exists": true,
+          "status": "ok"
+        }
+      }
+    },
+    "17-metal-matrix.json": [
+      {
+        "families": {
+          "common1": true,
+          "common2": true,
+          "common3": false,
+          "mac2": false,
+          "metal3": false,
+          "metal4": false
+        },
+        "metal4_native_queue": "not_tested",
+        "msl_legacy_queue_compute": {
+          "2.0": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "2.1": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "2.2": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "2.3": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "2.4": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "3.0": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "3.1": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "3.2": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "4.0": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          }
+        },
+        "name": "Apple Paravirtual device"
+      }
+    ],
+    "20-media.json": {
+      "avfoundation_mime_types": [
+        "application/mp4",
+        "application/ogg",
+        "application/ttml+xml",
+        "application/vnd.apple.mpegurl",
+        "application/x-mpegurl",
+        "audio/3gpp",
+        "audio/3gpp2",
+        "audio/AMR",
+        "audio/AMR-WB",
+        "audio/aac",
+        "audio/aacp",
+        "audio/aiff",
+        "audio/basic",
+        "audio/flac",
+        "audio/mp3",
+        "audio/mp4",
+        "audio/mpa",
+        "audio/mpeg",
+        "audio/mpeg3",
+        "audio/mpegurl",
+        "audio/mpg",
+        "audio/ogg",
+        "audio/scpls",
+        "audio/usac",
+        "audio/vnd.wave",
+        "audio/wav",
+        "audio/wave",
+        "audio/x-aac",
+        "audio/x-aiff",
+        "audio/x-caf",
+        "audio/x-m4a",
+        "audio/x-m4b",
+        "audio/x-m4p",
+        "audio/x-m4r",
+        "audio/x-mp3",
+        "audio/x-mpeg",
+        "audio/x-mpeg3",
+        "audio/x-mpegurl",
+        "audio/x-mpg",
+        "audio/x-quicktime",
+        "audio/x-scpls",
+        "audio/x-wav",
+        "text/scc",
+        "text/vtt",
+        "video/3gpp",
+        "video/3gpp2",
+        "video/avi",
+        "video/dv",
+        "video/m2ts",
+        "video/mp1s",
+        "video/mp2p",
+        "video/mp2t",
+        "video/mp4",
+        "video/mpeg",
+        "video/mpeg2",
+        "video/mpg",
+        "video/msvideo",
+        "video/quicktime",
+        "video/vnd.avi",
+        "video/x-dv",
+        "video/x-m2ts",
+        "video/x-m4v",
+        "video/x-mp1s",
+        "video/x-mp2p",
+        "video/x-mp2t",
+        "video/x-mpeg",
+        "video/x-mpeg2",
+        "video/x-mpg",
+        "video/x-msvideo"
+      ],
+      "decode_hardware": {
+        "av1": false,
+        "h264": false,
+        "hevc": false,
+        "vp9": false
+      },
+      "fairplay_license_and_playback": "not_tested_no_authorized_asset",
+      "fairplay_session_created": true,
+      "h264_hardware_encoder_session": {
+        "create_status": -12908,
+        "encode": "not_tested",
+        "session_created": false
+      },
+      "hevc_hardware_encoder_session": {
+        "create_status": -12908,
+        "encode": "not_tested",
+        "session_created": false
+      }
+    },
+    "22-service-topology.json": {
+      "IOAccelerator": {
+        "exit": 0,
+        "nodes": [
+          {
+            "class": "AppleParavirtAccelerator",
+            "depth_marker": 2
+          },
+          {
+            "class": "AppleParavirt2DContext",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDisplayPipeUserClient2",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtCommandQueue",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtCommandQueue",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtCommandQueue",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          }
+        ],
+        "status": "ok"
+      },
+      "IOAudioDevice": {
+        "exit": 0,
+        "nodes": [],
+        "status": "ok"
+      },
+      "IOAudioEngine": {
+        "exit": 0,
+        "nodes": [],
+        "status": "ok"
+      },
+      "IODisplayConnect": {
+        "exit": 0,
+        "nodes": [
+          {
+            "class": "IODisplayConnect",
+            "depth_marker": 2
+          },
+          {
+            "class": "AppleDisplay",
+            "depth_marker": 4
+          }
+        ],
+        "status": "ok"
+      },
+      "IOFramebuffer": {
+        "exit": 0,
+        "nodes": [
+          {
+            "class": "AppleParavirtFramebuffer",
+            "depth_marker": 2
+          },
+          {
+            "class": "AppleMCCSControlModule",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleMCCSParameterHandler",
+            "depth_marker": 6
+          },
+          {
+            "class": "AppleUpstreamUserClientDriver",
+            "depth_marker": 4
+          },
+          {
+            "class": "AGPM",
+            "depth_marker": 4
+          },
+          {
+            "class": "IODisplayConnect",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleDisplay",
+            "depth_marker": 6
+          },
+          {
+            "class": "IOFramebufferUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOFramebufferSharedUserClient",
+            "depth_marker": 4
+          }
+        ],
+        "status": "ok"
+      },
+      "IOGraphicsAccelerator2": {
+        "exit": 0,
+        "nodes": [
+          {
+            "class": "AppleParavirtAccelerator",
+            "depth_marker": 2
+          },
+          {
+            "class": "AppleParavirt2DContext",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDisplayPipeUserClient2",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtCommandQueue",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtCommandQueue",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtCommandQueue",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOAccelDevice2",
+            "depth_marker": 4
+          },
+          {
+            "class": "AppleParavirtSharedUserClient",
+            "depth_marker": 4
+          }
+        ],
+        "status": "ok"
+      },
+      "IOReportHub": {
+        "exit": 0,
+        "nodes": [
+          {
+            "class": "IOReportHub",
+            "depth_marker": 2
+          }
+        ],
+        "status": "ok"
+      },
+      "IOSurfaceRoot": {
+        "exit": 0,
+        "nodes": [
+          {
+            "class": "IOSurfaceRoot",
+            "depth_marker": 2
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          },
+          {
+            "class": "IOSurfaceRootUserClient",
+            "depth_marker": 4
+          }
+        ],
+        "status": "ok"
+      }
+    },
+    "23-audio-profiler.json": {
+      "data": {
+        "SPAudioDataType": [
+          {
+            "_items": [
+              {
+                "_name": "Null Audio Device",
+                "coreaudio_default_audio_output_device": "spaudio_yes",
+                "coreaudio_device_input": 2,
+                "coreaudio_device_output": 2,
+                "coreaudio_device_srate": 44100,
+                "coreaudio_device_transport": "coreaudio_device_type_virtual"
+              }
+            ],
+            "_name": "coreaudio_device"
+          }
+        ]
+      },
+      "exit": 0,
+      "status": "ok"
+    },
+    "24-driver-component-catalog.json": [
+      {
+        "CFBundleExecutable": "AppleGFXHDA",
+        "CFBundleIdentifier": "com.apple.driver.AppleGFXHDA",
+        "CFBundleVersion": "550.1",
+        "OSBundleLibraries": {
+          "com.apple.iokit.IOAudioFamily": "200.5",
+          "com.apple.iokit.IOGraphicsFamily": "2.0",
+          "com.apple.iokit.IONDRVSupport": "2.0",
+          "com.apple.iokit.IOPCIFamily": "1.1",
+          "com.apple.kpi.bsd": "8.0.0",
+          "com.apple.kpi.iokit": "8.0.0",
+          "com.apple.kpi.libkern": "8.0.0",
+          "com.apple.kpi.mach": "8.0.0",
+          "com.apple.kpi.private": "8.0.0",
+          "com.apple.kpi.unsupported": "12.0"
+        },
+        "bundle": "AppleGFXHDA.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 4,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "AppleGraphicsControl",
+        "CFBundleIdentifier": "com.apple.driver.AppleGraphicsControl",
+        "CFBundleVersion": "8.1.12",
+        "OSBundleLibraries": {
+          "com.apple.kpi.bsd": "8.3.1",
+          "com.apple.kpi.iokit": "8.3.1",
+          "com.apple.kpi.libkern": "8.3.1",
+          "com.apple.kpi.mach": "8.3.1",
+          "com.apple.kpi.unsupported": "8.3.1"
+        },
+        "bundle": "AppleGraphicsControl.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 0,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "AppleGraphicsPowerManagement",
+        "CFBundleIdentifier": "com.apple.driver.AGPM",
+        "CFBundleVersion": "137",
+        "OSBundleLibraries": {
+          "com.apple.AppleGraphicsDeviceControl": "1.0",
+          "com.apple.driver.IOPlatformPluginFamily": "1.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.1",
+          "com.apple.iokit.IONDRVSupport": "1.1",
+          "com.apple.iokit.IOPCIFamily": "1.0",
+          "com.apple.kpi.bsd": "8.3.1",
+          "com.apple.kpi.iokit": "8.3.1",
+          "com.apple.kpi.libkern": "8.3.1",
+          "com.apple.kpi.mach": "8.3.1",
+          "com.apple.kpi.private": "14.0.0"
+        },
+        "bundle": "AppleGraphicsPowerManagement.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 1,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "AppleIntelCFLGraphicsFramebuffer",
+        "CFBundleIdentifier": "com.apple.driver.AppleIntelCFLGraphicsFramebuffer",
+        "CFBundleVersion": "24.0.5",
+        "OSBundleLibraries": {
+          "com.apple.AppleGraphicsDeviceControl": "1.0",
+          "com.apple.iokit.IOACPIFamily": "1.2",
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.3",
+          "com.apple.iokit.IOPCIFamily": "1.1",
+          "com.apple.iokit.IOReportFamily": "1.0",
+          "com.apple.kpi.bsd": "10.0.0",
+          "com.apple.kpi.iokit": "10.0.0",
+          "com.apple.kpi.libkern": "10.0.0",
+          "com.apple.kpi.mach": "10.0.0",
+          "com.apple.kpi.private": "10.0.0",
+          "com.apple.kpi.unsupported": "10.0.0"
+        },
+        "bundle": "AppleIntelCFLGraphicsFramebuffer.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 1,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "AppleIntelICLGraphics",
+        "CFBundleIdentifier": "com.apple.driver.AppleIntelICLGraphics",
+        "CFBundleVersion": "24.0.5",
+        "OSBundleLibraries": {
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.0.0b1",
+          "com.apple.iokit.IOPCIFamily": "1.0.0b1",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.bsd": "8.0.0",
+          "com.apple.kpi.iokit": "8.0.0",
+          "com.apple.kpi.libkern": "8.0.0",
+          "com.apple.kpi.mach": "8.0.0",
+          "com.apple.kpi.private": "10.0.0",
+          "com.apple.kpi.unsupported": "8.0.0"
+        },
+        "bundle": "AppleIntelICLGraphics.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 1,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "AppleIntelICLLPGraphicsFramebuffer",
+        "CFBundleIdentifier": "com.apple.driver.AppleIntelICLLPGraphicsFramebuffer",
+        "CFBundleVersion": "24.0.5",
+        "OSBundleLibraries": {
+          "com.apple.AppleGraphicsDeviceControl": "1.0",
+          "com.apple.iokit.IOACPIFamily": "1.2",
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.3",
+          "com.apple.iokit.IOPCIFamily": "1.1",
+          "com.apple.iokit.IOReportFamily": "1.0",
+          "com.apple.kpi.bsd": "10.0.0",
+          "com.apple.kpi.iokit": "10.0.0",
+          "com.apple.kpi.libkern": "10.0.0",
+          "com.apple.kpi.mach": "10.0.0",
+          "com.apple.kpi.private": "10.0.0",
+          "com.apple.kpi.unsupported": "10.0.0"
+        },
+        "bundle": "AppleIntelICLLPGraphicsFramebuffer.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 1,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "AppleIntelKBLGraphics",
+        "CFBundleIdentifier": "com.apple.driver.AppleIntelKBLGraphics",
+        "CFBundleVersion": "24.0.5",
+        "OSBundleLibraries": {
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.0.0b1",
+          "com.apple.iokit.IOPCIFamily": "1.0.0b1",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.bsd": "8.0.0",
+          "com.apple.kpi.iokit": "8.0.0",
+          "com.apple.kpi.libkern": "8.0.0",
+          "com.apple.kpi.mach": "8.0.0",
+          "com.apple.kpi.private": "10.0.0",
+          "com.apple.kpi.unsupported": "8.0.0"
+        },
+        "bundle": "AppleIntelKBLGraphics.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 1,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "AppleIntelKBLGraphicsFramebuffer",
+        "CFBundleIdentifier": "com.apple.driver.AppleIntelKBLGraphicsFramebuffer",
+        "CFBundleVersion": "24.0.5",
+        "OSBundleLibraries": {
+          "com.apple.AppleGraphicsDeviceControl": "1.0",
+          "com.apple.iokit.IOACPIFamily": "1.2",
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.3",
+          "com.apple.iokit.IOPCIFamily": "1.1",
+          "com.apple.iokit.IOReportFamily": "1.0",
+          "com.apple.kpi.bsd": "10.0.0",
+          "com.apple.kpi.iokit": "10.0.0",
+          "com.apple.kpi.libkern": "10.0.0",
+          "com.apple.kpi.mach": "10.0.0",
+          "com.apple.kpi.private": "10.0.0",
+          "com.apple.kpi.unsupported": "10.0.0"
+        },
+        "bundle": "AppleIntelKBLGraphicsFramebuffer.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 1,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "AppleParavirtGPU",
+        "CFBundleIdentifier": "com.apple.driver.AppleParavirtGPU",
+        "CFBundleVersion": "15.0.0",
+        "OSBundleLibraries": {
+          "com.apple.AppleGraphicsDeviceControl": "3.0.0",
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "515.3",
+          "com.apple.iokit.IOPCIFamily": "1.0.0b1",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.iokit": "16.7",
+          "com.apple.kpi.libkern": "16.7",
+          "com.apple.kpi.mach": "9.0.0b1",
+          "com.apple.kpi.private": "10.0.0d3"
+        },
+        "bundle": "AppleParavirtGPU.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 1,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "AppleParavirtGPUIOGPUFamily",
+        "CFBundleIdentifier": "com.apple.driver.AppleParavirtGPUIOGPUFamily",
+        "CFBundleVersion": "15.0.0",
+        "OSBundleLibraries": {
+          "com.apple.driver.AppleARMPlatform": "1.0.0",
+          "com.apple.iokit.AppleParavirtIOSurface": "1.0",
+          "com.apple.iokit.IOAVFamily": "1.0.0",
+          "com.apple.iokit.IOGPUFamily": "2.0.0",
+          "com.apple.iokit.IOMobileGraphicsFamily": "1.0",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.iokit": "16.7",
+          "com.apple.kpi.libkern": "16.7",
+          "com.apple.kpi.mach": "9.0.0b1",
+          "com.apple.kpi.private": "10.0.0d3"
+        },
+        "bundle": "AppleParavirtGPUIOGPUFamily.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 1,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "AppleParavirtIOSurface",
+        "CFBundleIdentifier": "com.apple.iokit.AppleParavirtIOSurface",
+        "CFBundleVersion": "15.0.0",
+        "OSBundleLibraries": {
+          "com.apple.driver.AppleARMPlatform": "1.0.0",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.bsd": "9.0.0b1",
+          "com.apple.kpi.iokit": "9.0.0b1",
+          "com.apple.kpi.libkern": "9.0.0b1",
+          "com.apple.kpi.mach": "9.0.0b1",
+          "com.apple.kpi.private": "9.0.0b1",
+          "com.apple.kpi.unsupported": "9.0.0b1"
+        },
+        "bundle": "AppleParavirtIOSurface.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 2,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "IOAcceleratorFamily2",
+        "CFBundleIdentifier": "com.apple.iokit.IOAcceleratorFamily2",
+        "CFBundleVersion": "487.4.4",
+        "OSBundleLibraries": {
+          "com.apple.driver.AppleMobileFileIntegrity": "1.0.1",
+          "com.apple.iokit.IOGraphicsFamily": "1.0.0b1",
+          "com.apple.iokit.IOPCIFamily": "1.0.0b1",
+          "com.apple.iokit.IOReportFamily": "1.0",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.bsd": "9.0.0b1",
+          "com.apple.kpi.iokit": "9.0.0b1",
+          "com.apple.kpi.libkern": "9.0.0b1",
+          "com.apple.kpi.mach": "9.0.0b1",
+          "com.apple.kpi.private": "10.0.0d3",
+          "com.apple.kpi.unsupported": "9.0.0b1"
+        },
+        "bundle": "IOAcceleratorFamily2.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 0,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "IOAudio2Family",
+        "CFBundleIdentifier": "com.apple.iokit.IOAudio2Family",
+        "CFBundleVersion": "1.0",
+        "OSBundleLibraries": {
+          "com.apple.kpi.bsd": "8.0",
+          "com.apple.kpi.iokit": "8.0",
+          "com.apple.kpi.libkern": "8.0",
+          "com.apple.kpi.mach": "8.0"
+        },
+        "bundle": "IOAudio2Family.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 0,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "IOAudioFamily",
+        "CFBundleIdentifier": "com.apple.iokit.IOAudioFamily",
+        "CFBundleVersion": "740.1",
+        "OSBundleLibraries": {
+          "com.apple.kpi.bsd": "8.0",
+          "com.apple.kpi.iokit": "9.0.0",
+          "com.apple.kpi.libkern": "9.0.0",
+          "com.apple.kpi.mach": "9.0.0"
+        },
+        "bundle": "IOAudioFamily.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 0,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "IOGraphicsFamily",
+        "CFBundleIdentifier": "com.apple.iokit.IOGraphicsFamily",
+        "CFBundleVersion": "600",
+        "OSBundleLibraries": {
+          "com.apple.iokit.IOPCIFamily": "1.1",
+          "com.apple.kpi.bsd": "8.0.0",
+          "com.apple.kpi.iokit": "8.0.0",
+          "com.apple.kpi.libkern": "8.0.0",
+          "com.apple.kpi.mach": "8.0.0",
+          "com.apple.kpi.unsupported": "8.0.0"
+        },
+        "bundle": "IOGraphicsFamily.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 3,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "IOReportFamily",
+        "CFBundleIdentifier": "com.apple.iokit.IOReportFamily",
+        "CFBundleVersion": "47",
+        "OSBundleLibraries": {
+          "com.apple.kpi.iokit": "8.0",
+          "com.apple.kpi.libkern": "8.0",
+          "com.apple.kpi.mach": "8.0",
+          "com.apple.kpi.private": "8.0"
+        },
+        "bundle": "IOReportFamily.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 1,
+        "status": "read"
+      },
+      {
+        "CFBundleExecutable": "IOSurface",
+        "CFBundleIdentifier": "com.apple.iokit.IOSurface",
+        "CFBundleVersion": "393.5.11",
+        "OSBundleLibraries": {
+          "com.apple.kpi.bsd": "9.0.0b1",
+          "com.apple.kpi.iokit": "9.0.0b1",
+          "com.apple.kpi.libkern": "9.0.0b1",
+          "com.apple.kpi.mach": "9.0.0b1",
+          "com.apple.kpi.private": "9.0.0b1",
+          "com.apple.kpi.unsupported": "9.0.0b1"
+        },
+        "bundle": "IOSurface.kext",
+        "kind": "installed_metadata_only",
+        "personality_count": 1,
+        "status": "read"
+      }
+    ],
+    "25-power-cpu-context.json": {
+      "cpu_cores": {
+        "exit": 0,
+        "status": "ok",
+        "value": "4\n"
+      },
+      "cpu_frequency": {
+        "exit": 0,
+        "status": "ok",
+        "value": "3190000000\n"
+      },
+      "cpu_gpu_power_split": "not_measured",
+      "cpu_threads": {
+        "exit": 0,
+        "status": "ok",
+        "value": "4\n"
+      },
+      "memory_bytes": {
+        "exit": 0,
+        "status": "ok",
+        "value": "15032385536\n"
+      },
+      "physical_gpu_watts": "not_measured_virtual_machine",
+      "power_capabilities": {
+        "exit": 0,
+        "status": "ok",
+        "value": "Capabilities for AC Power:\n displaysleep\n disksleep\n sleep\n autorestart\n standby\n standbydelayhigh\n standbydelaylow\n highstandbythreshold\n ttyskeepawake\n hibernatemode\n hibernatefile\n proximitywake\n"
+      },
+      "power_settings": {
+        "exit": 0,
+        "status": "ok",
+        "value": "AC Power:\n Sleep On Power Button 1\n standbydelayhigh     4200\n proximitywake        1\n standby              0\n ttyskeepawake        1\n hibernatemode        0\n highstandbythreshold 50\n standbydelaylow      4200\n hibernatefile        /var/vm/sleepimage\n displaysleep         0\n sleep                0\n autorestart          0\n disksleep            0\n"
+      },
+      "powermetrics_help": {
+        "exit": 0,
+        "status": "ok",
+        "value": "Usage: powermetrics [-i sample_interval] [-r order] [-t wakeup_cost]\n\n  Gather and display CPU usage statistics (divided into time spent in\n  user mode and supervisor mode), timer and interrupt wakeup frequency\n  (total and, for near-idle workloads, those that resulted in package\n  C-state exits), and on supported platforms, interrupt frequencies\n  (categorized by CPU number), package C-state statistics (an indication\n  of the time the core complex + integrated graphics, if any, were in\n  low-power idle states), CPU frequency distribution during the sample.\n  The tool may also display estimated power consumed by various SoC subsystems,\n  such as CPU, GPU, ANE (Apple Neural Engine). \n  Note: Average power values reported by powermetrics are estimated and may be \n  inaccurate - hence they should not be used for any comparison between devices,\n  but can be used to help optimize apps for energy efficiency.\n\nThe following command-line options are supported:\n\n    -h | --help                  show this message\n\n    -A | --show-all              Enables all samplers and displays all the\n                                 available information for each sampler.\n\n    -a | --poweravg <N>          display poweravg every N samples (0=disabled) [default: 10]\n    -b | --buffer-size <size>    set output buffer size (0=none, 1=line)\n    -f | --format <format>       display data in specified format [default: text]\n    -i | --sample-rate <N>       sample every N ms (0=disabled) [default: 5000ms]\n    -n | --sample-count <N>      obtain N periodic samples (-1=infinite) [default: -1]\n    -o | --output-file <file>    output to file [default: stdout]\n    -r | --order <method>        order process list using specified method [default: composite]\n    -s | --samplers <samplers>   comma separated list of samplers and sampler groups\n    -t | --wakeup-cost <N>       assume package idle wakeups have a CPU time\n                                 cost of N us when using hybrid sort orders\n                                 using idle wakeups with time-based metrics\n\n\n    --show-initial-usage         print initial sample for entire uptime\n    --show-usage-summary         print final usage summary when exiting\n\n    --show-extra-power-info      unsupported power info (may change between releases)\n\n    --show-pstates               show pstate distribution (XCPM only)\n    --show-plimits               cpu limiting information\n    --show-cpu-qos               show per cpu QOS breakdowns\n    --show-cpu-scalability       show per cpu workload scalability\n    --show-hwp-capability        show per cpu-thread HWP estimated efficient and guarateed frequencies (instantaneous)\n    --show-process-coalition     group processes by coalitions and show per coalition information\n    --show-responsible-pid       show responsible pid for xpc services and parent pid\n    --show-process-wait-times    show per-process sfi wait time info\n    --show-process-qos-tiers     show per-process QOS latency and throughput tiers\n    --show-process-io            show per-process io information\n    --show-process-gpu           show per-process gpu time\n    --show-process-netstats      show per-process network information\n    --show-process-qos           show QOS times aggregated by process\n    --show-process-energy        show per-process energy impact number\n                                 This implicitly enables sampling of all the\n                                 above per-process statistics.\n    --show-process-samp-norm     show CPU time normailzed by the sample window.\n    --handle-invalid-values      powermetrics will output invalid=true rather\n                                 than abort when it sees invalid values.\n    --hide-cpu-duty-cycle        hide CPU duty cycle data\n    --unhide-info <samplers>     comma separated list of samplers to unhide (backwards compatibility)\n\nThe following sort orders are supported by --order:\n\n    pid         process identifier\n    wakeups     total package idle wakeups         (alias: -W)\n    cputime     total CPU time used                (alias: -C)\n    composite   weighted hybrid of package idle\n                wakeups and CPU time used          (alias: -O)\n\nThe following output formats are supported by --format:\n\n    text        human-readable text output\n    plist       machine-readable property list, NUL-separated\n\nThis tool also implements special behavior upon receipt of certain signals\nto aid with the automated collection of data:\n\n    SIGINFO                 take an immediate sample\n    SIGIO                   flush any buffered output\n    SIGINT/SIGTERM/SIGHUP   stop sampling and exit\n\nThe following samplers are supported by --samplers:\n\n    tasks             per task cpu usage and wakeup stats\n    battery           battery and backlight info\n    network           network usage info\n    disk              disk usage info\n    interrupts        interrupt distribution\n    cpu_power         c-state residency, power and frequency info\n    thermal           thermal pressure notifications\n    sfi               selective forced idle information\n    gpu_power         gpu c-state residency, p-state residency and frequency info\n    gpu_agpm_stats    Statistics reported by AGPM\n    smc               SMC sensors\n    gpu_dcc_stats     gpu duty cycle info\n    nvme_ssd          NVMe power state information\n    io_throttle_ssd   IO Throttling information\n\nand the following sampler groups are supported by --samplers:\n\n    all           tasks,battery,network,disk,interrupts,cpu_power,thermal,sfi,gpu_power,gpu_agpm_stats,smc,gpu_dcc_stats,nvme_ssd,io_throttle_ssd\n    default       tasks,battery,network,disk,interrupts,cpu_power,gpu_power,gpu_agpm_stats,smc,gpu_dcc_stats\n"
+      },
+      "thermal": {
+        "exit": 0,
+        "status": "ok",
+        "value": "Note: No thermal warning level has been recorded\nNote: No performance warning level has been recorded\nNote: No CPU power status has been recorded\n"
+      }
+    },
+    "27-integration.json": {
+      "audio": {
+        "devices": [
+          {
+            "displayport": false,
+            "hdmi": false,
+            "id": 57,
+            "input_streams": {
+              "count": 1,
+              "status": 0
+            },
+            "nominal_sample_rate": 44100,
+            "output_streams": {
+              "count": 1,
+              "status": 0
+            },
+            "rate_status": 0,
+            "transport": {
+              "status": 0,
+              "value": 1986622068
+            }
+          }
+        ],
+        "physical_hdmi_playback": "not_tested",
+        "status": 0
+      },
+      "colors": {
+        "builtin": true,
+        "display_color_space": {
+          "components": 3,
+          "model": 1,
+          "name": "unnamed"
+        },
+        "display_id": 25165824,
+        "modes": [
+          {
+            "height": 1080,
+            "pixel_height": 1080,
+            "pixel_width": 1920,
+            "refresh_hz": 30,
+            "usable_for_desktop": true,
+            "width": 1920
+          },
+          {
+            "height": 1080,
+            "pixel_height": 1080,
+            "pixel_width": 1920,
+            "refresh_hz": 30,
+            "usable_for_desktop": true,
+            "width": 1920
+          },
+          {
+            "height": 1080,
+            "pixel_height": 1080,
+            "pixel_width": 1920,
+            "refresh_hz": 30,
+            "usable_for_desktop": true,
+            "width": 1920
+          }
+        ],
+        "physical_connector": "not_inferred",
+        "physical_panel_depth": "not_inferred",
+        "srgb_to_p3": [
+          {
+            "input": [
+              1,
+              0,
+              0,
+              1
+            ],
+            "output": [
+              0.9174699187278748,
+              0.20036891102790833,
+              0.13852068781852722,
+              1
+            ]
+          },
+          {
+            "input": [
+              0,
+              1,
+              0,
+              1
+            ],
+            "output": [
+              0.45842444896698,
+              0.9852612614631653,
+              0.29824867844581604,
+              1
+            ]
+          },
+          {
+            "input": [
+              0,
+              0,
+              1,
+              1
+            ],
+            "output": [
+              0.0002183210599469021,
+              0,
+              0.9596025347709656,
+              1
+            ]
+          },
+          {
+            "input": [
+              0.5,
+              0.5,
+              0.5,
+              1
+            ],
+            "output": [
+              0.5,
+              0.5,
+              0.5,
+              1
+            ]
+          }
+        ]
+      },
+      "gpu_cpu": [
+        {
+          "device": "Apple Paravirtual device",
+          "low_power": false,
+          "shared_transfer": [
+            {
+              "bytes": 4096,
+              "cpu_wall_seconds": 0.004348654000068564,
+              "gpu_seconds": 0.0024551590000783108,
+              "status": "pass"
+            },
+            {
+              "bytes": 65536,
+              "cpu_wall_seconds": 0.0019266030000153478,
+              "gpu_seconds": 0.0012259129999847573,
+              "status": "pass"
+            },
+            {
+              "bytes": 1048576,
+              "cpu_wall_seconds": 0.007565339000052518,
+              "gpu_seconds": 0.0037496799999416908,
+              "status": "pass"
+            }
+          ],
+          "surface_interop": {
+            "gpu_texture_readback": "not_tested",
+            "metal_texture_created": true,
+            "surface": true
+          },
+          "unified_memory": false
+        }
+      ]
+    }
+  }
+}

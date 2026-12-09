@@ -1,0 +1,830 @@
+{
+  "provenance": {
+    "label": "observatory-03",
+    "run_id": 48417727544,
+    "job_id": 148710289196,
+    "artifact_id": 16340178520,
+    "workflow_conclusion": "failure",
+    "note": "invalid encoder API; MSL 2 offline flags",
+    "source": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48417727544",
+    "artifact_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48417727544/artifacts/16340178520",
+    "report_count": 12,
+    "extraction": "JSON parsed from original workflow logs; not byte-identical ZIP; does not include stderr/build files"
+  },
+  "reports": {
+    "01-environment.json": {
+      "arch": {
+        "exit": 0,
+        "status": "ok",
+        "value": "x86_64"
+      },
+      "cpu": {
+        "exit": 0,
+        "status": "ok",
+        "value": "Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz"
+      },
+      "model": {
+        "exit": 0,
+        "status": "ok",
+        "value": "Macmini6,2"
+      },
+      "os": {
+        "exit": 0,
+        "status": "ok",
+        "value": "ProductName:\t\tmacOS\nProductVersion:\t\t26.6.1\nBuildVersion:\t\t25G76"
+      },
+      "xcode": {
+        "exit": 0,
+        "status": "ok",
+        "value": "Xcode 26.6\nBuild version 17F113"
+      }
+    },
+    "02-installed-driver-metadata.json": [
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleGraphicsControl",
+        "CFBundleShortVersionString": "8.1.12",
+        "CFBundleVersion": "8.1.12",
+        "bundle": "AppleGraphicsControl.kext",
+        "dependencies": {
+          "com.apple.kpi.bsd": "8.3.1",
+          "com.apple.kpi.iokit": "8.3.1",
+          "com.apple.kpi.libkern": "8.3.1",
+          "com.apple.kpi.mach": "8.3.1",
+          "com.apple.kpi.unsupported": "8.3.1"
+        },
+        "personalities": [],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AGPM",
+        "CFBundleShortVersionString": "137",
+        "CFBundleVersion": "137",
+        "bundle": "AppleGraphicsPowerManagement.kext",
+        "dependencies": {
+          "com.apple.AppleGraphicsDeviceControl": "1.0",
+          "com.apple.driver.IOPlatformPluginFamily": "1.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.1",
+          "com.apple.iokit.IONDRVSupport": "1.1",
+          "com.apple.iokit.IOPCIFamily": "1.0",
+          "com.apple.kpi.bsd": "8.3.1",
+          "com.apple.kpi.iokit": "8.3.1",
+          "com.apple.kpi.libkern": "8.3.1",
+          "com.apple.kpi.mach": "8.3.1",
+          "com.apple.kpi.private": "14.0.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "AGPMController",
+            "IONameMatch": "AGPMEnabler",
+            "IOProviderClass": "IOPlatformPluginDevice",
+            "name": "AGPM"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleIntelCFLGraphicsFramebuffer",
+        "CFBundleShortVersionString": "24.5.8",
+        "CFBundleVersion": "24.0.5",
+        "bundle": "AppleIntelCFLGraphicsFramebuffer.kext",
+        "dependencies": {
+          "com.apple.AppleGraphicsDeviceControl": "1.0",
+          "com.apple.iokit.IOACPIFamily": "1.2",
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.3",
+          "com.apple.iokit.IOPCIFamily": "1.1",
+          "com.apple.iokit.IOReportFamily": "1.0",
+          "com.apple.kpi.bsd": "10.0.0",
+          "com.apple.kpi.iokit": "10.0.0",
+          "com.apple.kpi.libkern": "10.0.0",
+          "com.apple.kpi.mach": "10.0.0",
+          "com.apple.kpi.private": "10.0.0",
+          "com.apple.kpi.unsupported": "10.0.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "AppleIntelFramebufferController",
+            "IOPCIPrimaryMatch": "0x3E9B8086 0x3EA58086 0x3EA68086 0x3E928086 0x3E918086 0x3E988086 0x9BC88086 0x9BC58086 0x9BC48086",
+            "IOProviderClass": "IOPCIDevice",
+            "name": "AppleIntelFramebufferController"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleIntelICLGraphics",
+        "CFBundleShortVersionString": "24.5.8",
+        "CFBundleVersion": "24.0.5",
+        "bundle": "AppleIntelICLGraphics.kext",
+        "dependencies": {
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.0.0b1",
+          "com.apple.iokit.IOPCIFamily": "1.0.0b1",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.bsd": "8.0.0",
+          "com.apple.kpi.iokit": "8.0.0",
+          "com.apple.kpi.libkern": "8.0.0",
+          "com.apple.kpi.mach": "8.0.0",
+          "com.apple.kpi.private": "10.0.0",
+          "com.apple.kpi.unsupported": "8.0.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "IntelAccelerator",
+            "IOPCIPrimaryMatch": "0xff028086 0xff058086 0x8A508086 0x8A518086 0x8A5c8086 0x8A5d8086 0x8A528086 0x8A538086 0x8A5a8086 0x8A5b8086 0x8A708086 0x8A718086",
+            "IOProviderClass": "IOPCIDevice",
+            "name": "Gen7"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleIntelICLLPGraphicsFramebuffer",
+        "CFBundleShortVersionString": "24.5.8",
+        "CFBundleVersion": "24.0.5",
+        "bundle": "AppleIntelICLLPGraphicsFramebuffer.kext",
+        "dependencies": {
+          "com.apple.AppleGraphicsDeviceControl": "1.0",
+          "com.apple.iokit.IOACPIFamily": "1.2",
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.3",
+          "com.apple.iokit.IOPCIFamily": "1.1",
+          "com.apple.iokit.IOReportFamily": "1.0",
+          "com.apple.kpi.bsd": "10.0.0",
+          "com.apple.kpi.iokit": "10.0.0",
+          "com.apple.kpi.libkern": "10.0.0",
+          "com.apple.kpi.mach": "10.0.0",
+          "com.apple.kpi.private": "10.0.0",
+          "com.apple.kpi.unsupported": "10.0.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "AppleIntelFramebufferController",
+            "IOPCIPrimaryMatch": "0xff058086 0x8A708086 0x8A718086 0x8A518086 0x8A5C8086 0x8A5D8086 0x8A528086 0x8A538086 0x8A5A8086 0x8A5B8086",
+            "IOProviderClass": "IOPCIDevice",
+            "name": "AppleIntelFramebufferController"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleIntelKBLGraphics",
+        "CFBundleShortVersionString": "24.5.8",
+        "CFBundleVersion": "24.0.5",
+        "bundle": "AppleIntelKBLGraphics.kext",
+        "dependencies": {
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.0.0b1",
+          "com.apple.iokit.IOPCIFamily": "1.0.0b1",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.bsd": "8.0.0",
+          "com.apple.kpi.iokit": "8.0.0",
+          "com.apple.kpi.libkern": "8.0.0",
+          "com.apple.kpi.mach": "8.0.0",
+          "com.apple.kpi.private": "10.0.0",
+          "com.apple.kpi.unsupported": "8.0.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "IntelAccelerator",
+            "IOPCIPrimaryMatch": "0x59128086 0x59168086 0x591B8086 0x591C8086 0x591E8086 0x59268086 0x59278086 0x59238086 0x87C08086 0x3E9B8086 0x3EA58086 0x3EA68086 0x3E918086 0x3E928086 0x3E988086 0x9B418086 0x9BCA8086 0x9BCC8086 0x9BC88086 0x9BC58086 0x9BC48086",
+            "IOProviderClass": "IOPCIDevice",
+            "name": "Gen7"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleIntelKBLGraphicsFramebuffer",
+        "CFBundleShortVersionString": "24.5.8",
+        "CFBundleVersion": "24.0.5",
+        "bundle": "AppleIntelKBLGraphicsFramebuffer.kext",
+        "dependencies": {
+          "com.apple.AppleGraphicsDeviceControl": "1.0",
+          "com.apple.iokit.IOACPIFamily": "1.2",
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "1.3",
+          "com.apple.iokit.IOPCIFamily": "1.1",
+          "com.apple.iokit.IOReportFamily": "1.0",
+          "com.apple.kpi.bsd": "10.0.0",
+          "com.apple.kpi.iokit": "10.0.0",
+          "com.apple.kpi.libkern": "10.0.0",
+          "com.apple.kpi.mach": "10.0.0",
+          "com.apple.kpi.private": "10.0.0",
+          "com.apple.kpi.unsupported": "10.0.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "AppleIntelFramebufferController",
+            "IOPCIPrimaryMatch": "0x59128086 0x59168086 0x591B8086 0x591C8086 0x591E8086 0x59268086 0x59278086 0x59238086 0x87C08086",
+            "IOProviderClass": "IOPCIDevice",
+            "name": "AppleIntelFramebufferController"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleParavirtGPU",
+        "CFBundleShortVersionString": "15.0.0",
+        "CFBundleVersion": "15.0.0",
+        "bundle": "AppleParavirtGPU.kext",
+        "dependencies": {
+          "com.apple.AppleGraphicsDeviceControl": "3.0.0",
+          "com.apple.iokit.IOAcceleratorFamily2": "2.0.0",
+          "com.apple.iokit.IOGraphicsFamily": "515.3",
+          "com.apple.iokit.IOPCIFamily": "1.0.0b1",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.iokit": "16.7",
+          "com.apple.kpi.libkern": "16.7",
+          "com.apple.kpi.mach": "9.0.0b1",
+          "com.apple.kpi.private": "10.0.0d3"
+        },
+        "personalities": [
+          {
+            "IOClass": "AppleParavirtGPUControl",
+            "IOPCIMatch": "0xEEEE106B",
+            "IOProviderClass": "IOPCIDevice",
+            "name": "AppleParavirtGPUControl"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.driver.AppleParavirtGPUIOGPUFamily",
+        "CFBundleShortVersionString": "15.0.0",
+        "CFBundleVersion": "15.0.0",
+        "bundle": "AppleParavirtGPUIOGPUFamily.kext",
+        "dependencies": {
+          "com.apple.driver.AppleARMPlatform": "1.0.0",
+          "com.apple.iokit.AppleParavirtIOSurface": "1.0",
+          "com.apple.iokit.IOAVFamily": "1.0.0",
+          "com.apple.iokit.IOGPUFamily": "2.0.0",
+          "com.apple.iokit.IOMobileGraphicsFamily": "1.0",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.iokit": "16.7",
+          "com.apple.kpi.libkern": "16.7",
+          "com.apple.kpi.mach": "9.0.0b1",
+          "com.apple.kpi.private": "10.0.0d3"
+        },
+        "personalities": [
+          {
+            "IOClass": "AppleParavirtGPU",
+            "IONameMatch": "paravirtualizedgraphics,gpu",
+            "IOProviderClass": "AppleARMIODevice",
+            "name": "AppleParavirtGPUARM"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.iokit.AppleParavirtIOSurface",
+        "CFBundleShortVersionString": "15.0.0",
+        "CFBundleVersion": "15.0.0",
+        "bundle": "AppleParavirtIOSurface.kext",
+        "dependencies": {
+          "com.apple.driver.AppleARMPlatform": "1.0.0",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.bsd": "9.0.0b1",
+          "com.apple.kpi.iokit": "9.0.0b1",
+          "com.apple.kpi.libkern": "9.0.0b1",
+          "com.apple.kpi.mach": "9.0.0b1",
+          "com.apple.kpi.private": "9.0.0b1",
+          "com.apple.kpi.unsupported": "9.0.0b1"
+        },
+        "personalities": [
+          {
+            "IOClass": "IOSurfaceParavirtMapperDevice",
+            "IONameMatch": "paravirtualizedgraphics,iosurface",
+            "IOProviderClass": "AppleARMIODevice",
+            "name": "ParavirtMapperDevice"
+          },
+          {
+            "IOClass": "IOSurfaceParavirtMapperService",
+            "IOProviderClass": "IOSurfaceParavirtMapperDevice",
+            "name": "ParavirtMapperService"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.iokit.IOAcceleratorFamily2",
+        "CFBundleShortVersionString": "487.4.3",
+        "CFBundleVersion": "487.4.3",
+        "bundle": "IOAcceleratorFamily2.kext",
+        "dependencies": {
+          "com.apple.driver.AppleMobileFileIntegrity": "1.0.1",
+          "com.apple.iokit.IOGraphicsFamily": "1.0.0b1",
+          "com.apple.iokit.IOPCIFamily": "1.0.0b1",
+          "com.apple.iokit.IOReportFamily": "1.0",
+          "com.apple.iokit.IOSurface": "87.0",
+          "com.apple.kpi.bsd": "9.0.0b1",
+          "com.apple.kpi.iokit": "9.0.0b1",
+          "com.apple.kpi.libkern": "9.0.0b1",
+          "com.apple.kpi.mach": "9.0.0b1",
+          "com.apple.kpi.private": "10.0.0d3",
+          "com.apple.kpi.unsupported": "9.0.0b1"
+        },
+        "personalities": [],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.iokit.IOGraphicsFamily",
+        "CFBundleShortVersionString": "600",
+        "CFBundleVersion": "600",
+        "bundle": "IOGraphicsFamily.kext",
+        "dependencies": {
+          "com.apple.iokit.IOPCIFamily": "1.1",
+          "com.apple.kpi.bsd": "8.0.0",
+          "com.apple.kpi.iokit": "8.0.0",
+          "com.apple.kpi.libkern": "8.0.0",
+          "com.apple.kpi.mach": "8.0.0",
+          "com.apple.kpi.unsupported": "8.0.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "AppleBacklightDisplay",
+            "IOProviderClass": "IODisplayConnect",
+            "name": "AppleBacklightDisplay"
+          },
+          {
+            "IOClass": "AppleDisplay",
+            "IOProviderClass": "IODisplayConnect",
+            "name": "AppleDisplay"
+          },
+          {
+            "IOClass": "IODisplayWrangler",
+            "IOProviderClass": "IOResources",
+            "name": "IODisplayWrangler"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.iokit.IOReportFamily",
+        "CFBundleShortVersionString": "1.0",
+        "CFBundleVersion": "47",
+        "bundle": "IOReportFamily.kext",
+        "dependencies": {
+          "com.apple.kpi.iokit": "8.0",
+          "com.apple.kpi.libkern": "8.0",
+          "com.apple.kpi.mach": "8.0",
+          "com.apple.kpi.private": "8.0"
+        },
+        "personalities": [
+          {
+            "IOClass": "IOReportHub",
+            "IOProviderClass": "IOResources",
+            "name": "IOReportHub"
+          }
+        ],
+        "status": "metadata_read"
+      },
+      {
+        "CFBundleIdentifier": "com.apple.iokit.IOSurface",
+        "CFBundleShortVersionString": "393.5.8",
+        "CFBundleVersion": "393.5.8",
+        "bundle": "IOSurface.kext",
+        "dependencies": {
+          "com.apple.kpi.bsd": "9.0.0b1",
+          "com.apple.kpi.iokit": "9.0.0b1",
+          "com.apple.kpi.libkern": "9.0.0b1",
+          "com.apple.kpi.mach": "9.0.0b1",
+          "com.apple.kpi.private": "9.0.0b1",
+          "com.apple.kpi.unsupported": "9.0.0b1"
+        },
+        "personalities": [
+          {
+            "IOClass": "IOSurfaceRoot",
+            "IOProviderClass": "IOResources",
+            "name": "FirstPersonality"
+          }
+        ],
+        "status": "metadata_read"
+      }
+    ],
+    "03-loaded-graphics.json": {
+      "bundle_ids": [
+        "com.apple.AppleGraphicsDeviceControl",
+        "com.apple.driver.AppleParavirtGPU",
+        "com.apple.iokit.IOAcceleratorFamily2",
+        "com.apple.iokit.IOGraphicsFamily",
+        "com.apple.iokit.IOReportFamily",
+        "com.apple.iokit.IOSurface"
+      ],
+      "exit": 0,
+      "status": "ok"
+    },
+    "04-iokit-services.json": {
+      "AppleParavirtAccelerator": {
+        "entries": [
+          {
+            "class": "AppleParavirtAccelerator",
+            "name": "AppleParavirtAccelerator"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "AppleParavirtFramebuffer": {
+        "entries": [
+          {
+            "class": "AppleParavirtFramebuffer",
+            "name": "AppleParavirtFramebuffer"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "IOAccelerator": {
+        "entries": [
+          {
+            "class": "AppleParavirtAccelerator",
+            "name": "AppleParavirtAccelerator"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "IODisplayConnect": {
+        "entries": [
+          {
+            "class": "IODisplayConnect",
+            "name": "display0"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "IOFramebuffer": {
+        "entries": [
+          {
+            "class": "AppleParavirtFramebuffer",
+            "name": "AppleParavirtFramebuffer"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "IOGraphicsAccelerator2": {
+        "entries": [
+          {
+            "class": "AppleParavirtAccelerator",
+            "name": "AppleParavirtAccelerator"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "IOGraphicsDevice": {
+        "entries": [
+          {
+            "class": "AppleParavirtFramebuffer",
+            "name": "AppleParavirtFramebuffer"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "IOReportHub": {
+        "entries": [
+          {
+            "class": "IOReportHub",
+            "name": "IOReportHub"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      },
+      "IOSurfaceRoot": {
+        "entries": [
+          {
+            "class": "IOSurfaceRoot",
+            "name": "IOSurfaceRoot"
+          }
+        ],
+        "exit": 0,
+        "status": "ok"
+      }
+    },
+    "05-display-inventory.json": {
+      "adapters": [
+        {
+          "_name": "Apple Paravirtualized Graphics Device",
+          "spdisplays_device-id": "0xeeee",
+          "spdisplays_vendor": "sppci_vendor_Apple",
+          "spdisplays_vram": "64 MB",
+          "sppci_model": "Apple Paravirtualized Graphics Device"
+        }
+      ],
+      "exit": 0,
+      "status": "ok"
+    },
+    "06-windowserver.json": {
+      "process_query": {
+        "exit": 0,
+        "status": "ok"
+      }
+    },
+    "08-api-probe.json": {
+      "core_animation": {
+        "layer_created": true
+      },
+      "core_image_cpu": {
+        "rendered": true
+      },
+      "display": {
+        "builtin": true,
+        "height": 1080,
+        "id": 25165824,
+        "width": 1920
+      },
+      "display_mode": {
+        "height": 1080,
+        "pixel_height": 1080,
+        "pixel_width": 1920,
+        "refresh_hz": 30,
+        "width": 1920
+      },
+      "iosurface": {
+        "allocation": 1024,
+        "bytes_per_row": 64,
+        "cpu_readback": true,
+        "created": true,
+        "unlock": 0
+      },
+      "metal_devices": [
+        {
+          "blit_readback": "pass",
+          "headless": false,
+          "low_power": false,
+          "mac2": false,
+          "max_buffer_length": 1073741824,
+          "max_threads_per_group": [
+            1024,
+            1024,
+            1024
+          ],
+          "name": "Apple Paravirtual device",
+          "recommended_working_set_bytes": 1073741824,
+          "registry_id": "4294968048",
+          "removable": false,
+          "unified_memory": false
+        }
+      ],
+      "video_decode": {
+        "av1": false,
+        "h264": false,
+        "hevc": false,
+        "vp9": false
+      },
+      "video_encode_capability_query": "not_tested"
+    },
+    "11-sdk-tools.json": {
+      "metal": {
+        "exit": 0,
+        "status": "ok",
+        "value": "Apple metal version 32023.883 (metalfe-32023.883)\nTarget: air64-apple-darwin25.6.0\nThread model: posix\nInstalledDir: /Users/runner/Library/Developer/DVTDownloads/MetalToolchain/mounts/5f4a441a6d0a11f2e9b28c67384263afe92320f7/Metal.xctoolchain/usr/metal/current/bin"
+      },
+      "sdk_version": {
+        "exit": 0,
+        "status": "ok",
+        "value": "26.5"
+      },
+      "swift": {
+        "exit": 0,
+        "status": "ok",
+        "value": "Apple Swift version 6.3.3 (swiftlang-6.3.3.1.3 clang-2100.1.1.101)\nTarget: x86_64-apple-macosx26.0"
+      }
+    },
+    "13-lifecycle.json": {
+      "actual_shutdown": "not_tested",
+      "boot_time": "{ sec = 1796853724, usec = 0 } Wed Dec  9 22:02:04 2026",
+      "boot_time_query": {
+        "exit": 0,
+        "status": "ok"
+      },
+      "graphics_log_counts": {
+        "counts": {
+          "color": 1,
+          "display": 24,
+          "framebuffer": 0,
+          "graphics": 0,
+          "handoff": 0,
+          "restart": 0,
+          "shutdown": 0,
+          "sleep": 0,
+          "wake": 0,
+          "windowserver": 688
+        },
+        "exit": 0,
+        "scope": "last_10_minutes; lines, not event proof",
+        "status": "ok"
+      },
+      "physical_boot_logo": "not_observable_in_vm",
+      "power_capabilities": {
+        "exit": 0,
+        "status": "ok",
+        "text": "Capabilities for AC Power:\n displaysleep\n disksleep\n sleep\n autorestart\n standby\n standbydelayhigh\n standbydelaylow\n highstandbythreshold\n ttyskeepawake\n hibernatemode\n hibernatefile\n proximitywake"
+      },
+      "power_event_counts": {
+        "counts": {
+          "color": 0,
+          "display": 13,
+          "framebuffer": 0,
+          "graphics": 0,
+          "handoff": 0,
+          "restart": 0,
+          "shutdown": 1,
+          "sleep": 27,
+          "wake": 0,
+          "windowserver": 2
+        },
+        "exit": 0,
+        "status": "ok"
+      }
+    },
+    "14-browser-eme.json": {
+      "Firefox": {
+        "eme": {
+          "status": "not_tested"
+        },
+        "installed": true
+      },
+      "Google Chrome": {
+        "context": "fresh headless profile; no license, asset or key session",
+        "eme": {
+          "status": "missing_result"
+        },
+        "installed": true,
+        "invocation": {
+          "status": "TimeoutExpired"
+        }
+      },
+      "Safari": {
+        "eme": {
+          "status": "not_tested_no_interactive_browser"
+        },
+        "installed": true
+      }
+    },
+    "15-offline-msl.json": {
+      "2.0": {
+        "air_exists": false,
+        "compile": {
+          "exit": 1,
+          "status": "error"
+        },
+        "diagnostic": "error: invalid value 'metal2.0' in '-std=metal2.0'\nnote: use 'ios-metal1.0' for 'Metal 1.0 (iOS)' standard\nnote: use 'ios-metal1.1' for 'Metal 1.1 (iOS)' standard\nnote: use 'ios-metal1.2' for 'Metal 1.2 (iOS)' standard\nnote: use 'ios-metal2.0' for 'Metal 2.0 (iOS)' standard\nnote: use 'ios-metal2.1' for 'Metal 2.1 (iOS)' standard\nnote: use 'ios-metal2.2' for 'Metal 2.2 (iOS)' standard\nnote: use 'ios-metal2.3' for 'Metal 2.3 (iOS)' standard\nnote: use 'ios-metal2.4' for 'Metal 2.4 (iOS)' standard\nnote: use 'macos-metal1.0' or 'osx-metal1.0' for 'Metal 1.0 (macOS)' standard\nnote: use 'macos-metal1.1' or 'osx-metal1.1' for 'Metal 1.1 (macOS)' standard\nnote: use 'macos-metal1.2' or 'osx-metal1.2' for 'Metal 1.2 (macOS)' standard\nnote: use 'macos-metal2.0' or 'osx-metal2.0' for 'Metal 2.0 (macOS)' standard\nnote: use 'macos-metal2.1' for 'Metal 2.1 (macOS)' standard\nnote: use 'macos-metal2.2' for 'Metal 2.2 (macOS)' standard\nnote: use 'macos-metal2.3' for 'Metal 2.3 (macOS)' standard\nnote: use 'macos-metal2.4' for 'Metal 2.4 (macOS)' standard\nnote: use 'metal3.0' for 'Metal 3.0' standard\nnote: use 'metal3.1' for 'Metal 3.1' standard\nnote: use 'metal3.2' for 'Metal 3.2' standard\nnote: use 'metal4.0' for 'Metal 4.0' standard\n"
+      },
+      "2.1": {
+        "air_exists": false,
+        "compile": {
+          "exit": 1,
+          "status": "error"
+        },
+        "diagnostic": "error: invalid value 'metal2.1' in '-std=metal2.1'\nnote: use 'ios-metal1.0' for 'Metal 1.0 (iOS)' standard\nnote: use 'ios-metal1.1' for 'Metal 1.1 (iOS)' standard\nnote: use 'ios-metal1.2' for 'Metal 1.2 (iOS)' standard\nnote: use 'ios-metal2.0' for 'Metal 2.0 (iOS)' standard\nnote: use 'ios-metal2.1' for 'Metal 2.1 (iOS)' standard\nnote: use 'ios-metal2.2' for 'Metal 2.2 (iOS)' standard\nnote: use 'ios-metal2.3' for 'Metal 2.3 (iOS)' standard\nnote: use 'ios-metal2.4' for 'Metal 2.4 (iOS)' standard\nnote: use 'macos-metal1.0' or 'osx-metal1.0' for 'Metal 1.0 (macOS)' standard\nnote: use 'macos-metal1.1' or 'osx-metal1.1' for 'Metal 1.1 (macOS)' standard\nnote: use 'macos-metal1.2' or 'osx-metal1.2' for 'Metal 1.2 (macOS)' standard\nnote: use 'macos-metal2.0' or 'osx-metal2.0' for 'Metal 2.0 (macOS)' standard\nnote: use 'macos-metal2.1' for 'Metal 2.1 (macOS)' standard\nnote: use 'macos-metal2.2' for 'Metal 2.2 (macOS)' standard\nnote: use 'macos-metal2.3' for 'Metal 2.3 (macOS)' standard\nnote: use 'macos-metal2.4' for 'Metal 2.4 (macOS)' standard\nnote: use 'metal3.0' for 'Metal 3.0' standard\nnote: use 'metal3.1' for 'Metal 3.1' standard\nnote: use 'metal3.2' for 'Metal 3.2' standard\nnote: use 'metal4.0' for 'Metal 4.0' standard\n"
+      },
+      "2.2": {
+        "air_exists": false,
+        "compile": {
+          "exit": 1,
+          "status": "error"
+        },
+        "diagnostic": "error: invalid value 'metal2.2' in '-std=metal2.2'\nnote: use 'ios-metal1.0' for 'Metal 1.0 (iOS)' standard\nnote: use 'ios-metal1.1' for 'Metal 1.1 (iOS)' standard\nnote: use 'ios-metal1.2' for 'Metal 1.2 (iOS)' standard\nnote: use 'ios-metal2.0' for 'Metal 2.0 (iOS)' standard\nnote: use 'ios-metal2.1' for 'Metal 2.1 (iOS)' standard\nnote: use 'ios-metal2.2' for 'Metal 2.2 (iOS)' standard\nnote: use 'ios-metal2.3' for 'Metal 2.3 (iOS)' standard\nnote: use 'ios-metal2.4' for 'Metal 2.4 (iOS)' standard\nnote: use 'macos-metal1.0' or 'osx-metal1.0' for 'Metal 1.0 (macOS)' standard\nnote: use 'macos-metal1.1' or 'osx-metal1.1' for 'Metal 1.1 (macOS)' standard\nnote: use 'macos-metal1.2' or 'osx-metal1.2' for 'Metal 1.2 (macOS)' standard\nnote: use 'macos-metal2.0' or 'osx-metal2.0' for 'Metal 2.0 (macOS)' standard\nnote: use 'macos-metal2.1' for 'Metal 2.1 (macOS)' standard\nnote: use 'macos-metal2.2' for 'Metal 2.2 (macOS)' standard\nnote: use 'macos-metal2.3' for 'Metal 2.3 (macOS)' standard\nnote: use 'macos-metal2.4' for 'Metal 2.4 (macOS)' standard\nnote: use 'metal3.0' for 'Metal 3.0' standard\nnote: use 'metal3.1' for 'Metal 3.1' standard\nnote: use 'metal3.2' for 'Metal 3.2' standard\nnote: use 'metal4.0' for 'Metal 4.0' standard\n"
+      },
+      "2.3": {
+        "air_exists": false,
+        "compile": {
+          "exit": 1,
+          "status": "error"
+        },
+        "diagnostic": "error: invalid value 'metal2.3' in '-std=metal2.3'\nnote: use 'ios-metal1.0' for 'Metal 1.0 (iOS)' standard\nnote: use 'ios-metal1.1' for 'Metal 1.1 (iOS)' standard\nnote: use 'ios-metal1.2' for 'Metal 1.2 (iOS)' standard\nnote: use 'ios-metal2.0' for 'Metal 2.0 (iOS)' standard\nnote: use 'ios-metal2.1' for 'Metal 2.1 (iOS)' standard\nnote: use 'ios-metal2.2' for 'Metal 2.2 (iOS)' standard\nnote: use 'ios-metal2.3' for 'Metal 2.3 (iOS)' standard\nnote: use 'ios-metal2.4' for 'Metal 2.4 (iOS)' standard\nnote: use 'macos-metal1.0' or 'osx-metal1.0' for 'Metal 1.0 (macOS)' standard\nnote: use 'macos-metal1.1' or 'osx-metal1.1' for 'Metal 1.1 (macOS)' standard\nnote: use 'macos-metal1.2' or 'osx-metal1.2' for 'Metal 1.2 (macOS)' standard\nnote: use 'macos-metal2.0' or 'osx-metal2.0' for 'Metal 2.0 (macOS)' standard\nnote: use 'macos-metal2.1' for 'Metal 2.1 (macOS)' standard\nnote: use 'macos-metal2.2' for 'Metal 2.2 (macOS)' standard\nnote: use 'macos-metal2.3' for 'Metal 2.3 (macOS)' standard\nnote: use 'macos-metal2.4' for 'Metal 2.4 (macOS)' standard\nnote: use 'metal3.0' for 'Metal 3.0' standard\nnote: use 'metal3.1' for 'Metal 3.1' standard\nnote: use 'metal3.2' for 'Metal 3.2' standard\nnote: use 'metal4.0' for 'Metal 4.0' standard\n"
+      },
+      "2.4": {
+        "air_exists": false,
+        "compile": {
+          "exit": 1,
+          "status": "error"
+        },
+        "diagnostic": "error: invalid value 'metal2.4' in '-std=metal2.4'\nnote: use 'ios-metal1.0' for 'Metal 1.0 (iOS)' standard\nnote: use 'ios-metal1.1' for 'Metal 1.1 (iOS)' standard\nnote: use 'ios-metal1.2' for 'Metal 1.2 (iOS)' standard\nnote: use 'ios-metal2.0' for 'Metal 2.0 (iOS)' standard\nnote: use 'ios-metal2.1' for 'Metal 2.1 (iOS)' standard\nnote: use 'ios-metal2.2' for 'Metal 2.2 (iOS)' standard\nnote: use 'ios-metal2.3' for 'Metal 2.3 (iOS)' standard\nnote: use 'ios-metal2.4' for 'Metal 2.4 (iOS)' standard\nnote: use 'macos-metal1.0' or 'osx-metal1.0' for 'Metal 1.0 (macOS)' standard\nnote: use 'macos-metal1.1' or 'osx-metal1.1' for 'Metal 1.1 (macOS)' standard\nnote: use 'macos-metal1.2' or 'osx-metal1.2' for 'Metal 1.2 (macOS)' standard\nnote: use 'macos-metal2.0' or 'osx-metal2.0' for 'Metal 2.0 (macOS)' standard\nnote: use 'macos-metal2.1' for 'Metal 2.1 (macOS)' standard\nnote: use 'macos-metal2.2' for 'Metal 2.2 (macOS)' standard\nnote: use 'macos-metal2.3' for 'Metal 2.3 (macOS)' standard\nnote: use 'macos-metal2.4' for 'Metal 2.4 (macOS)' standard\nnote: use 'metal3.0' for 'Metal 3.0' standard\nnote: use 'metal3.1' for 'Metal 3.1' standard\nnote: use 'metal3.2' for 'Metal 3.2' standard\nnote: use 'metal4.0' for 'Metal 4.0' standard\n"
+      },
+      "3.0": {
+        "air_exists": true,
+        "compile": {
+          "exit": 0,
+          "status": "ok"
+        },
+        "diagnostic": "",
+        "link": {
+          "diagnostic": "",
+          "exit": 0,
+          "metallib_exists": true,
+          "status": "ok"
+        }
+      },
+      "3.1": {
+        "air_exists": true,
+        "compile": {
+          "exit": 0,
+          "status": "ok"
+        },
+        "diagnostic": "",
+        "link": {
+          "diagnostic": "",
+          "exit": 0,
+          "metallib_exists": true,
+          "status": "ok"
+        }
+      },
+      "3.2": {
+        "air_exists": true,
+        "compile": {
+          "exit": 0,
+          "status": "ok"
+        },
+        "diagnostic": "",
+        "link": {
+          "diagnostic": "",
+          "exit": 0,
+          "metallib_exists": true,
+          "status": "ok"
+        }
+      },
+      "4.0": {
+        "air_exists": true,
+        "compile": {
+          "exit": 0,
+          "status": "ok"
+        },
+        "diagnostic": "",
+        "link": {
+          "diagnostic": "",
+          "exit": 0,
+          "metallib_exists": true,
+          "status": "ok"
+        }
+      }
+    },
+    "17-metal-matrix.json": [
+      {
+        "families": {
+          "common1": true,
+          "common2": true,
+          "common3": false,
+          "mac2": false,
+          "metal3": false,
+          "metal4": false
+        },
+        "metal4_native_queue": "not_tested",
+        "msl_legacy_queue_compute": {
+          "2.0": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "2.1": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "2.2": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "2.3": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "2.4": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "3.0": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "3.1": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "3.2": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          },
+          "4.0": {
+            "compile": true,
+            "execution": "pass",
+            "pipeline": true
+          }
+        },
+        "name": "Apple Paravirtual device"
+      }
+    ]
+  }
+}

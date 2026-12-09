@@ -1,0 +1,356 @@
+{
+  "provenance": {
+    "label": "regression-01",
+    "run_id": 48422331533,
+    "job_id": 148726651850,
+    "artifact_id": 16341823655,
+    "workflow_conclusion": "success",
+    "note": "staged readback, CoreImage, WebGL",
+    "source": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48422331533",
+    "artifact_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48422331533/artifacts/16341823655",
+    "report_count": 3,
+    "extraction": "JSON parsed from original workflow logs; not byte-identical ZIP; does not include stderr/build files"
+  },
+  "reports": {
+    "graphics.json": [
+      {
+        "bgra8_1080_square": {
+          "private_texture": true,
+          "size": 1080,
+          "staged_center": [
+            0,
+            255,
+            0,
+            255
+          ],
+          "staged_corner": [
+            0,
+            0,
+            255,
+            255
+          ],
+          "staged_stride": 4352,
+          "status": "pass"
+        },
+        "bgra8_odd_size": {
+          "direct_center": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "direct_corner": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "private_texture": false,
+          "size": 67,
+          "staged_center": [
+            0,
+            255,
+            0,
+            255
+          ],
+          "staged_corner": [
+            0,
+            0,
+            255,
+            255
+          ],
+          "staged_stride": 512,
+          "status": "pass"
+        },
+        "bgra8_private": {
+          "private_texture": true,
+          "size": 64,
+          "staged_center": [
+            0,
+            255,
+            0,
+            255
+          ],
+          "staged_corner": [
+            0,
+            0,
+            255,
+            255
+          ],
+          "staged_stride": 256,
+          "status": "pass"
+        },
+        "bgra8_shared": {
+          "direct_center": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "direct_corner": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "private_texture": false,
+          "size": 64,
+          "staged_center": [
+            0,
+            255,
+            0,
+            255
+          ],
+          "staged_corner": [
+            0,
+            0,
+            255,
+            255
+          ],
+          "staged_stride": 256,
+          "status": "pass"
+        },
+        "cv_bgra": {
+          "gpu_processing": "not_tested",
+          "plane_count": 0,
+          "planes": [
+            {
+              "height": 64,
+              "metal_texture_created": true,
+              "plane": 0,
+              "status": 0,
+              "width": 64
+            }
+          ],
+          "status": "observed"
+        },
+        "cv_nv12": {
+          "gpu_processing": "not_tested",
+          "plane_count": 2,
+          "planes": [
+            {
+              "height": 64,
+              "metal_texture_created": true,
+              "plane": 0,
+              "status": 0,
+              "width": 64
+            },
+            {
+              "height": 32,
+              "metal_texture_created": true,
+              "plane": 1,
+              "status": 0,
+              "width": 32
+            }
+          ],
+          "status": "observed"
+        },
+        "iosurface_render": {
+          "direct_center": [
+            0,
+            255,
+            0,
+            255
+          ],
+          "direct_corner": [
+            0,
+            0,
+            255,
+            255
+          ],
+          "private_texture": false,
+          "size": 64,
+          "staged_center": [
+            0,
+            255,
+            0,
+            255
+          ],
+          "staged_corner": [
+            0,
+            0,
+            255,
+            255
+          ],
+          "staged_stride": 256,
+          "status": "pass",
+          "surface_center": [
+            0,
+            255,
+            0,
+            255
+          ],
+          "surface_corner": [
+            0,
+            0,
+            255,
+            255
+          ],
+          "surface_lock": 0,
+          "surface_readback": "pass",
+          "surface_stride": 256,
+          "surface_unlock": 0
+        },
+        "name": "Apple Paravirtual device",
+        "rgba8_private": {
+          "private_texture": true,
+          "size": 64,
+          "staged_center": [
+            0,
+            255,
+            0,
+            255
+          ],
+          "staged_corner": [
+            255,
+            0,
+            0,
+            255
+          ],
+          "staged_stride": 256,
+          "status": "pass"
+        },
+        "rgba8_shared": {
+          "direct_center": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "direct_corner": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "private_texture": false,
+          "size": 64,
+          "staged_center": [
+            0,
+            255,
+            0,
+            255
+          ],
+          "staged_corner": [
+            255,
+            0,
+            0,
+            255
+          ],
+          "staged_stride": 256,
+          "status": "pass"
+        },
+        "shared_event": {
+          "scope": "sequential queues; no concurrency claim",
+          "signal_value": "1",
+          "status": "pass"
+        }
+      }
+    ],
+    "image.json": {
+      "cpu": [
+        {
+          "heic": {
+            "bytes": 2526,
+            "height": 1080,
+            "status": "roundtrip",
+            "width": 1920
+          },
+          "height": 1080,
+          "status": "rendered",
+          "wall_seconds": 0.6147625290000178,
+          "width": 1920
+        },
+        {
+          "heic": {
+            "bytes": 7190,
+            "height": 2160,
+            "status": "roundtrip",
+            "width": 3840
+          },
+          "height": 2160,
+          "status": "rendered",
+          "wall_seconds": 0.01831582799991338,
+          "width": 3840
+        }
+      ],
+      "metal_context": [
+        {
+          "heic": {
+            "bytes": 2526,
+            "height": 1080,
+            "status": "roundtrip",
+            "width": 1920
+          },
+          "height": 1080,
+          "status": "rendered",
+          "wall_seconds": 0.19932117899998048,
+          "width": 1920
+        },
+        {
+          "heic": {
+            "bytes": 7190,
+            "height": 2160,
+            "status": "roundtrip",
+            "width": 3840
+          },
+          "height": 2160,
+          "status": "rendered",
+          "wall_seconds": 0.11983579700017799,
+          "width": 3840
+        }
+      ],
+      "quantization_reference": {
+        "eight_bit_levels": 256,
+        "scope": "synthetic; not panel measurement",
+        "six_bit_levels": 64
+      }
+    },
+    "webgl.json": {
+      "context": "WKWebView graphics, not Safari",
+      "exit": 0,
+      "graphics": {
+        "canvas2d": {
+          "center": [
+            0,
+            255,
+            0,
+            255
+          ],
+          "corner": [
+            255,
+            0,
+            0,
+            255
+          ],
+          "status": "pass"
+        },
+        "webgl": {
+          "webgl": {
+            "error": 37442,
+            "pixel": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "status": "pixel_mismatch_or_error",
+            "version": null
+          },
+          "webgl2": {
+            "error": 37442,
+            "pixel": [
+              0,
+              0,
+              0,
+              0
+            ],
+            "status": "pixel_mismatch_or_error",
+            "version": null
+          }
+        }
+      },
+      "status": "observed"
+    }
+  }
+}

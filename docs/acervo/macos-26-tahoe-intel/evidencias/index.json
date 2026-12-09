@@ -1,0 +1,110 @@
+[
+  {
+    "label": "observatory-01",
+    "run_id": 48415168084,
+    "job_id": 148701162614,
+    "artifact_id": 16340630621,
+    "workflow_conclusion": "failure",
+    "note": "Swift Metal obsolete signature",
+    "source": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48415168084",
+    "artifact_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48415168084/artifacts/16340630621",
+    "report_count": 6,
+    "extraction": "JSON parsed from original workflow logs; not byte-identical ZIP; does not include stderr/build files"
+  },
+  {
+    "label": "observatory-02",
+    "run_id": 48416836224,
+    "job_id": 148707143408,
+    "artifact_id": 16339248248,
+    "workflow_conclusion": "success",
+    "note": "baseline expanded",
+    "source": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48416836224",
+    "artifact_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48416836224/artifacts/16339248248",
+    "report_count": 8,
+    "extraction": "JSON parsed from original workflow logs; not byte-identical ZIP; does not include stderr/build files"
+  },
+  {
+    "label": "observatory-03",
+    "run_id": 48417727544,
+    "job_id": 148710289196,
+    "artifact_id": 16340178520,
+    "workflow_conclusion": "failure",
+    "note": "invalid encoder API; MSL 2 offline flags",
+    "source": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48417727544",
+    "artifact_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48417727544/artifacts/16340178520",
+    "report_count": 12,
+    "extraction": "JSON parsed from original workflow logs; not byte-identical ZIP; does not include stderr/build files"
+  },
+  {
+    "label": "observatory-04",
+    "run_id": 48418439911,
+    "job_id": 148712804881,
+    "artifact_id": 16341666517,
+    "workflow_conclusion": "success",
+    "note": "media and offline compiler corrections",
+    "source": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48418439911",
+    "artifact_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48418439911/artifacts/16341666517",
+    "report_count": 13,
+    "extraction": "JSON parsed from original workflow logs; not byte-identical ZIP; does not include stderr/build files"
+  },
+  {
+    "label": "observatory-05",
+    "run_id": 48419715417,
+    "job_id": 148717336934,
+    "artifact_id": 16343445096,
+    "workflow_conclusion": "success",
+    "note": "system integration",
+    "source": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48419715417",
+    "artifact_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48419715417/artifacts/16343445096",
+    "report_count": 18,
+    "extraction": "JSON parsed from original workflow logs; not byte-identical ZIP; does not include stderr/build files"
+  },
+  {
+    "label": "observatory-06",
+    "run_id": 48420715849,
+    "job_id": 148720911656,
+    "artifact_id": 16342671327,
+    "workflow_conclusion": "success",
+    "note": "baseline repeat",
+    "source": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48420715849",
+    "artifact_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48420715849/artifacts/16342671327",
+    "report_count": 18,
+    "extraction": "JSON parsed from original workflow logs; not byte-identical ZIP; does not include stderr/build files"
+  },
+  {
+    "label": "safari-fairplay-01",
+    "run_id": 48420716097,
+    "job_id": 148720912781,
+    "artifact_id": 16342331452,
+    "workflow_conclusion": "success",
+    "note": "WebDriver session unavailable",
+    "source": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48420716097",
+    "artifact_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48420716097/artifacts/16342331452",
+    "report_count": 1,
+    "extraction": "JSON parsed from original workflow logs; not byte-identical ZIP; does not include stderr/build files"
+  },
+  {
+    "label": "functional-01",
+    "run_id": 48421397775,
+    "job_id": 148723326754,
+    "artifact_id": 16343421948,
+    "workflow_conclusion": "success",
+    "note": "rendering, IOSurface, WebKit",
+    "source": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48421397775",
+    "artifact_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48421397775/artifacts/16343421948",
+    "report_count": 2,
+    "extraction": "JSON parsed from original workflow logs; not byte-identical ZIP; does not include stderr/build files"
+  },
+  {
+    "label": "regression-01",
+    "run_id": 48422331533,
+    "job_id": 148726651850,
+    "artifact_id": 16341823655,
+    "workflow_conclusion": "success",
+    "note": "staged readback, CoreImage, WebGL",
+    "source": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48422331533",
+    "artifact_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48422331533/artifacts/16341823655",
+    "report_count": 3,
+    "extraction": "JSON parsed from original workflow logs; not byte-identical ZIP; does not include stderr/build files"
+  }
+]

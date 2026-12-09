@@ -1,0 +1,27 @@
+{
+  "provenance": {
+    "label": "safari-fairplay-01",
+    "run_id": 48420716097,
+    "job_id": 148720912781,
+    "artifact_id": 16342331452,
+    "workflow_conclusion": "success",
+    "note": "WebDriver session unavailable",
+    "source": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48420716097",
+    "artifact_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48420716097/artifacts/16342331452",
+    "report_count": 1,
+    "extraction": "JSON parsed from original workflow logs; not byte-identical ZIP; does not include stderr/build files"
+  },
+  "reports": {
+    "safari-fairplay.json": {
+      "browser": "Safari",
+      "protected_playback": "not_tested_no_authorized_asset",
+      "scope": "local public EME capability checks only",
+      "session_diagnostic": {
+        "error": "session not created",
+        "message": "Could not create a session: The session timed out while connecting to a Safari instance. The following asynchronous operation timed out: Finding or launching a compatible local Safari and waiting for its RWIApplication to appear and become ready.",
+        "status": "error"
+      },
+      "status": "webdriver_session_unavailable"
+    }
+  }
+}
