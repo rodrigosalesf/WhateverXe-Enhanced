@@ -1,0 +1,49 @@
+name: Tahoe Intel graphics qualification
+
+on:
+  push:
+    branches: [codex/tahoe-intel-development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tahoe-qualification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  graphics:
+    if: github.ref == 'refs/heads/codex/tahoe-intel-development'
+    runs-on: macos-26-intel
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Record and validate the runner and SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/tahoe-evidence
+          {
+            git rev-parse HEAD
+            uname -m
+            sw_vers
+            xcodebuild -version
+            xcrun --sdk macosx --show-sdk-version
+            xcrun swiftc --version
+          } | tee build/tahoe-evidence/toolchain.txt
+          test "$(uname -m)" = x86_64
+          [[ "$(sw_vers -productVersion)" == 26.* ]]
+          [[ "$(xcrun --sdk macosx --show-sdk-version)" == 26.* ]]
+      - name: Run bounded public graphics probes
+        run: python3 tools/ci/tahoe_graphics.py build/tahoe-evidence
+      - name: Upload graphics evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Tahoe-Intel-graphics-evidence
+          path: build/tahoe-evidence/
+          if-no-files-found: error
+          retention-days: 14
