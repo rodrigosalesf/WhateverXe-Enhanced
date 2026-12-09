@@ -382,14 +382,20 @@ void XeHost::wrapFramebufferInit(IOFramebuffer *fb) {
 	bool backCopy = callbackHost->gotConsoleVinfo && callbackHost->resetFramebuffer == FB_COPY;
 	bool zeroFill  = callbackHost->gotConsoleVinfo && callbackHost->resetFramebuffer == FB_ZEROFILL;
 	auto &info = callbackHost->consoleVinfo;
+	const bool validLayout = info.v_width && info.v_height && info.v_depth && info.v_rowbytes &&
+		uint64_t(info.v_width) * info.v_depth <= uint64_t(info.v_rowbytes) * 8 &&
+		info.v_rowbytes <= SIZE_MAX / info.v_height;
+	const size_t bytes = validLayout ? size_t(info.v_rowbytes) * info.v_height : 0;
+	backCopy = backCopy && validLayout;
+	zeroFill = zeroFill && validLayout;
 
 	// Copy back usually happens in a separate call to frameBufferInit
 	// Furthermore, v_baseaddr may not be available on subsequent calls, so we have to copy
-	if (backCopy && info.v_baseaddr) {
+	if (backCopy && info.v_baseaddr && bytes - 1 <= UINTPTR_MAX - info.v_baseaddr) {
 		// Note, this buffer is left allocated and never freed, yet there actually is no way to free it.
-		callbackHost->consoleBuffer = Buffer::create<uint8_t>(info.v_rowbytes * info.v_height);
+		callbackHost->consoleBuffer = Buffer::create<uint8_t>(bytes);
 		if (callbackHost->consoleBuffer)
-			lilu_os_memcpy(callbackHost->consoleBuffer, reinterpret_cast<uint8_t *>(info.v_baseaddr), info.v_rowbytes * info.v_height);
+			lilu_os_memcpy(callbackHost->consoleBuffer, reinterpret_cast<uint8_t *>(info.v_baseaddr), bytes);
 		else
 			SYSLOG("wex", "console buffer allocation failure");
 		// Even if we may succeed next time, it will be unreasonably dangerous
@@ -430,19 +436,16 @@ void XeHost::wrapFramebufferInit(IOFramebuffer *fb) {
 	if (!backCopy) *callbackHost->gIOFBVerboseBootPtr = verboseBoot;
 
 	// Finish the framebuffer initialisation by filling with black or copying the image back.
-	if (FramebufferViewer::getVramMap(fb)) {
-		auto src = reinterpret_cast<uint8_t *>(callbackHost->consoleBuffer);
-		auto dst = reinterpret_cast<uint8_t *>(FramebufferViewer::getVramMap(fb)->getVirtualAddress());
-		if (backCopy) {
-			DBGLOG("wex", "attempting to copy...");
-			// Here you can actually draw at your will, but looks like only on Intel.
-			// On AMD you technically can draw too, but it happens for a very short while, and is not worth it.
-			lilu_os_memcpy(dst, src, info.v_rowbytes * info.v_height);
-		} else if (zeroFill) {
-			// On AMD we do a zero-fill to ensure no visual glitches.
-			DBGLOG("wex", "doing zero-fill...");
-			memset(dst, 0, info.v_rowbytes * info.v_height);
-		}
-	}
+	if (!backCopy && !zeroFill) return;
+	// Native init can replace the VRAM mapping. Validate the map it actually
+	// left behind, including the stride padding in the copied image.
+	const auto map = FramebufferViewer::getVramMap(fb);
+	const auto address = map ? map->getVirtualAddress() : 0;
+	if (!address || bytes > map->getLength() || bytes - 1 > UINTPTR_MAX - address) return;
+	auto dst = reinterpret_cast<uint8_t *>(address);
+	if (backCopy)
+		lilu_os_memcpy(dst, callbackHost->consoleBuffer, bytes);
+	else
+		memset(dst, 0, bytes);
 }
 
