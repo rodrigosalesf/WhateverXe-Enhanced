@@ -64,7 +64,7 @@ CI739公開ソースの[導入](https://github.com/rodrigosalesf/WhateverXe-Enha
 
 ## ビルドとテスト（開発者向け）
 
-ホームページのブランチではなく、[CI739ソースタグ](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview)を使用します。macOS、Xcode Command Line Tools、Python 3.9以上、MacKernelSDK、Lilu 1.7.2開発用ヘッダー／ライブラリが必要です。
+ホームページのブランチではなく、[CI739ソースタグ](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview)を使用します。macOS、Xcode Command Line Tools、macOSのホスト試験（`tools/test.py`）にはPython 3.13以上、MacKernelSDK、Lilu 1.7.2開発用ヘッダー／ライブラリが必要です。
 
 ```sh
 python3 tools/build.py --release

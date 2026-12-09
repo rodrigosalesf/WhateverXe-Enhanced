@@ -128,7 +128,7 @@ For the public CI739 preview: [installation](https://github.com/rodrigosalesf/Wh
 
 ## Build and test (advanced)
 
-For developers, check out the intended [CI739 source tag](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview), not the homepage branch. Requires macOS, Xcode command-line tools, Python 3.9+, MacKernelSDK and Lilu 1.7.2 development headers/library.
+For developers, check out the intended [CI739 source tag](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview), not the homepage branch. Requires macOS, Xcode command-line tools, Python 3.13+ for macOS host tests (`tools/test.py`), MacKernelSDK and Lilu 1.7.2 development headers/library.
 
 ```sh
 python3 tools/build.py --release

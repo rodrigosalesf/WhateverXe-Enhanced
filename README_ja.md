@@ -18,12 +18,12 @@
 
 | 分野 | 試験版の内容 |
 | --- | --- |
-| 画質 | パネルに応じたディザリングと表示保護。従来の短時間試験では主観的な改善を報告。 |
-| 操作感・HiDPI | Display13のスケーリング、MBUS、CDCLK、watermark修正。 |
-| 安定性 | CSB・送信履歴の制限、GGTT、RPSとscanoutの検証。 |
-| Safari/WebGL | Graphics 0.4.6のCS依存ファイルを限定的に許可。WebGL 2の実機検証は未完了。 |
-| 動画 | 対応Tahoe構成で任意のH.264 SurfacePitch試験修正。 |
-| 診断 | メモリ収集の制限とcallback遅延測定の改善。性能向上の証明ではありません。 |
+| 画質 | 対応パネルの画質改善。従来の短時間試験では滑らかなグラデーションを報告。 |
+| 操作感・HiDPI | 表示とスケーリングの安定性を目指した修正。 |
+| 安定性 | グラフィックスの安定性とリソース管理の防御的な修正。 |
+| Safari/WebGL | 互換性の改善。WebGL 2の実機検証は未完了。 |
+| 動画 | 対応Tahoe構成でのH.264エンコードの試験的修正。 |
+| 診断 | より信頼性の高い測定。性能向上の証明ではありません。 |
 
 **[CI739をダウンロード](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050) · [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) · [復旧用CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)
 
@@ -80,7 +80,7 @@ OpenCore、Lilu 1.7.2以降、[WhateverXe Graphics 0.4.6](https://github.com/b00
 <details>
 <summary>ビルドとテスト（開発者向け）</summary>
 
-ホームページのブランチではなく、[CI739ソースタグ](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview)を使用します。macOS、Xcode Command Line Tools、Python 3.9以上、MacKernelSDK、Lilu 1.7.2開発用ヘッダー／ライブラリが必要です。
+ホームページのブランチではなく、[CI739ソースタグ](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview)を使用します。macOS、Xcode Command Line Tools、macOSのホスト試験（`tools/test.py`）にはPython 3.13以上、MacKernelSDK、Lilu 1.7.2開発用ヘッダー／ライブラリが必要です。
 
 ```sh
 python3 tools/build.py --release

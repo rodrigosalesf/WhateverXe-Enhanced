@@ -20,12 +20,12 @@ Uma evolução independente e de código aberto do [WhateverXe original](https:/
 
 | Área | O que esta versão inclui |
 | --- | --- |
-| Degradês e cores | Dithering e proteções de display conscientes do painel; testes curtos anteriores relataram melhora visual subjetiva. |
-| Interface e HiDPI | Correções Display13 de scaling, MBUS, CDCLK e temporização física dos watermarks. |
-| Estabilidade gráfica | Histórico CSB/submissões limitado, proteções GGTT e qualificação RPS e scanout. |
-| Safari e WebGL | Admissão restrita da dependência CS do Graphics 0.4.6; WebGL 2 ainda requer validação física. |
-| Multimídia | Candidato opt-in SurfacePitch do encoder H.264, para configurações Tahoe elegíveis. |
-| Diagnósticos | Coleta de memória limitada e medições de latência de callback mais precisas (não comprovam ganho de FPS). |
+| Degradês e cores | Melhorias visuais para painéis compatíveis; testes curtos anteriores relataram gradientes mais suaves. |
+| Interface e HiDPI | Correções de exibição e escala voltadas à consistência da interface. |
+| Estabilidade gráfica | Correções defensivas de estabilidade e gerenciamento de recursos gráficos. |
+| Safari e WebGL | Melhorias de compatibilidade; WebGL 2 ainda requer validação física. |
+| Multimídia | Correção experimental de codificação H.264 para configurações Tahoe elegíveis. |
+| Diagnósticos | Medições mais confiáveis para orientar otimizações; não comprovam ganho de desempenho. |
 
 **[Baixar CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [CI739 aprovada](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050) · [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) · [Referência de recuperação CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)
 
@@ -87,7 +87,7 @@ O guia reúne o histórico E1–E6, roadmap completo da versão 1.0, critérios 
 <details>
 <summary>Compilação e testes (avançado)</summary>
 
-Para desenvolvedores: use a [tag de código CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview), não a branch da página inicial. Requisitos: macOS, ferramentas de linha de comando do Xcode, Python 3.9+, MacKernelSDK e cabeçalhos/biblioteca de desenvolvimento do Lilu 1.7.2.
+Para desenvolvedores: use a [tag de código CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview), não a branch da página inicial. Requisitos: macOS, ferramentas de linha de comando do Xcode, Python 3.13+ para testes host no macOS (`tools/test.py`), MacKernelSDK e cabeçalhos/biblioteca de desenvolvimento do Lilu 1.7.2.
 
 ```sh
 python3 tools/build.py --release

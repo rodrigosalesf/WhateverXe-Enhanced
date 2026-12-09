@@ -96,7 +96,7 @@ Referências da tag CI739 (em inglês): [instalação](https://github.com/rodrig
 
 ## Compilação e testes (avançado)
 
-Para desenvolvedores: use a [tag de código CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview), não a branch da página inicial. Requisitos: macOS, ferramentas de linha de comando do Xcode, Python 3.9+, MacKernelSDK e cabeçalhos/biblioteca de desenvolvimento do Lilu 1.7.2.
+Para desenvolvedores: use a [tag de código CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview), não a branch da página inicial. Requisitos: macOS, ferramentas de linha de comando do Xcode, Python 3.13+ para testes host no macOS (`tools/test.py`), MacKernelSDK e cabeçalhos/biblioteca de desenvolvimento do Lilu 1.7.2.
 
 ```sh
 python3 tools/build.py --release
