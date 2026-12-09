@@ -17,6 +17,7 @@
 #include "kern_dsi_native_mode.hpp"
 #include "kern_xe.hpp"
 #include "kern_framebuffer_donor.hpp"
+#include "kern_wxge_surface_pitch_receipt.hpp"
 #include "kern_xelp_os.hpp"
 #include "kern_xelp_call_target.hpp"
 #include "kern_xelp_native_placement.hpp"
@@ -13267,6 +13268,12 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
                     pitchFix == Status::Installed);
                 IORegistryEntry::getRegistryRoot()->setProperty("TGLH264SurfacePitchRollbackFailed",
                     pitchRollbackFailed);
+                const auto result = pitchRollbackFailed ? WXGESurfacePitch::RouteResult::RollbackFailed :
+                    (pitchFix == Status::Installed ? WXGESurfacePitch::RouteResult::Installed :
+                        WXGESurfacePitch::RouteResult::Unavailable);
+                const bool supportedPCI = xeProfile.identity == 0x46A38086 || xeProfile.identity == 0x46808086;
+                WXGESurfacePitch::publish(true, WXGESurfacePitch::routeState(eligible && supportedPCI, result),
+                    xeProfile.identity);
             }
             const auto ccs0Wake = TGLCCS0ForceWake::install(patcher, index, address, size,
                 candidateReady && tahoeTrialScope &&

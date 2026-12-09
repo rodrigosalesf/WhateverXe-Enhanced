@@ -20,9 +20,15 @@ struct OSData:OSObject {uint32_t value{};size_t size=4;
     void *getBytesNoCopy(){return &value;} size_t getLength(){return size;}};
 struct IORegistryEntry {
     OSData token;OSObject *activation=nullptr;bool bound=false;unsigned publications=0;
+    uint8_t surfacePitchReceipt[60] {};
     static IORegistryEntry *getRegistryRoot(){static IORegistryEntry root;return &root;}
     OSObject *getProperty(const char *name){assert(!strcmp(name,"WhateverXeGraphicsABI"));return activation;}
     void setProperty(const char *name,void *bytes,unsigned size) {
+        if (!strcmp(name,"WhateverXeEnhancedSurfacePitchV1")) {
+            assert(size==sizeof(surfacePitchReceipt));
+            memcpy(surfacePitchReceipt,bytes,size);
+            return;
+        }
         assert(!strcmp(name,"WhateverXeGraphicsABI") && size==4);
         memcpy(&token.value,bytes,4);token.size=size;activation=&token;
     }
