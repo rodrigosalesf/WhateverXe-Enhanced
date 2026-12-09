@@ -1,0 +1,101 @@
+name: Qodana Community
+on:
+  pull_request:
+    branches: [main, base/ci486]
+  push:
+    branches: [main, codex/tahoe-intel-development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qodana-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cpp-host:
+    name: Qodana C/C++ (host scope)
+    outputs:
+      sarif_artifact_id: ${{ steps.verify-report.outcome == 'success' && steps.retain-report.outputs.artifact-id || '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Generate focused host compilation database
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          # Same standalone translation units and flags as static-host.
+          units = (
+              "tests/tgl_csb.cpp",
+              "tests/xelp_queue_memory.cpp",
+              "tests/e6_display_quality.cpp",
+              "tests/xelp_flight_recorder.cpp",
+              "tests/xelp_video_irq_host.cpp",
+          )
+          entries = []
+          for unit in units:
+              if not Path(unit).is_file():
+                  raise SystemExit(f"Missing required translation unit: {unit}")
+              entries.append({
+                  "directory": "/data/project",
+                  "file": "/data/project/" + unit,
+                  "arguments": ["clang++", "-std=c++17", "-I/data/project/WhateverXe",
+                                "-c", "/data/project/" + unit],
+              })
+          Path("build/compile_commands.json").write_text(
+              json.dumps(entries, indent=2) + "\n", encoding="utf-8")
+          PY
+      - name: Run Qodana Community
+        uses: JetBrains/qodana-action@ee2ce5353bfcb711e840eed041a1eca338939f97 # v2026.2
+        with:
+          args: --image jetbrains/qodana-clang:2026.3 --compile-commands build/compile_commands.json --fail-threshold 0
+          pr-mode: false
+          post-pr-comment: false
+          use-annotations: false
+          use-caches: false
+          push-fixes: none
+      - name: Verify report exists
+        id: verify-report
+        if: ${{ !cancelled() }}
+        run: test -s "${RUNNER_TEMP}/qodana/results/qodana.sarif.json"
+      - name: Retain Qodana evidence
+        id: retain-report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: qodana-host-report
+          path: ${{ runner.temp }}/qodana/results/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-sarif:
+    name: Publish Qodana SARIF to Code Scanning
+    needs: cpp-host
+    if: ${{ !cancelled() && needs.cpp-host.outputs.sarif_artifact_id != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: qodana-host-report
+          path: ${{ runner.temp }}/qodana-import
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          sarif_file: ${{ runner.temp }}/qodana-import/qodana.sarif.json
+          category: qodana-cpp-host
+          wait-for-processing: true
