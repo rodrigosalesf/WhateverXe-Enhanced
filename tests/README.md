@@ -590,10 +590,15 @@ requested states, and verifies that the ABI1 consumer still activates.
 Actual IOKit publication and accelerator execution require macOS.
 
 `tgl_csb_integration` executes the production CSB recording and selection
-across the 32-bit legacy counter boundary. Its LOAD and submission scans use
-modeled publishers advancing the counters while readers select already
-published entries. `tgl_submit_history` checks that partial no-fault copies
-leave the receipt invalid, with no incomplete scalar or pointer traversal,
+across the 32-bit legacy counter boundary. It also runs the production wake
+and GPU-reset entries with modeled ring I/O. A stale or unbound streamer
+cannot write either pointer, touch HWSP, replace the registered owner or call
+native reset replay. The registered streamer can reset and replay normally.
+Failed ring initialization on that path still stops replay. This fixture
+does not establish native serialization or reproduce a physical stale wake.
+Its LOAD and submission scans use modeled publishers advancing the counters
+while readers select already published entries. `tgl_submit_history` checks
+that partial no-fault copies leave the receipt invalid, with no incomplete scalar or pointer traversal,
 and that render ACK cannot authorize a capture when MMIO returns all ones.
 These checks model memory and callback leaves and do not reproduce a GPU hang.
 `display13_scanout_observer` runs the production read-only sampler with modeled
