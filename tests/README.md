@@ -539,6 +539,15 @@ scaling clearing during the GGTT walk while the old logical pointer is
 still present. Both production inspectors must report a changed state.
 Stable GPU scaling and an explicit DSI association still pass. The fixtures
 model state changes between PTE reads and do not exercise actual GPU DMA.
+The `display13_wm` cursor-trigger cases verify pre-flush intent and the cursor
+state inherited by subsequent updates. A valid, same-pipe CURBASE packet
+supersedes earlier direct cursor intent. An ordinary update may omit the
+power-well and CURBASE observations in this case. A peer-pipe packet cannot
+supersede it. Full observation remains mandatory for WM ownership or trace,
+and rejecting a malformed packet still forbids publishing its intent.
+The fixture models the register read and runs the packet decoder used under
+the native framebuffer and bridge locks. It does not run native scanout.
+
 `display13_wm` tests the physical line-time readback and VBlank
 deadline separately from the scaler-adjusted CDCLK budget.
 

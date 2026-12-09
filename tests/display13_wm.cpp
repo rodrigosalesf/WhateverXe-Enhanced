@@ -184,6 +184,44 @@ int main() {
     const TriggerPacket cursorAfterDirect[] {{0x70084,0x6040000,19}};
     const auto overridden=triggerSurfaces(cursorAfterDirect,1,0x41300000,direct.surface);
     assert(overridden.valid && overridden.cursor==0x6040000 && overridden.changed==2);
+    // Native packets override the directly armed cursor only for the affected
+    // pipe. Verify the pre-flush intent that the next update will inherit.
+    for(unsigned pipe=0;pipe<3;++pipe) {
+        const uint32_t base=0x6000000;
+        const uint32_t directSurface=base+pipe*0x80000;
+        const uint32_t baseline=directSurface+0x40000;
+        const uint32_t cursorReg=0x70084+pipe*0x1000;
+        const uint32_t primaryReg=0x7019c+pipe*0x1000;
+        const uint32_t otherCursorReg=0x70084+((pipe+1)%3)*0x1000;
+        const TriggerPacket packets[] {{primaryReg,0x40401000,19},
+            {otherCursorReg,0x130000,20},{cursorReg,0x110000,21},{cursorReg,0x120000,22}};
+        for(bool receipt:{false,true}) {
+            auto candidate=directCursorSurface(base,pipe,0,directSurface,baseline,UINT32_MAX);
+            unsigned reads=0;
+            const auto prepared=triggerSurfacesWithCursor(packets,4,0x41300000,baseline,
+                pipe,candidate,receipt,[&] {++reads;return directSurface;});
+            assert(prepared.valid && prepared.primary==0x40401000 &&
+                   prepared.cursor==0x120000 && prepared.changed==3);
+            assert(reads==(receipt ? 1U : 0U) && candidate.applied==receipt);
+            const auto next=triggerSurfaces(nullptr,0,prepared.primary,prepared.cursor,pipe);
+            assert(next.valid && next.primary==0x40401000 && next.cursor==0x120000);
+        }
+        for(uint32_t observed:{directSurface,baseline,UINT32_MAX}) {
+            auto candidate=directCursorSurface(base,pipe,0,directSurface,baseline,UINT32_MAX);
+            unsigned reads=0;
+            const auto prepared=triggerSurfacesWithCursor(packets,2,0x41300000,baseline,
+                pipe,candidate,false,[&] {++reads;return observed;});
+            assert(prepared.valid && prepared.primary==0x40401000 && prepared.changed==1);
+            assert(prepared.cursor==(observed==directSurface ? directSurface : baseline));
+            assert(reads==1);
+        }
+
+        const TriggerPacket malformed[] {{cursorReg,0x120001,20}};
+        auto candidate=directCursorSurface(base,pipe,0,directSurface,baseline,UINT32_MAX);
+        const auto rejected=triggerSurfacesWithCursor(malformed,1,0x41300000,baseline,
+            pipe,candidate,true,[&] {return directSurface;});
+        assert(!rejected.valid && !rejected.changed && rejected.cursor==directSurface && candidate.applied);
+    }
     // Captured native RGB8888/Y-tiled control, not the GOP linear control.
     assert(supportedRGBControl(0x94001008) && supportedRGBControl(0x94000008));
     // Actual dual hot-add switches pipe A to 32bpp RGB2101010, while B

@@ -10448,12 +10448,13 @@ void XE::display13WMArmUpdate(IOService *fb) {
 				const auto baseline=c.pipe[pipe].wmSurface[1];
 				auto native=Display13WM::directCursorSurface(base,pipe,index,first,second,UINT32_MAX);
 				uint32_t wells=UINT32_MAX,observed=UINT32_MAX;
-				if(Display13WM::directCursorNeedsRead(native,baseline,recordDirectCursor)) {
-					wells=readout.read(0x45404);
-					if(Display13FBIRQ::powered(wells,pipe))observed=readout.read(0x70084+0x1000*pipe);
-					native.applied=native.valid && observed==native.surface;
-				}
-				const auto cursorBaseline=native.valid && native.applied ? native.surface : baseline;
+				intent=Display13WM::triggerSurfacesWithCursor(
+					reinterpret_cast<const Display13WM::TriggerPacket *>(reinterpret_cast<uint8_t *>(path)+0x32F0),
+					packetCount,c.pipe[pipe].wmSurface[0],baseline,pipe,native,recordDirectCursor,[&] {
+						wells=readout.read(0x45404);
+						if(Display13FBIRQ::powered(wells,pipe))observed=readout.read(0x70084+0x1000*pipe);
+						return observed;
+					});
                 // Ordinary flips keep the same CPU intent and native trigger,
                 // but do not read diagnostic-only registers or publish OSData.
                 if(recordDirectCursor) {
@@ -10466,8 +10467,6 @@ void XE::display13WMArmUpdate(IOService *fb) {
                     directCursor[12]=Display13FBMemory::field<uint8_t>(fb,0x4270);
                     directCursor[13]=Display13FBMemory::field<uint32_t>(path,0x170);
                 }
-				intent=Display13WM::triggerSurfaces(reinterpret_cast<const Display13WM::TriggerPacket *>(
-					reinterpret_cast<uint8_t *>(path)+0x32F0),packetCount,c.pipe[pipe].wmSurface[0],cursorBaseline,pipe);
 			}
 			trigger[1]=associated;trigger[2]=intent.valid;trigger[3]=packetCount;
 			trigger[4]=c.pipe[pipe].wmSurface[0];trigger[5]=c.pipe[pipe].wmSurface[1];
