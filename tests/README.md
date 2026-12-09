@@ -534,6 +534,13 @@ its own configured workflow actually executes.
 
 ## Maintaining test contracts
 
+`host_console_framebuffer` runs the production IOGraphics init wrapper with
+a padded console image. Native init replaces the mapping in the model.
+A full span retains the exact copy or zero-fill, while a short, unmapped
+or wrapping destination receives no write. Invalid source addresses and
+undersized source rows receive no copy. The fixture does not establish
+the format or lifetime of real firmware memory, or shutdown behavior.
+
 `display13_dbuf` verifies that a partial allocation retains its full active
 MBUS slice pair in 2×2 hashing mode, and that joined mode needs all four
 slices. The power mask expands independently of the consumer and retirement
@@ -572,6 +579,8 @@ These checks model memory and callback leaves and do not reproduce a GPU hang.
 MMIO and no-fault copying. Only complete samples whose GGTT translation still
 matches publish pixels. The fixture checks a partial copy, a PTE change during
 copying, stable samples and mappings that cannot contain a full 64-bit PTE.
+It also rejects a pitch that cannot hold the configured plane row and clears all
+pixel payloads if the plane geometry changes during the capture.
 It does not run on a physical framebuffer or prove that an admitted BAR can
 change length.
 

@@ -23,7 +23,7 @@ inline bool scanoutSampleOffset(bool yTiled,uint32_t stride,uint32_t width,uint3
        x>=width || width-x<4 || y>=height)return false;
     const uint64_t sx=uint64_t(origin&65535)+x,sy=uint64_t(origin>>16)+y;
     const uint64_t pitch=uint64_t(stride)*(yTiled ? 128 : 64);
-    if((sx+4)*4>pitch)return false;
+    if((uint64_t(origin&65535)+width)*4>pitch)return false;
     if(yTiled) {
         if((sx&31) || (sy&31))return false;
         offset=((sy/32)*stride+sx/32)*4096;

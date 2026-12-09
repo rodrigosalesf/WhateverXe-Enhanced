@@ -10385,9 +10385,20 @@ static bool adlnObserveScanoutPixels(unsigned pipe,uint64_t (&q)[88]) {
         q[14] |= 1ULL << j;
     }
     q[11]=io.read(0x70040+bank);
-    q[15]=io.read(0x70180+bank)==control && io.read(0x7019C+bank)==surface && io.read(0x701AC+bank)==live &&
+    q[15]=Display13FBIRQ::powered(io.read(0x45404),pipe) &&
+        io.read(0x70180+bank)==control && io.read(0x7019C+bank)==surface && io.read(0x701AC+bank)==live &&
         io.read(0x70188+bank)==q[5] && io.read(0x70190+bank)==q[6] && io.read(0x701A4+bank)==q[7];
-    if(q[13]==9 && q[14]==511 && q[15])q[3]=1;
+    if(!q[15]) {
+        // A stable PTE only proves the individual copy. A changed plane
+        // invalidates the pixel interpretation for the entire observation.
+        q[14]=0;
+        for(unsigned j=0;j<9;++j) {
+            q[16+j*8+6]=0;
+            q[16+j*8+7]=0;
+        }
+    } else if(q[14]==511) {
+        q[3]=1;
+    }
     return true;
 }
 
