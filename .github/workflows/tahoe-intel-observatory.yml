@@ -27,7 +27,7 @@ jobs:
         run: |
           mkdir -p observatory-reports
           if xcrun swiftc research/tahoe-intel-observatory/probe.swift -o "$RUNNER_TEMP/graphics-probe" > observatory-reports/07-probe-build.txt 2>&1; then
-            python3 -c 'import subprocess, pathlib, os, json; p = subprocess.run([os.environ["RUNNER_TEMP"]+"/graphics-probe"], capture_output=True, timeout=90); pathlib.Path("observatory-reports/08-api-probe.json").write_bytes(p.stdout); pathlib.Path("observatory-reports/09-probe-status.json").write_text(json.dumps({"exit":p.returncode})); raise SystemExit(p.returncode)'
+            python3 -c 'import subprocess, pathlib, os, json; p = subprocess.run([os.environ["RUNNER_TEMP"]+"/graphics-probe"], capture_output=True, timeout=90); pathlib.Path("observatory-reports/12-probe-stderr.txt").write_bytes(p.stderr); pathlib.Path("observatory-reports/08-api-probe.json").write_bytes(p.stdout); pathlib.Path("observatory-reports/09-probe-status.json").write_text(json.dumps({"exit":p.returncode})); raise SystemExit(p.returncode)'
             python3 -m json.tool observatory-reports/08-api-probe.json >/dev/null
           else
             cat observatory-reports/07-probe-build.txt
