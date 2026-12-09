@@ -88,6 +88,14 @@ separately. These counts do not establish a missed display deadline or explain
 why a callback or timestamp was unavailable. Pair and repeat admission still
 requires complete presentation receipts.
 
+The same analyzer rejects reversed commit times and noninteger receipt
+counters. Its submission coverage reports attempted draws without a
+submission, distinguishing known admission skips where queue counters exist.
+The live `gpu_memory_probe` publishes the scheduled slot, actual start and
+duration of each read alongside the existing finish-relative time. The
+collector fixtures cover missing slots and budget overruns without inferring
+memory use during the missing intervals.
+
 ### CI486 / 0.8.7 accelerator qualification
 
 Run `python3 tools/test.py --require tgl_heap_depth` with Clang and Python

@@ -92,6 +92,33 @@ class ProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe.analyze(data)
 
+    def test_capture_rejects_wrong_counter_types_and_reversed_commit(self):
+        for invalid in ({"schema": True}, {"command_errors": False}, {"command_errors": 0.0}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                probe.analyze({**sample(), **invalid})
+        data = sample()
+        data["rows"][0]["commit_s"] = 100.08
+        data["rows"][1]["commit_s"] = 100.07
+        with self.assertRaisesRegex(ValueError, "commit clock"):
+            probe.analyze(data)
+        data["rows"][1]["commit_s"] = 100.09
+        data["rows"][1]["index"] = True
+        with self.assertRaisesRegex(ValueError, "submission order"):
+            probe.analyze(data)
+
+    def test_submission_coverage_uses_observed_admission_counts(self):
+        data = sample()
+        data["attempts"] = 7
+        self.assertEqual(probe.analyze(data)["submission_coverage"], {
+            "attempts_without_submission": 3, "admission_skips": None,
+            "other_attempts_without_submission": None,
+        })
+        data.update(max_in_flight=2, peak_in_flight=2, pending_commands=0, admission_skips=2)
+        self.assertEqual(probe.analyze(data)["submission_coverage"], {
+            "attempts_without_submission": 3, "admission_skips": 2,
+            "other_attempts_without_submission": 1,
+        })
+
     def test_matched_pair_and_mode_rejection(self):
         data = sample()
         data.update(attempts=90, submitted=90, max_in_flight=0, peak_in_flight=2,

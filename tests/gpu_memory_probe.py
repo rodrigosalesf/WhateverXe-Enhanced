@@ -207,6 +207,16 @@ class MemoryTests(unittest.TestCase):
             utc_now=lambda: "2026-01-01T00:00:00+00:00")
         self.assertEqual(starts, [0, 3_000_000_000, 4_000_000_000])
         self.assertEqual(report["skipped_schedule_slots"], 2)
+        self.assertEqual(report["schedule"], {
+            "slots": 5, "interval_ns": 1_000_000_000, "duration_ns": 5_000_000_000})
+        self.assertEqual([item["collection_window"] for item in report["samples"]], [
+            {"slot": 0, "scheduled_ns": 0, "started_ns": 0,
+             "duration_ns": 2_500_000_000, "finished_after_deadline": False},
+            {"slot": 3, "scheduled_ns": 3_000_000_000, "started_ns": 3_000_000_000,
+             "duration_ns": 100_000_000, "finished_after_deadline": False},
+            {"slot": 4, "scheduled_ns": 4_000_000_000, "started_ns": 4_000_000_000,
+             "duration_ns": 100_000_000, "finished_after_deadline": False},
+        ])
         self.assertEqual([item["elapsed_ns"] for item in report["samples"]],
                          [2_500_000_000, 3_100_000_000, 4_100_000_000])
         delta = report["samples"][1]["counters"]["inUseSysMemoryBytes"]["delta_from_previous"]

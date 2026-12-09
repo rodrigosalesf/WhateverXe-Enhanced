@@ -45,7 +45,7 @@ def stage_timing_samples(rows):
 
 
 def capture_counts(data):
-    if data.get("schema") != 1 or data.get("workload") != "windowed-clear-v1":
+    if type(data.get("schema")) is not int or data["schema"] != 1 or data.get("workload") != "windowed-clear-v1":
         raise ValueError("unsupported probe")
     attempts, submitted = data["attempts"], data["submitted"]
     if (type(attempts) is not int or type(submitted) is not int or
@@ -99,8 +99,9 @@ def frame_timings(rows, ready):
     zero_timestamps = []
     missing_timestamps = []
     timings = {key: [] for key in COMMAND_TIMINGS}
+    previous_commit = ready
     for index, row in enumerate(rows):
-        if row["index"] != index:
+        if type(row["index"]) is not int or row["index"] != index:
             raise ValueError("invalid submission order")
         stamp = presentation_time(row, ready)
         if stamp is None:
@@ -110,8 +111,10 @@ def frame_timings(rows, ready):
         else:
             confirmed.append((index, round(stamp * 1e9)))
         commit = row.get("commit_s")
-        if commit is not None and (not number(commit) or commit < ready):
-            raise ValueError("invalid commit clock")
+        if commit is not None:
+            if not number(commit) or commit < previous_commit:
+                raise ValueError("invalid commit clock")
+            previous_commit = commit
         durations = (optional_duration(row, "gpu_ms"), optional_duration(row, "prepare_ms"),
                      presentation_latency(stamp, commit), *completion_timings(row, commit))
         for key, value in zip(COMMAND_TIMINGS, durations):
@@ -153,7 +156,8 @@ def analyze(data):
     start, ready = data["started_s"], data["queue_ready_s"]
     if not number(start) or not number(ready) or not 0 < start <= ready:
         raise ValueError("invalid host clock")
-    if data["same_display"] is not True or data["command_errors"] != 0:
+    errors = data["command_errors"]
+    if data["same_display"] is not True or type(errors) is not int or errors != 0:
         raise ValueError("display changed or command error")
     confirmed, timings, receipts = frame_timings(data["rows"], ready)
     stamps = [stamp for _, stamp in confirmed]
@@ -183,6 +187,13 @@ def analyze(data):
     identity = {key: data.get(key) for key in ("registry_id", "vendor", "product", "width", "height", "workload")}
     report["identity"] = identity
     report["queue"] = capture_queue(data, attempts, submitted)
+    no_submission = attempts - submitted
+    skips = report["queue"]["admission_skips"]
+    report["submission_coverage"] = {
+        "attempts_without_submission": no_submission,
+        "admission_skips": skips,
+        "other_attempts_without_submission": None if skips is None else no_submission - skips,
+    }
     report["limitations"].append(
         "Simple clear workload; not whole-desktop FPS or third-party app launch. "
         "Missing callbacks and zero presentations remain unresolved, not a drop count. "
