@@ -17,6 +17,7 @@
 #include "kern_dsi_native_mode.hpp"
 #include "kern_xe.hpp"
 #include "kern_framebuffer_donor.hpp"
+#include "kern_wxge_surface_pitch_receipt.hpp"
 #include "kern_xelp_os.hpp"
 #include "kern_xelp_call_target.hpp"
 #include "kern_xelp_native_placement.hpp"
@@ -49,6 +50,7 @@
 #include "kern_display13_handoff.hpp"
 #include "kern_tgl_edp_handoff.hpp"
 #include "kern_tgl_h264_surface_pitch.inc"
+#include "kern_tgl_ccs0_forcewake.inc"
 
 namespace {
 enum TGLBootPhase : unsigned { Unseen, Available, Checking, Retained, Finished };
@@ -10409,25 +10411,31 @@ void XE::wrapDisplay13WMArmUpdate(IOService *fb) {
 
 void XE::display13WMArmUpdate(IOService *fb) {
 	auto &c=display13FBPower;bool owner=false,recordDirectCursor=false;
-	const auto pipe=Display13FBMemory::boundPipe(c.pipe,fb);
+	const auto candidatePipe=Display13FBMemory::boundPipe(c.pipe,fb);
+	unsigned pipe=UINT32_MAX;
 	Display13WM::TriggerSurfaces intent;OSObject *path=nullptr;uint32_t packetCount=0;
 	uint64_t trigger[12] {1};
 	uint64_t directCursor[14] {1};
-	auto mutex=fb && pipe<3 && fb->getMetaClass()->getClassSize()>=0x4B90 ?
+	auto mutex=fb && candidatePipe<3 && fb->getMetaClass()->getClassSize()>=0x4B90 ?
 		Display13FBMemory::field<IORecursiveLock *>(fb,0x4220) : nullptr;
 	// Native writers use this recursive mutex. Keep their layout stable across
 	// trigger flush and latch sampling, with framebuffer mutex before owner lock.
 	if(mutex)IORecursiveLockLock(mutex);
-	if(c.lock && pipe<3) {
-		IOLockLock(c.lock);
-		owner=mutex &&
+	auto ownerLock=mutex ? c.lock : nullptr;
+	if(ownerLock) {
+		IOLockLock(ownerLock);
+		// A path can be withdrawn while waiting for the framebuffer mutex.
+		if(Display13FBMemory::boundPipe(c.pipe,fb)==candidatePipe)pipe=candidatePipe;
+	}
+	if(pipe<3) {
+		owner=
 			c.pipe[pipe].wmPending && !c.pipe[pipe].wmCommitting && !c.watermarkFaulted && !c.bridge.state.faulted &&
 			!c.memoryFaulted && !c.clockFaulted && c.engineEnabled && c.map && c.access && !c.dbuf.updating && !c.dbuf.faulted;
 		if(owner)c.pipe[pipe].wmCommitting=true;
         recordDirectCursor=Display13WM::directCursorReceipt(owner,display13TraceEnabled);
 		// Track ordinary flips even without a pending WM transaction. A later
 		// cursor-only commit must still verify the latest native primary intent.
-		if(mutex && c.engineEnabled && c.map && c.access && !c.memoryFaulted && !c.clockFaulted &&
+		if(c.engineEnabled && c.map && c.access && !c.memoryFaulted && !c.clockFaulted &&
 			!c.bridge.state.faulted && (owner || !c.pipe[pipe].wmCommitting)) {
 			path=Display13FBMemory::singlePath<OSObject *>(fb);
 			const auto binding=adlnInspectPathBinding(fb,path,callbackXE->adlnPlatform,callbackXE->adlnOutputWiring);
@@ -10436,47 +10444,45 @@ void XE::display13WMArmUpdate(IOService *fb) {
 				!Display13FBMemory::field<uint8_t>(fb,0x4A48) && adlnWriterMappingBound();
 			if(associated) {
 				packetCount=Display13FBMemory::field<uint32_t>(path,0x35F0);
-				// A direct native cursor swap may already have superseded the last
-				// WM trigger. Take its CPU-selected buffer as intent only when the
-				// pre-flush register proves that exact, qualified write is applied.
-				// Pending packets still override it; final latch/frame/live checks
-				// remain mandatory. Never derive intent from post-flush readback.
-				Display13FBDBUFIO readout {c.map};
-				const auto base=Display13FBMemory::field<uint32_t>(c.controller,0xDC0);
-				const auto index=Display13FBMemory::field<uint32_t>(fb,0x4AD0);
-				const auto first=Display13FBMemory::field<uint32_t>(fb,0x1F4),second=Display13FBMemory::field<uint32_t>(fb,0x1F8);
 				const auto baseline=c.pipe[pipe].wmSurface[1];
-				auto native=Display13WM::directCursorSurface(base,pipe,index,first,second,UINT32_MAX);
-				uint32_t wells=UINT32_MAX,observed=UINT32_MAX;
-				if(Display13WM::directCursorNeedsRead(native,baseline,recordDirectCursor)) {
-					wells=readout.read(0x45404);
-					if(Display13FBIRQ::powered(wells,pipe))observed=readout.read(0x70084+0x1000*pipe);
-					native.applied=native.valid && observed==native.surface;
-				}
-				const auto cursorBaseline=native.valid && native.applied ? native.surface : baseline;
-                // Ordinary flips keep the same CPU intent and native trigger,
-                // but do not read diagnostic-only registers or publish OSData.
-                if(recordDirectCursor) {
-                    directCursor[1]=pipe;directCursor[2]=base;directCursor[3]=index;directCursor[4]=first;directCursor[5]=second;
-                    directCursor[6]=observed;directCursor[7]=c.pipe[pipe].wmSurface[1];directCursor[8]=native.valid;directCursor[9]=native.applied;
-                    if(Display13FBIRQ::powered(wells,pipe)) {
-                        directCursor[10]=readout.read(0x70080+0x1000*pipe);
-                        directCursor[11]=readout.read(0x70088+0x1000*pipe);
-                    }
-                    directCursor[12]=Display13FBMemory::field<uint8_t>(fb,0x4270);
-                    directCursor[13]=Display13FBMemory::field<uint32_t>(path,0x170);
-                }
-				intent=Display13WM::triggerSurfaces(reinterpret_cast<const Display13WM::TriggerPacket *>(
-					reinterpret_cast<uint8_t *>(path)+0x32F0),packetCount,c.pipe[pipe].wmSurface[0],cursorBaseline,pipe);
+				intent=Display13WM::triggerSurfacesWithCursor(
+					reinterpret_cast<const Display13WM::TriggerPacket *>(reinterpret_cast<uint8_t *>(path)+0x32F0),
+					packetCount,c.pipe[pipe].wmSurface[0],baseline,pipe,recordDirectCursor,[&] {
+						// A direct swap is intent only if pre-flush CURBASE proves
+						// the write of the qualified CPU-selected buffer.
+						const auto base=Display13FBMemory::field<uint32_t>(c.controller,0xDC0);
+						const auto index=Display13FBMemory::field<uint32_t>(fb,0x4AD0);
+						const auto first=Display13FBMemory::field<uint32_t>(fb,0x1F4);
+						const auto second=Display13FBMemory::field<uint32_t>(fb,0x1F8);
+						auto native=Display13WM::directCursorSurface(base,pipe,index,first,second,UINT32_MAX);
+						Display13FBDBUFIO readout {c.map};
+						uint32_t wells=UINT32_MAX,observed=UINT32_MAX;
+						if(Display13WM::directCursorNeedsRead(native,baseline,recordDirectCursor)) {
+							wells=readout.read(0x45404);
+							if(Display13FBIRQ::powered(wells,pipe))observed=readout.read(0x70084+0x1000*pipe);
+							native.applied=native.valid && observed==native.surface;
+						}
+						if(recordDirectCursor) {
+							directCursor[1]=pipe;directCursor[2]=base;directCursor[3]=index;directCursor[4]=first;directCursor[5]=second;
+							directCursor[6]=observed;directCursor[7]=baseline;directCursor[8]=native.valid;directCursor[9]=native.applied;
+							if(Display13FBIRQ::powered(wells,pipe)) {
+								directCursor[10]=readout.read(0x70080+0x1000*pipe);
+								directCursor[11]=readout.read(0x70088+0x1000*pipe);
+							}
+							directCursor[12]=Display13FBMemory::field<uint8_t>(fb,0x4270);
+							directCursor[13]=Display13FBMemory::field<uint32_t>(path,0x170);
+						}
+						return native;
+					});
 			}
-			trigger[1]=associated;trigger[2]=intent.valid;trigger[3]=packetCount;
+			trigger[1]=static_cast<uint64_t>(associated);trigger[2]=static_cast<uint64_t>(intent.valid);trigger[3]=packetCount;
 			trigger[4]=c.pipe[pipe].wmSurface[0];trigger[5]=c.pipe[pipe].wmSurface[1];
 			trigger[6]=intent.primary;trigger[7]=intent.cursor;trigger[8]=intent.changed;
 			if(intent.valid) {c.pipe[pipe].wmSurface[0]=intent.primary;c.pipe[pipe].wmSurface[1]=intent.cursor;}
 		}
-		IOLockUnlock(c.lock);
 	}
-    if(mutex && pipe<3 && recordDirectCursor) {
+	if(ownerLock)IOLockUnlock(ownerLock);
+    if(pipe<3 && recordDirectCursor) {
         adlnPublishMemory("N97FBDirectCursorIntent",pipe,directCursor,sizeof(directCursor));
     }
 	// This entry's 14-byte donor prologue contains no RIP-relative operand.
@@ -12625,7 +12631,7 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 			IORegistryEntry::getRegistryRoot()->setProperty("TGLGuCDiagnosticRouted", gucOK);
 			// Guard every byte of the replaced straight-line write block; resume
 			// before its first branch. Never relocate a branch or kernel wait call.
-			const uint8_t dmaWrites[] {0x44,0x89,0xAF,0x10,0xC3,0,0,0x44,0x89,0xBF,0,0xC3,0,0,
+			static const uint8_t dmaWrites[] {0x44,0x89,0xAF,0x10,0xC3,0,0,0x44,0x89,0xBF,0,0xC3,0,0,
 				0x89,0xB7,4,0xC3,0,0,0x44,0x89,0xA7,8,0xC3,0,0,0x44,0x89,0x8F,0x0C,0xC3,0,0,
 				0x89,0x8F,0x14,0xC3,0,0};
 			bool dmaWriteOK=false;
@@ -12672,7 +12678,7 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
                 hostOK=hostOK && (!adlnDetected || (size>0x2DA26 &&
                  patcher.solveSymbol<mach_vm_address_t>(index,"__ZN16IntelAccelerator26SafeForceWakeMultithreadedEbjj",address,size)==address+0x2D5AA &&
                  !memcmp(reinterpret_cast<void *>(address+0x2D5AA),wakeHead,sizeof(wakeHead))));
-				const uint8_t loadBlock[] {0x48,0x8B,0x7B,0x10,0x48,0x8B,0x4B,0x28,0x48,0x8B,0x87,0x40,0x12,0x00,0x00,0x31,0xD2,0x8D,0x34,0xD5,0x00,0x00,0x00,0x00,0x03,0x71,0x19,0x8B,0x5C,0xD5,0xC0,0x89,0x1C,0x30,0x8B,0x5C,0xD5,0xC4,0x89,0x5C,0x30,0x04,0x48,0x85,0xD2,0xBA,0x01,0x00,0x00,0x00,0x74,0xDD,0x8B,0x49,0x1D,0xC7,0x04,0x08,0x01,0x00,0x00,0x00,0xF6,0x87,0x72,0x0F,0x00,0x00,0x20};
+				static const uint8_t loadBlock[] {0x48,0x8B,0x7B,0x10,0x48,0x8B,0x4B,0x28,0x48,0x8B,0x87,0x40,0x12,0x00,0x00,0x31,0xD2,0x8D,0x34,0xD5,0x00,0x00,0x00,0x00,0x03,0x71,0x19,0x8B,0x5C,0xD5,0xC0,0x89,0x1C,0x30,0x8B,0x5C,0xD5,0xC4,0x89,0x5C,0x30,0x04,0x48,0x85,0xD2,0xBA,0x01,0x00,0x00,0x00,0x74,0xDD,0x8B,0x49,0x1D,0xC7,0x04,0x08,0x01,0x00,0x00,0x00,0xF6,0x87,0x72,0x0F,0x00,0x00,0x20};
 				auto loadSite=reinterpret_cast<uint8_t *>(address+0x3AA02);
 				hostOK=hostOK && size>0x3AA47 && !memcmp(loadSite,loadBlock,sizeof(loadBlock));
 				if (hostOK) hostOK=patcher.routeMultiple(index,host,arrsize(host),address,size);
@@ -12851,7 +12857,7 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 			// never relabel existing compressed resources or their AUX state.
 			// This complements the userspace ordinary-color allocation policy
 			// and is independent of model, panel presence and connector routing.
-			const uint8_t iosCCSNative[] {0x45,0x88,0xBD,0x74,0x14,0,0,0x45,0x38,0xBD,0x8C,0x12,0,0,
+			static const uint8_t iosCCSNative[] {0x45,0x88,0xBD,0x74,0x14,0,0,0x45,0x38,0xBD,0x8C,0x12,0,0,
 				0x75,0x0E,0x41,0xF6,0x06,0x20,0x74,0x08,0x41,0xC6,0x85,0x74,0x14,0,0,1};
 			const uint8_t iosCCSInitial[] {0x41,0xC6,0x85,0x74,0x14,0,0,0};
 			const uint8_t iosCCSSetNative[] {0x41,0x8A,0x07,0x41,0x88,0x86,0x74,0x14,0,0};
@@ -13262,7 +13268,23 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
                     pitchFix == Status::Installed);
                 IORegistryEntry::getRegistryRoot()->setProperty("TGLH264SurfacePitchRollbackFailed",
                     pitchRollbackFailed);
+                const auto result = pitchRollbackFailed ? WXGESurfacePitch::RouteResult::RollbackFailed :
+                    (pitchFix == Status::Installed ? WXGESurfacePitch::RouteResult::Installed :
+                        WXGESurfacePitch::RouteResult::Unavailable);
+                const bool supportedPCI = xeProfile.identity == 0x46A38086 || xeProfile.identity == 0x46808086;
+                WXGESurfacePitch::publish(true, WXGESurfacePitch::routeState(eligible && supportedPCI, result),
+                    xeProfile.identity);
             }
+            const auto ccs0Wake = TGLCCS0ForceWake::install(patcher, index, address, size,
+                candidateReady && tahoeTrialScope &&
+                xeProfile.mobileDisplay13() && !xeProfile.overridden() &&
+                xeProfile.identity == 0x46A38086U);
+            const bool ccs0WakeRollbackFailed = ccs0Wake == TGLCCS0ForceWake::Status::RollbackFailed;
+            candidateReady = candidateReady && !ccs0WakeRollbackFailed;
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLCCS0DiagnosticWakeReady",
+                ccs0Wake == TGLCCS0ForceWake::Status::Installed);
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLCCS0DiagnosticWakeRollbackFailed",
+                ccs0WakeRollbackFailed);
             // Lilu can leave a callable route after reporting an error. Keep
             // the wrapper native-only until the complete candidate is ready.
             __atomic_store_n(&tglMTLBlitReplay,candidateReady ? address+0x5ADAC : 0,__ATOMIC_RELEASE);

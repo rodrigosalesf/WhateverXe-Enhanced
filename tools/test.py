@@ -47,7 +47,7 @@ xelp_combo_clock_guard display13_tc_preparation display13_tc_disconnect display1
 display13_retirement display13_trial_retirement display13_port_wait display13_agdc
 display13_boot_handoff display13_clock_runtime display13_training_frontend framebuffer_donor_runtime compat_bundle_version dsi_backlight_adapter
 dsi_restart dsi_panel dsi_command_adapter dsi_irq_live dsi_surface_adapter dsi_aperture_adapter
-display13_shutdown display13_wake_notifications display13_scanout_observer released_physical_admission released_topology
+display13_shutdown display13_wake_notifications display13_scanout_observer display13_wm_arm released_physical_admission released_topology
 accelerator_resources display13_power_dispatch tgl_recovery test_runner_contract kext_build_symbols kext_package sleepable_delay
 hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe xelp_flight_recorder_mutants install_preflight tgl_csb_integration tgl_csb_guard_mutants tgl_rps_notify e51_qualification e6_display_probe e6_qualification e6_ui_probe e6_visual_model plist_safe checked_exec pvs_gate_test
 """.split()
@@ -77,7 +77,7 @@ class Job:
     x86_replay_after_audit: bool = False
 
 
-def make_jobs(args, root, output):
+def host_jobs(root, output):
     jobs = []
     for source in sorted((root/'tests').glob('*.cpp')):
         if source.stem.endswith('_fixture'):
@@ -101,6 +101,11 @@ def make_jobs(args, root, output):
         kind = 'source-lint' if name == 'xelp_forcewake_irq' else 'cpu'
         jobs.append(Job(name, kind, [('script', [sys.executable,str(root/'tests'/(name+'.py'))])],
                         ('macos',) if name in MACOS_HOST_TESTS else ()))
+    return jobs
+
+
+def driver_jobs(args, root):
+    jobs = []
     for name in DONOR_TESTS:
         command = [sys.executable,str(root/'tests'/(name+'.py'))]
         if args.donor:
@@ -117,6 +122,11 @@ def make_jobs(args, root, output):
             requirements += ('x86_64_process',)
         jobs.append(Job(label, 'binary-check', [('script', command)], requirements,
                         x86_replay_after_audit=name in {'tgl_blit_copy', 'tgl_push_wait'}))
+    return jobs
+
+
+def replay_jobs(args, root, output):
+    jobs = []
     # Replays with additional evidence or a distinct original input. Their
     # dependencies are visible even when these modes cannot be selected yet.
     for name, requirements, values in [
@@ -133,10 +143,16 @@ def make_jobs(args, root, output):
     jobs.append(Job('xelp_forcewake_irq_native','binary-check',[('script',command)],('accelerator',)))
     for name,requirements,values in [
         ('tgl_reset_poll_native',('accelerator',),[args.accelerator]),
+        ('tgl_ccs0_forcewake_native',('accelerator','x86_64_process'),[args.accelerator]),
         ('tgl_h264_surface_pitch',('accelerator','h264_va','x86_64_process'),[args.accelerator,args.h264_va]),
         ('tgl_recovery_native',('accelerator','ioaccel'),[args.accelerator,args.ioaccel])]:
         command=[sys.executable,str(root/'tests'/(name+'.py'))]+[str(v) for v in values if v is not None]
         jobs.append(Job(name,'binary-check',[('script',command)],requirements))
+    return jobs
+
+
+def kernel_jobs(args, root):
+    jobs = []
     for family, prefix in FAMILIES.items():
         command = [sys.executable,str(root/'tests'/(prefix+'_pmap.py'))]
         if family in args.kernels:
@@ -150,6 +166,11 @@ def make_jobs(args, root, output):
     for host in args.host:
         command += ['--host',str(host)]
     jobs.append(Job('host_power_native','binary-check',[('script',command)],('host','hde_source')))
+    return jobs
+
+
+def make_jobs(args, root, output):
+    jobs = host_jobs(root, output) + driver_jobs(args, root) + replay_jobs(args, root, output) + kernel_jobs(args, root)
     names = [job.name for job in jobs]
     if len(set(names)) != len(names):
         raise ValueError('duplicate test job names')
@@ -168,33 +189,41 @@ def missing_replay_inputs(job):
     return []
 
 
+def _compile_stage_argv(command, target):
+    source = Path(command[-3]) if len(command) >= 4 else Path()
+    prefix = ['clang++', *COMPILE_FLAGS]
+    suffix = [*SANITIZER_FLAGS, '-I'+str(ROOT/'WhateverXe'), str(source), '-o', str(target)]
+    if (command not in (prefix+suffix, prefix+['-DNDEBUG']+suffix) or
+            source.parent != ROOT/'tests' or source.suffix != '.cpp' or
+            source.is_symlink() or not source.is_file() or target.exists() or target.is_symlink()):
+        raise ValueError("unqualified test compilation")
+    return [checked_exec.find_compiler(), *command[1:]]
+
+
+def _script_stage_allowed(command, directory, allowed_inputs):
+    if len(command) < 2 or command[0] != sys.executable:
+        return False
+    script = Path(command[1])
+    return (script.parent == ROOT/'tests' and script.suffix == '.py' and
+            not script.is_symlink() and script.is_file() and
+            _replay_arguments_allowed(script, command[2:], directory, allowed_inputs))
+
+
 def _stage_argv(stage, command, directory, compiled, allowed_inputs):
     """Admit only checkout fixtures, the qualified compiler, and this job's build."""
     if (type(command) is not list or not command or
             any(type(arg) is not str or '\x00' in arg for arg in command)):
         raise ValueError("invalid test argument vector")
-    executable = str(directory/'test')
+    target = directory/'test'
     if stage == 'compile':
-        source = Path(command[-3]) if len(command) >= 4 else Path()
-        prefix = ['clang++', *COMPILE_FLAGS]
-        suffix = [*SANITIZER_FLAGS, '-I'+str(ROOT/'WhateverXe'), str(source), '-o', executable]
-        if (command not in (prefix+suffix, prefix+['-DNDEBUG']+suffix) or
-                source.parent != ROOT/'tests' or source.suffix != '.cpp' or
-                source.is_symlink() or not source.is_file() or
-                (directory/'test').exists() or (directory/'test').is_symlink()):
-            raise ValueError("unqualified test compilation")
-        return [checked_exec.find_compiler(), *command[1:]]
+        return _compile_stage_argv(command, target)
     if stage == 'execute':
-        if not compiled or command != [executable]:
+        if not compiled or command != [str(target)]:
             raise ValueError("execution requires this job's successful compilation")
-        checked_exec._regular(directory/'test', executable=True)
+        checked_exec.validate_test_executable(directory)
         return command
-    if stage == 'script' and len(command) >= 2 and command[0] == sys.executable:
-        script = Path(command[1])
-        if (script.parent == ROOT/'tests' and script.suffix == '.py' and
-                not script.is_symlink() and script.is_file() and
-                _replay_arguments_allowed(script, command[2:], directory, allowed_inputs)):
-            return command
+    if stage == 'script' and _script_stage_allowed(command, directory, allowed_inputs):
+        return command
     raise ValueError("unqualified test stage")
 
 
@@ -222,9 +251,8 @@ def run_job(job, output, allowed_inputs=(), *, cancel=None):
             log.write('STAGE '+stage+'\n');log.flush()
             try:
                 argv = _stage_argv(stage, command, directory, compiled, allowed_inputs)
-                rc = checked_exec._run(argv, timeout=STAGE_TIMEOUT_SECONDS,
-                                       capture_output=True, check=False, log=log,
-                                       cancel=cancel, graceful=(stage == 'script')).returncode
+                rc = checked_exec.run_test_stage(argv, timeout=STAGE_TIMEOUT_SECONDS,
+                                                 log=log, cancel=cancel, script=(stage == 'script'))
                 if stage == 'compile':
                     compiled = rc == 0
             except checked_exec.Cancelled as error:
@@ -251,7 +279,7 @@ def run_job(job, output, allowed_inputs=(), *, cancel=None):
     return job.name, result
 
 
-def main(argv=None):
+def test_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--donor',type=Path)
     parser.add_argument('--accelerator',type=Path)
@@ -267,7 +295,10 @@ def main(argv=None):
     parser.add_argument('--require',action='append',default=[],metavar='GLOB',help='also select these jobs and fail if inputs are absent')
     parser.add_argument('--output',type=Path,help='new output directory; existing directories are never reused')
     parser.add_argument('--jobs',type=int,default=4)
-    args = parser.parse_args(argv)
+    return parser
+
+
+def resolve_test_inputs(parser, args):
     if args.jobs < 1:
         parser.error('--jobs must be positive')
     args.kernels = {}
@@ -284,22 +315,19 @@ def main(argv=None):
     for host in args.host:
         if not host.is_dir():parser.error('--host requires a directory')
     args.host = [host.resolve() for host in args.host]
-    planned = make_jobs(args,ROOT,Path('<output>'))
-    for pattern in args.only+args.require:
-        if not any(fnmatch.fnmatchcase(job.name,pattern) for job in planned):
-            parser.error('no test job matches '+pattern)
-    def required(job):return any(fnmatch.fnmatchcase(job.name,p) for p in args.require)
-    def selected(job):return not args.only or required(job) or any(fnmatch.fnmatchcase(job.name,p) for p in args.only)
-    if args.list:
-        print(json.dumps({'jobs':[{'name':j.name,'kind':j.kind,'requires':list(j.requires),
-              'missing':missing_inputs(j,args),'replay_missing':missing_replay_inputs(j),
-              'selected':selected(j),'required':required(j)} for j in planned]},indent=2))
-        return 0
-    if args.output:
-        output = args.output.resolve();output.mkdir(parents=True,exist_ok=False)
-    else:
-        parent = ROOT/'build/tests';parent.mkdir(parents=True,exist_ok=True)
-        output = Path(tempfile.mkdtemp(prefix='run-',dir=parent))
+
+
+def test_output(path):
+    if path:
+        output = path.resolve()
+        output.mkdir(parents=True, exist_ok=False)
+        return output
+    parent = ROOT/'build/tests'
+    parent.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix='run-', dir=parent))
+
+
+def run_selected_jobs(args, output, selected):
     results = {}
     runnable = []
     for job in make_jobs(args,ROOT,output):
@@ -316,9 +344,13 @@ def main(argv=None):
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
             results.update(pool.map(lambda job:run_job(job,output,allowed_inputs,cancel=cancelled),runnable))
         interruption = cancelled()
+    return results, interruption
+
+
+def write_test_summary(output, results, required_names):
     failed = [name for name,result in results.items() if result['status']=='failed']
     skipped = {name:result['missing'] for name,result in results.items() if result['status']=='skipped'}
-    required_skips = [job.name for job in planned if job.name in skipped and required(job)]
+    required_skips = [name for name in required_names if name in skipped]
     summary = {'passed':sum(r['status']=='passed' for r in results.values()),'failed':failed,
                'skipped':skipped,'required_skips':required_skips,
                'fully_executed':not skipped and not any(r['status']=='not_selected' for r in results.values()),
@@ -326,7 +358,28 @@ def main(argv=None):
     report = {'schema':2,'summary':summary,'jobs':dict(sorted(results.items()))}
     (output/'results.json').write_text(json.dumps(report,indent=2)+'\n')
     print(json.dumps(dict(summary,output=str(output)),indent=2))
-    return 128 + interruption if interruption else int(bool(failed or required_skips))
+    return int(bool(failed or required_skips))
+
+
+def main(argv=None):
+    parser = test_parser()
+    args = parser.parse_args(argv)
+    resolve_test_inputs(parser, args)
+    planned = make_jobs(args, ROOT, Path('<output>'))
+    for pattern in args.only+args.require:
+        if not any(fnmatch.fnmatchcase(job.name, pattern) for job in planned):
+            parser.error('no test job matches '+pattern)
+    def required(job):return any(fnmatch.fnmatchcase(job.name,p) for p in args.require)
+    def selected(job):return not args.only or required(job) or any(fnmatch.fnmatchcase(job.name,p) for p in args.only)
+    if args.list:
+        print(json.dumps({'jobs':[{'name':j.name,'kind':j.kind,'requires':list(j.requires),
+              'missing':missing_inputs(j,args),'replay_missing':missing_replay_inputs(j),
+              'selected':selected(j),'required':required(j)} for j in planned]},indent=2))
+        return 0
+    output = test_output(args.output)
+    results, interruption = run_selected_jobs(args, output, selected)
+    status = write_test_summary(output, results, [job.name for job in planned if required(job)])
+    return 128 + interruption if interruption else status
 
 
 if __name__ == '__main__':

@@ -112,7 +112,7 @@ jobs:
           build/quality-venv/bin/ruff check --select F601,F602 tools tests
           build/quality-venv/bin/ruff check tools/plist_safe.py tests/plist_safe.py
           build/quality-venv/bin/ruff check tools/build.py tools/package.py tests/kext_build_symbols.py tests/kext_package.py
-          build/quality-venv/bin/ruff check tests/tgl_h264_surface_pitch.py
+          build/quality-venv/bin/ruff check tests/tgl_h264_surface_pitch.py tests/tgl_ccs0_forcewake_native.py
           build/quality-venv/bin/python -O tests/kext_build_symbols.py
           build/quality-venv/bin/python -O tests/kext_package.py
           for module in hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe install_preflight; do
@@ -161,6 +161,7 @@ jobs:
           }
           fetch_donor Tahoe 20c8d40e71c66a671bd274b431c6586c92464ecb
           build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require tgl_heap_depth_native --require tgl_blit_copy_native --require tgl_push_wait_native --only tgl_heap_depth_native --only tgl_blit_copy_native --only tgl_push_wait_native --output "$PWD/build/upstream087-replays"
+          build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require tgl_ccs0_forcewake_native --only tgl_ccs0_forcewake_native --output "$PWD/build/ccs0-forcewake-replay"
           va="$RUNNER_TEMP/AppleIntelTGLGraphicsVADriver-Tahoe"
           curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 120 --max-filesize 10000000 -o "$va" \
             'https://raw.githubusercontent.com/b00t0x/WhateverXe-Graphics/85767abfcebaa200b4fee22a1a198d08c9bdb1b0/payloads/Tahoe/Library/GPUBundles/AppleIntelTGLGraphicsVADriver.bundle/Contents/MacOS/AppleIntelTGLGraphicsVADriver'
@@ -176,6 +177,7 @@ jobs:
           --require plist_safe
           --require test_runner_contract
           --require tgl_heap_depth
+          --require wxge_surface_pitch_receipt
           --require pvs_gate_test
           --require xelp_video_irq_host
           --require xelp_video_irq_host_ndebug
@@ -196,6 +198,7 @@ jobs:
           --require display13_fb_surface
           --require display13_scanout_observer
           --require display13_wm
+          --require display13_wm_arm
           --require display13_cursor_resize
           --require tgl_fb_binding
           --require frame_pacing_probe
@@ -300,6 +303,8 @@ jobs:
             build/tests/**/results.json
             build/upstream087-replays/**/test.log
             build/upstream087-replays/results.json
+            build/ccs0-forcewake-replay/**/test.log
+            build/ccs0-forcewake-replay/results.json
             build/upstream087-h264-pitch/**/test.log
             build/upstream087-h264-pitch/results.json
             build/upstream087-heap-*/**/test.log
