@@ -24,6 +24,7 @@ SHIM = r"""
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include "kern_wxge_surface_pitch_receipt.hpp"
 
 struct KernelPatcher {
     enum class Error {NoError, MemoryProtection};
@@ -71,6 +72,14 @@ OS kernelOS(OS version) { return version; }
 }
 
 static unsigned properties;
+static WXGESurfacePitch::Receipt observedReceipt;
+void WXGESurfacePitch::publish(bool requested, State state, uint32_t physicalPCI) {
+    observedReceipt = encode(requested, state, physicalPCI, Configuration::Release,
+                             "0123456789012345678901234567890123456789");
+}
+
+extern "C" const uint8_t *surfacePitchReceipt() { return observedReceipt.bytes; }
+
 struct IORegistryEntry {
     static IORegistryEntry *getRegistryRoot() {
         static IORegistryEntry root;
@@ -98,6 +107,7 @@ extern "C" unsigned admission(uintptr_t address, size_t size, bool requested,
         return requested && !strcmp(arg, "-wex-h264-pitch-fix");
     };
     properties = 0;
+    observedReceipt = {};
     // ADMISSION
     return properties | (candidateReady ? 16U : 0U) | (patcher.writes << 8);
 }
@@ -205,19 +215,23 @@ def qualify_installer(library, data):
 
 def qualify_admission(library, data):
     cases = (
-        # request, Tahoe, override, previous admission, fault mode, expected
-        (False, True, False, True, 0, 16),
-        (True, False, False, True, 0, 16 | 4 | 8),
-        (True, True, True, True, 0, 16 | 4 | 8),
-        (True, True, False, False, 0, 4 | 8),
-        (True, True, False, True, 0, 256 | 16 | 1 | 8),
-        (True, True, False, True, 1, 512 | 16 | 4 | 8),
-        (True, True, False, True, 2, 512 | 4 | 2),
+        # request, Tahoe, override, previous admission, fault mode, old result, v1 status
+        (False, True, False, True, 0, 16, None),
+        (True, False, False, True, 0, 16 | 4 | 8, 2),
+        (True, True, True, True, 0, 16 | 4 | 8, 2),
+        (True, True, False, False, 0, 4 | 8, 2),
+        (True, True, False, True, 0, 256 | 16 | 1 | 8, 3),
+        (True, True, False, True, 1, 512 | 16 | 4 | 8, 5),
+        (True, True, False, True, 2, 512 | 4 | 2, 4),
     )
-    for *settings, expected in cases:
+    for *settings, expected, status in cases:
         library.reset()
         image = Image(data)
         assert library.admission(image.base, len(data), *settings) == expected, settings
+        prefix = ((1, 1, status, 0x46A38086, 2) if status is not None else (0,) * 5)
+        wire = b"".join(word.to_bytes(4, "little") for word in prefix)
+        wire += (b"0123456789012345678901234567890123456789" if status is not None else bytes(40))
+        assert C.string_at(library.surfacePitchReceipt(), 60) == wire, settings
 
 
 def qualify_native(library, data):
@@ -279,6 +293,7 @@ def main():
         library.install.restype = C.c_uint
         library.admission.argtypes = (C.c_size_t, C.c_size_t, C.c_bool, C.c_bool, C.c_bool, C.c_bool, C.c_uint)
         library.admission.restype = C.c_uint
+        library.surfacePitchReceipt.restype = P
         qualify_installer(library, data)
         qualify_admission(library, data)
         qualify_native(library, data)
