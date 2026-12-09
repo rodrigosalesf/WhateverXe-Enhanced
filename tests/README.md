@@ -565,7 +565,9 @@ output or exercise macOS kernel write protection.
 
 `wxge_surface_pitch_receipt` verifies the fixed little-endian IORegistry
 format, boot request state and build provenance fields using the production
-encoder. Publication by IOKit and accelerator execution require macOS.
+encoder. `compat_exports` also runs the accepted plugin callback and receipt publisher against a modeled IORegistry, checks inactive and
+requested states, and verifies that the ABI1 consumer still activates.
+Actual IOKit publication and accelerator execution require macOS.
 
 `tgl_csb_integration` executes the production CSB recording and selection
 across the 32-bit legacy counter boundary. Its LOAD and submission scans use
