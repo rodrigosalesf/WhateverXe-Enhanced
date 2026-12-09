@@ -578,8 +578,16 @@ The unmodified decoder reproduces double pitch. The patched decoder preserves
 the sideband input, other opcodes/directions/shifts and already-clear bases,
 including the expected MFX DW3 from decode and VCS PAK. It also exercises
 length, symbol, installed bytes, opt-in, PCI identity and partial-write/restore
-guards. This replay does not execute the VA encoder, measure VideoToolbox
+guards. It also checks the v1 receipt from the production admission branch for
+compatible and incompatible requests, successful installation, failed
+installation and failed restoration. This replay does not execute the VA encoder, measure VideoToolbox
 output or exercise macOS kernel write protection.
+
+`wxge_surface_pitch_receipt` verifies the fixed little-endian IORegistry
+format, boot request state and build provenance fields using the production
+encoder. `compat_exports` also runs the accepted plugin callback and receipt publisher against a modeled IORegistry, checks inactive and
+requested states, and verifies that the ABI1 consumer still activates.
+Actual IOKit publication and accelerator execution require macOS.
 
 `tgl_csb_integration` executes the production CSB recording and selection
 across the 32-bit legacy counter boundary. Its LOAD and submission scans use
