@@ -24,6 +24,26 @@ def sample():
 
 
 class ProbeTests(unittest.TestCase):
+    def test_long_gaps_preserve_confirmed_endpoints_and_receipt_coverage(self):
+        data = sample()
+        data.update(attempts=9, submitted=9, refresh_hz=60,
+                    refresh={"numerator": 60, "denominator": 1})
+        # At 60 Hz, 25 ms exactly is excluded and 25 ms + 1 ns is included.
+        timestamps = (None, 0, 101.0, 101.025, 101.050000001,
+                      0, None, 101.100000001, 0)
+        data["rows"] = [{"index": i, "presented_s": stamp} for i, stamp in enumerate(timestamps)]
+        report = probe.analyze(data)
+        self.assertEqual(report["long_gaps"], 2)
+        self.assertEqual(report["presentation_coverage"], {
+            "last_confirmed_index": 7,
+            "unconfirmed_before_first": 2,
+            "unconfirmed_after_last": 1,
+            "long_gap_spans": [
+                {"from_index": 3, "to_index": 4, "duration_ns": 25_000_001, "unconfirmed_between": 0},
+                {"from_index": 4, "to_index": 7, "duration_ns": 50_000_000, "unconfirmed_between": 2},
+            ],
+        })
+
     def test_fractional_refresh_and_first_frame(self):
         result = probe.analyze(sample())
         self.assertEqual(result["nominal_period_ms"], 16.683333)

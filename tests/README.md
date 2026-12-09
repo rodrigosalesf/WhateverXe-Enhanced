@@ -59,6 +59,14 @@ The physical takeover and subsequent scanout require a separate hardware run.
 
 ## Enhanced experimental checks
 
+`e6_ui_probe` checks the offline analyzer against historical schema 1 capture
+rows. Long gaps retain their confirmed submission endpoints and the count of
+unconfirmed submissions between them, using the same strict rational threshold
+as `frame_pacing_probe`. Leading and trailing unconfirmed rows are counted
+separately. These counts do not establish a missed display deadline or explain
+why a callback or timestamp was unavailable. Pair and repeat admission still
+requires complete presentation receipts.
+
 ### CI486 / 0.8.7 accelerator qualification
 
 Run `python3 tools/test.py --require tgl_heap_depth` with Clang and Python

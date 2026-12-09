@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+from pathlib import Path
 import sys
 
 MAX_INPUT = 4 * 1024 * 1024
@@ -11,12 +12,12 @@ MAX_DURATION_NS = 24 * 60 * 60 * 10**9
 SOURCES = {"presentation", "vblank", "synthetic"}
 
 
-def analyze(trace):
-    if not isinstance(trace, dict) or set(trace) != {"source", "refresh", "timestamps_ns"}:
-        raise ValueError("invalid trace schema")
-    source, refresh, samples = (trace[k] for k in ("source", "refresh", "timestamps_ns"))
-    if not isinstance(source, str) or source not in SOURCES:
-        raise ValueError("unsupported timestamp source")
+def is_long_gap(gap_ns, numerator, denominator):
+    # Use the exact rational period, including at the strict 1.5-period boundary.
+    return 2 * gap_ns * numerator > 3 * 10**9 * denominator
+
+
+def normalized_refresh(refresh):
     if not isinstance(refresh, dict) or set(refresh) != {"numerator", "denominator"}:
         raise ValueError("invalid refresh ratio")
     n, d = refresh["numerator"], refresh["denominator"]
@@ -24,7 +25,10 @@ def analyze(trace):
             not 1 <= n <= 1000000 or not 1 <= d <= 10000 or not d <= n <= 1000 * d):
         raise ValueError("refresh out of range")
     divisor = math.gcd(n, d)
-    n, d = n // divisor, d // divisor
+    return n // divisor, d // divisor
+
+
+def timestamp_intervals(samples):
     if not isinstance(samples, list) or not 2 <= len(samples) <= MAX_SAMPLES:
         raise ValueError("invalid sample count")
     if any(type(t) is not int or not 0 <= t < 2**63 for t in samples):
@@ -35,11 +39,20 @@ def analyze(trace):
     intervals = [b - a for a, b in zip(samples, samples[1:])]
     if any(gap <= 0 for gap in intervals):
         raise ValueError("timestamps must be strictly increasing")
+    return intervals, duration
+
+
+def analyze(trace):
+    if not isinstance(trace, dict) or set(trace) != {"source", "refresh", "timestamps_ns"}:
+        raise ValueError("invalid trace schema")
+    source, refresh, samples = (trace[k] for k in ("source", "refresh", "timestamps_ns"))
+    if not isinstance(source, str) or source not in SOURCES:
+        raise ValueError("unsupported timestamp source")
+    n, d = normalized_refresh(refresh)
+    intervals, duration = timestamp_intervals(samples)
     count = len(intervals)
     sorted_gaps = sorted(intervals)
-    # Compare exactly against 1.5 nominal refresh periods. Do not round the
-    # threshold before counting; 60000/1001 Hz must not become 60 Hz.
-    long_gaps = sum(2 * gap * n > 3 * 10**9 * d for gap in intervals)
+    long_gaps = sum(is_long_gap(gap, n, d) for gap in intervals)
     median = (sorted_gaps[(count - 1) // 2] + sorted_gaps[count // 2]) / 2
     p95 = sorted_gaps[(95 * count + 99) // 100 - 1]
     return {
@@ -92,8 +105,9 @@ def unique_object(pairs):
 
 
 def load(path):
-    with open(path, "rb") as f:
-        data = f.read(MAX_INPUT + 1)
+    # The offline CLI reads the trace selected by its caller.
+    with Path(path).open("rb") as stream:
+        data = stream.read(MAX_INPUT + 1)
     if len(data) > MAX_INPUT:
         raise ValueError("input exceeds limit")
     return analyze(json.loads(data, object_pairs_hook=unique_object))
