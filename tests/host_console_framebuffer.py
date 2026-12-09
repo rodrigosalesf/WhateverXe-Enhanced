@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Run the real boot-console wrapper with a modeled native framebuffer."""
+
 from pathlib import Path
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
 source = (root / "WhateverXe/kern_host.cpp").read_text()
-wrapper = source[source.index("void XeHost::wrapFramebufferInit("):]
-fixture = r'''
+wrapper = source[source.index("void XeHost::wrapFramebufferInit(") :]
+fixture = r"""
 #include "test_check.hpp"
 #include <array>
 #include <cstddef>
@@ -136,16 +137,24 @@ int main() {
     TEST_REQUIRE(allocations == 1 && copies == 2 && nativeCalls == 8);
     for (auto byte : dest) TEST_REQUIRE(byte == 0xcd);
 }
-'''
+"""
 with tempfile.TemporaryDirectory(prefix="wex-console-") as temp:
     cpp = Path(temp) / "fixture.cpp"
     exe = Path(temp) / "fixture"
     cpp.write_text(fixture.replace("// PRODUCTION", wrapper))
     subprocess.run(
         [
-            "clang++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
-            "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-            f"-I{root / 'tests'}", str(cpp), "-o", str(exe),
+            "clang++",
+            "-std=c++17",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-fsanitize=address,undefined",
+            "-fno-omit-frame-pointer",
+            f"-I{root / 'tests'}",
+            str(cpp),
+            "-o",
+            str(exe),
         ],
         check=True,
     )
