@@ -1,0 +1,51 @@
+name: Tahoe regression reference matrix
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/tahoe-intel-graphics-observatory]
+    paths:
+      - 'research/tahoe-regression-matrix/**'
+      - '.github/workflows/tahoe-regression-matrix.yml'
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: macos-26-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify Intel Tahoe
+        run: |
+          mkdir -p regression-evidence
+          sw_vers > regression-evidence/os.txt
+          test "$(uname -m)" = x86_64
+          [[ "$(sw_vers -productVersion)" == 26.* ]]
+      - name: Staged texture readback and format controls
+        run: |
+          xcrun swiftc research/tahoe-regression-matrix/texture.swift -o "$RUNNER_TEMP/texture-reference" > regression-evidence/texture-build.txt 2>&1 || { cat regression-evidence/texture-build.txt; exit 1; }
+          "$RUNNER_TEMP/texture-reference" --self-test
+          python3 -c 'import subprocess,pathlib,os; p=subprocess.run([os.environ["RUNNER_TEMP"]+"/texture-reference"],capture_output=True,timeout=100); pathlib.Path("regression-evidence/texture.json").write_bytes(p.stdout); pathlib.Path("regression-evidence/texture-stderr.txt").write_bytes(p.stderr); raise SystemExit(p.returncode)'
+          python3 -m json.tool regression-evidence/texture.json
+      - name: CoreImage HEIC and quantization references
+        if: always()
+        run: |
+          mkdir -p regression-evidence
+          xcrun swiftc research/tahoe-regression-matrix/image.swift -o "$RUNNER_TEMP/image-reference" > regression-evidence/image-build.txt 2>&1 || { cat regression-evidence/image-build.txt; exit 1; }
+          "$RUNNER_TEMP/image-reference" --self-test
+          python3 -c 'import subprocess,pathlib,os; p=subprocess.run([os.environ["RUNNER_TEMP"]+"/image-reference"],capture_output=True,timeout=120); pathlib.Path("regression-evidence/image.json").write_bytes(p.stdout); pathlib.Path("regression-evidence/image-stderr.txt").write_bytes(p.stderr); raise SystemExit(p.returncode)'
+          python3 -m json.tool regression-evidence/image.json
+      - name: WKWebView Canvas and WebGL reference
+        if: always()
+        run: |
+          mkdir -p regression-evidence
+          xcrun swiftc -swift-version 5 -parse-as-library research/tahoe-regression-matrix/webkit.swift -o "$RUNNER_TEMP/webgl-reference" > regression-evidence/webgl-build.txt 2>&1 || { cat regression-evidence/webgl-build.txt; exit 1; }
+          python3 research/tahoe-regression-matrix/run_webkit.py regression-evidence "$RUNNER_TEMP/webgl-reference"
+      - name: Upload reference evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tahoe-regression-reference-evidence
+          path: regression-evidence/
+          retention-days: 90
