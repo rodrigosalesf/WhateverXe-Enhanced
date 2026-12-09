@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Build the standalone x86_64 Lilu plugin and donor symbol provider."""
 import argparse,hashlib,json,plistlib,subprocess
+import fcntl
+import tempfile
 from pathlib import Path
 from check_compat_version import check as check_compat_version, check_exports as check_compat_exports
 from check_boot_stack import check_objects as check_boot_stack
@@ -31,6 +33,29 @@ def check_kext_symbols(executable):
 
 
 def run(cmd): subprocess.run([str(x) for x in cmd],check=True,cwd=ROOT)
+
+
+def publish_receipt(path, data):
+    with tempfile.TemporaryDirectory(prefix=".build-receipt-", dir=path.parent) as directory:
+        staged = Path(directory) / path.name
+        staged.write_text(json.dumps(data, indent=2) + "\n")
+        staged.replace(path)
+
+
+def build_in_output(args, output):
+    # Serialize writers to this output tree. Keep the lock file in place so
+    # competing processes always lock the same inode.
+    with (output / ".build.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RuntimeError(f"build output in use: {output}") from error
+        name = "analysis-summary.json" if args.analyze_only else "build-manifest.json"
+        receipt = output / name
+        receipt.unlink(missing_ok=True)
+        build(args, output, receipt)
+
+
 def main():
  p=argparse.ArgumentParser(description=__doc__)
  p.add_argument('--sdk',type=Path,default=ROOT/'MacKernelSDK')
@@ -39,6 +64,10 @@ def main():
  p.add_argument('--release',action='store_true')
  p.add_argument('--analyze-only',action='store_true',help='Clang analyzer on scheduler and lifecycle translation units; no kext link')
  a=p.parse_args();out=a.output.resolve();out.mkdir(parents=True,exist_ok=True)
+ build_in_output(a, out)
+
+
+def build(a, out, receipt):
  sdk=a.sdk.resolve();lilu=a.lilu.resolve()/'Contents/Resources'
  base=[XCRUN,'clang++','-arch','x86_64','-std=c++17',('-O2' if a.release else '-O0'),'-g','-mkernel','-fapple-kext','-fno-exceptions','-fno-rtti','-fno-stack-protector','-fno-builtin','-fno-asynchronous-unwind-tables','-mno-red-zone','-fstack-usage','-nostdinc','-DKERNEL','-DKERNEL_PRIVATE','-D__APPLE__','-D__MACH__','-I'+str(sdk/'Headers'),'-I'+str(lilu),'-I'+str(ROOT/'WhateverXe'),'-mmacosx-version-min=10.15','-Wall','-Wextra','-Wno-unused-parameter','-Wno-deprecated-declarations','-Wno-vla','-Wno-ossharedptr-misuse']
  # Keep build-machine paths out of distributed binaries and debug symbols.
@@ -99,9 +128,9 @@ def main():
   if name=='AppleIntelTGLCompat':manifest[name]['personality_sha256']=hashlib.sha256((ROOT/'AppleIntelTGLCompat/GraphicsPolicy.plist').read_bytes()).hexdigest()
  if a.analyze_only:
   if set(analysis)!={'kern_xe.cpp','kern_host.cpp','kern_start.cpp'}:raise ValueError('incomplete analyzer coverage')
-  (out/'analysis-summary.json').write_text(json.dumps(analysis,indent=2)+'\n')
+  publish_receipt(receipt, analysis)
   print(json.dumps(analysis,indent=2));return
  manifest['headers']={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for d in ['WhateverXe','AppleIntelTGLCompat'] for p in sorted((ROOT/d).iterdir()) if p.suffix in {'.hpp','.inc'}}
- (out/'build-manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+ publish_receipt(receipt, manifest)
  print(json.dumps({n:v['sha256'] for n,v in manifest.items() if n!='headers'},indent=2))
 if __name__=='__main__':main()

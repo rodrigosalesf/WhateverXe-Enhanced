@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 """Verify the builder's lifecycle and forbidden-import checks without Xcode."""
+import fcntl
+import json
 from pathlib import Path
+import plistlib
+import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import build
 from build import check_kext_symbols
 
 MODULE_INFO = "00001000 D _kmod_info\n"
@@ -56,6 +62,57 @@ class BuildSymbolsTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(ValueError, "imported|unresolved"):
                     check_kext_symbols(PLUGIN)
+
+
+class BuildReceiptTests(unittest.TestCase):
+    def test_failed_rebuild_invalidates_only_its_completion_receipt(self):
+        for analyze in (False, True):
+            with self.subTest(analyze=analyze), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory)
+                active, other = "build-manifest.json", "analysis-summary.json"
+                if analyze:
+                    active, other = other, active
+                for name in (active, other):
+                    (output / name).write_text("{}")
+                argv = ["build.py", "--output", str(output)]
+                if analyze:
+                    argv.append("--analyze-only")
+                with patch.object(sys, "argv", argv), patch.object(
+                    build, "run", side_effect=subprocess.CalledProcessError(1, "clang++")
+                ), self.assertRaises(subprocess.CalledProcessError):
+                    build.main()
+                self.assertFalse((output / active).exists())
+                self.assertEqual((output / other).read_text(), "{}")
+
+    def test_concurrent_writer_cannot_invalidate_a_running_build_receipt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            marker = output / "build-manifest.json"
+            marker.write_text("{}")
+            argv = ["build.py", "--output", str(output)]
+            with (output / ".build.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with patch.object(sys, "argv", argv), patch.object(build, "run") as run:
+                    with self.assertRaisesRegex(RuntimeError, "in use"):
+                        build.main()
+                    run.assert_not_called()
+            self.assertEqual(marker.read_text(), "{}")
+
+    def test_successful_analysis_publishes_complete_receipt_and_can_retry(self):
+        def run(command):
+            output = Path(command[command.index("-o") + 1])
+            output.write_bytes(plistlib.dumps({"diagnostics": [{"description": "fixture"}]}))
+
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            argv = ["build.py", "--analyze-only", "--output", str(output)]
+            with patch.object(sys, "argv", argv), patch.object(build, "run", side_effect=run):
+                build.main()
+                build.main()
+            report = output / "analysis-summary.json"
+            self.assertEqual(json.loads(report.read_text()),
+                             {"kern_xe.cpp": 1, "kern_host.cpp": 1, "kern_start.cpp": 1})
+            self.assertEqual(list(output.glob(".build-receipt-*")), [])
 
 
 if __name__ == "__main__":
