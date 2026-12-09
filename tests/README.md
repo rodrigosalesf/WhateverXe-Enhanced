@@ -604,6 +604,9 @@ after unsuccessful collection. The candidate retains the common words and
 publishes the RCS section only after successful RCS collection in that call.
 The controls seed old data, vary engine presence and use an unavailable RCS
 return after a successful report. VCS2 success cannot validate RCS data.
+Changing either native formatting loop bound must refuse installation before
+writing. The eight GuC words and 66 RCS words must agree with the advertised
+byte counts in the Triage header.
 
 The replay checks the full dispatch table, donor signatures, no MMIO for
 CCS0, balanced native calls, ignored/partial writes at every site and verified

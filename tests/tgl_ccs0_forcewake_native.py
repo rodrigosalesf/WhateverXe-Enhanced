@@ -200,6 +200,15 @@ with tempfile.TemporaryDirectory(prefix="xe-ccs0-wake-") as directory:
             assert install(base, length, entry, True, 0) == 0, hex(offset)
         finally:
             image.mem[offset] = original
+    # The header advertises 0x20 GuC bytes and, on RCS success, 0x108 RCS
+    # bytes. A changed native loop bound would make that report inconsistent.
+    accepted_drift = []
+    for offset, label in ((0x2E558, "GuC word count"), (0x2E58D, "RCS word count")):
+        incompatible = Image(data)
+        incompatible.mem[offset] ^= 1
+        if install(incompatible.base, len(incompatible.mem), incompatible.ptr(symbol), True) != 0:
+            accepted_drift.append(label)
+    assert not accepted_drift, accepted_drift
     for rejected in (1, 2, 3):
         assert install(base, length, entry, True, reject_symbol=rejected) == 0
     for fail_at in range(1, 7):

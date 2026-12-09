@@ -35,6 +35,9 @@ Status install(Patcher &patcher, size_t index, uintptr_t image, size_t size, boo
     constexpr uint8_t commonCall[] {0xE8,0xF1,0xF5,0xFF,0xFF};
     constexpr uint8_t commonFormat[] {0x4C,0x8D,0x25,0xCE,0x78,0x06,0,0x45,0x31,0xED};
     constexpr uint8_t ringLoop[] {0x89,0xDE,0x43,0x8B,0x8C,0xAE,0,0x16,0,0};
+    // Triage's section lengths must agree with the native formatting loops.
+    constexpr uint8_t commonLoopEnd[] {0x49,0x83,0xFD,0x08,0x75,0xD1};
+    constexpr uint8_t ringLoopEnd[] {0x49,0x83,0xFD,0x42,0x75,0xD5};
     constexpr uint8_t publish[] {0x48,0x8D,0x3D,0x64,0x78,0x06,0,0x31,0xF6,0xE8};
     if (!eligible || !image || size > UINTPTR_MAX - image ||
         size < resetCaller + sizeof(continueIfUnavailable))
@@ -56,7 +59,8 @@ Status install(Patcher &patcher, size_t index, uintptr_t image, size_t size, boo
         !matches(tail, tailCode) || !matches(epilogue, returnCode) ||
         !matches(resetCaller, continueIfUnavailable) || !matches(encode, frameHead) ||
         !matches(0x2E488, commonCall) || !matches(0x2E522, commonFormat) ||
-        !matches(0x2E565, ringLoop) || !matches(0x2E590, publish) ||
+        !matches(0x2E555, commonLoopEnd) || !matches(0x2E565, ringLoop) ||
+        !matches(0x2E58A, ringLoopEnd) || !matches(0x2E590, publish) ||
         !matches(0x2E5F9, frameTail))
         return Status::Unavailable;
 
