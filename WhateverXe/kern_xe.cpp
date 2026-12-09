@@ -16417,9 +16417,13 @@ void tglCSBInitialize(void *streamer,uint32_t flags=0) {
  TGLCSBIO io(streamer,flags);auto &engine=tglCSBEngines[io.engine];
  // Called before the first submission, wake reset, or GPU-reset replay. Never
  // at reset's return: that method can submit GPU work before it returns.
+ // Only native construction binds the streamer. A stale wake or reset for
+ // the same engine index must not clear the current owner's ring state.
+ if (engine.streamer!=streamer)
+  PANIC("igfx","CSB12 reset owner mismatch e=%u",io.engine);
  if (!TGLCSB::initialize(engine.state,io))
   PANIC("igfx","CSB12 reset failed e=%u error=%u",io.engine,static_cast<unsigned>(engine.state.error));
- engine.streamer=streamer;engine.previousAcceptedRaw=TGLCSB::Sentinel;
+ engine.previousAcceptedRaw=TGLCSB::Sentinel;
  engine.modeAtInit=*reinterpret_cast<volatile uint32_t *>(io.bar+io.modeReg);
  *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)=engine.state.head;
  engine.hardwareReady=true;++engine.resets;
