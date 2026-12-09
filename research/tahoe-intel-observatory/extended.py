@@ -14,6 +14,9 @@ def parse_eme(markup):
     try: return {"status":"observed", "result":json.loads(html.unescape(match.group(1)))}
     except ValueError: return {"status":"incomplete_result"}
 
+def metal_standard(version):
+    return ("macos-metal" if version.startswith("2.") else "metal") + version
+
 def log_counts(raw):
     terms = ("framebuffer","display","windowserver","graphics","shutdown","restart","sleep","wake","handoff","color")
     return {term:sum(term in line.lower() for line in raw.splitlines()) for term in terms}
@@ -43,7 +46,7 @@ def main(out):
         with http.server.ThreadingHTTPServer(("127.0.0.1",0),Handler) as server, tempfile.TemporaryDirectory() as profile:
             thread=threading.Thread(target=server.serve_forever,daemon=True); thread.start()
             try:
-                status, stdout, _=run([str(chrome),"--headless","--no-first-run","--no-default-browser-check","--disable-background-networking","--user-data-dir="+profile,"--virtual-time-budget=8000","--dump-dom",f"http://127.0.0.1:{server.server_port}/eme.html"],35)
+                status, stdout, _=run([str(chrome),"--headless","--no-first-run","--no-default-browser-check","--disable-background-networking","--user-data-dir="+profile,"--virtual-time-budget=8000","--dump-dom",f"http://127.0.0.1:{server.server_port}/eme.html"],60)
                 browser["Google Chrome"].update({"invocation":status,"eme":parse_eme(stdout),"context":"fresh headless profile; no license, asset or key session"})
             finally: server.shutdown()
     else: browser["Google Chrome"]["eme"]={"status":"browser_missing"}
@@ -57,7 +60,7 @@ def main(out):
             air=pathlib.Path(tmp)/"test.air"
             lib=pathlib.Path(tmp)/"test.metallib"
             air.unlink(missing_ok=True); lib.unlink(missing_ok=True)
-            status, _, err=run(["xcrun","-sdk","macosx","metal","-std=metal"+version,"-c",str(shader),"-o",str(air)],20)
+            status, _, err=run(["xcrun","-sdk","macosx","metal","-std="+metal_standard(version),"-c",str(shader),"-o",str(air)],20)
             record={"compile":status,"diagnostic":err[:2000],"air_exists":air.is_file()}
             if status["status"]=="ok" and air.is_file():
                 st,_,err=run(["xcrun","-sdk","macosx","metallib",str(air),"-o",str(lib)],20)
@@ -66,6 +69,12 @@ def main(out):
     save("15-offline-msl.json",results)
 
 class Tests(unittest.TestCase):
+    def test_macos_msl_2_standard(self):
+        self.assertEqual(metal_standard("2.0"), "macos-metal2.0")
+        self.assertEqual(metal_standard("2.4"), "macos-metal2.4")
+    def test_modern_msl_standard(self):
+        self.assertEqual(metal_standard("3.2"), "metal3.2")
+        self.assertEqual(metal_standard("4.0"), "metal4.0")
     def test_eme_accepted(self):
         self.assertEqual(parse_eme('<pre id="result">{&quot;eme&quot;:true}</pre>')["result"], {"eme":True})
     def test_eme_pending_not_success(self):
