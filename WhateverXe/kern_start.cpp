@@ -23,8 +23,9 @@ void WXGESurfacePitch::publish(bool requested, State state, uint32_t physicalPCI
 #else
     constexpr auto configuration = Configuration::Release;
 #endif
-    const auto receipt = encode(requested, state, physicalPCI, configuration, WEX_GIT_REVISION);
-    IORegistryEntry::getRegistryRoot()->setProperty(Property, receipt.bytes, sizeof(receipt.bytes));
+    auto receipt = encode(requested, state, physicalPCI, configuration, WEX_GIT_REVISION);
+    if (auto *root = IORegistryEntry::getRegistryRoot())
+        root->setProperty(Property, receipt.bytes, sizeof(receipt.bytes));
 }
 
 static XeHost host;
