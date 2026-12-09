@@ -13266,7 +13266,8 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
             }
             const auto ccs0Wake = TGLCCS0ForceWake::install(patcher, index, address, size,
                 candidateReady && tahoeTrialScope &&
-                !xeProfile.overridden() && xeProfile.identity == 0x46A38086U);
+                xeProfile.mobileDisplay13() && !xeProfile.overridden() &&
+                xeProfile.identity == 0x46A38086U);
             const bool ccs0WakeRollbackFailed = ccs0Wake == TGLCCS0ForceWake::Status::RollbackFailed;
             candidateReady = candidateReady && !ccs0WakeRollbackFailed;
             IORegistryEntry::getRegistryRoot()->setProperty("TGLCCS0DiagnosticWakeReady",
