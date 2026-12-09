@@ -550,10 +550,10 @@ model state changes between PTE reads and do not exercise actual GPU DMA.
 The `display13_wm` cursor-trigger cases verify pre-flush intent and the cursor
 state inherited by subsequent updates. A valid, same-pipe CURBASE packet
 supersedes earlier direct cursor intent. An ordinary update may omit the
-power-well and CURBASE observations in this case. A peer-pipe packet cannot
-supersede it. Full observation remains mandatory for WM ownership or trace,
+CPU cursor snapshot, power-well and CURBASE observations in this case.
+A peer-pipe packet cannot supersede it. Full observation remains mandatory for WM ownership or trace,
 and rejecting a malformed packet still forbids publishing its intent. A
-discarded packet list also skips cursor observation when there is no receipt
+discarded packet list also skips the snapshot and observation when there is no receipt
 consumer, even if a valid primary packet preceded the error.
 The fixture models the register read and runs the packet decoder used under
 the native framebuffer and bridge locks. It does not run native scanout.

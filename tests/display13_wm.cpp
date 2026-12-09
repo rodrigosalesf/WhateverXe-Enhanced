@@ -196,41 +196,49 @@ int main() {
         const uint32_t otherCursorReg=0x70084+((pipe+1)%3)*0x1000;
         const std::array<TriggerPacket,4> packets {{{primaryReg,0x40401000,19},
             {otherCursorReg,0x130000,20},{cursorReg,0x110000,21},{cursorReg,0x120000,22}}};
+        unsigned candidates=0,reads=0;
+        DirectCursorSurface candidate;
+        uint32_t observed=directSurface;
+        auto prepare=[&](const TriggerPacket *list,uint32_t count,bool receipt) {
+            candidates=reads=0;
+            candidate={};
+            return triggerSurfacesWithCursor(list,count,0x41300000,baseline,pipe,receipt,[&] {
+                ++candidates;
+                candidate=directCursorSurface(base,pipe,0,directSurface,baseline,UINT32_MAX);
+                if(directCursorNeedsRead(candidate,baseline,receipt)) {
+                    ++reads;
+                    candidate.applied=candidate.valid && observed==candidate.surface;
+                }
+                return candidate;
+            });
+        };
         for(bool receipt:{false,true}) {
-            auto candidate=directCursorSurface(base,pipe,0,directSurface,baseline,UINT32_MAX);
-            unsigned reads=0;
-            const auto prepared=triggerSurfacesWithCursor(packets.data(),packets.size(),0x41300000,baseline,
-                pipe,candidate,receipt,[&] {++reads;return directSurface;});
+            const auto prepared=prepare(packets.data(),packets.size(),receipt);
             assert(prepared.valid && prepared.primary==0x40401000 &&
                    prepared.cursor==0x120000 && prepared.changed==3);
+            assert(candidates==(receipt ? 1U : 0U));
             assert(reads==(receipt ? 1U : 0U) && candidate.applied==receipt);
             const auto next=triggerSurfaces(nullptr,0,prepared.primary,prepared.cursor,pipe);
             assert(next.valid && next.primary==0x40401000 && next.cursor==0x120000);
         }
-        for(uint32_t observed:{directSurface,baseline,UINT32_MAX}) {
-            auto candidate=directCursorSurface(base,pipe,0,directSurface,baseline,UINT32_MAX);
-            unsigned reads=0;
-            const auto prepared=triggerSurfacesWithCursor(packets.data(),2,0x41300000,baseline,
-                pipe,candidate,false,[&] {++reads;return observed;});
+        for(auto sample:{directSurface,baseline,UINT32_MAX}) {
+            observed=sample;
+            const auto prepared=prepare(packets.data(),2,false);
             assert(prepared.valid && prepared.primary==0x40401000 && prepared.changed==1);
-            assert(prepared.cursor==(observed==directSurface ? directSurface : baseline));
-            assert(reads==1);
+            assert(prepared.cursor==(sample==directSurface ? directSurface : baseline));
+            assert(candidates==1 && reads==1);
         }
 
+        observed=directSurface;
         const std::array<TriggerPacket,1> malformed {{{cursorReg,0x120001,20}}};
-        auto candidate=directCursorSurface(base,pipe,0,directSurface,baseline,UINT32_MAX);
-        const auto rejected=triggerSurfacesWithCursor(malformed.data(),malformed.size(),0x41300000,baseline,
-            pipe,candidate,true,[&] {return directSurface;});
+        const auto rejected=prepare(malformed.data(),malformed.size(),true);
         assert(!rejected.valid && rejected.changed==0 && rejected.cursor==directSurface && candidate.applied);
+        assert(candidates==1 && reads==1);
 
-        // Even a partially decoded packet list cannot publish any surface.
-        // Ordinary updates have no consumer for a read of the old cursor.
+        // A partially decoded packet list cannot publish any surface.
         const std::array<TriggerPacket,2> incomplete {{{primaryReg,0x40401000,19},malformed[0]}};
-        candidate=directCursorSurface(base,pipe,0,directSurface,baseline,UINT32_MAX);
-        unsigned reads=0;
-        const auto discarded=triggerSurfacesWithCursor(incomplete.data(),incomplete.size(),0x41300000,baseline,
-            pipe,candidate,false,[&] {++reads;return directSurface;});
-        assert(!discarded.valid && discarded.changed==1 && reads==0 && !candidate.applied);
+        const auto discarded=prepare(incomplete.data(),incomplete.size(),false);
+        assert(!discarded.valid && discarded.changed==1 && candidates==0 && reads==0);
     }
     // Captured native RGB8888/Y-tiled control, not the GOP linear control.
     assert(supportedRGBControl(0x94001008) && supportedRGBControl(0x94000008));
