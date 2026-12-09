@@ -620,6 +620,33 @@ the VECS bit above bit 7 and detects timeout, truncation and cleanup mutants.
 MMIO acknowledgement, time/forcewake and the scheduler replay leaf are models;
 this does not establish electrical reset or GPU progress.
 
+`tgl_ccs0_forcewake_native` uses the SHA-256-pinned Tahoe Graphics 0.4.6
+accelerator and x86_64 Python. The original donor reaches the shared diagnostic
+tail with zero CSB base and releases ForceWake without acquiring it for CCS0.
+The candidate redirects only the CCS0 dispatch slot to the native unavailable
+return. It executes `doHangAnalysis` through the per-engine decision, including
+the RCS and VCS2 consumers and the final signature callback. It also executes
+`encodeDebugInfo` through the `Triage` property write. The original encoder
+serializes eight freshly collected GuC words and a fixed RCS section, even
+after unsuccessful collection. The candidate retains the common words and
+publishes the RCS section only after successful RCS collection in that call.
+The controls seed old data, vary engine presence and use an unavailable RCS
+return after a successful report. VCS2 success cannot validate RCS data.
+Changing either native formatting loop bound must refuse installation before
+writing. The eight GuC words and 66 RCS words must agree with the advertised
+byte counts in the Triage header.
+
+The replay checks the full dispatch table, donor signatures, no MMIO for
+CCS0, balanced native calls, ignored/partial writes at every site and verified
+restoration. The production admission block uses the real CPU profile
+selector with modeled loader prerequisites. A failed restore publishes
+`TGLCCS0DiagnosticWakeRollbackFailed`, rejects accelerator admission and clears
+the blit replay target. The replay models ForceWake, BAR memory, formatting
+and IORegistry. Native writer serialization, kernel write protection, live
+report handling, RC6 and physical recovery remain separate evidence. Credit
+to coolchenK for the finding and dispatch approach, and 91270 for the shared
+tail analysis. [Upstream #298](https://github.com/b00t0x/WhateverXe/issues/298)
+
 `tgl_recovery_native` takes `--accelerator` and `--ioaccel`.
 The accepted Big Sur through Tahoe originals execute eventTimeout, FIFO restart,
 diagnosis selection, native stamp resubmission, stamp comparison/deduplication,
