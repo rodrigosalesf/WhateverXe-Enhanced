@@ -27,13 +27,7 @@ def normalized_refresh(refresh):
     return n // divisor, d // divisor
 
 
-def analyze(trace):
-    if not isinstance(trace, dict) or set(trace) != {"source", "refresh", "timestamps_ns"}:
-        raise ValueError("invalid trace schema")
-    source, refresh, samples = (trace[k] for k in ("source", "refresh", "timestamps_ns"))
-    if not isinstance(source, str) or source not in SOURCES:
-        raise ValueError("unsupported timestamp source")
-    n, d = normalized_refresh(refresh)
+def presentation_intervals(samples):
     if not isinstance(samples, list) or not 2 <= len(samples) <= MAX_SAMPLES:
         raise ValueError("invalid sample count")
     if any(type(t) is not int or not 0 <= t < 2**63 for t in samples):
@@ -44,6 +38,17 @@ def analyze(trace):
     intervals = [b - a for a, b in zip(samples, samples[1:])]
     if any(gap <= 0 for gap in intervals):
         raise ValueError("timestamps must be strictly increasing")
+    return intervals, duration
+
+
+def analyze(trace):
+    if not isinstance(trace, dict) or set(trace) != {"source", "refresh", "timestamps_ns"}:
+        raise ValueError("invalid trace schema")
+    source, refresh, samples = (trace[k] for k in ("source", "refresh", "timestamps_ns"))
+    if not isinstance(source, str) or source not in SOURCES:
+        raise ValueError("unsupported timestamp source")
+    n, d = normalized_refresh(refresh)
+    intervals, duration = presentation_intervals(samples)
     count = len(intervals)
     sorted_gaps = sorted(intervals)
     long_gaps = sum(is_long_gap(gap, n, d) for gap in intervals)
