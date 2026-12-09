@@ -11,7 +11,7 @@ permissions:
 jobs:
   observe:
     runs-on: macos-26-intel
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
         with:
@@ -33,6 +33,25 @@ jobs:
             cat observatory-reports/07-probe-build.txt
             exit 1
           fi
+      - name: Extended lifecycle, browser and offline MSL observations
+        if: always()
+        run: |
+          python3 research/tahoe-intel-observatory/extended.py --self-test
+          python3 research/tahoe-intel-observatory/extended.py observatory-reports
+      - name: Extended runtime Metal version matrix
+        if: always()
+        run: |
+          mkdir -p observatory-reports
+          xcrun swiftc research/tahoe-intel-observatory/metal-matrix.swift -o "$RUNNER_TEMP/metal-matrix" > observatory-reports/16-metal-matrix-build.txt 2>&1 || { cat observatory-reports/16-metal-matrix-build.txt; exit 1; }
+          python3 -c 'import subprocess,pathlib,os; p=subprocess.run([os.environ["RUNNER_TEMP"]+"/metal-matrix"],capture_output=True,timeout=180); pathlib.Path("observatory-reports/17-metal-matrix.json").write_bytes(p.stdout); pathlib.Path("observatory-reports/18-metal-matrix-stderr.txt").write_bytes(p.stderr); raise SystemExit(p.returncode)'
+          python3 -m json.tool observatory-reports/17-metal-matrix.json >/dev/null
+      - name: AVFoundation and FairPlay public API capabilities
+        if: always()
+        run: |
+          mkdir -p observatory-reports
+          xcrun swiftc research/tahoe-intel-observatory/media.swift -o "$RUNNER_TEMP/media-probe" > observatory-reports/19-media-build.txt 2>&1 || { cat observatory-reports/19-media-build.txt; exit 1; }
+          python3 -c 'import subprocess,pathlib,os; p=subprocess.run([os.environ["RUNNER_TEMP"]+"/media-probe"],capture_output=True,timeout=60); pathlib.Path("observatory-reports/20-media.json").write_bytes(p.stdout); pathlib.Path("observatory-reports/21-media-stderr.txt").write_bytes(p.stderr); raise SystemExit(p.returncode)'
+          python3 -m json.tool observatory-reports/20-media.json >/dev/null
       - name: Publish selected reports in job log
         if: always()
         run: |

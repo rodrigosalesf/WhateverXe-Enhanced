@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>EME capability only</title><pre id="result">pending</pre><script>
+(async () => {
+  const result={secureContext:isSecureContext,eme:typeof navigator.requestMediaKeySystemAccess==="function",keySystems:{},codecs:{}};
+  const video=document.createElement("video");
+  for(const codec of ['video/mp4; codecs="avc1.42E01E"','video/mp4; codecs="hvc1.1.6.L93.B0"','video/webm; codecs="vp9"','video/mp4; codecs="av01.0.05M.08"'])result.codecs[codec]=video.canPlayType(codec);
+  if(result.eme) {
+    const probes=[["org.w3.clearkey","cenc"],["com.widevine.alpha","cenc"],["com.apple.fps","sinf"]];
+    await Promise.all(probes.map(async ([system,init])=>{
+      try {
+        const config={initDataTypes:[init],videoCapabilities:[{contentType:'video/mp4; codecs="avc1.42E01E"'}],persistentState:"not-allowed",distinctiveIdentifier:"not-allowed",sessionTypes:["temporary"]};
+        const timeout=new Promise((_,reject)=>setTimeout(()=>reject(new Error("timeout")),4000));
+        const access=await Promise.race([navigator.requestMediaKeySystemAccess(system,[config]),timeout]);
+        result.keySystems[system]={status:"configuration_accepted"};
+      } catch(e){ result.keySystems[system]={status:"not_accepted",error:e.name,message:e.message==="timeout"?"timeout":undefined}; }
+    }));
+  }
+  document.getElementById("result").textContent=JSON.stringify(result);
+})();
+</script>
