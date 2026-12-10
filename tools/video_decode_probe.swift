@@ -32,6 +32,13 @@ func validPlane(width: Int, height: Int, stride: Int, expectedWidth: Int,
     width == expectedWidth && height == expectedHeight && stride >= expectedWidth * bytesPerPixel
 }
 
+func validMediaFile(_ url: URL) throws -> Bool {
+    let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+    guard values.isRegularFile == true, values.isSymbolicLink == false,
+          let size = values.fileSize else { return false }
+    return size > 0 && size <= 512 * 1024 * 1024
+}
+
 func qualified(_ mode: DecodeMode, submitted: Int, decoded: Int, errors: Int,
                before: Bool?, after: Bool?) -> Bool {
     guard submitted > 0, submitted == decoded, errors == 0,
@@ -70,7 +77,23 @@ func selfTest() -> Bool {
                       expectedWidth: 961, expectedHeight: 541, bytesPerPixel: 2) else {
         return false
     }
-    print("PASS host-only decoder selection and plane geometry")
+    do {
+        let files = FileManager.default
+        let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: directory) }
+        let empty = directory.appendingPathComponent("empty")
+        let fixture = directory.appendingPathComponent("reference")
+        let symlink = directory.appendingPathComponent("link")
+        try Data().write(to: empty)
+        guard try !validMediaFile(empty), !validMediaFile(directory) else { return false }
+        try Data([1]).write(to: fixture)
+        try files.createSymbolicLink(at: symlink, withDestinationURL: fixture)
+        guard try validMediaFile(fixture), !validMediaFile(symlink) else { return false }
+    } catch {
+        return false
+    }
+    print("PASS host-only decoder selection, media file admission and plane geometry")
     return true
 }
 
@@ -98,7 +121,7 @@ struct Options {
 
 #if os(macOS)
 enum ProbeFailure: Error {
-    case input, reader, format, session, decode, drain
+    case file, tracks, reader, firstSample, format, session, decode, drain
 }
 
 final class Counts: @unchecked Sendable {
@@ -148,15 +171,11 @@ func validOutput(_ buffer: CVImageBuffer, width: Int, height: Int, format: Outpu
 }
 
 func decode(_ options: Options) throws -> Bool {
-    let attributes = try FileManager.default.attributesOfItem(atPath: options.path)
-    guard attributes[.type] as? FileAttributeType == .typeRegular,
-          let size = attributes[.size] as? NSNumber,
-          size.uint64Value > 0, size.uint64Value <= 512 * 1024 * 1024 else {
-        throw ProbeFailure.input
-    }
-    let asset = AVURLAsset(url: URL(fileURLWithPath: options.path))
+    let url = URL(fileURLWithPath: options.path)
+    guard (try? validMediaFile(url)) == true else { throw ProbeFailure.file }
+    let asset = AVURLAsset(url: url)
     let tracks = asset.tracks(withMediaType: .video)
-    guard tracks.count == 1 else { throw ProbeFailure.input }
+    guard tracks.count == 1 else { throw ProbeFailure.tracks }
     let reader = try AVAssetReader(asset: asset)
     // nil requests original compressed samples, not AVFoundation-decoded frames.
     let output = AVAssetReaderTrackOutput(track: tracks[0], outputSettings: nil)
@@ -167,7 +186,7 @@ func decode(_ options: Options) throws -> Bool {
     defer { reader.cancelReading() }
     guard var sample = output.copyNextSampleBuffer(),
           let format = CMSampleBufferGetFormatDescription(sample) else {
-        throw ProbeFailure.input
+        throw ProbeFailure.firstSample
     }
     let codec = CMFormatDescriptionGetMediaSubType(format)
     let dimensions = CMVideoFormatDescriptionGetDimensions(format)
@@ -261,6 +280,10 @@ DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(90)) {
     _exit(124)
 }
 do { exit(try decode(options) ? 0 : 1) }
+catch let failure as ProbeFailure {
+    print("FAIL stage=\(failure)")
+    exit(1)
+}
 catch {
     // Do not export filenames, metadata or framework error descriptions.
     print("FAIL input-or-decoder-error")
