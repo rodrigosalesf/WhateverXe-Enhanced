@@ -9,6 +9,63 @@ on:
 permissions:
   contents: read
 jobs:
+  media:
+    if: github.ref == 'refs/heads/research/advanced-media-acceleration'
+    runs-on: macos-26-intel
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build the exact Tahoe candidate's public VideoToolbox probe
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          [[ "$(sw_vers -productVersion)" == 26.* ]]
+          mkdir -p media-evidence
+          revision=5f00faa4f3249f2412a6a15c1caadd40747ac89f
+          printf '%s\n' "$revision" > media-evidence/candidate-sha.txt
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 2 \
+            --max-time 60 --max-filesize 65536 \
+            "https://raw.githubusercontent.com/rodrigosalesf/WhateverXe-Enhanced/$revision/tools/video_decode_probe.swift" \
+            -o "$RUNNER_TEMP/video_decode_probe.swift"
+          xcrun swiftc -swift-version 5 "$RUNNER_TEMP/video_decode_probe.swift" -o "$RUNNER_TEMP/video_decode_probe"
+          "$RUNNER_TEMP/video_decode_probe" --self-test
+      - name: Generate clear software reference clips
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            brew install ffmpeg
+          fi
+          python3 research/tahoe-regression-matrix/generate_media_references.py "$RUNNER_TEMP/media-reference"
+          cp "$RUNNER_TEMP/media-reference/matrix.json" media-evidence/
+          cp -R "$RUNNER_TEMP/media-reference/decoded" media-evidence/
+      - name: Decode H.264 and HEVC reference clips with VideoToolbox software sessions
+        shell: bash
+        run: |
+          set -euo pipefail
+          failed=0
+          for codec in h264 hevc-main hevc-main10; do
+            format=nv12
+            if [[ "$codec" == hevc-main10 ]]; then format=p010; fi
+            for resolution in 1080 2160; do
+              for fps in 30 60; do
+                clip="$codec-${resolution}p$fps"
+                "$RUNNER_TEMP/video_decode_probe" \
+                  --file "$RUNNER_TEMP/media-reference/$clip.mp4" \
+                  --mode software --frames "$fps" --output-format "$format" \
+                  > "media-evidence/$clip.txt" 2>&1 || failed=1
+                cat "media-evidence/$clip.txt"
+              done
+            done
+          done
+          exit "$failed"
+      - name: Upload VideoToolbox reference evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tahoe-media-software-reference
+          path: media-evidence/
+          if-no-files-found: error
   reference:
     runs-on: macos-26-intel
     timeout-minutes: 12
