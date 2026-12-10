@@ -6368,7 +6368,8 @@ void XE::wrapDisplay13FBConfigureVBL(IOService *controller,IOService *fb,OSObjec
 	const auto pipe=valid ? Display13FBMemory::field<uint32_t>(path,0x3640) : 3;
 	if(c.quiescing || (pipe<3 && (c.blockedPipes&(1U<<pipe)))) {
 		c.status=Display13FBIRQ::Status::Power;adlnIRQCache(controller,io);
-		if(getLock)IOSimpleLockUnlockEnableInterrupt(c.lock,saved);return;
+		if(getLock)IOSimpleLockUnlockEnableInterrupt(c.lock,saved);
+		return;
 	}
 	if(valid && pipe<3 && !(c.blockedPipes&(1U<<pipe))) {
         if((c.rearmPending || c.powerLost) && enabled && !c.quiescing && !c.state.faulted &&
