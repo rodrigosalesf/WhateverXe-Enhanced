@@ -6,11 +6,19 @@ Native calls/association validation and locks are OS boundaries; the IRQ state
 machine and MMIO register model are real existing test code. No real IRQ timing.
 """
 from pathlib import Path
-import re,subprocess,tempfile
+import argparse,re,subprocess,sys,tempfile
 r=Path(__file__).resolve().parents[1];s=(r/'WhateverXe/kern_xe.cpp').read_text()
+sys.path.insert(0,str(r/'tools'))
+import checked_exec
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--compiler')
+args=parser.parse_args()
+compiler=args.compiler or checked_exec.find_compiler()
 names=['wrapDisplay13FBEnableIRQ','wrapDisplay13FBDisableIRQ','wrapDisplay13FBConfigureVBL']
 methods='\n'.join(re.search(r'(?:IOReturn|void) XE::'+n+r'\(.*?\n\}',s,re.S)[0] for n in names)
-base=(r/'tests/display13_fb_irq.cpp').read_text().split('int main()')[0]
+proof_mask=re.search(r'static uint32_t display13FBUnprovenNativePipes\(.*?\n\}',s,re.S)[0]
+base=(r/'tests/display13_fb_irq.cpp').read_text()
+base=base[:base.index('\n};',base.index('struct IO {'))+len('\n};')]
 code='#include "kern_display13_fb_memory.hpp"\n#include "kern_display13_fb_topology.hpp"\n'+base+r'''
 #include "kern_display13_fb_memory.hpp"
 #include "kern_display13_fb_topology.hpp"
@@ -30,12 +38,18 @@ struct Display13FBIRQIO {
  void write(unsigned r,unsigned v){assert(locked);io->write(r,v);}
 };
 IOService *owner=nullptr,*framebuffer=nullptr;
-struct {struct {void *memoryFramebuffer=nullptr;uintptr_t publishedScanout=0;}pipe[3];}display13FBPower;
+struct {
+ struct {void *memoryFramebuffer=nullptr;uintptr_t publishedScanout=0,setupThread=0;
+  uintptr_t scanoutIRQFramebuffer=0,scanoutIRQRecord=0,scanoutSetupOwner=0;
+  uint64_t scanoutIRQBase=0;uint32_t scanoutIRQSlot=0;bool scanoutIRQValid=false;}pipe[3];
+ uint32_t nativeScanoutBlocked=0;
+}display13FBPower;
 bool adlnIRQOwner(IOService*p){return p==owner;}
 bool display13FBAssociations(IOService*c,unsigned,IOService*f,size_t,uintptr_t){return c==owner && f==framebuffer;}
 uintptr_t display13FBExpectedOwner(IOService*){return 1;}
 uintptr_t dsiLogicalSurface(const void*){return 0;}
-uint32_t display13FBUnprovenNativePipes(const void*,uint32_t){return 0;}
+void *current_thread(){return reinterpret_cast<void*>(uintptr_t(1));}
+PROOF_MASK
 uint32_t adlnSharedGT(IOService*){return NativeGT;}
 void adlnIRQCache(IOService*,Display13FBIRQIO&){}void adlnIRQRecord(uint64_t*,unsigned){}
 struct XE {
@@ -106,13 +120,21 @@ int main(){
  }
  for(unsigned bad=0;bad<4;++bad) {
   IO io;State s;assert(enable(io,s)==Status::Complete);assert(disable(io,s)==Status::Complete);io.r[0x70008]=0;
-  if(bad==0)io.wells=~0U;if(bad==1)io.wells=0;if(bad==2)io.r[0x70008]=~0U;if(bad==3)io.r[0x70008]=0x40000000;
+  if(bad==0)io.wells=~0U;
+  if(bad==1)io.wells=0;
+  if(bad==2)io.r[0x70008]=~0U;
+  if(bad==3)io.r[0x70008]=0x40000000;
   assert(!deferRearm(io,s,1));
  }
  puts("PASS production IRQ deferred enable -> VBL -> active bank, single/multi pipe and quiesce/owner/power boundaries");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='irq-rearm-') as d:
- p=Path(d);(p/'test.cpp').write_text(code.replace('METHODS',methods))
- subprocess.run(['clang++','-std=c++17','-O1','-g','-fsanitize=address,undefined','-fno-sanitize-recover=all','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True)
+ p=Path(d);(p/'test.cpp').write_text(code.replace('METHODS',methods).replace('PROOF_MASK',proof_mask))
+ for mode in ('normal','ndebug'):
+  command=[compiler,'-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-fno-sanitize-recover=all',
+   '-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/mode)]
+  if mode=='ndebug':command+=['-DNDEBUG']
+  subprocess.run(command,check=True)
+  subprocess.run([str(p/mode)],check=True)
+  print(f'PASS production IRQ rearm {mode}: {compiler}, address,undefined',flush=True)

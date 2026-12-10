@@ -5,8 +5,13 @@
 #include "kern_tgl_fb_binding.hpp"
 #include "test_check.hpp"
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <map>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 namespace IRQModel {
@@ -31,6 +36,7 @@ struct OSObject {
     OSObject *getProvider() const { return provider; }
     template <class... T> void setProperty(T...) {}
     void retain() { ++retains; }
+    void release() { TEST_REQUIRE(retains); --retains; }
 };
 using IOService = OSObject;
 struct IOMemoryDescriptor : OSObject {
@@ -78,10 +84,20 @@ struct IOPCIDevice : OSObject {
 static uint64_t lastReason;
 static unsigned publications;
 static uint64_t lastAllocationRecord[15];
+static uint64_t lastSetupRecord[20];
 static void adlnPublishMemory(const char *name, unsigned, void *data, unsigned bytes) {
     if (!std::strcmp(name, "N97FBScanoutAllocate")) {
         TEST_REQUIRE(bytes == 15 * sizeof(uint64_t));
         std::memcpy(lastAllocationRecord, data, bytes);
+        return;
+    }
+    if (!std::strcmp(name, "N97FBScanoutSetup")) {
+        TEST_REQUIRE(bytes == sizeof(lastSetupRecord));
+        std::memcpy(lastSetupRecord, data, bytes);
+        return;
+    }
+    if (!std::strcmp(name, "N97FBScanoutSwap")) {
+        TEST_REQUIRE(bytes == 24 * sizeof(uint64_t));
         return;
     }
     if (!std::strcmp(name, "N97FBMemory") || !std::strcmp(name, "N97FBBacking")) {
@@ -97,6 +113,7 @@ static void adlnPublishMemory(const char *name, unsigned, void *data, unsigned b
 
 struct IOLock { bool held {}; };
 struct IORecursiveLock { unsigned depth {}; };
+struct IOWorkLoop {};
 static void IOLockLock(IOLock *lock) {
     TEST_REQUIRE(lock && !lock->held);
     lock->held = true;
@@ -121,6 +138,12 @@ static struct PowerContext {
         Display13FBMemory::Readout memory;
         Display13FBMemory::SurfaceReadout scanout;
         bool destroyingPath {};
+        bool wmProgramming {}, wmCommitting {};
+        uintptr_t setupThread {};
+        uintptr_t scanoutIRQFramebuffer {}, scanoutIRQRecord {}, scanoutSetupOwner {}, scanoutSetupToken {};
+        uint64_t scanoutIRQBase {};
+        uint32_t scanoutIRQSlot {};
+        bool scanoutIRQValid {};
         TGLFBBinding::PublishedPath powerPath;
     } pipe[3];
     uint32_t nativeScanoutBlocked {};
@@ -130,12 +153,14 @@ static struct PowerContext {
         unsigned bootPort {1};
         bool bootAdopted {true};
     } bridge;
-    bool memoryFaulted {}, bootDP {}, bootPanel {};
+    bool memoryFaulted {}, bootDP {}, bootPanel {}, clockFaulted {}, watermarkFaulted {};
     void *controller {};
     IOLock *lock {};
+    IOWorkLoop *workLoop {};
+    struct { unsigned updating {}; } dbuf;
     IOMemoryMap *map {};
     AlderLakeN::DisplayReadout displayScratch;
-    struct { bool dsi(unsigned) const { return false; } } transcoders;
+    Display13Transcoder::Bindings transcoders;
     XELP::DSI::Readout bootDSI;
     uint32_t clippedDSIBootSize {};
 } display13FBPower;
@@ -158,22 +183,17 @@ static Display13FBSysMem::Result adlnInspectSysMem(
 
 // IRQ_CONSUMER
 
-// INSPECT_MEMORY
-
-static void adlnFault(bool &fault, unsigned, uint32_t) { fault = true; }
-static Display13FBMemory::Readout setupFinalOutcome(
-    IOService *fb, unsigned pipe, bool admitted, uint64_t (&record)[20]) {
-    auto &c = display13FBPower;
-    Display13FBMemory::Readout r;
-    // SETUP_FINAL_OUTCOME
-    return r;
-}
+// SCANOUT_PROOF_ENUM
 
 // Native OS dispatch, lock and MMIO storage are test boundaries. The complete
 // production IRQ wrappers, cache, handler scopes and register helpers execute.
-static bool irqLocked;
+static thread_local bool irqLocked;
+static std::mutex irqMutex;
+static void (*irqLockAttempt)();
 static unsigned lockAcquires, lockReleases;
 static unsigned IOSimpleLockLockDisableInterrupt(void *) {
+    if (irqLockAttempt) irqLockAttempt();
+    irqMutex.lock();
     TEST_REQUIRE(!irqLocked);
     irqLocked = true;
     ++lockAcquires;
@@ -183,9 +203,10 @@ static void IOSimpleLockUnlockEnableInterrupt(void *, unsigned saved) {
     TEST_REQUIRE(irqLocked && saved == 0x1357);
     irqLocked = false;
     ++lockReleases;
+    irqMutex.unlock();
 }
 static void *current_thread() {
-    static unsigned thread;
+    static thread_local unsigned thread;
     return &thread;
 }
 static struct {
@@ -201,15 +222,37 @@ static struct {
     uint32_t admittedPipes {};
     Display13FBIRQ::Status status {Display13FBIRQ::Status::Unavailable};
 } display13FBIRQ;
+
+// SCANOUT_PROOF_UPDATE
+
+// INSPECT_MEMORY
+
+static void adlnFault(bool &fault, unsigned, uint32_t) { fault = true; }
+static Display13FBMemory::Readout setupFinalOutcome(
+    IOService *fb, unsigned pipe, bool admitted, uint64_t (&record)[20]) {
+    auto &c = display13FBPower;
+    Display13FBMemory::Readout r;
+    IOService *setupHold = nullptr;
+    // SETUP_FINAL_OUTCOME
+    return r;
+}
+
+static IRQModel::IO *nativeRegisterIO;
+static void (*irqReadHook)(uint32_t);
+static void (*irqWriteHook)(uint32_t, uint32_t);
 struct Display13FBIRQIO {
     IRQModel::IO *io;
+    explicit Display13FBIRQIO(IRQModel::IO *value) : io(value) {}
+    explicit Display13FBIRQIO(uintptr_t) : io(nativeRegisterIO) { TEST_REQUIRE(io); }
     bool readable(uint32_t reg) const { return io->readable(reg); }
     uint32_t read(uint32_t reg) const {
-        TEST_REQUIRE(irqLocked);
+        TEST_REQUIRE(irqLocked || (display13FBPower.lock && display13FBPower.lock->held));
+        if (irqReadHook) irqReadHook(reg);
         return io->read(reg);
     }
     void write(uint32_t reg, uint32_t value) {
         TEST_REQUIRE(irqLocked);
+        if (irqWriteHook) irqWriteHook(reg, value);
         io->write(reg, value);
     }
 };
@@ -232,12 +275,15 @@ struct XE {
     Display13OutputWiring adlnOutputWiring;
     bool (*orgDisplay13FBIRQ[5])(IOService *) {};
     bool (*orgAlderLakeNScanoutAllocate)(IOService *) {};
+    void (*orgAlderLakeNScanoutSetup)(IOService *) {};
+    uintptr_t adlnWorkLoopInGate {}, adlnWorkLoopTryClose {}, adlnWorkLoopOpen {}, adlnScanoutDisableFB {};
     static IOReturn wrapDisplay13FBEnableIRQ(IOService *);
     static IOReturn wrapDisplay13FBDisableIRQ(IOService *);
     static void wrapDisplay13FBConfigureVBL(IOService *, IOService *, OSObject *, bool, bool);
     static bool wrapDisplay13FBProcessIRQ(IOService *);
     static void wrapDisplay13FBProcessDE(IOService *, uint32_t *, uint32_t *, uint32_t *);
     static bool wrapAlderLakeNScanoutAllocate(IOService *);
+    static void wrapAlderLakeNScanoutSetup(IOService *);
 };
 static XE *callbackXE;
 static bool dsiPendingTarget(IOService *) { return false; }
@@ -261,6 +307,16 @@ template <class T> static void put(void *object, size_t offset, T value) {
 }
 static uintptr_t nativeAllocatedSurface;
 static unsigned nativeAllocationCalls;
+static void *nativeSetupContext;
+static void (*nativeSetupAction)(void *);
+static unsigned nativeSetupCalls;
+static void nativeSetupScanout(IOService *fb) {
+    const auto lock = Display13FBMemory::field<IORecursiveLock *>(fb, 0x4220);
+    TEST_REQUIRE(lock && lock->depth && display13FBPower.lock && !display13FBPower.lock->held);
+    TEST_REQUIRE(nativeSetupAction && nativeSetupContext);
+    ++nativeSetupCalls;
+    nativeSetupAction(nativeSetupContext);
+}
 static bool nativeAllocateScanout(IOService *fb) {
     const auto lock = Display13FBMemory::field<IORecursiveLock *>(fb, 0x4220);
     TEST_REQUIRE(lock && lock->depth && display13FBPower.lock && !display13FBPower.lock->held);
@@ -498,6 +554,8 @@ struct VBLFixture : Fixture {
         xe.orgAlderLakeNScanoutAllocate = nativeAllocateScanout;
         display13FBIRQ = {};
         display13FBIRQ.base = &mmio;
+        display13FBIRQ.lock = &irqMutex;
+        nativeRegisterIO = &mmio;
         display13FBIRQ.controller = &controller;
         display13FBIRQ.admittedPipes = (initiallyArmed ? 1U << pipe : 0) | (1U << peer);
         sharedGT = shared ? NativeGT : 0;
@@ -533,12 +591,14 @@ struct VBLFixture : Fixture {
     }
     void vbl(bool enabled, bool getLock, OSObject *selectedPath = nullptr, IOService *selectedFB = nullptr) {
         const auto acquired = lockAcquires, released = lockReleases;
+        if (!getLock) irqMutex.lock();
         irqLocked = !getLock; // Model the native transaction's already-held lock.
         XE::wrapDisplay13FBConfigureVBL(&controller, selectedFB ? selectedFB : &fb,
             selectedPath ? selectedPath : &path, enabled, getLock);
         TEST_REQUIRE(irqLocked == !getLock);
         TEST_REQUIRE(lockAcquires == acquired + unsigned(getLock) && lockReleases == released + unsigned(getLock));
         irqLocked = false;
+        if (!getLock) irqMutex.unlock();
     }
 };
 
@@ -638,6 +698,510 @@ struct InitialVBLFixture : VBLFixture {
         TEST_REQUIRE(irq.state.active & (1U << peer));
     }
 };
+
+static bool nativeInGate(const IOWorkLoop *) { return true; }
+static bool nativeTryGate(IOWorkLoop *) { return true; }
+static void nativeOpenGate(IOWorkLoop *) {}
+
+static void installPool(InitialVBLFixture &f) {
+    put(&f.fb, 0x4348, uintptr_t(0));
+    put(&f.fb, 0x4288, uint8_t(0));
+    put(&f.controller, 0xDF5, uint8_t(3));
+    put(&f.controller, 0xDF4, uint8_t(1));
+    put(&f.controller, 0xDF0, uint32_t(1));
+    put(&f.controller, 0x1A28, xelpMemory.base);
+    put(f.bar.words.data(), 0x45404, uint32_t(0xFC0F));
+    f.bar.words[0x800000 / 8] = xelpMemory.base | 1;
+    f.bar.words[0x800000 / 8 + 1] = (xelpMemory.base + 4096) | 1;
+}
+
+static void prepareSetup(InitialVBLFixture &f, IOWorkLoop &gate, bool pool) {
+    display13FBPower.workLoop = &gate;
+    put(&f.controller, 0xE00, &gate);
+    f.xe.adlnWorkLoopInGate = reinterpret_cast<uintptr_t>(nativeInGate);
+    f.xe.adlnWorkLoopTryClose = reinterpret_cast<uintptr_t>(nativeTryGate);
+    f.xe.adlnWorkLoopOpen = reinterpret_cast<uintptr_t>(nativeOpenGate);
+    f.xe.orgAlderLakeNScanoutSetup = nativeSetupScanout;
+    nativeSetupCalls = 0;
+    put(&f.fb, 0x420C, uint32_t(pool ? 0 : 1));
+    if (pool) installPool(f);
+    put(&f.fb, 0x4330, uint32_t(pool ? 0 : Fixture::GPU));
+    f.mmio.r[0x70008 + 0x1000 * f.pipe] = 0xC0000000;
+}
+
+struct PipeIRQObservation {
+    unsigned pipe;
+    uint32_t imr, ier, pending, dsb[3];
+    PipeIRQObservation(InitialVBLFixture &f, unsigned selected)
+        : pipe(selected), imr(f.mmio.r[Display13FBIRQ::PipeIIR(pipe) - 4]),
+          ier(f.mmio.r[Display13FBIRQ::PipeIIR(pipe) + 4]), pending(f.mmio.r[Display13FBIRQ::PipeIIR(pipe)]) {
+        for (unsigned d = 0; d < 3; ++d) dsb[d] = f.mmio.r[Display13FBIRQ::DSBInterrupt(pipe, d)];
+    }
+    void unchanged(InitialVBLFixture &f) const {
+        TEST_REQUIRE(f.mmio.r[Display13FBIRQ::PipeIIR(pipe) - 4] == imr);
+        TEST_REQUIRE(f.mmio.r[Display13FBIRQ::PipeIIR(pipe) + 4] == ier);
+        TEST_REQUIRE(f.mmio.r[Display13FBIRQ::PipeIIR(pipe)] == pending);
+        for (unsigned d = 0; d < 3; ++d) TEST_REQUIRE(f.mmio.r[Display13FBIRQ::DSBInterrupt(pipe, d)] == dsb[d]);
+    }
+};
+
+static void testSynchronousSetup() {
+    using namespace Display13FBIRQ;
+    unsigned cases = 0;
+    for (unsigned pipe = 0; pipe < 3; ++pipe)
+        for (const bool getLock : {false, true})
+            for (unsigned mode = 0; mode < 6; ++mode) {
+                InitialVBLFixture f(pipe, true, true);
+                IOWorkLoop gate;
+                // Mode 2 starts in a proved stolen slot, then uses the real
+                // routed allocator to publish a different native record/base.
+                prepareSetup(f, gate, mode == 1 || mode == 2 || mode == 5);
+                struct Callback {
+                    InitialVBLFixture *fixture;
+                    bool getLock;
+                    unsigned mode;
+                    uint8_t replacement[64] {};
+                    bool enabledBeforeReturn {}, disabledBeforeReturn {};
+                } callback {&f, getLock, mode};
+                std::memcpy(callback.replacement, f.surface, sizeof(callback.replacement));
+                constexpr uint64_t replacementGPU = Fixture::GPU + 2 * Fixture::Bytes;
+                put(callback.replacement, 0x20, replacementGPU);
+                for (unsigned i = 0; i < Fixture::Bytes / 4096; ++i)
+                    f.bar.words[(0x800000 + (replacementGPU >> 9)) / 8 + i] = (f.descriptor.base + i * 4096) | 0x99;
+                nativeSetupContext = &callback;
+                nativeSetupAction = [](void *opaque) {
+                    auto &cb = *static_cast<Callback *>(opaque);
+                    auto &model = *cb.fixture;
+                    auto &p = display13FBPower.pipe[model.pipe];
+                    const auto bit = 1U << model.pipe, peerBit = 1U << model.peer;
+                    const auto framebuffer = reinterpret_cast<uintptr_t>(&model.fb);
+                    TEST_REQUIRE(p.scanoutSetupOwner == framebuffer && p.scanoutSetupToken);
+                    TEST_REQUIRE(p.setupThread == reinterpret_cast<uintptr_t>(current_thread()));
+                    TEST_REQUIRE(p.scanoutIRQValid && p.scanoutIRQFramebuffer == framebuffer);
+                    TEST_REQUIRE(model.nativeMutex.depth == 1 && !model.ownerLock.held);
+                    const auto master = model.mmio.r[Master];
+                    model.mmio.r[PipeIIR(model.peer)] = 8U | (1U << 13);
+                    model.mmio.r[DSBInterrupt(model.peer, 0)] |= 1;
+                    const PipeIRQObservation peer(model, model.peer), target(model, model.pipe);
+                    model.vbl(false, cb.getLock, &model.peerPath, &model.peerFB);
+                    model.vbl(true, cb.getLock, &model.peerPath, &model.peerFB);
+                    TEST_REQUIRE(XE::wrapDisplay13FBEnableIRQ(&model.controller) == kIOReturnSuccess);
+                    peer.unchanged(model);
+                    target.unchanged(model);
+                    TEST_REQUIRE(!(display13FBIRQ.state.active & bit));
+                    if (cb.mode == 2) {
+                        put(&model.fb, 0x4288, uint8_t(0xFF));
+                        put(&model.controller, 0xDF0, uint32_t(0));
+                        put(&model.controller, 0xDF4, uint8_t(0));
+                        nativeAllocatedSurface = reinterpret_cast<uintptr_t>(cb.replacement);
+                        TEST_REQUIRE(XE::wrapAlderLakeNScanoutAllocate(&model.fb));
+                        TEST_REQUIRE(p.scanoutIRQValid && p.scanoutIRQRecord == nativeAllocatedSurface);
+                        TEST_REQUIRE(p.scanoutIRQBase == replacementGPU && p.scanoutIRQSlot == 0xFF);
+                        TEST_REQUIRE(display13FBUnprovenNativePipes(&model.controller, 7) & bit);
+                        // The new allocation alone cannot authorize the old
+                        // base still installed in the target framebuffer.
+                        model.vbl(true, cb.getLock);
+                        TEST_REQUIRE(display13FBIRQ.status == Status::Unavailable && !display13FBIRQ.state.faulted);
+                        TEST_REQUIRE(!(display13FBIRQ.state.active & bit));
+                        target.unchanged(model);
+                        put(&model.fb, 0x4330, uint32_t(replacementGPU));
+                    }
+                    uintptr_t peerToken = 0;
+                    IOService *peerHold = nullptr;
+                    if (cb.mode == 3) {
+                        IOLockLock(&model.ownerLock);
+                        peerHold = display13FBUpdateScanoutProof(model.peer, reinterpret_cast<uintptr_t>(&model.peerFB),
+                            Display13FBScanoutProof::BeginSetup, nullptr, reinterpret_cast<uintptr_t>(&peerToken));
+                        IOLockUnlock(&model.ownerLock);
+                        TEST_REQUIRE(peerHold == &model.peerFB);
+                    }
+                    const auto held = display13FBUnprovenNativePipes(&model.controller, 7);
+                    TEST_REQUIRE(held == (bit | (cb.mode == 3 ? peerBit : 0)));
+                    model.mmio.writes.clear();
+                    model.vbl(true, cb.getLock);
+                    TEST_REQUIRE(display13FBIRQ.status == Status::Complete && !display13FBIRQ.state.faulted);
+                    TEST_REQUIRE((display13FBIRQ.state.active & bit) && (model.mmio.r[PipeIIR(model.pipe) + 4] & 1));
+                    TEST_REQUIRE(!(model.mmio.r[PipeIIR(model.pipe) - 4] & 1));
+                    cb.enabledBeforeReturn = true;
+                    TEST_REQUIRE(display13FBUnprovenNativePipes(&model.controller, 7) == held);
+                    constexpr uint32_t targetPending = 1U | 8U | (1U << 13);
+                    model.mmio.r[PipeIIR(model.pipe)] = targetPending;
+                    model.mmio.r[DSBInterrupt(model.pipe, 0)] |= 1;
+                    const auto targetDSB = model.mmio.r[DSBInterrupt(model.pipe, 0)];
+                    model.vbl(false, cb.getLock);
+                    TEST_REQUIRE(display13FBIRQ.status == Status::Complete);
+                    TEST_REQUIRE(!(model.mmio.r[PipeIIR(model.pipe) + 4] & 1) && (model.mmio.r[PipeIIR(model.pipe) - 4] & 1));
+                    TEST_REQUIRE(model.mmio.r[PipeIIR(model.pipe)] == (targetPending & ~1U));
+                    TEST_REQUIRE(model.mmio.r[DSBInterrupt(model.pipe, 0)] == targetDSB);
+                    cb.disabledBeforeReturn = true;
+                    peer.unchanged(model);
+                    model.vbl(true, cb.getLock);
+                    TEST_REQUIRE(display13FBIRQ.status == Status::Complete && (model.mmio.r[PipeIIR(model.pipe) + 4] & 1));
+                    TEST_REQUIRE(model.mmio.r[Master] == master);
+                    for (const auto reg : model.mmio.writes)
+                        TEST_REQUIRE(reg != Master && reg != GfxMaster && reg != PipeIIR(model.peer) &&
+                            reg != PipeIIR(model.peer) - 4 && reg != PipeIIR(model.peer) + 4);
+                    peer.unchanged(model);
+                    if (peerHold) {
+                        TEST_REQUIRE(display13FBUnprovenNativePipes(&model.controller, 7) & peerBit);
+                        IOLockLock(&model.ownerLock);
+                        display13FBUpdateScanoutProof(model.peer, reinterpret_cast<uintptr_t>(peerHold),
+                            Display13FBScanoutProof::EndSetup, nullptr, reinterpret_cast<uintptr_t>(&peerToken));
+                        IOLockUnlock(&model.ownerLock);
+                    }
+                    if (cb.mode >= 4) {
+                        // The sole synchronous request was accepted earlier.
+                        // A later final-base rejection still must withdraw its
+                        // authorization without losing the active peer.
+                        const auto base = Display13FBMemory::field<uint32_t>(&model.fb, 0x4330);
+                        put(&model.fb, 0x4330, base + 4096);
+                    }
+                };
+                XE::wrapAlderLakeNScanoutSetup(&f.fb);
+                const auto &p = display13FBPower.pipe[pipe];
+                TEST_REQUIRE(nativeSetupCalls == 1 && callback.enabledBeforeReturn && callback.disabledBeforeReturn);
+                TEST_REQUIRE(!p.setupThread && !p.scanoutSetupOwner && !p.scanoutSetupToken);
+                const bool accepted = mode < 4;
+                TEST_REQUIRE(p.scanoutIRQValid == accepted && display13FBPower.memoryFaulted == !accepted);
+                TEST_REQUIRE(display13FBPower.nativeScanoutBlocked == (accepted ? 0U : 1U << pipe));
+                TEST_REQUIRE(lastSetupRecord[17] == uint64_t(accepted ? Display13FBMemory::Status::Complete : Display13FBMemory::Status::ApertureRange));
+                TEST_REQUIRE(!f.nativeMutex.depth && !f.ownerLock.held);
+                if (!accepted) {
+                    TEST_REQUIRE(!p.publishedScanout);
+                    f.vbl(true, getLock);
+                    TEST_REQUIRE(display13FBIRQ.status == Status::Unavailable && !display13FBIRQ.state.faulted);
+                    TEST_REQUIRE(!(f.mmio.r[PipeIIR(pipe) + 4] & 1));
+                }
+                f.vbl(false, getLock);
+                TEST_REQUIRE(display13FBIRQ.status == Status::Complete && !(f.mmio.r[PipeIIR(pipe) + 4] & 1));
+                f.mmio.r[Master] = Enable | (1U << (16 + f.peer));
+                TEST_REQUIRE(XE::wrapDisplay13FBProcessIRQ(&f.controller));
+                TEST_REQUIRE(nativeIRQCalls == 1 && delivered.pipe == nativePipe(8U | (1U << 13), f.peer));
+                ++cases;
+            }
+    TEST_REQUIRE(cases == 36);
+    std::puts("PASS synchronous Setup: 24 native/pool/replacement/two-hold positives and 12 late native/pool rejections honor enable/disable before native return and preserve peers afterwards");
+}
+
+static void testSetupProofBoundaries() {
+    using namespace Display13FBIRQ;
+    unsigned cases = 0;
+    for (unsigned pipe = 0; pipe < 3; ++pipe)
+        for (const bool getLock : {false, true})
+            for (unsigned failure = 0; failure < 10; ++failure) {
+                InitialVBLFixture f(pipe, true, true);
+                IOWorkLoop gate;
+                prepareSetup(f, gate, failure >= 8);
+                struct Callback { InitialVBLFixture *fixture; bool getLock; unsigned failure; bool observed {}; } callback {&f, getLock, failure};
+                nativeSetupContext = &callback;
+                nativeSetupAction = [](void *opaque) {
+                    auto &cb = *static_cast<Callback *>(opaque);
+                    auto &model = *cb.fixture;
+                    auto &p = display13FBPower.pipe[model.pipe];
+                    const auto before = p;
+                    TEST_REQUIRE(before.scanoutIRQValid && before.scanoutSetupOwner == reinterpret_cast<uintptr_t>(&model.fb));
+                    const auto publication = p.publishedScanout;
+                    const auto base = Display13FBMemory::field<uint32_t>(&model.fb, 0x4330);
+                    switch (cb.failure) {
+                        case 0: case 8: p.scanoutIRQValid = false; break; // No fresh validity, even with old publication or zero pool tuple.
+                        case 1: p.scanoutIRQFramebuffer = reinterpret_cast<uintptr_t>(&model.peerFB); break;
+                        case 2: p.scanoutIRQRecord = reinterpret_cast<uintptr_t>(model.peerSurface); break;
+                        case 3: put(&model.fb, 0x4330, base + 4096); break;
+                        case 4: case 9: p.scanoutIRQSlot ^= 1; break;
+                        case 5: break; // The request runs on a genuinely different host thread below.
+                        case 6: p.setupThread = 0; break;
+                        case 7:
+                            model.bar.words[(0x800000 + (Fixture::GPU >> 9)) / 8] ^= 4096;
+                            IOLockLock(&model.ownerLock);
+                            TEST_REQUIRE(display13FBInspectMemory(&model.fb, false, model.pipe).status != Display13FBMemory::Status::Complete);
+                            IOLockUnlock(&model.ownerLock);
+                            TEST_REQUIRE(!p.scanoutIRQValid && !p.publishedScanout && (display13FBPower.nativeScanoutBlocked & (1U << model.pipe)));
+                            break;
+                    }
+                    if (cb.failure == 0) TEST_REQUIRE(publication && p.publishedScanout == publication);
+                    if (cb.failure >= 8) TEST_REQUIRE(!publication && !base && !p.scanoutIRQRecord);
+                    const auto registers = model.mmio.r;
+                    const auto active = display13FBIRQ.state.active;
+                    model.mmio.writes.clear();
+                    if (cb.failure == 5) {
+                        const auto caller = reinterpret_cast<uintptr_t>(current_thread());
+                        std::thread other([&] {
+                            TEST_REQUIRE(reinterpret_cast<uintptr_t>(current_thread()) != caller);
+                            model.vbl(true, cb.getLock);
+                        });
+                        other.join();
+                    } else model.vbl(true, cb.getLock);
+                    TEST_REQUIRE(display13FBIRQ.status == Status::Unavailable && !display13FBIRQ.state.faulted);
+                    TEST_REQUIRE(display13FBIRQ.state.active == active && model.mmio.writes.empty() && model.mmio.r == registers);
+                    TEST_REQUIRE(p.scanoutSetupOwner == before.scanoutSetupOwner && p.scanoutSetupToken == before.scanoutSetupToken);
+                    cb.observed = true;
+                    if (cb.failure == 7) {
+                        model.bar.words[(0x800000 + (Fixture::GPU >> 9)) / 8] ^= 4096;
+                        IOLockLock(&model.ownerLock);
+                        TEST_REQUIRE(display13FBInspectMemory(&model.fb, false, model.pipe).status == Display13FBMemory::Status::Complete);
+                        IOLockUnlock(&model.ownerLock);
+                        TEST_REQUIRE(p.scanoutIRQValid && !display13FBPower.nativeScanoutBlocked);
+                    } else {
+                        p.scanoutIRQValid = before.scanoutIRQValid;
+                        p.scanoutIRQFramebuffer = before.scanoutIRQFramebuffer;
+                        p.scanoutIRQRecord = before.scanoutIRQRecord;
+                        p.scanoutIRQSlot = before.scanoutIRQSlot;
+                        p.setupThread = before.setupThread;
+                        put(&model.fb, 0x4330, base);
+                    }
+                };
+                XE::wrapAlderLakeNScanoutSetup(&f.fb);
+                TEST_REQUIRE(nativeSetupCalls == 1 && callback.observed);
+                TEST_REQUIRE(!f.nativeMutex.depth && !f.ownerLock.held && !display13FBPower.memoryFaulted);
+                TEST_REQUIRE(!display13FBPower.pipe[pipe].scanoutSetupOwner && !display13FBPower.pipe[pipe].scanoutSetupToken);
+                TEST_REQUIRE(display13FBPower.pipe[pipe].scanoutIRQValid);
+                f.vbl(true, getLock);
+                TEST_REQUIRE(display13FBIRQ.status == Status::Complete && !display13FBIRQ.state.faulted);
+                ++cases;
+            }
+    TEST_REQUIRE(cases == 60);
+    std::puts("PASS Setup proof boundaries: 60 stale/invalid tuple, old publication, zero-pool, wrong-thread and real failed-inspection cases refuse activation without changing peer banks");
+}
+
+static void testNestedSetup() {
+    using namespace Display13FBIRQ;
+    unsigned cases = 0;
+    for (unsigned pipe = 0; pipe < 3; ++pipe)
+        for (const bool getLock : {false, true})
+            for (const bool pool : {false, true}) {
+                InitialVBLFixture f(pipe, true, true);
+                IOWorkLoop gate;
+                prepareSetup(f, gate, pool);
+                struct Callback { InitialVBLFixture *fixture; bool getLock; unsigned depth {}, observed {}; } callback {&f, getLock};
+                nativeSetupContext = &callback;
+                nativeSetupAction = [](void *opaque) {
+                    auto &cb = *static_cast<Callback *>(opaque);
+                    auto &model = *cb.fixture;
+                    auto &p = display13FBPower.pipe[model.pipe];
+                    const auto thread = reinterpret_cast<uintptr_t>(current_thread()), token = p.scanoutSetupToken;
+                    ++cb.depth;
+                    TEST_REQUIRE(model.nativeMutex.depth == cb.depth && !model.ownerLock.held);
+                    TEST_REQUIRE(p.scanoutSetupOwner == reinterpret_cast<uintptr_t>(&model.fb) && token && p.setupThread == thread);
+                    if (cb.depth == 1) {
+                        model.vbl(true, cb.getLock, &model.peerPath, &model.peerFB);
+                        TEST_REQUIRE(!(display13FBIRQ.state.active & (1U << model.pipe)));
+                        XE::wrapAlderLakeNScanoutSetup(&model.fb);
+                        TEST_REQUIRE(p.setupThread == thread && p.scanoutSetupToken == token);
+                        TEST_REQUIRE(p.scanoutSetupOwner == reinterpret_cast<uintptr_t>(&model.fb));
+                    } else TEST_REQUIRE(cb.depth == 2);
+                    model.vbl(true, cb.getLock);
+                    TEST_REQUIRE(display13FBIRQ.status == Status::Complete && (model.mmio.r[PipeIIR(model.pipe) + 4] & 1));
+                    TEST_REQUIRE(display13FBUnprovenNativePipes(&model.controller, 7) & (1U << model.pipe));
+                    model.vbl(false, cb.getLock);
+                    TEST_REQUIRE(display13FBIRQ.status == Status::Complete && !(model.mmio.r[PipeIIR(model.pipe) + 4] & 1));
+                    ++cb.observed;
+                    --cb.depth;
+                };
+                XE::wrapAlderLakeNScanoutSetup(&f.fb);
+                const auto &p = display13FBPower.pipe[pipe];
+                TEST_REQUIRE(nativeSetupCalls == 2 && callback.observed == 2 && !callback.depth);
+                TEST_REQUIRE(!p.setupThread && !p.scanoutSetupOwner && !p.scanoutSetupToken && p.scanoutIRQValid);
+                TEST_REQUIRE(!f.nativeMutex.depth && !f.ownerLock.held && !display13FBPower.memoryFaulted);
+                ++cases;
+            }
+    TEST_REQUIRE(cases == 12);
+    std::puts("PASS nested Setup: 12 native/pool cases preserve outer transaction/token/thread and honor inner and outer synchronous VBL requests");
+}
+
+// The native setup body is the sole modeled call boundary here. The complete
+// wrapper performs its own preflight, dropped-owner callback, nested allocate,
+// final binding/base proof and publication. A peer IRQ can run in that window.
+static bool testCompleteSetupPublication() {
+    using namespace Display13FBIRQ;
+    unsigned failures = 0, cases = 0;
+    for (unsigned pipe = 0; pipe < 3; ++pipe)
+        for (const bool wasBlocked : {false, true})
+            for (unsigned mode = 0; mode < 5; ++mode) {
+                InitialVBLFixture f(pipe, true, true);
+                auto &irq = display13FBIRQ;
+                const auto bit = 1U << pipe;
+                if (wasBlocked) {
+                    f.revoke(false);
+                    // Repair the data for the next complete proof; do not
+                    // silently publish a fresh authorization outside Setup.
+                    f.bar.words[(0x800000 + (Fixture::GPU >> 9)) / 8] ^= 4096;
+                }
+                const bool poolFailure = mode == 2, nested = mode >= 3;
+                const bool valid = mode == 0 || mode == 3;
+                put(&f.fb, 0x420C, uint32_t(poolFailure ? 0 : 1));
+                if (poolFailure) {
+                    if (!wasBlocked) {
+                        f.revoke(false);
+                        f.bar.words[(0x800000 + (Fixture::GPU >> 9)) / 8] ^= 4096;
+                    }
+                    installPool(f);
+                    TEST_REQUIRE(display13FBInspectMemory(&f.fb, false, pipe, !wasBlocked).status == Display13FBMemory::Status::Complete);
+                    TEST_REQUIRE(!display13FBPower.pipe[pipe].publishedScanout);
+                } else if (nested) installPool(f);
+                IOWorkLoop gate;
+                display13FBPower.workLoop = &gate;
+                put(&f.controller, 0xE00, &gate);
+                f.xe.adlnWorkLoopInGate = reinterpret_cast<uintptr_t>(nativeInGate);
+                f.xe.adlnWorkLoopTryClose = reinterpret_cast<uintptr_t>(nativeTryGate);
+                f.xe.adlnWorkLoopOpen = reinterpret_cast<uintptr_t>(nativeOpenGate);
+                f.mmio.r[0x70008 + 0x1000 * pipe] = 0xC0000000;
+                struct Callback {
+                    InitialVBLFixture *fixture;
+                    unsigned mode;
+                    bool heldAtEntry {}, heldAfterAllocate {}, armedDuringCallback {};
+                } callback {&f, mode};
+                nativeSetupContext = &callback;
+                nativeSetupCalls = 0;
+                nativeSetupAction = [](void *opaque) {
+                    auto &cb = *static_cast<Callback *>(opaque);
+                    auto &model = *cb.fixture;
+                    const auto selected = 1U << model.pipe;
+                    TEST_REQUIRE(display13FBPower.pipe[model.pipe].setupThread == reinterpret_cast<uintptr_t>(current_thread()));
+                    cb.heldAtEntry = display13FBUnprovenNativePipes(&model.controller, 7) & selected;
+                    if (cb.mode >= 3) {
+                        // Model the donor's stolen-slot return boundary, then
+                        // execute the complete routed allocation producer.
+                        put(&model.fb, 0x4288, uint8_t(0xFF));
+                        put(&model.controller, 0xDF0, uint32_t(0));
+                        put(&model.controller, 0xDF4, uint8_t(0));
+                        nativeAllocatedSurface = reinterpret_cast<uintptr_t>(model.surface);
+                        TEST_REQUIRE(XE::wrapAlderLakeNScanoutAllocate(&model.fb));
+                    } else if (cb.mode == 2) installPool(model);
+                    cb.heldAfterAllocate = display13FBUnprovenNativePipes(&model.controller, 7) & selected;
+                    put(&model.fb, 0x4330, uint32_t(cb.mode == 2 ? 4096 : Fixture::GPU +
+                        ((cb.mode == 1 || cb.mode == 4) ? 4096 : 0)));
+                    model.vbl(true, true, &model.peerPath, &model.peerFB);
+                    cb.armedDuringCallback = display13FBIRQ.state.active & selected;
+                };
+                f.xe.orgAlderLakeNScanoutSetup = nativeSetupScanout;
+                XE::wrapAlderLakeNScanoutSetup(&f.fb);
+                TEST_REQUIRE(nativeSetupCalls == 1 && !f.nativeMutex.depth && !f.ownerLock.held);
+                TEST_REQUIRE(!display13FBPower.pipe[pipe].setupThread && !display13FBPower.pipe[pipe].scanoutSetupOwner);
+                TEST_REQUIRE(lastSetupRecord[17] == uint64_t(valid ? Display13FBMemory::Status::Complete : Display13FBMemory::Status::ApertureRange));
+                const bool retained = valid ? !display13FBPower.nativeScanoutBlocked :
+                    bool(display13FBPower.nativeScanoutBlocked & bit);
+                if (!callback.heldAtEntry || !callback.heldAfterAllocate || callback.armedDuringCallback || !retained) {
+                    ++failures;
+                    std::fprintf(stderr, "Full Setup interval: pipe=%u priorBlocked=%u mode=%u entryHeld=%u nestedHeld=%u armedInside=%u finalBlocked=0x%x finalStatus=%llu\n",
+                        pipe, unsigned(wasBlocked), mode, unsigned(callback.heldAtEntry), unsigned(callback.heldAfterAllocate),
+                        unsigned(callback.armedDuringCallback), display13FBPower.nativeScanoutBlocked,
+                        static_cast<unsigned long long>(lastSetupRecord[17]));
+                }
+                if (valid) {
+                    f.vbl(true, true);
+                    TEST_REQUIRE(irq.status == Status::Complete && (irq.state.active & bit) && !irq.state.faulted);
+                } else {
+                    TEST_REQUIRE(display13FBPower.memoryFaulted);
+                    if (poolFailure) {
+                        // Later native activation cannot let a peer grant the
+                        // rejected pool merely because surface/pub are zero.
+                        f.mmio.r[0x70008 + 0x1000 * pipe] = 0xC0000000;
+                        f.vbl(true, true, &f.peerPath, &f.peerFB);
+                        if (irq.state.active & bit) {
+                            ++failures;
+                            std::fprintf(stderr, "Failed pool setup rearmed: pipe=%u priorBlocked=%u block=0x%x\n",
+                                pipe, unsigned(wasBlocked), display13FBPower.nativeScanoutBlocked);
+                        }
+                    }
+                }
+                ++cases;
+            }
+    TEST_REQUIRE(cases == 30);
+    if (!failures) std::puts("PASS complete Setup: 30 initial/retry native, pool-failure and nested allocation intervals stay withheld until final base proof");
+    return failures == 0;
+}
+
+struct PublicationRace {
+    InitialVBLFixture *fixture;
+    std::mutex mutex;
+    std::condition_variable changed;
+    bool reachedArm {}, producerWaiting {}, producerDone {};
+    std::atomic<bool> armedAfterWithdrawal {false};
+    Display13FBMemory::Status proofStatus {Display13FBMemory::Status::Complete};
+    explicit PublicationRace(InitialVBLFixture *value) : fixture(value) {}
+};
+static PublicationRace *publicationRace;
+static thread_local bool publicationProducer;
+
+static bool testPublicationExclusion() {
+    using namespace Display13FBIRQ;
+    unsigned failures = 0;
+    for (unsigned pipe = 0; pipe < 3; ++pipe)
+        for (const bool getLock : {false, true}) {
+            InitialVBLFixture f(pipe, true, true);
+            f.mmio.r[0x70008 + 0x1000 * pipe] = 0xC0000000;
+            f.bar.words[(0x800000 + (Fixture::GPU >> 9)) / 8] ^= 4096;
+            PublicationRace race {&f};
+            publicationRace = &race;
+            irqLockAttempt = [] {
+                if (!publicationProducer) return;
+                auto &r = *publicationRace;
+                std::lock_guard<std::mutex> lock(r.mutex);
+                r.producerWaiting = true;
+                r.changed.notify_all();
+            };
+            irqReadHook = [](uint32_t reg) {
+                auto &r = *publicationRace;
+                if (reg != PipeIIR(r.fixture->pipe) + 4) return;
+                std::unique_lock<std::mutex> lock(r.mutex);
+                if (r.reachedArm) return;
+                // The real extension already captured its proof mask and
+                // holds IRQ here, immediately before preparing the arm writes.
+                r.reachedArm = true;
+                r.changed.notify_all();
+                TEST_REQUIRE(r.changed.wait_for(lock, std::chrono::seconds(10), [&] {
+                    return r.producerWaiting || r.producerDone;
+                }));
+            };
+            irqWriteHook = [](uint32_t reg, uint32_t value) {
+                auto &r = *publicationRace;
+                if (reg == PipeIIR(r.fixture->pipe) + 4 && (value & 1) &&
+                    !__atomic_load_n(&display13FBPower.pipe[r.fixture->pipe].publishedScanout, __ATOMIC_ACQUIRE))
+                    r.armedAfterWithdrawal = true;
+            };
+            std::thread producer([&] {
+                publicationProducer = true;
+                {
+                    std::unique_lock<std::mutex> lock(race.mutex);
+                    TEST_REQUIRE(race.changed.wait_for(lock, std::chrono::seconds(10), [&] { return race.reachedArm; }));
+                }
+                IOLockLock(&f.ownerLock);
+                race.proofStatus = display13FBInspectMemory(&f.fb, false, pipe).status;
+                IOLockUnlock(&f.ownerLock);
+                {
+                    std::lock_guard<std::mutex> lock(race.mutex);
+                    race.producerDone = true;
+                    race.changed.notify_all();
+                }
+                publicationProducer = false;
+            });
+            std::thread consumer([&] {
+                const auto saved = getLock ? 0 : IOSimpleLockLockDisableInterrupt(display13FBIRQ.lock);
+                XE::wrapDisplay13FBConfigureVBL(&f.controller, &f.peerFB, &f.peerPath, true, getLock);
+                if (!getLock) IOSimpleLockUnlockEnableInterrupt(display13FBIRQ.lock, saved);
+            });
+            producer.join();
+            consumer.join();
+            irqReadHook = nullptr;
+            irqWriteHook = nullptr;
+            irqLockAttempt = nullptr;
+            publicationRace = nullptr;
+            TEST_REQUIRE(race.proofStatus != Display13FBMemory::Status::Complete && race.producerDone);
+            TEST_REQUIRE(!display13FBPower.pipe[pipe].publishedScanout && (display13FBPower.nativeScanoutBlocked & (1U << pipe)));
+            if (race.armedAfterWithdrawal) {
+                ++failures;
+                std::fprintf(stderr, "Publication race: pipe=%u getLock=%u withdrew while peer IRQ held lock; later arm write used the earlier mask\n",
+                    pipe, unsigned(getLock));
+            }
+            // If IRQ won the lock, its arm happened before withdrawal. The
+            // next real target request must still retire only its VBL safely.
+            f.vbl(true, true);
+            TEST_REQUIRE(display13FBIRQ.status == Status::Unavailable && !display13FBIRQ.state.faulted);
+            TEST_REQUIRE(!(f.mmio.r[PipeIIR(pipe) + 4] & 1) && (f.mmio.r[PipeIIR(f.peer) + 4] & 1));
+        }
+    if (!failures) std::puts("PASS publication exclusion: 6 real inspector/peer-arm interleavings serialize withdrawal with IRQ writes in both native lock modes");
+    return failures == 0;
+}
 
 static void testInitialVBLRevocation() {
     using namespace Display13FBIRQ;
@@ -807,7 +1371,7 @@ static void testUnarmedVBLBoundaries() {
     std::puts("PASS unarmed VBL boundaries: 72 power-off, masked/active/foreign source, readback, sticky fault, quiesce and blocked-pipe cases");
 }
 
-static void testGlobalRearmRefusal() {
+static void testGlobalRearmRecovery() {
     using namespace Display13FBIRQ;
     unsigned cases = 0;
     for (const bool initiallyPowered : {false, true})
@@ -820,29 +1384,175 @@ static void testGlobalRearmRefusal() {
                     f.mmio.r[0x70008] = 0xC0000000;
                     f.revoke(true);
                     TEST_REQUIRE(XE::wrapDisplay13FBDisableIRQ(&f.controller) == kIOReturnSuccess);
-                    // Model the native power-loss notification only; the
-                    // complete production rearm consumers below must refuse
-                    // before resetting the saved armed-bank state or MMIO.
+                    // The target was admitted but never armed. Its physically
+                    // masked bank does not prevent recovery of the running
+                    // peer. Existing active-bank refusal remains tested by
+                    // the direct IRQ fixture and the target VBL negatives.
                     irq.powerLost = mode == 1 || mode == 2;
                     irq.rearmPending = mode != 0;
                     constexpr uint32_t pending = 1U | 8U | (1U << 13);
                     f.mmio.r[PipeIIR(f.peer)] = pending;
-                    f.mmio.r[DSBInterrupt(f.peer, 0)] = 1;
-                    const auto active = irq.state.active, configured = irq.state.configured;
+                    // Raise pending status without erasing the existing DSB
+                    // enable bits: ordinary rearm must retain that live bank.
+                    f.mmio.r[DSBInterrupt(f.peer, 0)] |= 1;
+                    const auto peerDSB = f.mmio.r[DSBInterrupt(f.peer, 0)];
+                    const auto peerBit = 1U << f.peer;
+                    const auto targetMask = f.mmio.r[PipeIIR(f.pipe) - 4];
+                    const auto targetEnable = f.mmio.r[PipeIIR(f.pipe) + 4];
+                    const auto peerMask = f.mmio.r[PipeIIR(f.peer) - 4];
+                    const auto peerEnable = f.mmio.r[PipeIIR(f.peer) + 4];
                     const auto registers = f.mmio.r;
                     f.mmio.writes.clear();
-                    if (mode < 2)
-                        TEST_REQUIRE(XE::wrapDisplay13FBEnableIRQ(&f.controller) == kIOReturnNotReady);
-                    else f.vbl(true, lockCase, &f.peerPath, &f.peerFB);
-                    TEST_REQUIRE(irq.status == Status::Unavailable && !irq.state.faulted && !irq.state.enabled);
-                    TEST_REQUIRE(irq.state.active == active && irq.state.configured == configured);
-                    TEST_REQUIRE(irq.powerLost == (mode == 1 || mode == 2) && irq.rearmPending == (mode != 0));
-                    TEST_REQUIRE(f.mmio.writes.empty() && f.mmio.r == registers);
+                    if (mode < 2) {
+                        const auto result = XE::wrapDisplay13FBEnableIRQ(&f.controller);
+                        if (result != kIOReturnSuccess)
+                            std::fprintf(stderr, "Global rearm recovery: mode=%u initiallyPowered=%u shared=%u status=%u active=%x configured=%x\n",
+                                mode, unsigned(initiallyPowered), unsigned(shared), unsigned(irq.status), irq.state.active, irq.state.configured);
+                        TEST_REQUIRE(result == kIOReturnSuccess);
+                    } else f.vbl(true, lockCase, &f.peerPath, &f.peerFB);
+                    TEST_REQUIRE(irq.status == Status::Complete && !irq.state.faulted && irq.state.enabled);
+                    TEST_REQUIRE(irq.state.active == peerBit && (irq.state.configured & peerBit));
+                    TEST_REQUIRE(!irq.powerLost && !irq.rearmPending);
+                    TEST_REQUIRE(f.mmio.r[PipeIIR(f.pipe) - 4] == targetMask && f.mmio.r[PipeIIR(f.pipe) + 4] == targetEnable);
+                    TEST_REQUIRE(f.mmio.r[PipeIIR(f.peer) - 4] == peerMask && f.mmio.r[PipeIIR(f.peer) + 4] == peerEnable);
+                    const auto remainingPending = mode < 2 ? pending : pending & ~1U;
+                    TEST_REQUIRE(f.mmio.r[PipeIIR(f.peer)] == remainingPending && f.mmio.r[DSBInterrupt(f.peer, 0)] == peerDSB);
+                    for (const auto reg : f.mmio.writes) {
+                        TEST_REQUIRE(reg != PipeIIR(f.pipe) - 4 && reg != PipeIIR(f.pipe) + 4 && reg != PipeIIR(f.pipe));
+                        TEST_REQUIRE((mode >= 2 || reg != PipeIIR(f.peer)) && reg != 0xC4008 && reg != HPDBank);
+                    }
+                    for (unsigned d = 0; d < 3; ++d)
+                        TEST_REQUIRE(f.mmio.r[DSBInterrupt(f.pipe, d)] == registers.at(DSBInterrupt(f.pipe, d)));
+                    f.mmio.r[Master] = Enable | (1U << (16 + f.peer));
+                    TEST_REQUIRE(XE::wrapDisplay13FBProcessIRQ(&f.controller));
+                    TEST_REQUIRE(nativeIRQCalls == 1 && delivered.pipe == nativePipe(remainingPending, f.peer));
                     TEST_REQUIRE(!irq.blockedPipes && !irq.handlers && !irq.scopes.total && !irqLocked);
                     ++cases;
                 }
     TEST_REQUIRE(cases == 24);
-    std::puts("PASS global rearm: 24 fresh EnableIRQ, power-loss EnableIRQ, and peer power-loss/pending VBL refusals before MMIO/state reset");
+    std::puts("PASS global rearm recovery: 24 fresh/power-loss EnableIRQ and peer power-loss/pending VBL cases retain the masked target and deliver peer events");
+}
+
+struct RetainedThirdPipe {
+    OSObject fb {"Framebuffer", 0x4B90}, path {"DisplayPath", 0x3730};
+    OSObject plane {"PrimaryPlane", 0x1C8}, port {"PhysicalPort", 0x580};
+    IORecursiveLock nativeMutex;
+    uint8_t surface[64] {};
+    unsigned pipe;
+    explicit RetainedThirdPipe(InitialVBLFixture &f) : pipe((f.pipe + 2) % 3) {
+        using namespace Display13FBIRQ;
+        constexpr uint64_t gpu = Fixture::GPU + 3 * Fixture::Bytes;
+        std::memcpy(surface, f.surface, sizeof(surface));
+        put(surface, 0x20, gpu);
+        for (unsigned i = 0; i < Fixture::Bytes / 4096; ++i)
+            f.bar.words[(0x800000 + (gpu >> 9)) / 8 + i] = (f.descriptor.base + i * 4096) | 0x99;
+        put(&f.controller, 0xD5C, uint32_t(3));
+        put(&f.controller, 0xD70, &fb);
+        put(&fb, 0x1D0, &f.controller);
+        put(&fb, 0x1DC, uint32_t(2));
+        put(&fb, 0x4288, uint8_t(0xFF));
+        put(&fb, 0x4330, uint32_t(gpu));
+        put(&fb, 0x4220, &nativeMutex);
+        put(&fb, 0x4A40, &f.access);
+        put(&fb, 0x4A00, uint32_t(1));
+        put(&fb, 0x4A08, &path);
+        put(&path, 0x32B0, &fb);
+        put(&path, 0x3640, uint32_t(pipe));
+        put(&path, 0x32C8, &plane);
+        put(&path, 0x3648, &port);
+        put(&port, 0x120, uint32_t(1));
+        put(&port, 0x548, static_cast<void *>(f.xe.adlnPlatform + 0x20 + 24));
+        put(&f.controller, 0xF58 + 8 * 5 * pipe, &plane);
+        put(&plane, 0x68, &fb);
+        put(&plane, 0x70, &path);
+        put(&plane, 0x90, &f.access);
+        put(&plane, 0x78, uint32_t(pipe));
+        put(&plane, 0x7C, uint32_t(5 * pipe));
+        put(&plane, 0x98, uint32_t(0x70180 + 0x1000 * pipe));
+        put(&plane, 0xA0, uint32_t(0x7027C + 0x1000 * pipe));
+        put(&plane, 0xA4, uint32_t(0x7017C + 0x1000 * pipe));
+        TEST_REQUIRE(adlnInspectPathBinding(&fb, &path, f.xe.adlnPlatform, f.xe.adlnOutputWiring).status == TGLFBBinding::Status::Complete);
+        const auto active = display13FBIRQ.state.active;
+        nativeAllocatedSurface = reinterpret_cast<uintptr_t>(surface);
+        TEST_REQUIRE(XE::wrapAlderLakeNScanoutAllocate(&fb));
+        const auto &p = display13FBPower.pipe[pipe];
+        TEST_REQUIRE(p.memoryFramebuffer == &fb && p.publishedScanout == reinterpret_cast<uintptr_t>(surface));
+        TEST_REQUIRE(p.scanoutIRQValid && p.scanoutIRQFramebuffer == reinterpret_cast<uintptr_t>(&fb));
+        TEST_REQUIRE(p.scanoutIRQRecord == reinterpret_cast<uintptr_t>(surface) && p.scanoutIRQBase == gpu && p.scanoutIRQSlot == 0xFF);
+        TEST_REQUIRE(display13FBIRQ.admittedPipes == 7 && display13FBIRQ.state.active == active);
+        f.mmio.r[0x70008 + 0x1000 * pipe] = 0xC0000000;
+        f.vbl(true, true, &path, &fb);
+        TEST_REQUIRE(display13FBIRQ.status == Status::Complete && (display13FBIRQ.state.active & (1U << pipe)));
+        TEST_REQUIRE(!nativeMutex.depth && !f.ownerLock.held && fb.retains == 1);
+    }
+};
+
+static bool testDeferredPeerRetention() {
+    using namespace Display13FBIRQ;
+    unsigned cases = 0, failures = 0;
+    for (unsigned pipe = 0; pipe < 3; ++pipe)
+        for (const bool getLock : {false, true})
+            for (const bool shared : {false, true})
+                for (const bool thirdVBL : {false, true})
+                    for (const bool withheld : {false, true}) {
+                        InitialVBLFixture f(pipe, shared, true);
+                        RetainedThirdPipe third(f);
+                        if (!thirdVBL) f.vbl(false, getLock, &third.path, &third.fb);
+                        if (withheld) f.revoke(false);
+                        auto &irq = display13FBIRQ;
+                        const auto armed = (1U << f.peer) | (1U << third.pipe);
+                        TEST_REQUIRE(irq.state.active == armed && !irq.powerLost && !irq.rearmPending);
+                        TEST_REQUIRE(XE::wrapDisplay13FBDisableIRQ(&f.controller) == kIOReturnSuccess);
+                        for (unsigned p = 0; p < 3; ++p) f.mmio.r[0x70008 + 0x1000 * p] = 0;
+                        // The complete EnableIRQ path publishes rearmPending
+                        // when no transcoder is running. No power-loss flag or
+                        // armed bookkeeping is assigned by this fixture.
+                        TEST_REQUIRE(XE::wrapDisplay13FBEnableIRQ(&f.controller) == kIOReturnNotReady);
+                        TEST_REQUIRE(irq.rearmPending && !irq.powerLost && !irq.state.enabled && !irq.state.faulted);
+                        TEST_REQUIRE(irq.state.active == armed);
+                        f.mmio.r[0x70008 + 0x1000 * f.peer] = 0xC0000000;
+                        constexpr uint32_t peerPending = 1U | 8U | (1U << 13), thirdPending = 8U | (1U << 13);
+                        f.mmio.r[PipeIIR(f.peer)] = peerPending;
+                        f.mmio.r[PipeIIR(third.pipe)] = thirdPending;
+                        f.mmio.r[PipeIIR(f.pipe)] = 8;
+                        f.mmio.r[DSBInterrupt(f.peer, 0)] |= 1;
+                        f.mmio.r[DSBInterrupt(third.pipe, 0)] |= 1;
+                        const PipeIRQObservation stopped(f, third.pipe), target(f, f.pipe);
+                        const auto peerIER = f.mmio.r[PipeIIR(f.peer) + 4], peerIMR = f.mmio.r[PipeIIR(f.peer) - 4];
+                        const auto peerDSB = f.mmio.r[DSBInterrupt(f.peer, 0)];
+                        const auto configured = irq.state.configured;
+                        f.mmio.writes.clear();
+                        f.vbl(true, getLock, &f.peerPath, &f.peerFB);
+                        ++cases;
+                        if (irq.status != Status::Complete || !irq.state.enabled || irq.state.faulted || irq.state.active != armed || irq.rearmPending) {
+                            ++failures;
+                            std::fprintf(stderr, "Deferred peer retention: target=%u getLock=%u shared=%u thirdVBL=%u withheld=%u status=%u activeBefore=%x activeAfter=%x enabled=%u pending=%u powerLost=%u master=%08x\n",
+                                pipe, unsigned(getLock), unsigned(shared), unsigned(thirdVBL), unsigned(withheld), unsigned(irq.status), armed,
+                                irq.state.active, unsigned(irq.state.enabled), unsigned(irq.rearmPending), unsigned(irq.powerLost), f.mmio.r[Master]);
+                            continue;
+                        }
+                        TEST_REQUIRE(!irq.powerLost && irq.state.configured == configured);
+                        TEST_REQUIRE(f.mmio.r[0x70008 + 0x1000 * third.pipe] == 0);
+                        stopped.unchanged(f);
+                        target.unchanged(f);
+                        TEST_REQUIRE(f.mmio.r[PipeIIR(f.peer) + 4] == peerIER && f.mmio.r[PipeIIR(f.peer) - 4] == peerIMR);
+                        TEST_REQUIRE(f.mmio.r[PipeIIR(f.peer)] == (peerPending & ~1U) && f.mmio.r[DSBInterrupt(f.peer, 0)] == peerDSB);
+                        for (const auto reg : f.mmio.writes) {
+                            TEST_REQUIRE(reg != PipeIIR(third.pipe) && reg != PipeIIR(third.pipe) + 4 && reg != PipeIIR(third.pipe) - 4);
+                            TEST_REQUIRE(reg != PipeIIR(f.pipe) && reg != PipeIIR(f.pipe) + 4 && reg != PipeIIR(f.pipe) - 4);
+                            TEST_REQUIRE(reg != 0xC4008 && reg != HPDBank);
+                            for (unsigned d = 0; d < 3; ++d) TEST_REQUIRE(reg != DSBInterrupt(third.pipe, d));
+                        }
+                        f.mmio.r[Master] = Enable | (1U << (16 + f.peer)) | (1U << (16 + third.pipe));
+                        TEST_REQUIRE(XE::wrapDisplay13FBProcessIRQ(&f.controller));
+                        TEST_REQUIRE(nativeIRQCalls == 1 && delivered.pipe ==
+                            (nativePipe(peerPending & ~1U, f.peer) | nativePipe(thirdPending, third.pipe)));
+                        TEST_REQUIRE(f.mmio.r[PipeIIR(f.pipe)] == 8 && !(f.mmio.r[PipeIIR(f.pipe) + 4] & 1));
+                        TEST_REQUIRE(!irq.blockedPipes && !irq.handlers && !irq.scopes.total && !irqLocked);
+                    }
+    TEST_REQUIRE(cases == 48);
+    if (!failures) std::puts("PASS deferred peer retention: 48 real three-framebuffer admissions and pending rearms, with/without withheld backing, preserve the stopped armed bank and native completion delivery");
+    return failures == 0;
 }
 
 static void testProofRecoveryAndGOP() {
@@ -1049,9 +1759,16 @@ int main() {
     testParkedVBLRevocation();
     testInitialVBLAdmission();
     testUnarmedVBLBoundaries();
-    testGlobalRearmRefusal();
+    testGlobalRearmRecovery();
     testProofRecoveryAndGOP();
     testVBLRevocation();
     testVBLRefusals();
+    testSynchronousSetup();
+    testSetupProofBoundaries();
+    testNestedSetup();
+    const bool setupPublication = testCompleteSetupPublication();
+    const bool publicationExclusion = testPublicationExclusion();
+    const bool deferredPeerRetention = testDeferredPeerRetention();
+    TEST_REQUIRE(setupPublication && publicationExclusion && deferredPeerRetention);
     std::puts("PASS native surface owner: stable backing, six mid-walk changes, fresh bindings and four entry refusals");
 }

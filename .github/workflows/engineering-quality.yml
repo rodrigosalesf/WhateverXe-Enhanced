@@ -170,7 +170,7 @@ jobs:
           if-no-files-found: error
 
   thread-sanitizer:
-    name: ThreadSanitizer (concurrent CSB history and serialized recorder)
+    name: ThreadSanitizer (CSB, recorder and scanout publication)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -181,10 +181,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p quality-results
+          g++ --version | tee quality-results/tsan-compiler.txt
           g++ -std=c++17 -O1 -g -fsanitize=thread -fno-omit-frame-pointer -IWhateverXe tools/ci/host_concurrency.cpp -pthread -o /tmp/wex-host-tsan
           TSAN_OPTIONS=halt_on_error=1 /tmp/wex-host-tsan 2>&1 | tee quality-results/tsan.txt
           g++ -std=c++17 -O1 -g -DNDEBUG -fsanitize=thread -fno-omit-frame-pointer -IWhateverXe tools/ci/host_concurrency.cpp -pthread -o /tmp/wex-host-tsan-ndebug
           TSAN_OPTIONS=halt_on_error=1 /tmp/wex-host-tsan-ndebug 2>&1 | tee quality-results/tsan-ndebug.txt
+      - name: Instrument and run scanout publication concurrency
+        run: |
+          set -euo pipefail
+          TSAN_OPTIONS=halt_on_error=1 python3 tests/display13_surface_owner.py --compiler g++ --sanitizer thread 2>&1 | tee quality-results/tsan-scanout.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

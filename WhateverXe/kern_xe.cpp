@@ -4828,6 +4828,13 @@ struct Display13FBPipeContext {
     Display13FBMemory::Readout memory;
     Display13FBMemory::SurfaceReadout scanout;
     volatile uintptr_t publishedScanout {},setupThread {};
+    // IRQ-local activation proof. The display-owner publishes this tuple
+    // under the native IRQ lock; it is distinct from the retained identity
+    // that native free needs while a setup transaction is in progress.
+    uintptr_t scanoutIRQFramebuffer {},scanoutIRQRecord {},scanoutSetupOwner {},scanoutSetupToken {};
+    uint64_t scanoutIRQBase {};
+    uint32_t scanoutIRQSlot {};
+    bool scanoutIRQValid {};
     Display13WM::Plan wm[2];
     bool wmProgramming {},wmCommitting {},destroyingPath {};
     Display13WM::Program wmProgram[2];
@@ -5005,7 +5012,59 @@ static bool display13FBAssociations(const void *controller,size_t controllerByte
 // producer state here: a peer framebuffer may be released without this IRQ
 // lock. The initial GOP keeps its separately qualified boot contract.
 static uint32_t display13FBUnprovenNativePipes(const void *,uint32_t admitted) {
- return admitted&__atomic_load_n(&display13FBPower.nativeScanoutBlocked,__ATOMIC_ACQUIRE);
+ auto &c=display13FBPower;
+ auto blocked=__atomic_load_n(&c.nativeScanoutBlocked,__ATOMIC_ACQUIRE);
+ // Called with the native IRQ lock: no peer framebuffer is dereferenced.
+ for(unsigned pipe=0;pipe<3;++pipe)if(c.pipe[pipe].scanoutSetupOwner)blocked|=1U<<pipe;
+ return admitted&blocked;
+}
+enum class Display13FBScanoutProof {Withdraw,Publish,Retire,BeginSetup,EndSetup};
+// Caller holds the display-owner lock. Publish the authorization and identity
+// under the same IRQ lock that protects snapshot-to-arm consumers; atomic
+// stores alone cannot exclude a callback already using its earlier snapshot.
+// Before IRQ initialization there is no published consumer or native lock.
+static IOService *display13FBUpdateScanoutProof(unsigned pipe,uintptr_t surface,Display13FBScanoutProof action,
+ const Display13FBMemory::Readout *memory=nullptr,uintptr_t setupToken=0) {
+ if(pipe>=3)return nullptr;
+ auto &c=display13FBPower;auto &irq=display13FBIRQ;
+ const auto lock=irq.lock;const auto saved=lock ? IOSimpleLockLockDisableInterrupt(lock) : 0;
+ IOService *withdrawn=nullptr;auto &p=c.pipe[pipe];
+ if(action==Display13FBScanoutProof::BeginSetup) {
+  // Nested setup retains the outer transaction. The old publication may be
+  // needed by native free, but cannot stand in for a fresh activation proof.
+  if(!p.scanoutSetupOwner && surface && setupToken) {
+   p.scanoutSetupOwner=surface;p.scanoutSetupToken=setupToken;p.scanoutIRQValid=false;
+   withdrawn=reinterpret_cast<IOService *>(surface);
+  }
+ } else if(action==Display13FBScanoutProof::EndSetup) {
+  if(p.scanoutSetupOwner==surface && p.scanoutSetupToken==setupToken) {
+   p.scanoutSetupOwner=0;p.scanoutSetupToken=0;
+  }
+ } else if(action==Display13FBScanoutProof::Withdraw) {
+  p.scanoutIRQValid=false;
+  __atomic_fetch_or(&c.nativeScanoutBlocked,1U<<pipe,__ATOMIC_RELEASE);
+  __atomic_store_n(&c.pipe[pipe].publishedScanout,uintptr_t(0),__ATOMIC_RELEASE);
+ } else {
+  __atomic_store_n(&c.pipe[pipe].publishedScanout,surface,__ATOMIC_RELEASE);
+  if(action==Display13FBScanoutProof::Retire) {
+   p.scanoutIRQValid=false;
+   p.scanoutSetupOwner=0;p.scanoutSetupToken=0;
+   withdrawn=__atomic_exchange_n(&c.pipe[pipe].memoryFramebuffer,static_cast<IOService *>(nullptr),__ATOMIC_ACQ_REL);
+   __atomic_fetch_and(&irq.admittedPipes,~(1U<<pipe),__ATOMIC_RELEASE);
+  } else {
+   p.scanoutIRQValid=p.memoryFramebuffer && (surface ?
+    p.scanout.status==Display13FBMemory::SurfaceStatus::Complete && p.scanout.record==surface :
+    memory && memory->status==Display13FBMemory::Status::Complete);
+   if(p.scanoutIRQValid) {
+    p.scanoutIRQFramebuffer=reinterpret_cast<uintptr_t>(p.memoryFramebuffer);
+    p.scanoutIRQRecord=surface;p.scanoutIRQBase=surface ? p.scanout.gpu : memory->pool.base;
+    p.scanoutIRQSlot=Display13FBMemory::field<uint8_t>(p.memoryFramebuffer,0x4288);
+   }
+  }
+  __atomic_fetch_and(&c.nativeScanoutBlocked,~(1U<<pipe),__ATOMIC_RELEASE);
+ }
+ if(lock)IOSimpleLockUnlockEnableInterrupt(lock,saved);
+ return withdrawn;
 }
 
 // Revalidate the current native path rather than the initial GOP path. The
@@ -5487,10 +5546,10 @@ static Display13FBMemory::Readout display13FBInspectMemory(IOService *fb,bool bo
 		// before the PTE walk. Never revoke a different framebuffer's pipe.
 		if(pipe<3 && Display13FBMemory::boundPipe(c.pipe,fb)==pipe) {
 			if(result.status!=Display13FBMemory::Status::Complete) {
-				if(fb->getMetaClass()->getClassSize()<0x4B90 || Display13FBMemory::field<uintptr_t>(fb,0x4348) || c.pipe[pipe].publishedScanout)
-					__atomic_fetch_or(&c.nativeScanoutBlocked,1U<<pipe,__ATOMIC_RELEASE);
-				__atomic_store_n(&c.pipe[pipe].publishedScanout,uintptr_t(0),__ATOMIC_RELEASE);
-			} else if(publish)__atomic_fetch_and(&c.nativeScanoutBlocked,~(1U<<pipe),__ATOMIC_RELEASE);
+				display13FBUpdateScanoutProof(pipe,0,Display13FBScanoutProof::Withdraw);
+			} else if(publish)display13FBUpdateScanoutProof(pipe,
+				Display13FBMemory::field<uintptr_t>(fb,0x4348) ? static_cast<uintptr_t>(c.pipe[pipe].scanout.record) : 0,
+				Display13FBScanoutProof::Publish,&result);
 		}
 		return result;
 	};
@@ -5528,7 +5587,6 @@ static Display13FBMemory::Readout display13FBInspectMemory(IOService *fb,bool bo
 				r.pool={};r.verifiedPages=static_cast<uint32_t>(c.pipe[pipe].scanout.verifiedPages);
 			}
 			r.status=Display13FBMemory::Status::Complete;r.surface=static_cast<uint32_t>(c.pipe[pipe].scanout.gpu);
-			if(publish)__atomic_store_n(&c.pipe[pipe].publishedScanout,static_cast<uintptr_t>(c.pipe[pipe].scanout.record),__ATOMIC_RELEASE);
 		}
 		return finish(r);
 	}
@@ -6380,9 +6438,29 @@ void XE::wrapDisplay13FBConfigureVBL(IOService *controller,IOService *fb,OSObjec
 	const auto fbBytes=fb->getMetaClass()->getClassSize();
 	const auto pathBytes=path->getMetaClass()->getClassSize();
 	const auto owner=display13FBExpectedOwner(controller);
-	const bool valid=display13FBAssociations(controller,0x1C20,fb,fbBytes,owner) &&
+	const bool associated=display13FBAssociations(controller,0x1C20,fb,fbBytes,owner) &&
 		pathBytes>=0x3730;
 	const auto candidatePipe=pathBytes>=0x3730 ? Display13FBMemory::field<uint32_t>(path,0x3640) : 3;
+	const auto targetBit=candidatePipe<3 ? 1U<<candidatePipe : 0U;
+	const auto failed=__atomic_load_n(&display13FBPower.nativeScanoutBlocked,__ATOMIC_ACQUIRE);
+	auto unproven=display13FBUnprovenNativePipes(controller,__atomic_load_n(&c.admittedPipes,__ATOMIC_ACQUIRE));
+	const bool held=candidatePipe<3 && display13FBPower.pipe[candidatePipe].scanoutSetupOwner==reinterpret_cast<uintptr_t>(fb);
+	// A synchronous request from this setup thread uses its current complete
+	// backing tuple and the native base already installed in this framebuffer.
+	// Its own request leaves the global setup hold and every failed proof intact.
+	if(associated && held && !(failed&targetBit) && fbBytes>=0x4B90) {
+		const auto &p=display13FBPower.pipe[candidatePipe];
+		if(p.scanoutIRQValid && p.scanoutIRQFramebuffer==reinterpret_cast<uintptr_t>(fb) &&
+			__atomic_load_n(&p.setupThread,__ATOMIC_ACQUIRE)==reinterpret_cast<uintptr_t>(current_thread()) &&
+			Display13FBMemory::boundPipe(display13FBPower.pipe,fb)==candidatePipe &&
+			Display13FBMemory::field<void *>(path,0x32B0)==fb && Display13FBMemory::singlePath<void *>(fb)==path &&
+			Display13FBMemory::field<uintptr_t>(fb,0x4348)==p.scanoutIRQRecord &&
+			Display13FBMemory::field<uint32_t>(fb,0x4330)==p.scanoutIRQBase &&
+			Display13FBMemory::field<uint8_t>(fb,0x4288)==p.scanoutIRQSlot)
+			unproven&=~targetBit;
+	}
+	const bool valid=associated && !(unproven&targetBit);
+	const bool temporaryProof=held && associated && !(failed&targetBit);
 	// Missing backing authorization cannot enable VBL. A retained path may
 	// retire its own VBL mask or refuse an IRQ bank not yet armed.
 	// Require the original structural/owner contract and an unambiguous path;
@@ -6393,8 +6471,8 @@ void XE::wrapDisplay13FBConfigureVBL(IOService *controller,IOService *fb,OSObjec
 		Display13FBMemory::field<void *>(path,0x32B0)==fb && Display13FBMemory::singlePath<void *>(fb)==path &&
 		Display13FBMemory::associations(controller,0x1C20,fb,fbBytes,owner,true,
 			Display13FBMemory::resolvedLogicalSurface(fb,fbBytes,owner,dsiLogicalSurface(fb))) &&
-		Display13FBMemory::field<uintptr_t>(fb,0x4348) &&
-		!__atomic_load_n(&display13FBPower.pipe[candidatePipe].publishedScanout,__ATOMIC_ACQUIRE);
+		(temporaryProof || ((Display13FBMemory::field<uintptr_t>(fb,0x4348) || (failed&targetBit)) &&
+		!__atomic_load_n(&display13FBPower.pipe[candidatePipe].publishedScanout,__ATOMIC_ACQUIRE)));
 	const auto pipe=valid || unpublishedPath ? candidatePipe : 3;
 	if(c.quiescing || (pipe<3 && (c.blockedPipes&(1U<<pipe)))) {
 		c.status=Display13FBIRQ::Status::Power;adlnIRQCache(controller,io);
@@ -6404,7 +6482,8 @@ void XE::wrapDisplay13FBConfigureVBL(IOService *controller,IOService *fb,OSObjec
 	if(unpublishedPath) {
 		if(c.state.faulted)c.status=Display13FBIRQ::Status::Faulted;
 		else if(c.state.active&(1U<<pipe)) {
-			c.status=(c.state.configured&(1U<<pipe)) ? Display13FBIRQ::vblank(io,c.state,pipe,false) :
+			c.status=(c.state.configured&(1U<<pipe)) ?
+				(temporaryProof && enabled ? Display13FBIRQ::Status::Unavailable : Display13FBIRQ::vblank(io,c.state,pipe,false)) :
 				Display13FBIRQ::fail(io,c.state,Display13FBIRQ::Status::Topology);
 			if(enabled && c.status==Display13FBIRQ::Status::Complete)c.status=Display13FBIRQ::Status::Unavailable;
 		} else c.status=Display13FBIRQ::refuseUnarmedVBL(io,c.state,pipe);
@@ -6413,7 +6492,11 @@ void XE::wrapDisplay13FBConfigureVBL(IOService *controller,IOService *fb,OSObjec
            (c.admittedPipes&(1U<<pipe))) {
             const auto active=Display13FBIRQ::readActivePipes(io,c.admittedPipes,c.state.transcoders);
             if(active.status==Display13FBIRQ::Status::Complete && (active.active&(1U<<pipe))) {
-                c.status=Display13FBIRQ::restoreAfterPowerLoss(io,c.state,c.admittedPipes,display13FBUnprovenNativePipes(controller,c.admittedPipes));
+                // Deferred activation alone does not prove power loss. Keep
+                // armed stopped peers and their pending completions even when
+                // this setup's local authorization leaves no withheld bank.
+                c.status=c.powerLost ? Display13FBIRQ::restoreAfterPowerLoss(io,c.state,c.admittedPipes,unproven) :
+                    Display13FBIRQ::enable(io,c.state,c.state.excludedPCH,adlnSharedGT(controller),active.active,c.state.ports,c.state.typeC,unproven,true);
                 if(c.status==Display13FBIRQ::Status::Complete){c.powerLost=false;c.rearmPending=false;}
                 else {adlnIRQCache(controller,io);if(getLock)IOSimpleLockUnlockEnableInterrupt(c.lock,saved);return;}
             } else {c.status=active.status;adlnIRQCache(controller,io);if(getLock)IOSimpleLockUnlockEnableInterrupt(c.lock,saved);return;}
@@ -6421,7 +6504,7 @@ void XE::wrapDisplay13FBConfigureVBL(IOService *controller,IOService *fb,OSObjec
 
 		if(Display13FBTopology::multiOutputWiring(callbackXE->adlnOutputWiring) && enabled && !c.quiescing) {
 			const auto admitted=__atomic_load_n(&c.admittedPipes,__ATOMIC_ACQUIRE);
-			c.status=(admitted&(1U<<pipe)) ? Display13FBIRQ::extendActivePipes(io,c.state,admitted,display13FBUnprovenNativePipes(controller,admitted)) : Display13FBIRQ::Status::Topology;
+			c.status=(admitted&(1U<<pipe)) ? Display13FBIRQ::extendActivePipes(io,c.state,admitted,unproven&admitted) : Display13FBIRQ::Status::Topology;
 			if(c.status!=Display13FBIRQ::Status::Complete) {adlnIRQCache(controller,io);if(getLock)IOSimpleLockUnlockEnableInterrupt(c.lock,saved);return;}
 		}
 		// Native enablePipe enables PIPECONF before this VBL callback. Re-arm
@@ -6430,7 +6513,7 @@ void XE::wrapDisplay13FBConfigureVBL(IOService *controller,IOService *fb,OSObjec
 			Display13FBIRQ::powered(io.read(Display13FBIRQ::Driver),pipe) && Display13Transcoder::running(io,pipe,c.state.transcoders)) {
 			const auto excluded=controller==callbackXE->adlnTopologyController ?
 				Display13FBTopology::excludedHotplug(callbackXE->adlnPlatform,sizeof(callbackXE->adlnPlatform),callbackXE->adlnOutputWiring) : 0;
-			c.status=Display13FBIRQ::enable(io,c.state,excluded,adlnSharedGT(controller),1,callbackXE->adlnOutputWiring.hotplug(),callbackXE->adlnOutputWiring.typeC,display13FBUnprovenNativePipes(controller,c.admittedPipes));
+			c.status=Display13FBIRQ::enable(io,c.state,excluded,adlnSharedGT(controller),1,callbackXE->adlnOutputWiring.hotplug(),callbackXE->adlnOutputWiring.typeC,unproven);
 		}
 		if(!c.state.faulted)c.status=Display13FBIRQ::vblank(io,c.state,pipe,enabled);
 	}
@@ -9224,9 +9307,9 @@ bool XE::wrapAlderLakeNScanoutAllocate(IOService *fb) {
 			if(!c.pipe[pipe].memoryFramebuffer) {
 				fb->retain();__atomic_store_n(&c.pipe[pipe].memoryFramebuffer,fb,__ATOMIC_RELEASE);
 			}
-			if(c.pipe[pipe].scanout.status==Display13FBMemory::SurfaceStatus::Complete)
-				__atomic_store_n(&c.pipe[pipe].publishedScanout,static_cast<uintptr_t>(c.pipe[pipe].scanout.record),__ATOMIC_RELEASE);
-			__atomic_fetch_and(&c.nativeScanoutBlocked,~(1U<<pipe),__ATOMIC_RELEASE);
+			display13FBUpdateScanoutProof(pipe,
+				Display13FBMemory::field<uintptr_t>(fb,0x4348) && c.pipe[pipe].scanout.status==Display13FBMemory::SurfaceStatus::Complete ?
+				static_cast<uintptr_t>(c.pipe[pipe].scanout.record) : 0,Display13FBScanoutProof::Publish,&r);
 			if(dual)__atomic_fetch_or(&display13FBIRQ.admittedPipes,1U<<pipe,__ATOMIC_RELEASE);
 		}
 
@@ -9249,12 +9332,18 @@ void XE::wrapAlderLakeNScanoutSetup(IOService *fb) {
 	IORecursiveLockLock(mutex);
 	Display13FBMemory::Readout r;bool admitted=false;uint64_t record[20] {2,1},swap[24] {1};unsigned pipe=UINT32_MAX;
 	IOWorkLoop *acquiredSwapGate=nullptr;OSObject *stopPath=nullptr;bool stopSwap=false;
+	IOService *setupHold=nullptr;
 	IOLockLock(c.lock);
 	pipe=Display13FBMemory::boundPipe(c.pipe,fb);record[18]=pipe;
 	if(dsiPendingTarget(fb) || dsiSharedWriterStopped(fb,pipe)) {IOLockUnlock(c.lock);IORecursiveLockUnlock(mutex);return;}
+	// This stack object is an opaque scope token, never dereferenced by a
+	// consumer. Final retirement and rebinding cannot let an old scope close
+	// a new setup, even when the framebuffer identity is reused.
+	if(pipe<3)setupHold=display13FBUpdateScanoutProof(pipe,reinterpret_cast<uintptr_t>(fb),Display13FBScanoutProof::BeginSetup,nullptr,reinterpret_cast<uintptr_t>(record));
 	const auto binding=adlnInspectPathBinding(fb,Display13FBMemory::singlePath<OSObject *>(fb),callbackXE->adlnPlatform,callbackXE->adlnOutputWiring);
 	record[19]=static_cast<uint32_t>(binding.status);
-	if(callbackXE->display13FBMemoryHooksReady && pipe<3 && !c.pipe[pipe].destroyingPath && !c.memoryFaulted &&
+	if(callbackXE->display13FBMemoryHooksReady && pipe<3 && c.pipe[pipe].scanoutSetupOwner==reinterpret_cast<uintptr_t>(fb) &&
+		!c.pipe[pipe].destroyingPath && !c.memoryFaulted &&
 		(!Display13FBTopology::multiOutputWiring(callbackXE->adlnOutputWiring) || (binding.status==TGLFBBinding::Status::Complete && binding.pipe==pipe))) {
 		r=display13FBInspectMemory(fb,false,pipe);
 		admitted=r.status==Display13FBMemory::Status::Complete;
@@ -9320,9 +9409,9 @@ void XE::wrapAlderLakeNScanoutSetup(IOService *fb) {
     if(!admitted && swap[6])r.status=Display13FBMemory::Status::DisplayState;
 
 	if(admitted) {
-		__atomic_store_n(&c.pipe[pipe].setupThread,reinterpret_cast<uintptr_t>(current_thread()),__ATOMIC_RELEASE);
+		const auto priorSetupThread=__atomic_exchange_n(&c.pipe[pipe].setupThread,reinterpret_cast<uintptr_t>(current_thread()),__ATOMIC_ACQ_REL);
 		FunctionCast(wrapAlderLakeNScanoutSetup,callbackXE->orgAlderLakeNScanoutSetup)(fb);
-		__atomic_store_n(&c.pipe[pipe].setupThread,uintptr_t(0),__ATOMIC_RELEASE);
+		__atomic_store_n(&c.pipe[pipe].setupThread,priorSetupThread,__ATOMIC_RELEASE);
 		record[16]=1;
 	}
 	IOLockLock(c.lock);
@@ -9332,9 +9421,8 @@ void XE::wrapAlderLakeNScanoutSetup(IOService *fb) {
 			admitted=current.status==TGLFBBinding::Status::Complete && current.pipe==pipe && current.ddi==binding.ddi;
 			if(!admitted) {
 				r.status=Display13FBMemory::Status::Association;
-				if(Display13FBMemory::field<uintptr_t>(fb,0x4348) || c.pipe[pipe].publishedScanout)
-					__atomic_fetch_or(&c.nativeScanoutBlocked,1U<<pipe,__ATOMIC_RELEASE);
-				__atomic_store_n(&c.pipe[pipe].publishedScanout,uintptr_t(0),__ATOMIC_RELEASE);
+				if(Display13FBMemory::boundPipe(c.pipe,fb)==pipe)
+					display13FBUpdateScanoutProof(pipe,0,Display13FBScanoutProof::Withdraw);
 			}
 		}
 	}
@@ -9345,22 +9433,19 @@ void XE::wrapAlderLakeNScanoutSetup(IOService *fb) {
 		record[14]=static_cast<uint32_t>(r.status);record[15]=c.memoryFaulted;
 		const auto base=record[12] ? c.pipe[pipe].scanout.gpu : r.pool.base;
 		if(r.status==Display13FBMemory::Status::Complete && record[13]!=base)r.status=Display13FBMemory::Status::ApertureRange;
-		if(r.status==Display13FBMemory::Status::Complete && record[12])
-			__atomic_store_n(&c.pipe[pipe].publishedScanout,static_cast<uintptr_t>(c.pipe[pipe].scanout.record),__ATOMIC_RELEASE);
 		if(r.status==Display13FBMemory::Status::Complete)
-			__atomic_fetch_and(&c.nativeScanoutBlocked,~(1U<<pipe),__ATOMIC_RELEASE);
+			display13FBUpdateScanoutProof(pipe,record[12] ? static_cast<uintptr_t>(c.pipe[pipe].scanout.record) : 0,Display13FBScanoutProof::Publish,&r);
 	}
 	if(pipe<3)c.pipe[pipe].memory=r;
 	if(r.status!=Display13FBMemory::Status::Complete) {
 		// Setup has its own final native-base check after the backing walk.
 		// Revoke that proof as well when this later admission fails.
 		if(pipe<3 && Display13FBMemory::boundPipe(c.pipe,fb)==pipe) {
-			if(Display13FBMemory::field<uintptr_t>(fb,0x4348) || c.pipe[pipe].publishedScanout)
-				__atomic_fetch_or(&c.nativeScanoutBlocked,1U<<pipe,__ATOMIC_RELEASE);
-			__atomic_store_n(&c.pipe[pipe].publishedScanout,uintptr_t(0),__ATOMIC_RELEASE);
+			display13FBUpdateScanoutProof(pipe,0,Display13FBScanoutProof::Withdraw);
 		}
 		adlnFault(c.memoryFaulted,__LINE__,static_cast<uint32_t>(r.status));
 	}
+	if(setupHold)display13FBUpdateScanoutProof(pipe,reinterpret_cast<uintptr_t>(setupHold),Display13FBScanoutProof::EndSetup,nullptr,reinterpret_cast<uintptr_t>(record));
 	if(swap[6])swap[22]=c.memoryFaulted;
 	IOLockUnlock(c.lock);
 	IORecursiveLockUnlock(mutex);record[1]=2;record[17]=static_cast<uint32_t>(r.status);
@@ -9414,10 +9499,7 @@ void XE::wrapAlderLakeNScanoutFree(IOService *fb) {
 			record[18]=stopped;
 			if(stopped) {
 				c.firmwarePlane={};
-				if(surface) {
-					__atomic_fetch_or(&c.nativeScanoutBlocked,1U,__ATOMIC_RELEASE);
-					__atomic_store_n(&c.pipe[0].publishedScanout,uintptr_t(0),__ATOMIC_RELEASE);
-				}
+				if(surface)display13FBUpdateScanoutProof(0,0,Display13FBScanoutProof::Withdraw);
 				// Native surface release takes accelerator locks. The FB mutex
 				// serializes resource lifetime; our owner lock cannot span it.
 				IOLockUnlock(c.lock);
@@ -9521,8 +9603,7 @@ bool XE::adlnFreeStoppedPipe(IOService *fb) {
                 auto &p=c.pipe[pipe];p.watermarkClockHz=0;p.wmPending=0;
                 for(auto &program:p.wmProgram)program.status=Display13WM::Status::Unavailable;
                 p.wmLatch.status=Display13WM::Status::Unavailable;
-                if(surface || p.publishedScanout)__atomic_fetch_or(&c.nativeScanoutBlocked,1U<<pipe,__ATOMIC_RELEASE);
-                __atomic_store_n(&p.publishedScanout,uintptr_t(0),__ATOMIC_RELEASE);
+                display13FBUpdateScanoutProof(pipe,0,Display13FBScanoutProof::Withdraw);
             }
         }
     }
@@ -9625,14 +9706,11 @@ uint32_t XE::releaseDisplay13Path(IOService *fb,OSObject *path) {
     const bool removed=selected && countOffset && record[4]==1 && record[6]==0;
     if(selected) {
         if(released && detached && removed && Display13FBMemory::boundPipe(c.pipe,fb)==pipe) {
-            __atomic_store_n(&c.pipe[pipe].publishedScanout,uintptr_t(0),__ATOMIC_RELEASE);
+            withdrawn=display13FBUpdateScanoutProof(pipe,0,Display13FBScanoutProof::Retire);
             if(c.bridge.forgetBootPath(reinterpret_cast<uintptr_t>(path))) {
                 c.firmwareLink=nullptr;c.firmwarePlane={};
             }
-            withdrawn=__atomic_exchange_n(&c.pipe[pipe].memoryFramebuffer,static_cast<IOService *>(nullptr),__ATOMIC_ACQ_REL);
             c.pipe[pipe].powerPath={};
-            __atomic_fetch_and(&display13FBIRQ.admittedPipes,~(1U<<pipe),__ATOMIC_RELEASE);
-            __atomic_fetch_and(&c.nativeScanoutBlocked,~(1U<<pipe),__ATOMIC_RELEASE);
             c.pipe[pipe].memory={};c.pipe[pipe].scanout={};c.pipe[pipe].watermarkClockHz=0;c.pipe[pipe].wmPending=0;
         } else adlnFault(c.memoryFaulted,__LINE__);
         c.pipe[pipe].destroyingPath=false;

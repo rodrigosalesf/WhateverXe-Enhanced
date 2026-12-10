@@ -5,7 +5,9 @@ from production_source import read_source
 import re,subprocess,tempfile
 root=Path(__file__).resolve().parents[1]
 s=read_source(root/'WhateverXe/kern_xe.cpp')
-functions='\n'.join(re.search(r'bool XE::'+name+r'\(.*?\n\}',s,re.S)[0] for name in
+functions=re.search(r'enum class Display13FBScanoutProof \{[^}]*\};',s)[0]+'\n'
+functions+=re.search(r'static IOService \*display13FBUpdateScanoutProof\(.*?\n\}',s,re.S)[0]+'\n'
+functions+='\n'.join(re.search(r'bool XE::'+name+r'\(.*?\n\}',s,re.S)[0] for name in
  ('switchDSINativeSurface','dsiArmedBackingOwned','retireDSINativeBacking','publishDSINativeBacking','publishDSINativeMode'))
 state=re.search(r'struct DSIPendingBackingOwner \{.*?\n\};',s,re.S)[0]
 published=re.search(r'static bool dsiPublishedTarget\(.*?\n\}',s,re.S)[0]
@@ -57,6 +59,7 @@ void freeSlot(IOService *fb) {
  // These cases begin with a withheld native proof. Returning a stolen slot
  // must not clear either bit before the new native backing is published.
  assert(display13FBPower.nativeScanoutBlocked==3);
+ assert(!display13FBPower.pipe[0].scanoutIRQValid);
  ++slotReturns;if(failSlotReturn)return;
  auto controller=display13FBPower.controller;put(controller,0xDF0,0U);put(controller,0xDF4,uint8_t(0));put(fb,0x4288,uint8_t(0xFF));
 }
@@ -72,6 +75,7 @@ struct XE {
  bool dsiStopAttempted=false,dsiIRQParked=false,dsiDDIReleased=false;
  Profile dsiProfile;Boot dsiBoot;Quiesce::Result dsiStop;Clock::Result dsiClockStop;Session dsiSession;Session::Cleanup dsiCleanup;
  bool discardDSINativeBacking(IOService *fb){assert(locks==std::vector<unsigned>{1} && !gpuDepth && !dsiPendingBacking.armed && dsiPendingTarget(fb));
+  assert(!display13FBPower.pipe[0].scanoutIRQValid);
   ++discards;if(failDiscard)return false;dsiPendingBacking={};return true;}
  uintptr_t dsiComputeGeometry=reinterpret_cast<uintptr_t>(compute),orgAlderLakeNScanoutFree=reinterpret_cast<uintptr_t>(freeSlot);
  uintptr_t dsiModeCPU[3]{reinterpret_cast<uintptr_t>(logical),reinterpret_cast<uintptr_t>(initial),reinterpret_cast<uintptr_t>(caps)};
@@ -117,12 +121,32 @@ case=case.replace('xe.adlnTopologyController=&controller;','').replace('put(&con
   put(&fb,0x4A00,1U);put(&fb,0x4A08,&path);put(&controller,0xDF5,uint8_t(3));put(&controller,0xDF4,uint8_t(1));put(&controller,0xDF0,1U);
   put(&controller,0x1A10,1U);put(&fb,0x4288,uint8_t(0));failSlotReturn=failCache=failLogical=failModeDBUF=false;slotReturns=cpuInitial=cpuCaps=0;
   o.initialized=true;elapsed=0;gpuDepth=1;failDiscard=false;discards=0;memset(receipt,0,sizeof(receipt));
+  auto &peer=c.pipe[1];peer.scanoutIRQFramebuffer=reinterpret_cast<uintptr_t>(&accelerator);peer.scanoutIRQRecord=0x2233000;
+  peer.scanoutIRQBase=0x20000000;peer.scanoutIRQSlot=1;peer.scanoutSetupOwner=reinterpret_cast<uintptr_t>(&accelerator);peer.scanoutSetupToken=0x1234;
 ''')
 code=prelude+functions+'\n'+case+r'''
  bool run(){locks={1};bool result=xe.switchDSINativeSurface();assert(locks==std::vector<unsigned>{1});locks.clear();dsiPendingBacking.allocating=false;gpuDepth=0;return result;}
  bool retire(){locks={1};bool r=xe.retireDSINativeBacking(&fb,&path);assert(locks==std::vector<unsigned>{1});locks.clear();return r;}
+ bool publish(){
+  put(&fb,0x4348,uintptr_t(0));put(&fb,0x4288,uint8_t(0));display13FBPower.nativeScanoutBlocked=3;
+  locks={1};IOLockLock(display13FBPower.lock);
+  display13FBUpdateScanoutProof(0,0,Display13FBScanoutProof::Withdraw);
+  IOLockUnlock(display13FBPower.lock);gpuDepth=1;dsiPendingBacking.allocating=true;
+  const bool result=xe.publishDSINativeBacking();dsiPendingBacking.allocating=false;gpuDepth=0;
+  assert(locks==std::vector<unsigned>{1});locks.clear();return result;
+ }
+ void publishedProof()const {
+  const auto &p=display13FBPower.pipe[0];
+  assert(p.scanoutIRQValid && p.scanoutIRQFramebuffer==reinterpret_cast<uintptr_t>(&fb));
+  assert(p.scanoutIRQRecord==reinterpret_cast<uintptr_t>(&record) && p.scanoutIRQBase==record.gpu && p.scanoutIRQSlot==0xFF);
+  assert(!p.scanoutSetupOwner && !p.scanoutSetupToken);
+ }
  void stopped(){xe.dsiStop.stage=Quiesce::Stage::Complete;xe.dsiStop.error=Quiesce::Error::None;xe.dsiIRQParked=xe.dsiDDIReleased=true;xe.dsiClockStop.status=Clock::Status::Complete;}
- ~Case(){assert(locks.empty());dsiPendingBacking={};}
+ ~Case(){assert(locks.empty());const auto &peer=display13FBPower.pipe[1];
+  assert(peer.scanoutIRQFramebuffer==reinterpret_cast<uintptr_t>(&accelerator) && peer.scanoutIRQRecord==0x2233000);
+  assert(peer.scanoutIRQBase==0x20000000 && peer.scanoutIRQSlot==1 && !peer.scanoutIRQValid);
+  assert(peer.scanoutSetupOwner==reinterpret_cast<uintptr_t>(&accelerator) && peer.scanoutSetupToken==0x1234);
+  dsiPendingBacking={};}
 };
 int main(){
  {Case c;dsiPendingBacking.initialized=false;const auto before=c.map.bar;assert(!c.run());
@@ -140,15 +164,17 @@ int main(){
   assert(dsiPendingBacking.armed && c.xe.dsiSession.state==SessionState::Faulted && !c.retire() && !discards);
   c.stopped();failDiscard=true;assert(!c.retire() && dsiPendingBacking.armed && c.xe.dsiSession.state==SessionState::Released);
   assert(c.xe.dsiArmedBackingOwned(&c.fb,&c.path));failDiscard=false;assert(c.retire() && discards==2);}
- {Case c;assert(c.run());auto &o=dsiPendingBacking;o.published=o.modeReady=true;
-  put(&c.fb,0x4348,&c.record);display13FBPower.pipe[0].publishedScanout=reinterpret_cast<uintptr_t>(&c.record);
-  display13FBPower.nativeScanoutBlocked=2; // Unrelated pipe remains withheld.
+ {Case c;assert(c.run() && c.publish());auto &o=dsiPendingBacking;
+  locks={1};assert(c.xe.publishDSINativeMode(&c.fb));locks.clear();c.publishedProof();
+  assert(display13FBPower.nativeScanoutBlocked==2); // Unrelated pipe remains withheld.
   assert(!c.retire() && dsiPublishedTarget(&c.fb));
+  c.publishedProof();
   assert(display13FBPower.nativeScanoutBlocked==2); // Stop was not proved.
   c.stopped();failDiscard=true;
   assert(!c.retire() && dsiPublishedTarget(&c.fb) && !o.modeReady && o.armed);
   // A failed native discard restores ownership, not the withdrawn IRQ proof.
   assert(display13FBPower.nativeScanoutBlocked==3 && !display13FBPower.pipe[0].publishedScanout);
+  assert(!display13FBPower.pipe[0].scanoutIRQValid);
   assert(Display13FBMemory::field<void*>(&c.fb,0x4348)==&c.record);
   failDiscard=false;assert(c.retire() && !Display13FBMemory::field<void*>(&c.fb,0x4348) && !display13FBPower.pipe[0].publishedScanout);
   // The framebuffer/path identity is still retained; only final path retirement
@@ -165,13 +191,17 @@ int main(){
   // does not revoke the independently completed native backing publication.
   assert(display13FBPower.nativeScanoutBlocked==(failure==1?3U:2U));
   assert(bool(display13FBPower.pipe[0].publishedScanout)==(failure!=1));
+  assert(display13FBPower.pipe[0].scanoutIRQValid==(failure!=1));
+  if(failure!=1)c.publishedProof();
   const bool ready=c.xe.publishDSINativeMode(&c.fb);
   assert(ready==(failure==0));assert(cpuInitial==(failure==0 || failure==4) && cpuCaps==(failure==0 || failure==4));
   assert(display13FBPower.nativeScanoutBlocked==(failure==1?3U:2U));
+  assert(display13FBPower.pipe[0].scanoutIRQValid==(failure!=1));
   if(!failure)assert(dsiPublishedTarget(&c.fb) && dsiPendingBacking.modeReady && Display13FBMemory::field<uint32_t>(&c.fb,0x4330)==c.record.gpu);
   locks.clear();
  }
  puts("PASS DSI native proof mask: stop refusal unchanged, discard rollback remains blocked, new publication clears only its pipe, five publication/mode outcomes preserve peer bit");
+ puts("PASS DSI IRQ proof: actual native backing publication captures FB/record/base/slot, rollback invalidates before discard, failed discard never revives proof, peer snapshot/setup token preserved");
  puts("PASS production DSI surface: actual MMIO allowlist/WM/latch, GPU/owner/IRQ locking, retained partial switches and stopped cleanup retry");
 }
 '''

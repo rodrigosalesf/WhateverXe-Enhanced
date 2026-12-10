@@ -628,15 +628,51 @@ or foreign sources, inaccessible reads, sticky faults, quiescence and blocked
 pipes, and prohibit target-bank reads while its power well is unavailable.
 The original negative with a cleared software active bit and still-enabled
 hardware IRQ sources remains a failure; software inactivity alone is no proof.
-Twenty-four global rearm cases refuse fresh enable or power-loss/pending
-restore before MMIO writes or resetting the saved active/configured state;
-pending flags and peer events remain intact. Twelve replacement controls
+Twenty-four global rearm cases recover a qualified running peer while leaving
+the refused, never-armed target physically masked. These replace the blanket
+unavailable expectation for that valid partial-recovery contract. The direct
+IRQ fixture still refuses an already-armed withheld target, an unsafe bank,
+or power-loss recovery without a valid running peer. Fresh enable and
+power-loss/pending restore preserve target masks and pending status; a real
+peer VBL request acknowledges only the VBL event permitted by its existing
+contract before other pending events reach native delivery. Event injection
+preserves the DSB enable bits, which ordinary rearm must independently verify.
+Forty-eight further cases admit a third framebuffer through the real path,
+backing and allocation producer, then arm its bank through VBL. The native
+disable/enable wrappers create `rearmPending` while all transcoders are stopped;
+only one peer subsequently resumes. A retry without power loss must retain
+the other stopped-but-armed bank, its VBL choice and pending flip/DSB delivery,
+both with and without a withheld backing. It must not reset armed bookkeeping
+as though display power had been lost or reprogram the unrelated masked target.
+Twelve replacement controls
 require a complete stolen-pool proof on the same retained framebuffer before
 clearing its prior native refusal, and two no-native GOP controls preserve
-existing admission. IRQ rearm consumes only a per-pipe atomic refusal mask,
-published by the backing hooks; it never dereferences peer framebuffers.
+existing admission. IRQ rearm consumes only per-pipe producer state under its
+native lock; it never dereferences peer framebuffers.
+The full Setup wrapper, including preflight, modeled native callback, nested
+allocation and final proof, executes as well. Thirty initial/retry intervals
+keep implicit peer activation withheld through native and pool base rejection.
+Twenty-four synchronous controls exercise native backing, a proved stolen
+pool, a different allocation published by the real routed producer and two
+simultaneous setup holds. They observe the target VBL enable and disable
+before the native callback returns, repeat disable afterwards and preserve
+the peer. Twelve late-rejection cases first accept that synchronous request,
+then reject the final native or pool base and retire only the target VBL.
+Sixty negative cases retain refusal for an invalid/stale framebuffer, record,
+base or slot tuple, old publication without explicit validity, a zero pool
+tuple without proof, a missing setup thread, a genuinely different host thread
+and a real failed backing inspection. Twelve recursive native/pool setups
+preserve the outer transaction token and thread while honoring both inner and
+outer synchronous VBL requests. A local valid request can exclude only its
+own temporary hold; it never clears the global hold or a failed-proof mask.
+Six two-thread cases compose the real inspector with a peer arm operation:
+publication/withdrawal and IRQ programming must share one exclusion domain.
+The runner supports `--sanitizer thread` for this host synchronization boundary;
+normal and `NDEBUG` runs retain every check with ASan/UBSan by default.
 These tests do not claim detection of arbitrary native-field changes outside
-those hooks or full DSI-resume execution. DSI publication/retirement adapters
+those hooks, absence of a wait in an unavailable native Setup donor, kernel
+scheduling, or full DSI-resume execution. The synchronous controls require the
+observed request to be serviced before the modeled callback returns. DSI publication/retirement adapters
 and their rollback tests cover the corresponding refusal-mask producers.
 
 `display13_dbuf_efficiency` checks the real DBUF power and credit-capture
@@ -1125,10 +1161,13 @@ These sources specify hardware facts, not Apple private ABI compatibility.
 ### Display13 deferred IRQ, GGTT resume and AUX backlight
 
 `display13_irq_rearm` executes the production enable/disable/VBL wrappers and
-real IRQ bank logic. The donor calls VBL after PIPECONF (0x49193/0x491ad).
+real IRQ bank logic and producer-mask reader, with active normal/`NDEBUG`
+checks and ASan/UBSan. The donor calls VBL after PIPECONF (0x49193/0x491ad).
 Disabled pipes defer without permanent fault, then rearm on actual activation;
 quiescing, blocked pipes and foreign owners cannot arm interrupts. Association
 validation and kernel lock primitives are modeled leaves, not GPU IRQ timing.
+Its legacy rearm cases initialize no Setup transaction; the composed
+`display13_surface_owner` mode supplies that separate synchronous contract.
 Combo DP/HDMI, TC DP-alt, eDP plus external, and DSI plus external also resume
 in two stages across pipes A/B/C. A later peer must preserve pending pipe/DSB
 completions and peer masks; both native lock conventions execute. Replacing
