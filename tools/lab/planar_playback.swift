@@ -88,7 +88,8 @@ private final class Playback {
     private let preRoll = CMTime(value: 1, timescale: 10)
     private var submitted = PresentationQueue()
     private var started = false
-    private var lastPTS: CMTime?
+    private var sourceOrigin: CMTime?
+    private var lastSourcePTS: CMTime?
     private var lastEnd: CMTime?
     private var pending: Frame?
     private var timer: DispatchSourceTimer?
@@ -109,6 +110,7 @@ private final class Playback {
         view.wantsLayer = true
         view.layer = layer
         synchronizer.addRenderer(layer.sampleBufferRenderer)
+        synchronizer.delaysRateChangeUntilHasSufficientMediaData = false
     }
 
     func start() {
@@ -157,10 +159,9 @@ private final class Playback {
         }
         let pts = CMSampleBufferGetPresentationTimeStamp(sample)
         let duration = CMSampleBufferGetDuration(sample)
-        let end = CMTimeAdd(pts, duration)
         guard pts.isNumeric, pts.epoch == 0, duration.isNumeric, duration.epoch == 0,
-              end.isNumeric, CMTimeCompare(duration, .zero) > 0,
-              lastPTS.map({ CMTimeCompare(pts, $0) > 0 }) ?? true else {
+              CMTimeCompare(duration, .zero) > 0,
+              lastSourcePTS.map({ CMTimeCompare(pts, $0) > 0 }) ?? true else {
             throw Failure.timing
         }
         guard CMSampleBufferDataIsReady(sample), CMSampleBufferGetNumSamples(sample) == 1,
@@ -168,7 +169,21 @@ private final class Playback {
               let bytes = format.allocationSize(image), bytes <= PresentationQueue.byteLimit else {
             throw Failure.surface
         }
-        return Frame(sample: sample, pts: pts, end: end, bytes: bytes)
+        let timelinePTS = CMTimeAdd(CMTimeSubtract(pts, sourceOrigin ?? pts), preRoll)
+        let end = CMTimeAdd(timelinePTS, duration)
+        guard timelinePTS.isNumeric, end.isNumeric else { throw Failure.timing }
+        var timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: timelinePTS,
+                                        decodeTimeStamp: .invalid)
+        var timedSample: CMSampleBuffer?
+        guard CMSampleBufferCreateCopyWithNewTiming(allocator: kCFAllocatorDefault, sampleBuffer: sample,
+                                                    sampleTimingEntryCount: 1, sampleTimingArray: &timing,
+                                                    sampleBufferOut: &timedSample) == noErr,
+              let timedSample, CMSampleBufferGetImageBuffer(timedSample) === image else {
+            throw Failure.surface
+        }
+        sourceOrigin = sourceOrigin ?? pts
+        lastSourcePTS = pts
+        return Frame(sample: timedSample, pts: timelinePTS, end: end, bytes: bytes)
     }
 
     private func advance() {
@@ -204,18 +219,17 @@ private final class Playback {
             }
 
             pending = nil
-            lastPTS = frame.pts
             if lastEnd.map({ CMTimeCompare(frame.end, $0) > 0 }) ?? true {
                 lastEnd = frame.end
             }
             if started && CMTimeCompare(frame.end, now) <= 0 { continue }
-            // Pass the original sample and its color attachments to AVFoundation.
+            // The retimed sample retains the decoder's image and color attachments.
             // No pixel-buffer locking, transfer session or intermediate RGB buffer.
             renderer.enqueue(frame.sample)
             submitted.append(end: frame.end, bytes: frame.bytes)
             if !started {
                 started = true
-                synchronizer.setRate(1, time: CMTimeSubtract(frame.pts, preRoll))
+                synchronizer.setRate(1, time: .zero)
             }
         }
 
