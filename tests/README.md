@@ -596,8 +596,8 @@ active normal/`NDEBUG` checks and ASan/UBSan. Native object storage and MMIO
 are modeled; this does not establish allocator lifetime or physical scanout.
 The same mode executes the complete memory inspector and the real hard-IRQ
 association consumer. Failed requalification withdraws the retained framebuffer's
-published scanout identity even when failure precedes the PTE walk or diagnostic
-publication is disabled. Thirteen failure classes and invalid/peer pipe cases
+published scanout identity even when failure precedes the PTE walk or successful
+proof publication is disabled. Thirteen failure classes and invalid/peer pipe cases
 verify that an obsolete proof is unavailable to IRQ consumers, peers retain
 their proofs, and successful fresh validation can publish again. Withdrawal
 does not free backing or replace the native retirement/fence protocol.
@@ -644,6 +644,20 @@ only one peer subsequently resumes. A retry without power loss must retain
 the other stopped-but-armed bank, its VBL choice and pending flip/DSB delivery,
 both with and without a withheld backing. It must not reset armed bookkeeping
 as though display power had been lost or reprogram the unrelated masked target.
+Thirty-two DSI-first controls cover pipe A resuming before a qualified B/C path,
+both native lock modes, shared GT, ordinary/cold restoration and a pending retry
+on an already enabled owner. The real stopped-bank retirement establishes the
+unarmed-A precondition required by `resumeDSIPath`; its IRQ restoration decision
+and flag transition are extracted directly from production. Panel/clock restore
+remains a modeled boundary. A real VBL request then activates B/C without masking
+the shared master or touching A's IRQ masks and pending IIR/DSB status, and the
+production IRQ collector forwards A's events to the native-dispatch boundary.
+Completion status stays owned by the native completion handler. These controls
+do not execute the full panel-resume body or validate physical DSI hardware.
+The publication interleaving check observes both proof and refusal-mask state at
+the arm write; a semantic mutation of only the refusal-mask ordering must fail
+in normal and `NDEBUG`. Cold VBL controls remove the hardware enables while
+retaining cached ownership, so ordinary retained rearm cannot pass as cold restore.
 Twelve replacement controls
 require a complete stolen-pool proof on the same retained framebuffer before
 clearing its prior native refusal, and two no-native GOP controls preserve
@@ -667,13 +681,32 @@ outer synchronous VBL requests. A local valid request can exclude only its
 own temporary hold; it never clears the global hold or a failed-proof mask.
 Six two-thread cases compose the real inspector with a peer arm operation:
 publication/withdrawal and IRQ programming must share one exclusion domain.
-The runner supports `--sanitizer thread` for this host synchronization boundary;
-normal and `NDEBUG` runs retain every check with ASan/UBSan by default.
+The distinct `display13_surface_owner_tsan` registry mode runs this host
+synchronization boundary with GCC ThreadSanitizer. It requires Linux and the
+explicit `--thread-sanitizer` opt-in; select and require it with
+`python3 tools/test.py --only display13_surface_owner_tsan --require display13_surface_owner_tsan --thread-sanitizer`.
+Missing either prerequisite is a visible skip and a failed required mode.
+Engineering Quality uses that command and retains its separate `results.json`
+and fixture log; it is not an additional execution in the main CI report.
+The original `display13_surface_owner` mode keeps ASan/UBSan by default.
+Both modes run normal and `NDEBUG` configurations with every check active.
 These tests do not claim detection of arbitrary native-field changes outside
 those hooks, absence of a wait in an unavailable native Setup donor, kernel
 scheduling, or full DSI-resume execution. The synchronous controls require the
 observed request to be serviced before the modeled callback returns. DSI publication/retirement adapters
 and their rollback tests cover the corresponding refusal-mask producers.
+
+`display13_retirement` composes the real stopped-free, path and controller
+retirement adapters with the memory inspector's extracted production finalizer.
+An injected failed GGTT result must withdraw the retained proof even when the
+caller suppresses successful proof publication with `publish=false`; backing and path
+remain retained, and neither the native allocator nor path disposal may run.
+The separate allocator no-progress case must reach that callback once after
+withdrawal and retain the backing. A semantic mutant makes failed withdrawal
+incorrectly depend on `publish` and must be detected in normal and `NDEBUG`
+configurations, alongside the existing publication/retirement mutants. MMIO,
+the GGTT result, DBUF and native callback bodies remain modeled boundaries.
+The optional exact donor replay retains its original qualification requirements.
 
 `display13_dbuf_efficiency` checks the real DBUF power and credit-capture
 helpers with active normal/`NDEBUG` expectations. Its 1,296 independent

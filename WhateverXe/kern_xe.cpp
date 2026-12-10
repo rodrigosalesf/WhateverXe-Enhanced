@@ -6497,7 +6497,10 @@ void XE::wrapDisplay13FBConfigureVBL(IOService *controller,IOService *fb,OSObjec
                 // Deferred activation alone does not prove power loss. Keep
                 // armed stopped peers and their pending completions even when
                 // this setup's local authorization leaves no withheld bank.
+                // A live owner may already have resumed through DSI. Extend
+                // its banks without restarting or masking that shared owner.
                 c.status=c.powerLost ? Display13FBIRQ::restoreAfterPowerLoss(io,c.state,c.admittedPipes,unproven) :
+                    c.state.enabled ? Display13FBIRQ::extendActivePipes(io,c.state,c.admittedPipes,unproven) :
                     Display13FBIRQ::enable(io,c.state,c.state.excludedPCH,adlnSharedGT(controller),active.active,c.state.ports,c.state.typeC,unproven,true);
                 if(c.status==Display13FBIRQ::Status::Complete){c.powerLost=false;c.rearmPending=false;}
                 else {adlnIRQCache(controller,io);if(getLock)IOSimpleLockUnlockEnableInterrupt(c.lock,saved);return;}

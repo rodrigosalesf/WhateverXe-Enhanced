@@ -86,14 +86,9 @@ uintptr_t display13FBExpectedOwner(IOService*){return 0;}
 bool adlnSharedBinding(IOService*,void*){return false;}
 bool adlnIRQOwner(IOService *c){return c==display13FBPower.controller&&display13FBIRQ.lock==&irqMutex;}
 void adlnIRQCache(IOService*,Display13FBIRQIO&){assert(irqDepth&&ownerDepth);}
-static unsigned failure,memoryCalls,pathCalls,postCalls,transactionStops,allocCalls;
+static unsigned failure,memoryCalls,pathCalls,postCalls,transactionStops,allocCalls,nativeFreeCalls;
 static uintptr_t backing=0x1234000;
-Display13FBMemory::Readout display13FBInspectMemory(IOService *f,bool,unsigned pipe,bool){
- assert(ownerDepth&&retireDepth&&fbDepth&&f==display13FBPower.pipe[pipe].memoryFramebuffer);
- ++memoryCalls;Display13FBMemory::Readout result;
- result.status=failure==1?Display13FBMemory::Status::PTE:Display13FBMemory::Status::Complete;
- return result;
-}
+Display13FBMemory::Readout display13FBInspectMemory(IOService*,bool,unsigned,bool);
 struct XE {
  bool display13FramebufferRequested=true;struct Wiring{unsigned value=0x78,dsi=0;operator unsigned()const{return value;}Wiring &operator=(unsigned v){value=v;return *this;}}adlnOutputWiring;void *adlnPlatform{};
  bool display13FBLifecycleHooksReady=true;
@@ -121,13 +116,22 @@ TGLFBBinding::Readout adlnInspectPathBinding(IOService*f,OSObject*p,void*,unsign
 }
 bool dsiLifecycleTarget(IOService*,OSObject*){return true;}
 // FUNCTIONS
+Display13FBMemory::Readout display13FBInspectMemory(IOService *fb,bool,unsigned pipe,bool publish){
+ assert(ownerDepth&&retireDepth&&fbDepth&&fb==display13FBPower.pipe[pipe].memoryFramebuffer);
+ assert(!publish); // The stopped-free caller must still finalize a failed proof.
+ ++memoryCalls;auto &c=display13FBPower;Display13FBMemory::Readout r;
+ // Only the GGTT inspection result is modeled; its production finalizer runs below.
+ r.status=failure==1?Display13FBMemory::Status::PTE:Display13FBMemory::Status::Complete;
+ // INSPECTION_FINALIZER
+ finish();return r;
+}
 alignas(16) static uint8_t ctl[0x1c20],fb[0x4b90],peer[0x4b90],path[0x3730];
 static unsigned (*agdc)(void*,void*);
 static void *frame=fb;
 void nativeScanoutFree(IOService*f){
  // This is only the allocator leaf. The extracted production retirement
  // function must publish refusal and withdraw its proof before calling us.
- assert(ctlDepth&&fbDepth&&retireDepth&&!ownerDepth&&!irqDepth);
+ assert(ctlDepth&&fbDepth&&retireDepth&&!ownerDepth&&!irqDepth);++nativeFreeCalls;
  assert(display13FBPower.nativeScanoutBlocked==3);
  assert(!display13FBPower.pipe[0].publishedScanout);
  assert(!display13FBPower.pipe[0].scanoutIRQValid);
@@ -202,7 +206,7 @@ void setup(uintptr_t native){
  state={};state.orgAlderLakeNFreePath=(uintptr_t)nativePath;state.orgDisplay13FreeResources=native;
  state.orgDisplay13AllocateResources=(uintptr_t)allocate;
  state.orgAlderLakeNScanoutFree=(uintptr_t)nativeScanoutFree;
- memoryCalls=pathCalls=postCalls=transactionStops=allocCalls=0;
+ memoryCalls=pathCalls=postCalls=transactionStops=allocCalls=nativeFreeCalls=0;
  IOLockLock(c.lock);
  display13FBUpdateScanoutProof(0,backing,Display13FBScanoutProof::Publish);
  IOLockUnlock(c.lock);
@@ -233,11 +237,21 @@ int main(int argc,char**argv){
   assert(peerAfter.scanoutIRQFramebuffer==peerBefore.scanoutIRQFramebuffer && peerAfter.scanoutIRQRecord==peerBefore.scanoutIRQRecord);
   assert(peerAfter.scanoutIRQBase==peerBefore.scanoutIRQBase && peerAfter.scanoutIRQSlot==peerBefore.scanoutIRQSlot);
   assert(peerAfter.scanoutIRQValid==peerBefore.scanoutIRQValid && peerAfter.scanoutSetupOwner==peerBefore.scanoutSetupOwner && peerAfter.scanoutSetupToken==peerBefore.scanoutSetupToken);
-  // Native allocation free may fail after withdrawal. DDB refusal and absent
-  // path progress must also keep that refusal; completed retirement clears A.
-  static constexpr unsigned expectedBlocked[]={2,2,3,3,3,2,2};
+  // Inspection failure withdraws proof even with publish=false, without
+  // releasing the retained backing or reaching the native allocator/path.
+  if(failure==1){
+   assert(memoryCalls==1 && nativeFreeCalls==0 && pathCalls==0);
+   assert(display13FBPower.nativeScanoutBlocked==3);
+   assert(!display13FBPower.pipe[0].publishedScanout && !display13FBPower.pipe[0].scanoutIRQValid);
+   assert(display13FBPower.pipe[0].memoryFramebuffer==reinterpret_cast<IOService*>(fb));
+   assert(display13FBIRQ.admittedPipes&1U);
+  }
+  // Native allocator no-progress is separate: its callback ran after withdrawal.
+  if(failure==2)assert(memoryCalls==1 && nativeFreeCalls==1 && pathCalls==0);
+  // DDB refusal and absent path progress keep refusal; completed retirement clears A.
+  static constexpr unsigned expectedBlocked[]={2,3,3,3,3,2,2};
   assert(display13FBPower.nativeScanoutBlocked==expectedBlocked[failure]);
-  if(!failure || (failure>=2 && failure<=4))assert(!display13FBPower.pipe[0].scanoutIRQValid);
+  if(failure<=4)assert(!display13FBPower.pipe[0].scanoutIRQValid);
   if(failure){
    assert(!postCalls&&Display13FBMemory::field<unsigned>(fb,0x49e8)==(failure==6?3U:1U));
    assert(Display13FBMemory::field<void*>(path,0x32b0)==fb&&Display13FBMemory::field<void*>(path,0x3648)==peer);

@@ -3,6 +3,7 @@
 
 import argparse
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -63,30 +64,63 @@ for signature in (
     irq_methods.append(source[start:end])
 fixture = fixture.replace("// IRQ_METHODS", "\n".join(irq_methods))
 
+# The panel/clock restore is a modeled boundary. Exercise the actual IRQ
+# restoration decision and flag transition from resumeDSIPath, then the full
+# native VBL and event-consumer wrappers already extracted above.
+lifecycle = (ROOT / "WhateverXe/kern_dsi_adapter_lifecycle.inc").read_text()
+resume = lifecycle.index("bool XE::resumeDSIPath(")
+start = lifecycle.index("const auto unproven=display13FBUnprovenNativePipes(", resume)
+end = lifecycle.index("\n                    irqReceipt[15]", start)
+fixture = fixture.replace("// DSI_RESUME_IRQ", lifecycle[start:end])
+
+variants = [("production", fixture, None)]
+# Move only the atomic refusal bit before the IRQ lock. Publication and the
+# non-atomic proof tuple remain locked: TSan alone cannot detect this ordering.
+withdrawal = "  __atomic_fetch_or(&c.nativeScanoutBlocked,1U<<pipe,__ATOMIC_RELEASE);\n"
+lock_acquire = " const auto lock=irq.lock;const auto saved=lock ? IOSimpleLockLockDisableInterrupt(lock) : 0;\n"
+if fixture.count(withdrawal) != 1 or fixture.count(lock_acquire) != 1:
+    raise SystemExit("refusal-mask mutation must identify one production update and lock")
+mutant = fixture.replace(withdrawal, "", 1)
+mutant = mutant.replace(lock_acquire,
+    " if(action==Display13FBScanoutProof::Withdraw)\n" + withdrawal + lock_acquire, 1)
+variants.append(("refusal_before_irq_lock", mutant, "!race.armedAfterWithdrawal"))
+
 with tempfile.TemporaryDirectory(prefix="display13-surface-owner-") as directory:
     directory = Path(directory)
     cpp = directory / "fixture.cpp"
-    cpp.write_text(fixture)
     for mode in ("normal", "ndebug"):
-        executable = directory / mode
-        command = [
-            compiler,
-            "-std=c++17",
-            "-O1",
-            "-g",
-            "-Wall",
-            "-Wextra",
-            "-Werror",
-            f"-fsanitize={args.sanitizer}",
-            "-fno-sanitize-recover=all",
-            "-fno-omit-frame-pointer",
-            "-pthread",
-            "-I" + str(ROOT / "WhateverXe"),
-            "-I" + str(ROOT / "tests"),
-        ]
-        if mode == "ndebug":
-            command.append("-DNDEBUG")
-        command.extend((str(cpp), "-o", str(executable)))
-        subprocess.run(command, check=True)
-        subprocess.run([str(executable)], check=True)
+        for name, implementation, expected in variants:
+            cpp.write_text(implementation)
+            executable = directory / f"{mode}-{name}"
+            command = [
+                compiler,
+                "-std=c++17",
+                "-O1",
+                "-g",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                f"-fsanitize={args.sanitizer}",
+                "-fno-sanitize-recover=all",
+                "-fno-omit-frame-pointer",
+                "-pthread",
+                "-I" + str(ROOT / "WhateverXe"),
+                "-I" + str(ROOT / "tests"),
+            ]
+            if mode == "ndebug":
+                command.append("-DNDEBUG")
+            command.extend((str(cpp), "-o", str(executable)))
+            subprocess.run(command, check=True)
+            result = subprocess.run([str(executable)], capture_output=True, text=True, check=False)
+            if expected is None:
+                if result.returncode:
+                    raise SystemExit(f"{mode}/{name}: {result.stdout}{result.stderr}")
+                print(result.stdout, end="")
+            else:
+                diagnostics = ("WARNING: ThreadSanitizer", "FATAL: ThreadSanitizer",
+                    "ERROR: AddressSanitizer", "ERROR: LeakSanitizer", "runtime error:")
+                if (result.returncode != -signal.SIGABRT or expected not in result.stderr or
+                        any(marker in result.stderr for marker in diagnostics)):
+                    raise SystemExit(f"{mode}/{name}: no semantic detection: {result.stdout}{result.stderr}")
+                print(f"DETECTED {mode}/{name}: {expected}", flush=True)
         print(f"PASS {mode}: {compiler}, {args.sanitizer}", flush=True)

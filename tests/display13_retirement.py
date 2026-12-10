@@ -3,8 +3,10 @@
 
 The real stopped-pipe memory producer publishes refusal before the allocator
 and path consumers. Optional exact c004fc1a replay preserves free/AGDC flow.
-MMIO, memory inspection, DBUF release and native allocator/path callbacks are
-modeled boundaries; this does not prove physical GPU lifetime or scheduling.
+The real inspection finalizer also runs when a modeled GGTT result refuses
+retirement with publish=false. MMIO, the GGTT result, DBUF release and native
+allocator/path callbacks remain modeled boundaries; this does not prove
+physical GPU lifetime or scheduling.
 """
 from pathlib import Path
 import argparse,hashlib,re,signal,subprocess,sys,tempfile
@@ -23,7 +25,11 @@ names=['static IOService *display13FBUpdateScanoutProof(', 'bool XE::adlnFreeSto
        'bool XE::wrapDisplay13AllocateResources(', 'bool XE::retireDisplay13Controller(']
 functions=re.search(r'enum class Display13FBScanoutProof \{[^}]*\};',s)[0]+'\n'
 functions+='\n'.join(re.search(re.escape(n)+r'.*?\n\}',s,re.S).group() for n in names)
+inspection=re.search(r'static Display13FBMemory::Readout display13FBInspectMemory\(.*?\n\}',s,re.S).group()
+finalizer=re.search(r'\tconst auto finish=\[&\]\(\) \{.*?\n\t\};',inspection,re.S).group()
+assert 'finish();return r;' in inspection
 code=(r/'tests/display13_retirement_fixture.cpp').read_text().replace('// FUNCTIONS',functions)
+code=code.replace('// INSPECTION_FINALIZER',finalizer)
 # Keep the tested adapter connected at the real memory-return boundary and
 # at both allocation entrances; declarations alone cannot satisfy this check.
 assert 'return freed;' in s[s.index('bool XE::adlnFreeStoppedPipe('):s.index('uint32_t XE::releaseDisplay13Path(')]
@@ -52,6 +58,10 @@ if args.donor:
  code=code.replace('// NATIVE_HOOKS',hooks)
 variants=[('production',code,None)]
 if not args.donor:
+ refusal='if(r.status!=Display13FBMemory::Status::Complete)'
+ if finalizer.count(refusal)!=1:raise SystemExit('inspection refusal mutation must identify exactly one production expression')
+ mutant=finalizer.replace(refusal,'if(publish && r.status!=Display13FBMemory::Status::Complete)',1)
+ variants.append(('inspection_refusal_requires_publish',code.replace(finalizer,mutant,1),'display13FBPower.nativeScanoutBlocked==3'))
  withdrawal='__atomic_fetch_or(&c.nativeScanoutBlocked,1U<<pipe,__ATOMIC_RELEASE);'
  if functions.count(withdrawal)!=1:raise SystemExit('retirement withdrawal mutation must identify exactly one production expression')
  mutant=functions.replace(withdrawal,'static_cast<void>(pipe);',1)

@@ -870,7 +870,7 @@ bool XE::resumeDSIPath(IOService *controller,IOService *fb,OSObject *path) {
                     const auto status=irq.powerLost ?
                         Display13FBIRQ::restoreAfterPowerLoss(irqIO,irq.state,irq.admittedPipes,unproven) :
                         Display13FBIRQ::extendActivePipes(irqIO,irq.state,irq.admittedPipes,unproven);
-                    if(status==Display13FBIRQ::Status::Complete)irq.powerLost=false;
+                    if(status==Display13FBIRQ::Status::Complete){irq.powerLost=false;irq.rearmPending=false;}
                     irqReceipt[15]=static_cast<uint32_t>(status);irqReceipt[16]=irq.state.active;
                     irqReceipt[17]=static_cast<uint32_t>(irq.state.firstFailure);
                     irqReceipt[18]=irq.state.failureRegister;irqReceipt[19]=irq.state.failureBits;
