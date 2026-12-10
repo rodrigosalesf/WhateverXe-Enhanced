@@ -145,7 +145,8 @@ static Hardware *active;
 struct XELPVideoIRQIO {
  volatile uint8_t *bar;
  Hardware &h(){return *reinterpret_cast<Hardware *>(const_cast<uint8_t *>(bar));}
- uint64_t now(){auto &hw=h();hw.ns+=hw.tick;return hw.ns;}
+ uint64_t identityDeadline(){auto &hw=h();hw.ns+=hw.tick;return hw.ns+100000;}
+ bool beforeDeadline(uint64_t deadline){auto &hw=h();hw.ns+=hw.tick;return hw.ns<deadline;}
  uint32_t read(uint32_t reg) {
   auto &hw=h();assert(!hw.stopped);
   if(reg==0x190010)return ((hw.bank0 || hw.spuriousBank0)?1:0)|(hw.pending()?2:0);
@@ -405,6 +406,54 @@ int main(int argc,char **argv) {
          "retry must clear the unmasked parent snapshot");
   process(bridge);checkHits(0);stop();
  }
+ // A fresh timeout gets the 1 ms retry even while a peer is backed off.
+ // Cover both a still-pending peer and a late completion on the same IRQ.
+ for(bool resolvePeer:{false,true}) {
+  Hardware hw;start(hw);hw.bank=1;hw.delay[0]=~0U;process(bridge);checkHits(0);
+  for(unsigned i=0;i<7;++i){fire();checkHits(0);}
+  assert(delay()==100 && xelpIRQState.pending==1);
+  hw.bank=4;hw.delay[1]=~0U;
+  if(resolvePeer) {
+   // Spend this selector's time budget on the late peer. A subsequent
+   // retry is needed to acquire VCS2's own identity.
+   hw.latch=0x80010111U;
+   hw.tick=100000;
+  }
+  process(bridge);checkHits(resolvePeer?expect(1):0);
+  assert(delay()==1 && "fresh IRQ inherited an obsolete retry deadline");
+  assert(xelpIRQState.pending==(resolvePeer?4U:5U));
+  hw.delay[1]=0;fire();checkHits(expect(4));
+  assert(xelpIRQState.pending==(resolvePeer?0U:1U));
+  stop();
+ }
+ // A timer pass can discover a new timeout while another engine backs off.
+ {Hardware hw;start(hw);hw.bank=1;hw.delay[0]=~0U;process(bridge);checkHits(0);
+  for(unsigned i=0;i<7;++i){fire();checkHits(0);}
+  assert(delay()==100);
+  hw.bank=0x80000000U;hw.delay[2]=~0U;fire();checkHits(0);
+  assert(delay()==1 && xelpIRQState.pending==0x80000001U);
+  hw.delay[2]=0;fire();checkHits(expect(0x80000000U));
+  assert(xelpIRQState.pending==1);stop();}
+ // A late completion can leave a callback scheduled for an obsolete interval.
+ {Hardware hw;start(hw);hw.bank=1;hw.delay[0]=~0U;process(bridge);checkHits(0);
+  for(unsigned i=0;i<7;++i){fire();checkHits(0);}
+  hw.bank=0x80000000U;hw.stale.push_back(0x80010111U);process(bridge);
+  checkHits(expect(0x80000001U));assert(!xelpIRQState.pending && delay()==100);
+  hw.bank=4;hw.delay[1]=~0U;process(bridge);checkHits(0);
+  assert(delay()==1 && xelpIRQState.pending==4);
+  hw.delay[1]=0;fire();checkHits(expect(4));assert(!scheduled());stop();}
+ // A callback already acquiring ForceWake can collect the new obligation.
+ {Hardware hw;start(hw);hw.bank=1;hw.delay[0]=~0U;process(bridge);checkHits(0);
+  for(unsigned i=0;i<7;++i){fire();checkHits(0);}
+  const auto arms=armsCount();
+  duringWake=[&]{
+   hw.bank=4;hw.delay[1]=~0U;process(bridge);checkHits(0);
+   assert(armsCount()==arms && "in-flight retry must not be rearmed during ForceWake");
+   hw.delay[1]=0;
+  };
+  fire();checkHits(expect(4));
+  assert(armsCount()==arms+1 && xelpIRQState.pending==1);
+  duringWake={};stop();}
  // All pending engines can fail together, then recover independently.
  {Hardware hw;start(hw);hw.bank=0x80000005U;for(auto &d:hw.delay)d=~0U;
   process(bridge);checkHits(0);assert(xelpIRQState.pending==0x80000005U && hw.reads<=303 && !hw.pending());
@@ -429,7 +478,7 @@ int main(int argc,char **argv) {
   assert(!xelpIRQState.pending && !(hw.mask[0]&0xffff) && scheduled());
   const auto reads=hw.reads, clears=hw.clears;
   fire();checkHits(0);
-  assert(!hw.wakeCalls && hw.reads==reads && hw.clears==clears && !xelpIRQArmed);
+  assert(!hw.wakeCalls && hw.reads==reads && hw.clears==clears && !xelpIRQArmedDelayMS);
   hw.bank=1;process(bridge);checkHits(0);assert(xelpIRQState.pending==1 && scheduled());stop();}
  // Four foreign identities bound the drain and become a visible obligation.
  {Hardware hw;start(hw);hw.bank=1;for(unsigned i=0;i<4;++i)hw.stale.push_back(0x80030001U);
@@ -459,7 +508,7 @@ int main(int argc,char **argv) {
   auto worker=std::async(std::launch::async,[&]{fire();});
   inWake.get_future().wait();
   stop();worker.get();
-  assert(hw.reads==reads && armsCount()==arms && !xelpIRQArmed);
+  assert(hw.reads==reads && armsCount()==arms && !xelpIRQArmedDelayMS);
   assert(xelpIRQState.retired==1 && xelpIRQState.resolved==0);
   duringWake={};beforeJoin={};duringNativeDisable={};
  }
@@ -485,6 +534,7 @@ with tempfile.TemporaryDirectory() as directory:
             '    const auto snapshot=io.read(Bank);\n', ''),
         'missing_ack': ('io.write(Identity,Valid);++identities;','++identities;'),
         'unmasked_storm': ('io.write(masks[n],mask|0xffffU);','io.write(masks[n],mask);'),
+        'inherited_retry_backoff': ('if(!s.pending || (s.pending&~old))','if(!s.pending)'),
     }
     for name,(old,new) in mutants.items():
         assert header.count(old)==1
@@ -519,6 +569,8 @@ with tempfile.TemporaryDirectory() as directory:
         ('retry_after_stop','if(xelpIRQEnabled && xelpIRQState.pending) {','{','hw.reads==reads'),
         ('late_bank_after_stop','xelpIRQEnabled && xelpIRQBridge==bridge','true','got==expected'),
         ('unrelated_media_lock','if((master&2U)==0)return;','','lockAcquisitions==locks'),
+        ('stale_retry_deadline','(!xelpIRQArmedDelayMS || delay<xelpIRQArmedDelayMS)','!xelpIRQArmedDelayMS','fresh IRQ inherited an obsolete retry deadline'),
+        ('rearm_during_wake',' && !xelpIRQAcquiringWake','', 'in-flight retry must not be rearmed'),
         ('redundant_bank0_calls','if(bank&xelpIRQBank0Bits[n])','', 'bank0 redundant native callback'),
         ('lost_bank0_reader','if(bank&xelpIRQBank0Bits[n])','if(false)', 'got==expected'),
     ]:

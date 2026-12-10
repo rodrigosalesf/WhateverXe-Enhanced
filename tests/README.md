@@ -574,6 +574,15 @@ its own configured workflow actually executes.
 
 ## Maintaining test contracts
 
+`xelp_video_irq_native` exercises a fresh VCS or VECS timeout while a peer
+has reached 100 ms backoff. Both retry backends must schedule the new
+obligation at 1 ms, including when a late peer completion is consumed by
+the same hard IRQ or leaves a stale timer from an earlier pass. The test
+also covers a new timeout discovered during a retry and an IRQ while the
+callback is acquiring ForceWake. The existing per-selector time, poll and
+identity bounds remain active. The measured interval is the modeled
+schedule request and says nothing about kernel timer latency.
+
 `tgl_h264_pitch_install` exercises the production opt-in SurfacePitch installer,
 candidate admission and Graphics receipt with 224 failure/retry scenarios in
 normal and `NDEBUG` builds. An owned partial jump may be restored with at most

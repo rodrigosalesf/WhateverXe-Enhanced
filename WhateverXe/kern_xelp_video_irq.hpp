@@ -60,7 +60,7 @@ template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry) {
     if(!retry)todo&=~old; // The timer owns quarantined selectors.
     for(unsigned n=0;n<3;++n) {
         if(!(todo&bits[n]) || (completed&bits[n]))continue;
-        const auto start=io.now();
+        const auto deadline=io.identityDeadline();
         unsigned reads=0,identities=0;
         bool matched=false;
         while(reads<4096 && identities<4) {
@@ -68,7 +68,7 @@ template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry) {
             uint32_t identity=0;
             do {
                 identity=io.read(Identity);++reads;
-            } while(!(identity&Valid) && reads<4096 && io.now()-start<100000);
+            } while(!(identity&Valid) && reads<4096 && io.beforeDeadline(deadline));
             s.lastIdentity=identity;s.lastSelector=bits[n];
             if(!(identity&Valid)) {++s.timeouts;break;}
             io.write(Identity,Valid);++identities;
@@ -87,7 +87,7 @@ template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry) {
             } else ++s.unknown;
             if(actual==int(n)) {matched=true;break;}
             ++s.foreign;
-            if(io.now()-start>=100000)break;
+            if(!io.beforeDeadline(deadline))break;
         }
         // A selector can still expose a late live peer on the shared latch.
         // Keep a retry only where native engine enumeration admits an owner.
@@ -106,7 +106,10 @@ template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry) {
     // The bank read locks its snapshot. Always release that snapshot, including
     // faults, AFTER taking responsibility for every unresolved owned selector.
     io.write(Bank,snapshot);
-    s.delayMS=s.pending ? (retry && s.delayMS<100 ? (s.delayMS<50?s.delayMS*2:100) : s.delayMS) : 1;
+    // A newly quarantined engine starts with the initial retry interval.
+    // An unrelated engine may have been unresolved for many frame periods.
+    if(!s.pending || (s.pending&~old))s.delayMS=1;
+    else if(retry && s.delayMS<100)s.delayMS=s.delayMS<50 ? s.delayMS*2 : 100;
 }
 inline void retire(State &s) {
     for(auto bit:bits)if(s.pending&bit)++s.retired;

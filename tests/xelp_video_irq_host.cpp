@@ -20,7 +20,8 @@ struct FixtureIO {
     unsigned acknowledgements {};
     std::array<unsigned,3> maskReads {}, maskWrites {};
     uint64_t clock {};
-    uint64_t now() { clock+=100000;return clock; }
+    uint64_t identityDeadline() {clock+=100000;return clock+100000;}
+    bool beforeDeadline(uint64_t deadline) {clock+=100000;return clock<deadline;}
     uint32_t loadRegister(uint32_t reg) {
         if(reg==Identity)return identity;
         if(reg==Bank)return bank;

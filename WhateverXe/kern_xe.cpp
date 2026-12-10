@@ -12245,7 +12245,16 @@ struct XELPVideoIRQIO {
  volatile uint8_t *bar;
  uint32_t read(uint32_t reg) {return *reinterpret_cast<volatile uint32_t *>(bar+reg);}
  void write(uint32_t reg,uint32_t value) {*reinterpret_cast<volatile uint32_t *>(bar+reg)=value;}
- uint64_t now() {uint64_t tick,ns;clock_get_uptime(&tick);absolutetime_to_nanoseconds(tick,&ns);return ns;}
+ uint64_t identityDeadline() {
+  uint64_t deadline;
+  clock_interval_to_deadline(100,kMicrosecondScale,&deadline);
+  return deadline;
+ }
+ bool beforeDeadline(uint64_t deadline) {
+  uint64_t now;
+  clock_get_uptime(&now);
+  return now<deadline;
+ }
 };
 using XELPIRQRead=void (*)(void *,uint64_t *,uint32_t);
 static XELPIRQRead xelpIRQBank0[4] {};
@@ -12261,20 +12270,23 @@ static thread_call_t xelpIRQCall;
 static bool xelpIRQInstalled;
 static OSObject *xelpIRQBridge;
 static XELPVideoIRQ::State xelpIRQState;
-static bool xelpIRQEnabled,xelpIRQArmed;
+static bool xelpIRQEnabled,xelpIRQAcquiringWake;
+static uint32_t xelpIRQArmedDelayMS;
 static XELPVideoIRQIO xelpIRQIO(void *bridge) {
  auto owner=*reinterpret_cast<uint8_t **>(static_cast<uint8_t *>(bridge)+0x10);
  return {*reinterpret_cast<volatile uint8_t **>(owner+0x1240)};
 }
 static void xelpIRQArm() {
- if(xelpIRQState.pending && !xelpIRQArmed) {
-  xelpIRQArmed=true;
+ const auto delay=xelpIRQState.delayMS;
+ if(xelpIRQState.pending && !xelpIRQAcquiringWake &&
+    (!xelpIRQArmedDelayMS || delay<xelpIRQArmedDelayMS)) {
+  xelpIRQArmedDelayMS=delay;
   if(xelpIRQCall) {
    uint64_t deadline;
-   clock_interval_to_deadline(xelpIRQState.delayMS,kMillisecondScale,&deadline);
+   clock_interval_to_deadline(delay,kMillisecondScale,&deadline);
    thread_call_enter_delayed(xelpIRQCall,deadline);
   } else {
-   xelpIRQTimer->setTimeoutMS(xelpIRQState.delayMS);
+   xelpIRQTimer->setTimeoutMS(delay);
   }
  }
 }
@@ -12285,13 +12297,14 @@ static void xelpIRQRetry(OSObject *,IOTimerEventSource *) {
  // IOAccel calls are made. Stop joins this source before releasing the bridge.
  const auto entryPrior=IOSimpleLockLockDisableInterrupt(xelpIRQLock);
  auto bridge=xelpIRQEnabled && xelpIRQState.pending ? xelpIRQBridge : nullptr;
- if(!bridge)xelpIRQArmed=false;
+ xelpIRQArmedDelayMS=0;
+ xelpIRQAcquiringWake=bridge!=nullptr;
  IOSimpleLockUnlockEnableInterrupt(xelpIRQLock,entryPrior);
  if(!bridge)return;
  auto owner=*reinterpret_cast<void **>(reinterpret_cast<uint8_t *>(bridge)+0x10);
  xelpIRQWake(owner,true,4);
  const auto prior=IOSimpleLockLockDisableInterrupt(xelpIRQLock);
- xelpIRQArmed=false;
+ xelpIRQAcquiringWake=false;
  uint64_t events=0;
  // Stop can close admission while this callout is acquiring forcewake.
  if(xelpIRQEnabled && xelpIRQState.pending) {
@@ -12359,7 +12372,7 @@ static IOReturn xelpIRQCancelTimer(OSObject *,void *,void *,void *,void *) {
 static void xelpIRQStop(void *bridge) {
  if(xelpIRQBridge!=bridge)return;
  const auto prior=IOSimpleLockLockDisableInterrupt(xelpIRQLock);
- xelpIRQEnabled=false;xelpIRQArmed=false;
+ xelpIRQEnabled=false;xelpIRQArmedDelayMS=0;
  IOSimpleLockUnlockEnableInterrupt(xelpIRQLock,prior);
  // Admission and rearming are closed. Join the last callback on its own
  // execution context before dropping the bridge or allowing another epoch.
