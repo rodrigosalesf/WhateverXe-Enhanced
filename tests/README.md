@@ -110,6 +110,16 @@ establish kernel write-protection behavior.
 Run the default `tgl_blit_copy` and `tgl_push_wait` CPU fixtures without a
 donor. The fixtures build host code with Clang and exercise recorded or modeled
 queue behavior. Use Python with assertions enabled for these replay fixtures.
+The texture-copy wrapper retains its token, header and both resource checks,
+then mirrors the qualified replay's first load of the deferred-command pointer.
+An empty queue skips that replay call; pending work still replays before the
+unchanged native decoder. The installer qualifies the exact load, null branch
+target and complete return epilogue. The host fixture checks empty/pending
+transitions on one queue, inaccessible queue storage behind rejected inputs or
+closed readiness, and detection of a mutant restoring the redundant call.
+The native mode mutates every added guard byte and executes the original empty
+replay with sentinel queue storage. It establishes the donor's no-op branch,
+not concurrent kernel queue ownership or GPU resource visibility.
 
 For the pinned Tahoe accelerator, use an Intel macOS host or an x86_64 Python
 process on macOS with the matching compiler and the exact donor file qualified
