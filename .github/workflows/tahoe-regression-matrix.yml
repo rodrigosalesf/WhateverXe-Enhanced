@@ -2,7 +2,7 @@ name: Tahoe regression reference matrix
 on:
   workflow_dispatch:
   push:
-    branches: [research/tahoe-intel-graphics-observatory]
+    branches: [research/tahoe-intel-graphics-observatory, research/advanced-media-acceleration]
     paths:
       - 'research/tahoe-regression-matrix/**'
       - '.github/workflows/tahoe-regression-matrix.yml'
@@ -47,44 +47,28 @@ jobs:
           test "$(uname -m)" = x86_64
           [[ "$(sw_vers -productVersion)" == 26.* ]]
           mkdir -p media-evidence
-          revision=333894c359a5137da4fb650e008ef8730578b714
+          revision=863bdd4a47bd7c30ef742fd7c37d22e7f6dfb198
           printf '%s\n' "$revision" > media-evidence/candidate-sha.txt
           curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 2 \
             --max-time 60 --max-filesize 65536 \
             "https://raw.githubusercontent.com/rodrigosalesf/WhateverXe-Enhanced/$revision/tools/video_decode_probe.swift" \
             -o "$RUNNER_TEMP/video_decode_probe.swift"
-          # Record AVAssetReader's failure details in the reference run and
-          # compare its copy setting with a separate control invocation.
-          python3 - "$RUNNER_TEMP/video_decode_probe.swift" <<'PY'
+          shasum -a 256 "$RUNNER_TEMP/video_decode_probe.swift" > media-evidence/candidate-probe-sha256.txt
+          xcrun swiftc -swift-version 5 "$RUNNER_TEMP/video_decode_probe.swift" -o "$RUNNER_TEMP/video_decode_probe"
+          "$RUNNER_TEMP/video_decode_probe" --self-test
+          # Keep the original candidate intact. Compile a separate copy-setting control.
+          python3 - "$RUNNER_TEMP/video_decode_probe.swift" "$RUNNER_TEMP/video_decode_copy_control.swift" <<'PY'
           from pathlib import Path
           import sys
 
-          path = Path(sys.argv[1])
-          source = path.read_text()
+          source = Path(sys.argv[1]).read_text()
           settings = 'output.alwaysCopiesSampleData = false'
-          first = '    guard var sample = output.copyNextSampleBuffer(),'
-          failure = '        throw ProbeFailure.firstSample'
-          assert source.count(settings) == source.count(first) == source.count(failure) == 1
-          source = source.replace(settings, 'output.alwaysCopiesSampleData = ProcessInfo.processInfo.environment["WEX_REFERENCE_COPY"] == "1"')
-          source = source.replace(first, r'''    let firstSample = output.copyNextSampleBuffer()
-              if let firstSample {
-                  print("FIRST samples=\(CMSampleBufferGetNumSamples(firstSample)) format=\(CMSampleBufferGetFormatDescription(firstSample) != nil)")
-              } else {
-                  print("FIRST absent")
-              }
-              guard var sample = firstSample,''')
-          source = source.replace(failure, r'''        print("READER status=\(reader.status.rawValue) copies=\(output.alwaysCopiesSampleData)")
-                  if let error = reader.error as NSError? {
-                      print("READER domain=\(error.domain) code=\(error.code)")
-                      if let cause = error.userInfo[NSUnderlyingErrorKey] as? NSError {
-                          print("READER underlying-domain=\(cause.domain) code=\(cause.code)")
-                      }
-                  }
-                  throw ProbeFailure.firstSample''')
-          path.write_text(source)
+          assert source.count(settings) == 1
+          Path(sys.argv[2]).write_text(source.replace(settings, 'output.alwaysCopiesSampleData = true'))
           PY
-          xcrun swiftc -swift-version 5 "$RUNNER_TEMP/video_decode_probe.swift" -o "$RUNNER_TEMP/video_decode_probe"
-          "$RUNNER_TEMP/video_decode_probe" --self-test
+          shasum -a 256 "$RUNNER_TEMP/video_decode_copy_control.swift" > media-evidence/copy-control-sha256.txt
+          xcrun swiftc -swift-version 5 "$RUNNER_TEMP/video_decode_copy_control.swift" -o "$RUNNER_TEMP/video_decode_copy_control"
+          "$RUNNER_TEMP/video_decode_copy_control" --self-test
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: media-reference-inputs
@@ -125,7 +109,7 @@ jobs:
             --file "$RUNNER_TEMP/media-reference/h264-1080p30.mp4" \
             --mode software --frames 30 > media-evidence/h264-native-output-control.txt 2>&1 || failed=1
           cat media-evidence/h264-native-output-control.txt
-          WEX_REFERENCE_COPY=1 "$RUNNER_TEMP/video_decode_probe" \
+          "$RUNNER_TEMP/video_decode_copy_control" \
             --file "$RUNNER_TEMP/media-reference/h264-1080p30.mp4" \
             --mode software --frames 30 > media-evidence/h264-copy-control.txt 2>&1 || failed=1
           cat media-evidence/h264-copy-control.txt
