@@ -47,7 +47,7 @@ jobs:
           test "$(uname -m)" = x86_64
           [[ "$(sw_vers -productVersion)" == 26.* ]]
           mkdir -p media-evidence
-          revision=dc755c8f751d2f999de34248a08153e71437a38d
+          revision=333894c359a5137da4fb650e008ef8730578b714
           printf '%s\n' "$revision" > media-evidence/candidate-sha.txt
           curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 2 \
             --max-time 60 --max-filesize 65536 \
