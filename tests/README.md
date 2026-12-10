@@ -654,6 +654,19 @@ scaling clearing during the GGTT walk while the old logical pointer is
 still present. Both production inspectors must report a changed state.
 Stable GPU scaling and an explicit DSI association still pass. The fixtures
 model state changes between PTE reads and do not exercise actual GPU DMA.
+`display13_fb_surface` additionally compares native contiguous segment lengths
+with an independent page-at-a-time view of the same backing. Apple's
+[`IOMemoryDescriptor::getPhysicalSegment`](https://developer.apple.com/documentation/kernel/iomemorydescriptor/1812807-getphysicalsegment)
+returns the contiguous length from the queried offset; the existing caller
+stabilizes the descriptor and record under the native framebuffer and display
+locks. Reuse is restricted to a single inspection, with every PTE read and the
+final owner, geometry and descriptor checks retained. A 22,500-page contiguous
+fixture requires one descriptor query and all 22,500 PTE reads; fragmented and
+partial extents, physical-address limits and 512 seeded layout/PTE variations
+must match the page-wise readout and PTE order. Repeated inspections query anew.
+Checks remain active under `NDEBUG`. This reduces descriptor traversal during
+scanout allocation/setup/retirement checks; it does not reuse an IOSurface,
+remove a transfer or establish physical latency/power improvements.
 The `display13_wm` cursor-trigger cases verify pre-flush intent and the cursor
 state inherited by subsequent updates. A valid, same-pipe CURBASE packet
 supersedes earlier direct cursor intent. An ordinary update may omit the

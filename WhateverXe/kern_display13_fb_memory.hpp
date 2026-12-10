@@ -328,8 +328,14 @@ template<class IO> SurfaceReadout inspectSurfaceRecord(IO &io,const void *contro
        (r.bytes&4095) || r.gpu<reserve || r.gpu>=gpuLimit ||
        r.bytes>gpuLimit-r.gpu || (r.pitch!=uint64_t(columns)*128 &&
        r.pitch!=uint64_t(columns)*512)) {r.status=SurfaceStatus::Range;return r;}
+    // getPhysicalSegment returns a contiguous extent, not just one page. The
+    // caller pins this descriptor through the walk. Reuse only the remaining
+    // extent in this invocation; every GGTT entry and final owner/record check
+    // still runs. A partial next page requires a fresh descriptor query.
+    uint64_t physical = 0, span = 0;
     for(uint64_t off=0;off<r.bytes;off+=4096) {
-        uint64_t span=0;const auto physical=io.physical(r.memory,off,span);
+        if (span < 4096)
+            physical = io.physical(r.memory, off, span);
         const auto pte=io.readPTE(uint32_t(0x800000+((r.gpu+off)>>9)));
         // PAT attributes are native allocator policy. Gen12 bit1 selects local
         // memory and must be clear for this system-memory allocation.
@@ -339,6 +345,10 @@ template<class IO> SurfaceReadout inspectSurfaceRecord(IO &io,const void *contro
             r.status=SurfaceStatus::PTE;return r;
         }
         ++r.verifiedPages;
+        // The admitted address is at most 0x7FFFFFF000, so this addition
+        // cannot wrap. The next page retains the same DMA-width check.
+        physical += 4096;
+        span -= 4096;
     }
     if(resolvedLogicalSurface(fb,fbBytes,owner,dsiLogical)!=logicalSurface ||
        !associations(controller,controllerBytes,fb,fbBytes,owner,true,logicalSurface) ||
