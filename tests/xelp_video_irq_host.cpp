@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdlib>
 #include <cstdio>
+#include <iterator>
 
 namespace {
 using namespace XELPVideoIRQ;
@@ -23,7 +24,7 @@ struct FixtureIO {
     uint32_t loadRegister(uint32_t reg) {
         if(reg==Identity)return identity;
         if(reg==Bank)return bank;
-        for(unsigned i=0;i<mask.size();++i)if(reg==masks[i]){++maskReads.at(i);return mask.at(i);}
+        for(unsigned i=0;i<std::size(masks);++i)if(reg==masks[i]){++maskReads.at(i);return mask.at(i);}
         std::abort();
     }
     // The production template expects a callable member named read.
@@ -50,7 +51,7 @@ struct FixtureIO {
         }
         if(reg==Identity){require(value==Valid);identity=0;++acknowledgements;return;}
         if(reg==Bank){bankAck=value;return;}
-        for(unsigned i=0;i<mask.size();++i)if(reg==masks[i]){++maskWrites.at(i);mask.at(i)=value;return;}
+        for(unsigned i=0;i<std::size(masks);++i)if(reg==masks[i]){++maskWrites.at(i);mask.at(i)=value;return;}
         std::abort();
     }
     // The template's fixed two-argument callback is adapted at the boundary.
