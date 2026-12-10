@@ -1,8 +1,17 @@
 #include "kern_display13_fb_memory.hpp"
 #include "kern_display13_fb_sysmem.hpp"
+#include "kern_display13_fb_irq.hpp"
+#include "kern_display13_fb_topology.hpp"
 #include "test_check.hpp"
+#include <algorithm>
 #include <cstring>
+#include <map>
 #include <vector>
+
+namespace IRQModel {
+using namespace Display13FBIRQ;
+// IRQ_MODEL
+}
 
 struct MetaClass {
     uint32_t bytes {};
@@ -18,6 +27,7 @@ struct OSObject {
     const MetaClass *getMetaClass() const { return &meta; }
     bool metaCast(const char *name) const { return std::strcmp(kind, name) == 0; }
     OSObject *getProvider() const { return provider; }
+    template <class... T> void setProperty(T...) {}
 };
 using IOService = OSObject;
 struct IOMemoryDescriptor : OSObject {
@@ -120,6 +130,88 @@ static Display13FBMemory::Readout setupFinalOutcome(
     Display13FBMemory::Readout r;
     // SETUP_FINAL_OUTCOME
     return r;
+}
+
+// Native OS dispatch, lock and MMIO storage are test boundaries. The complete
+// production IRQ wrappers, cache, handler scopes and register helpers execute.
+static bool irqLocked;
+static unsigned lockAcquires, lockReleases;
+static unsigned IOSimpleLockLockDisableInterrupt(void *) {
+    TEST_REQUIRE(!irqLocked);
+    irqLocked = true;
+    ++lockAcquires;
+    return 0x1357;
+}
+static void IOSimpleLockUnlockEnableInterrupt(void *, unsigned saved) {
+    TEST_REQUIRE(irqLocked && saved == 0x1357);
+    irqLocked = false;
+    ++lockReleases;
+}
+static void *current_thread() {
+    static unsigned thread;
+    return &thread;
+}
+static struct {
+    IRQModel::IO *base {};
+    void *lock {};
+    IOService *controller {};
+    Display13FBIRQ::State state;
+    unsigned handlers {}, softwareHandlers {};
+    bool quiescing {}, powerLost {}, rearmPending {};
+    uint32_t blockedPipes {};
+    uintptr_t softwareThread {};
+    Display13FBIRQ::HandlerScopes scopes;
+    uint32_t admittedPipes {};
+    Display13FBIRQ::Status status {Display13FBIRQ::Status::Unavailable};
+} display13FBIRQ;
+struct Display13FBIRQIO {
+    IRQModel::IO *io;
+    bool readable(uint32_t reg) const { return io->readable(reg); }
+    uint32_t read(uint32_t reg) const {
+        TEST_REQUIRE(irqLocked);
+        return io->read(reg);
+    }
+    void write(uint32_t reg, uint32_t value) {
+        TEST_REQUIRE(irqLocked);
+        io->write(reg, value);
+    }
+};
+using IOReturn = uint32_t;
+constexpr IOReturn kIOReturnSuccess = 0, kIOReturnNotReady = 1;
+struct IORegistryEntry : OSObject {
+    IORegistryEntry() : OSObject("Registry", 0x100) {}
+    static IORegistryEntry *getRegistryRoot() {
+        static IORegistryEntry root;
+        return &root;
+    }
+};
+static uint32_t sharedGT;
+static uint32_t adlnSharedGT(const void *) { return sharedGT; }
+struct XE {
+    bool display13FBIRQReady {true};
+    IOService *adlnTopologyController {};
+    uint8_t adlnPlatform[0x1C0] {};
+    Display13OutputWiring adlnOutputWiring;
+    bool (*orgDisplay13FBIRQ[5])(IOService *) {};
+    static IOReturn wrapDisplay13FBEnableIRQ(IOService *);
+    static IOReturn wrapDisplay13FBDisableIRQ(IOService *);
+    static void wrapDisplay13FBConfigureVBL(IOService *, IOService *, OSObject *, bool, bool);
+    static bool wrapDisplay13FBProcessIRQ(IOService *);
+    static void wrapDisplay13FBProcessDE(IOService *, uint32_t *, uint32_t *, uint32_t *);
+};
+static XE *callbackXE;
+#define FunctionCast(wrapper, target) (target)
+// IRQ_METHODS
+#undef FunctionCast
+static Display13FBIRQ::Events delivered;
+static unsigned nativeIRQCalls;
+static bool nativeProcessIRQ(IOService *controller) {
+    TEST_REQUIRE(!irqLocked && display13FBIRQ.handlers == 1);
+    ++nativeIRQCalls;
+    const auto saved = IOSimpleLockLockDisableInterrupt(display13FBIRQ.lock);
+    XE::wrapDisplay13FBProcessDE(controller, &delivered.pipe, &delivered.aux, &delivered.hotplug);
+    IOSimpleLockUnlockEnableInterrupt(display13FBIRQ.lock, saved);
+    return delivered.pipe || delivered.aux || delivered.hotplug;
 }
 
 template <class T> static void put(void *object, size_t offset, T value) {
@@ -296,6 +388,207 @@ static void testSetupOutcome() {
     std::puts("PASS final setup: matching base admitted; post-proof base mismatch withdraws IRQ authorization; peer retained");
 }
 
+struct VBLFixture : Fixture {
+    IOPCIDevice pci;
+    IOMemoryDescriptor aperture;
+    OSObject peerFB {"Framebuffer", 0x4B90};
+    OSObject path {"DisplayPath", 0x3730}, peerPath {"DisplayPath", 0x3730};
+    uint8_t peerSurface[64] {};
+    IRQModel::IO mmio;
+    XE xe;
+    unsigned pipe, peer;
+    explicit VBLFixture(unsigned selected, bool shared) : pipe(selected), peer((selected + 1) % 3) {
+        using namespace Display13FBIRQ;
+        aperture.length = 0x10000000;
+        pci.aperture = &aperture;
+        controller.provider = &pci;
+        put(&controller, 0xC80, &aperture);
+        put(&owner, 0x13C0, uint32_t(Reserve));
+        put(&controller, 0xD5C, uint32_t(2));
+        put(&controller, 0xD68, &peerFB);
+        put(&peerFB, 0x1D0, &controller);
+        put(&peerFB, 0x1DC, uint32_t(1));
+        put(&peerFB, 0x4288, uint8_t(0xFF));
+        std::memcpy(peerSurface, surface, sizeof(surface));
+        put(peerSurface, 0x20, GPU + Bytes);
+        put(&peerFB, 0x4348, peerSurface);
+        for (unsigned i = 0; i < Bytes / 4096; ++i)
+            bar.words[(0x800000 + ((GPU + Bytes) >> 9)) / 8 + i] = (descriptor.base + i * 4096) | 0x99;
+        put(&path, 0x32B0, &fb);
+        put(&path, 0x3640, uint32_t(pipe));
+        put(&peerPath, 0x32B0, &peerFB);
+        put(&peerPath, 0x3640, uint32_t(peer));
+        put(&fb, 0x4A00, uint32_t(1));
+        put(&fb, 0x4A08, &path);
+        put(&peerFB, 0x4A00, uint32_t(1));
+        put(&peerFB, 0x4A08, &peerPath);
+        put(&fb, 0x4330, uint32_t(GPU));
+        put(&peerFB, 0x4330, uint32_t(GPU + Bytes));
+        display13FBPower = {};
+        display13FBPower.controller = &controller;
+        display13FBPower.map = &bar;
+        display13FBPower.pipe[pipe].memoryFramebuffer = &fb;
+        display13FBPower.pipe[peer].memoryFramebuffer = &peerFB;
+        deviceReady = layoutReady = sharedReady = true;
+        display13FBGTT.sharedPoolPrefix = 0;
+        TEST_REQUIRE(display13FBInspectMemory(&fb, false, pipe).status == Display13FBMemory::Status::Complete);
+        TEST_REQUIRE(display13FBInspectMemory(&peerFB, false, peer).status == Display13FBMemory::Status::Complete);
+        callbackXE = &xe;
+        xe.adlnOutputWiring.valid = true;
+        xe.adlnOutputWiring.dp = 3;
+        xe.orgDisplay13FBIRQ[4] = nativeProcessIRQ;
+        display13FBIRQ = {};
+        display13FBIRQ.base = &mmio;
+        display13FBIRQ.controller = &controller;
+        display13FBIRQ.admittedPipes = (1U << pipe) | (1U << peer);
+        sharedGT = shared ? NativeGT : 0;
+        for (unsigned p = 0; p < 3; ++p)
+            mmio.r[0x70008 + 0x1000 * p] = (p == pipe || p == peer) ? 0xC0000000 : 0;
+        TEST_REQUIRE(XE::wrapDisplay13FBEnableIRQ(&controller) == kIOReturnSuccess);
+        XE::wrapDisplay13FBConfigureVBL(&controller, &fb, &path, true, true);
+        XE::wrapDisplay13FBConfigureVBL(&controller, &peerFB, &peerPath, true, true);
+        TEST_REQUIRE(display13FBIRQ.state.enabled && !display13FBIRQ.state.faulted);
+        TEST_REQUIRE((mmio.r[PipeIIR(pipe) + 4] & 1) && (mmio.r[PipeIIR(peer) + 4] & 1));
+        delivered = {};
+        nativeIRQCalls = 0;
+    }
+    void revoke(bool finalBase) {
+        if (finalBase) {
+            put(&fb, 0x4330, uint32_t(GPU + 4096));
+            uint64_t record[20] {};
+            TEST_REQUIRE(setupFinalOutcome(&fb, pipe, true, record).status == Display13FBMemory::Status::ApertureRange);
+        } else {
+            bar.words[(0x800000 + (GPU >> 9)) / 8] ^= 4096;
+            TEST_REQUIRE(display13FBInspectMemory(&fb, false, pipe).status != Display13FBMemory::Status::Complete);
+        }
+        TEST_REQUIRE(!display13FBPower.pipe[pipe].publishedScanout);
+        TEST_REQUIRE(display13FBPower.pipe[peer].publishedScanout == reinterpret_cast<uintptr_t>(peerSurface));
+        TEST_REQUIRE(!display13FBAssociations(&controller, controller.meta.bytes, &fb, fb.meta.bytes,
+            reinterpret_cast<uintptr_t>(&owner)));
+        TEST_REQUIRE(display13FBAssociations(&controller, controller.meta.bytes, &peerFB, peerFB.meta.bytes,
+            reinterpret_cast<uintptr_t>(&owner)));
+    }
+    void vbl(bool enabled, bool getLock, OSObject *selectedPath = nullptr) {
+        const auto acquired = lockAcquires, released = lockReleases;
+        irqLocked = !getLock; // Model the native transaction's already-held lock.
+        XE::wrapDisplay13FBConfigureVBL(&controller, &fb, selectedPath ? selectedPath : &path, enabled, getLock);
+        TEST_REQUIRE(irqLocked == !getLock);
+        TEST_REQUIRE(lockAcquires == acquired + unsigned(getLock) && lockReleases == released + unsigned(getLock));
+        irqLocked = false;
+    }
+};
+
+static void testVBLRevocation() {
+    using namespace Display13FBIRQ;
+    unsigned cases = 0;
+    for (unsigned pipe = 0; pipe < 3; ++pipe)
+        for (const bool enabled : {false, true})
+            for (const bool getLock : {false, true})
+                for (const bool shared : {false, true})
+                    for (const bool finalBase : {true, false}) {
+                        VBLFixture f(pipe, shared);
+                        auto &irq = display13FBIRQ;
+                        f.revoke(finalBase);
+                        const auto selectedIIR = PipeIIR(pipe), peerIIR = PipeIIR(f.peer);
+                        const auto selectedIER = f.mmio.r[selectedIIR + 4], selectedIMR = f.mmio.r[selectedIIR - 4];
+                        const auto peerIER = f.mmio.r[peerIIR + 4], peerIMR = f.mmio.r[peerIIR - 4];
+                        constexpr uint32_t pending = 1U | 8U | (1U << 13);
+                        f.mmio.r[selectedIIR] = f.mmio.r[peerIIR] = pending;
+                        f.mmio.r[DSBInterrupt(pipe, 0)] = f.mmio.r[DSBInterrupt(f.peer, 0)] = 1;
+                        f.mmio.r[Master] = Enable | (1U << (16 + f.peer));
+                        const auto master = f.mmio.r[Master], gfx = f.mmio.r[GfxMaster];
+                        f.mmio.writes.clear();
+                        f.vbl(enabled, getLock);
+                        if (irq.state.faulted || !irq.state.enabled)
+                            std::fprintf(stderr, "VBL refused surface: pipe=%u enable=%u getLock=%u finalBase=%u faulted=%u irqEnabled=%u master=0x%08x\n",
+                                pipe, unsigned(enabled), unsigned(getLock), unsigned(finalBase), unsigned(irq.state.faulted), unsigned(irq.state.enabled), f.mmio.r[Master]);
+                        TEST_REQUIRE(!irq.state.faulted && irq.state.enabled);
+                        TEST_REQUIRE(irq.status == (enabled ? Status::Unavailable : Status::Complete));
+                        TEST_REQUIRE(!irq.blockedPipes && !irq.rearmPending && !irq.powerLost);
+                        TEST_REQUIRE(f.mmio.r[Master] == master && f.mmio.r[GfxMaster] == gfx);
+                        TEST_REQUIRE(f.mmio.r[selectedIIR + 4] == (selectedIER & ~1U));
+                        TEST_REQUIRE(f.mmio.r[selectedIIR - 4] == (selectedIMR | 1U));
+                        TEST_REQUIRE(f.mmio.r[selectedIIR] == (pending & ~1U));
+                        TEST_REQUIRE(f.mmio.r[DSBInterrupt(pipe, 0)] == 1);
+                        TEST_REQUIRE(f.mmio.r[peerIIR + 4] == peerIER && f.mmio.r[peerIIR - 4] == peerIMR);
+                        TEST_REQUIRE(f.mmio.r[peerIIR] == pending && f.mmio.r[DSBInterrupt(f.peer, 0)] == 1);
+                        TEST_REQUIRE((f.mmio.writes == std::vector<uint32_t> {selectedIIR - 4, selectedIIR + 4, selectedIIR}));
+                        TEST_REQUIRE(Display13FBMemory::field<uint32_t>(&f.controller, 0xD84) == Enable);
+                        TEST_REQUIRE(Display13FBMemory::field<uint8_t>(&f.controller, 0xFD4) == 2);
+                        // Real handler scope -> native dispatch boundary -> real DE
+                        // consumer: the peer's actual pending event still reaches it.
+                        TEST_REQUIRE(XE::wrapDisplay13FBProcessIRQ(&f.controller));
+                        TEST_REQUIRE(nativeIRQCalls == 1 && delivered.pipe == nativePipe(pending, f.peer));
+                        TEST_REQUIRE(irq.state.vblanks[f.peer] == 1 && irq.state.flips[f.peer] == 1);
+                        TEST_REQUIRE(!irq.handlers && !irq.scopes.total && !irq.scopes.display && !irqLocked);
+                        TEST_REQUIRE(!f.mmio.r[peerIIR] && f.mmio.r[DSBInterrupt(f.peer, 0)] == 1);
+                        TEST_REQUIRE(f.mmio.r[selectedIIR] == (pending & ~1U));
+                        TEST_REQUIRE(f.mmio.r[Master] & Enable);
+                        if (!finalBase) {
+                            f.bar.words[(0x800000 + (Fixture::GPU >> 9)) / 8] ^= 4096;
+                            TEST_REQUIRE(display13FBInspectMemory(&f.fb, false, pipe).status == Display13FBMemory::Status::Complete);
+                            f.vbl(true, getLock);
+                            TEST_REQUIRE(!irq.state.faulted && irq.status == Status::Complete);
+                            TEST_REQUIRE((f.mmio.r[selectedIIR + 4] & 1) && !(f.mmio.r[selectedIIR - 4] & 1));
+                            TEST_REQUIRE(f.mmio.r[selectedIIR] == (pending & ~1U));
+                        }
+                        TEST_REQUIRE(XE::wrapDisplay13FBDisableIRQ(&f.controller) == kIOReturnSuccess);
+                        TEST_REQUIRE(!irq.state.faulted && !irq.state.enabled);
+                        ++cases;
+                    }
+    TEST_REQUIRE(cases == 48);
+    std::puts("PASS VBL revocation: 48 full setup/inspect -> VBL enable/disable -> native IRQ -> DE peer deliveries; exact local writes");
+}
+
+static void testVBLRefusals() {
+    using namespace Display13FBIRQ;
+    for (unsigned bad = 0; bad < 15; ++bad)
+        for (const bool enabled : {false, true})
+            for (const bool getLock : {false, true}) {
+                VBLFixture f(0, true);
+                f.revoke(true);
+                auto &irq = display13FBIRQ;
+                OSObject *path = &f.path;
+                switch (bad) {
+                    case 0: display13FBPower.pipe[0].publishedScanout = reinterpret_cast<uintptr_t>(f.peerSurface); break;
+                    case 1: path = &f.peerPath; break;
+                    case 2: put(&f.path, 0x32B0, &f.peerFB); break;
+                    case 3: irq.admittedPipes &= ~1U; break;
+                    case 4: put(&f.controller, 0xC0, uintptr_t(0)); break;
+                    case 5: display13FBPower.pipe[0].memoryFramebuffer = nullptr; break;
+                    case 6: display13FBPower.pipe[2].memoryFramebuffer = &f.fb; break;
+                    case 7: f.path.meta.bytes = 0x3640; break;
+                    case 8: f.fb.meta.bytes = 0x4348; break;
+                    case 9: put(&f.controller, 0xD60, &f.peerFB); break;
+                    case 10: irq.state.active &= ~1U; break;
+                    case 11: irq.state.configured &= ~1U; break;
+                    case 12: put(&f.fb, 0x4A00, uint32_t(0)); break;
+                    case 13: put(&f.fb, 0x1D0, &f.peerFB); break;
+                    case 14: put(&f.path, 0x3640, uint32_t(3)); break;
+                }
+                const auto selectedIER = f.mmio.r[PipeIIR(0) + 4], peerIER = f.mmio.r[PipeIIR(1) + 4];
+                f.mmio.writes.clear();
+                f.vbl(enabled, getLock, path);
+                TEST_REQUIRE(irq.state.faulted && !irq.state.enabled && irq.state.firstFailure == Status::Topology);
+                TEST_REQUIRE(!(f.mmio.r[Master] & Enable));
+                TEST_REQUIRE(f.mmio.writes == std::vector<uint32_t> {Master});
+                TEST_REQUIRE(f.mmio.r[PipeIIR(0) + 4] == selectedIER && f.mmio.r[PipeIIR(1) + 4] == peerIER);
+            }
+    for (const bool powerFailure : {false, true})
+        for (const bool enabled : {false, true})
+            for (const bool getLock : {false, true}) {
+                VBLFixture f(0, true);
+                f.revoke(true);
+                if (powerFailure) f.mmio.wells = 0;
+                else f.mmio.rejectRegister = PipeIIR(0) + 4;
+                f.vbl(enabled, getLock);
+                TEST_REQUIRE(display13FBIRQ.state.faulted && !display13FBIRQ.state.enabled);
+                TEST_REQUIRE(display13FBIRQ.state.firstFailure == (powerFailure ? Status::Power : Status::Readback));
+                TEST_REQUIRE(!(f.mmio.r[Master] & Enable));
+            }
+    std::puts("PASS VBL refusal: 60 topology/ownership/proof negatives and eight real power/readback failures keep fault semantics");
+}
+
 int main() {
     using Display13FBMemory::SurfaceStatus;
     {
@@ -336,5 +629,7 @@ int main() {
     TEST_REQUIRE(publications > 0);
     testPublication();
     testSetupOutcome();
+    testVBLRevocation();
+    testVBLRefusals();
     std::puts("PASS native surface owner: stable backing, six mid-walk changes, fresh bindings and four entry refusals");
 }

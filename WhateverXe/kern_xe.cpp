@@ -6363,15 +6363,34 @@ void XE::wrapDisplay13FBConfigureVBL(IOService *controller,IOService *fb,OSObjec
 	const auto saved=getLock ? IOSimpleLockLockDisableInterrupt(c.lock) : 0;
 	// getLock=false means hwSetInterruptForTransaction already holds the
 	// same native simple lock. Never recurse or overwrite its saved IRQ state.
-	const bool valid=display13FBAssociations(controller,0x1C20,fb,fb->getMetaClass()->getClassSize(),display13FBExpectedOwner(controller)) &&
-		path->getMetaClass()->getClassSize()>=0x3730;
-	const auto pipe=valid ? Display13FBMemory::field<uint32_t>(path,0x3640) : 3;
+	const auto fbBytes=fb->getMetaClass()->getClassSize();
+	const auto pathBytes=path->getMetaClass()->getClassSize();
+	const auto owner=display13FBExpectedOwner(controller);
+	const bool valid=display13FBAssociations(controller,0x1C20,fb,fbBytes,owner) &&
+		pathBytes>=0x3730;
+	const auto candidatePipe=pathBytes>=0x3730 ? Display13FBMemory::field<uint32_t>(path,0x3640) : 3;
+	// Missing backing authorization cannot enable VBL, but a retained active
+	// path may still retire its own VBL mask. It is not a shared-topology fault.
+	// Require the original structural/owner contract and an unambiguous path;
+	// a different nonzero publication or a peer path is never this exception.
+	const bool retireUnpublished=!valid && candidatePipe<3 && fbBytes>=0x4B90 && c.state.begun &&
+		(c.state.active&c.state.configured&__atomic_load_n(&c.admittedPipes,__ATOMIC_ACQUIRE)&(1U<<candidatePipe)) &&
+		Display13FBMemory::boundPipe(display13FBPower.pipe,fb)==candidatePipe &&
+		Display13FBMemory::field<void *>(path,0x32B0)==fb && Display13FBMemory::singlePath<void *>(fb)==path &&
+		Display13FBMemory::associations(controller,0x1C20,fb,fbBytes,owner,true,
+			Display13FBMemory::resolvedLogicalSurface(fb,fbBytes,owner,dsiLogicalSurface(fb))) &&
+		Display13FBMemory::field<uintptr_t>(fb,0x4348) &&
+		!__atomic_load_n(&display13FBPower.pipe[candidatePipe].publishedScanout,__ATOMIC_ACQUIRE);
+	const auto pipe=valid || retireUnpublished ? candidatePipe : 3;
 	if(c.quiescing || (pipe<3 && (c.blockedPipes&(1U<<pipe)))) {
 		c.status=Display13FBIRQ::Status::Power;adlnIRQCache(controller,io);
 		if(getLock)IOSimpleLockUnlockEnableInterrupt(c.lock,saved);
 		return;
 	}
-	if(valid && pipe<3 && !(c.blockedPipes&(1U<<pipe))) {
+	if(retireUnpublished) {
+		c.status=Display13FBIRQ::vblank(io,c.state,pipe,false);
+		if(enabled && c.status==Display13FBIRQ::Status::Complete)c.status=Display13FBIRQ::Status::Unavailable;
+	} else if(valid && pipe<3 && !(c.blockedPipes&(1U<<pipe))) {
         if((c.rearmPending || c.powerLost) && enabled && !c.quiescing && !c.state.faulted &&
            (c.admittedPipes&(1U<<pipe))) {
             const auto active=Display13FBIRQ::readActivePipes(io,c.admittedPipes,c.state.transcoders);

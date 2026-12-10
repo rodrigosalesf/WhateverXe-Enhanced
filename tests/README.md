@@ -601,6 +601,17 @@ publication is disabled. Thirteen failure classes and invalid/peer pipe cases
 verify that an obsolete proof is unavailable to IRQ consumers, peers retain
 their proofs, and successful fresh validation can publish again. Withdrawal
 does not free backing or replace the native retirement/fence protocol.
+The final native-base check and complete VBL/IRQ wrappers are also composed:
+48 cases exercise failed final setup or backing requalification, VBL enable
+and disable, both native lock modes, three pipes and shared GT/no-GT dispatch.
+An unpublished surface on a structurally valid, retained, admitted active
+path can only have its own VBL masked; a requested enable remains unavailable.
+The real handler scope and DE consumer must still deliver pending peer VBL,
+flip and DSB events. Exact writes preserve all peer masks and pending status,
+the shared master, and the selected pipe's flip/DSB events. Sixty negative
+ownership, topology and mismatched-publication cases retain rejection, and
+eight power/readback failures preserve the original fault semantics. Native
+dispatch and lock ownership are modeled, not kernel scheduling or IRQ timing.
 
 `display13_dbuf_efficiency` checks the real DBUF power and credit-capture
 helpers with active normal/`NDEBUG` expectations. Its 1,296 independent

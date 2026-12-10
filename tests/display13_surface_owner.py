@@ -33,6 +33,25 @@ setup = source.index("void XE::wrapAlderLakeNScanoutSetup(")
 start = source.index("\tif(admitted) {\n\t\tr=display13FBInspectMemory(", setup)
 end = source.index("\n\tif(swap[6])swap[22]=c.memoryFaulted;", start)
 fixture = fixture.replace("// SETUP_FINAL_OUTCOME", source[start:end])
+irq_model = (ROOT / "tests/display13_fb_irq.cpp").read_text()
+start = irq_model.index("struct IO {")
+end = irq_model.index("\nint main()", start)
+fixture = fixture.replace("// IRQ_MODEL", irq_model[start:end].replace("assert(", "TEST_REQUIRE("))
+irq_methods = []
+for signature in (
+    "static bool adlnIRQOwner(",
+    "static void adlnIRQCache(",
+    "static void adlnIRQRecord(",
+    "IOReturn XE::wrapDisplay13FBEnableIRQ(",
+    "IOReturn XE::wrapDisplay13FBDisableIRQ(",
+    "void XE::wrapDisplay13FBConfigureVBL(",
+    "bool XE::wrapDisplay13FBProcessIRQ(",
+    "void XE::wrapDisplay13FBProcessDE(",
+):
+    start = source.index(signature)
+    end = source.index("\n}", start) + len("\n}")
+    irq_methods.append(source[start:end])
+fixture = fixture.replace("// IRQ_METHODS", "\n".join(irq_methods))
 
 with tempfile.TemporaryDirectory(prefix="display13-surface-owner-") as directory:
     directory = Path(directory)
