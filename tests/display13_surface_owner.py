@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Exercise the production native scanout owner probe through its GGTT consumer."""
+
+import argparse
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import checked_exec
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--compiler")
+parser.add_argument(
+    "--sanitizer", default="address,undefined", choices=("address,undefined", "undefined")
+)
+args = parser.parse_args()
+compiler = args.compiler or checked_exec.find_compiler()
+source = (ROOT / "WhateverXe/kern_xe.cpp").read_text()
+start = source.index("struct Display13SurfaceIO {")
+end = source.index("\n};", start) + len("\n};")
+fixture = (ROOT / "tests/display13_surface_owner_fixture.cpp").read_text()
+fixture = fixture.replace("// SURFACE_IO", source[start:end])
+
+with tempfile.TemporaryDirectory(prefix="display13-surface-owner-") as directory:
+    directory = Path(directory)
+    cpp = directory / "fixture.cpp"
+    cpp.write_text(fixture)
+    for mode in ("normal", "ndebug"):
+        executable = directory / mode
+        command = [
+            compiler,
+            "-std=c++17",
+            "-O1",
+            "-g",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            f"-fsanitize={args.sanitizer}",
+            "-fno-sanitize-recover=all",
+            "-fno-omit-frame-pointer",
+            "-I" + str(ROOT / "WhateverXe"),
+            "-I" + str(ROOT / "tests"),
+        ]
+        if mode == "ndebug":
+            command.append("-DNDEBUG")
+        command.extend((str(cpp), "-o", str(executable)))
+        subprocess.run(command, check=True)
+        subprocess.run([str(executable)], check=True)
+        print(f"PASS {mode}: {compiler}, {args.sanitizer}", flush=True)

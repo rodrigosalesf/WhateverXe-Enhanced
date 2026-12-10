@@ -5433,6 +5433,7 @@ static void adlnPublishMemory(const char *name,unsigned pipe,void *data,unsigned
 
 struct Display13SurfaceIO {
 	IOMemoryMap *map;unsigned pipe;IOMemoryDescriptor *descriptor {};uint32_t options {};
+	OSObject *memoryManager {};uintptr_t task {};
 	bool memoryReady(uintptr_t mapping,uintptr_t memory,uintptr_t owner,uint64_t bytes) {
 		auto m=reinterpret_cast<OSObject *>(mapping),s=reinterpret_cast<OSObject *>(memory);
 		uint64_t q[16] {1,0,m->getMetaClass()->getClassSize(),s->getMetaClass()->getClassSize()};
@@ -5443,14 +5444,20 @@ struct Display13SurfaceIO {
 		q[6]=Display13FBMemory::field<uintptr_t>(m,0x18);q[7]=Display13FBMemory::field<uintptr_t>(m,0x90);
 		q[8]=Display13FBMemory::field<uintptr_t>(reinterpret_cast<void *>(owner),0x150);q[9]=Display13FBMemory::field<uint64_t>(s,0x40);
 		if(q[4]!=owner || q[5]!=owner || q[6]!=memory || q[7]!=q[8] || q[9]<bytes)return publish(2);
-		descriptor=OSDynamicCast(IOMemoryDescriptor,Display13FBMemory::field<OSObject *>(s,0xD0));
+		auto currentDescriptor=OSDynamicCast(IOMemoryDescriptor,Display13FBMemory::field<OSObject *>(s,0xD0));
 		auto manager=Display13FBMemory::field<OSObject *>(reinterpret_cast<void *>(owner),0x1260);
-		q[10]=descriptor ? descriptor->getLength() : 0;q[11]=descriptor!=nullptr;
-		q[12]=manager ? manager->getMetaClass()->getClassSize() : 0;q[14]=reinterpret_cast<uintptr_t>(descriptor);
-		if(!descriptor || q[10]<bytes || !manager ||
+		q[10]=currentDescriptor ? currentDescriptor->getLength() : 0;q[11]=currentDescriptor!=nullptr;
+		q[12]=manager ? manager->getMetaClass()->getClassSize() : 0;q[14]=reinterpret_cast<uintptr_t>(currentDescriptor);
+		if(!currentDescriptor || q[10]<bytes || !manager ||
 		   !manager->metaCast("IGMemoryManager") || q[12]<0x8C)return publish(3);
 		// Match native getPhysicalSegment's mapper policy.
-		options=Display13FBMemory::field<uint32_t>(manager,0x88);q[13]=options;return publish(0);
+		const auto currentOptions=Display13FBMemory::field<uint32_t>(manager,0x88);q[13]=currentOptions;
+		// The final owner observation must describe the backing whose PTEs
+		// were just checked. A new valid descriptor/task/manager is not that
+		// proof. Keep this snapshot only for the current locked inspection.
+		if(descriptor && (descriptor!=currentDescriptor || options!=currentOptions ||
+		   memoryManager!=manager || task!=q[8]))return publish(4);
+		descriptor=currentDescriptor;options=currentOptions;memoryManager=manager;task=q[8];return publish(0);
 	}
 
 	uint64_t physical(uintptr_t,uint64_t off,uint64_t &span) {
