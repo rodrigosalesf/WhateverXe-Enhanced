@@ -12438,27 +12438,31 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
                         patcher.applyLookupPatch(&patch,site,length+1);
                         return patcher.getError()==KernelPatcher::Error::NoError && !memcmp(site,to,length);
                     };
-                    const bool startupReady = replace(startup,testVCS0,testVCS2,sizeof(testVCS0));
+                    const bool startupReady = replace(startup,&testVCS0[0],&testVCS2[0],sizeof(testVCS0));
                     const bool systemReady = startupReady &&
-                        replace(systemContext,context0,context2,sizeof(context0));
+                        replace(systemContext,&context0[0],&context2[0],sizeof(context0));
                     videoRoutingReady = systemReady &&
-                        replace(mediaContext,context0,context2,sizeof(context0)) &&
-                        !memcmp(startup,testVCS2,sizeof(testVCS2)) &&
-                        !memcmp(systemContext,context2,sizeof(context2)) &&
-                        !memcmp(mediaContext,context2,sizeof(context2));
+                        replace(mediaContext,&context0[0],&context2[0],sizeof(context0)) &&
+                        !memcmp(startup,&testVCS2[0],sizeof(testVCS2)) &&
+                        !memcmp(systemContext,&context2[0],sizeof(context2)) &&
+                        !memcmp(mediaContext,&context2[0],sizeof(context2));
                     if (!videoRoutingReady) {
                         // A failed write can leave only part of a context changed.
                         // Restore attempted sites in reverse order, and never
                         // overwrite bytes belonging to another patcher.
                         auto restore = [&](uint8_t *site,const auto &original,const auto &replacement) {
-                            for (unsigned attempt=0;attempt<2 && memcmp(site,original,sizeof(original))!=0;++attempt) {
-                                uint8_t observed[sizeof(original)];
-                                memcpy(observed,site,sizeof(observed));
-                                for (size_t i=0;i<sizeof(observed);++i) {
+                            for (unsigned attempt=0;attempt<2 && memcmp(site,&original[0],sizeof(original))!=0;++attempt) {
+                                // Kernel builds exclude libc++; inspect only the
+                                // bounded byte representation of fixed scalars.
+                                struct { uint64_t first,second; } storage {};
+                                static_assert(sizeof(original)<=sizeof(storage),"routing snapshot capacity");
+                                auto *const observed=reinterpret_cast<uint8_t *>(&storage);
+                                memcpy(observed,site,sizeof(original));
+                                for (size_t i=0;i<sizeof(original);++i) {
                                     if (observed[i]!=original[i] && observed[i]!=replacement[i])
                                         return;
                                 }
-                                replace(site,observed,original,sizeof(observed));
+                                replace(site,observed,&original[0],sizeof(original));
                             }
                         };
                         if (systemReady)
@@ -12466,9 +12470,9 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
                         if (startupReady)
                             restore(systemContext,context0,context2);
                         restore(startup,testVCS0,testVCS2);
-                        videoRoutingRollbackFailed = memcmp(startup,testVCS0,sizeof(testVCS0))!=0 ||
-                            memcmp(systemContext,context0,sizeof(context0))!=0 ||
-                            memcmp(mediaContext,context0,sizeof(context0))!=0;
+                        videoRoutingRollbackFailed = memcmp(startup,&testVCS0[0],sizeof(testVCS0))!=0 ||
+                            memcmp(systemContext,&context0[0],sizeof(context0))!=0 ||
+                            memcmp(mediaContext,&context0[0],sizeof(context0))!=0;
                     }
                 }
             }
@@ -12926,7 +12930,7 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 					setterAttempted=true;
 					patcher.routeBlock(address+0x2B872,iosCCSSet,sizeof(iosCCSSet));
 					iosCCSOK=patcher.getError()==KernelPatcher::Error::NoError &&
-						!memcmp(reinterpret_cast<void *>(address+0x246D9),iosCCSInitial,sizeof(iosCCSInitial)) &&
+						!memcmp(reinterpret_cast<void *>(address+0x246D9),&iosCCSInitial[0],sizeof(iosCCSInitial)) &&
 						!memcmp(reinterpret_cast<void *>(address+0x2B872),iosCCSSet,sizeof(iosCCSSet));
 					patcher.clearError();
 				}
@@ -12935,9 +12939,12 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 					// owned by these two replacements; preserve any foreign change.
 					auto restore=[&](uintptr_t target,const uint8_t *original,
 						const uint8_t *replacement,size_t length) {
-						auto site=reinterpret_cast<uint8_t *>(target);
-						uint8_t observed[sizeof(iosCCSSet)] {};
-						if (length>sizeof(observed)) return;
+						auto *const site=reinterpret_cast<uint8_t *>(target);
+						// Fixed scalar storage needs no libc++ or kernel allocation.
+						struct { uint64_t first,second; } storage {};
+						static_assert(sizeof(iosCCSSet)<=sizeof(storage),"IOSurface snapshot capacity");
+						auto *const observed=reinterpret_cast<uint8_t *>(&storage);
+						if (length>sizeof(iosCCSSet)) return;
 						for (unsigned attempt=0;attempt<2;++attempt) {
 							memcpy(observed,site,length);
 							if (memcmp(observed,original,length)==0) return;
@@ -12948,13 +12955,13 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 							patcher.clearError();
 						}
 					};
-					const auto initialNative=iosCCSNative+sizeof(iosCCSNative)-sizeof(iosCCSInitial);
+					const auto *const initialNative=&iosCCSNative[sizeof(iosCCSNative)-sizeof(iosCCSInitial)];
 					if (setterAttempted) restore(address+0x2B872,
-						iosCCSSetNative,iosCCSSet,sizeof(iosCCSSet));
-					restore(address+0x246D9,initialNative,iosCCSInitial,sizeof(iosCCSInitial));
+						&iosCCSSetNative[0],&iosCCSSet[0],sizeof(iosCCSSet));
+					restore(address+0x246D9,initialNative,&iosCCSInitial[0],sizeof(iosCCSInitial));
 					iosCCSRollbackFailed=memcmp(reinterpret_cast<void *>(address+0x246D9),
 						initialNative,sizeof(iosCCSInitial))!=0 ||
-						memcmp(reinterpret_cast<void *>(address+0x2B872),iosCCSSetNative,sizeof(iosCCSSetNative))!=0;
+						memcmp(reinterpret_cast<void *>(address+0x2B872),&iosCCSSetNative[0],sizeof(iosCCSSetNative))!=0;
 				}
 			}
 			IORegistryEntry::getRegistryRoot()->setProperty("TGLIOSurfaceCCSPolicyReady",iosCCSOK);

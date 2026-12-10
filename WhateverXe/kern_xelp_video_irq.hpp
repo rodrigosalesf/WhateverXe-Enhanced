@@ -37,12 +37,20 @@ template<class IO> void service(IO &io,State &s,uint32_t snapshot,uint64_t &even
     // Native class-enable is the only other mask writer and retires the
     // entire software epoch. Only the retry path opens a quarantined mask.
     const auto stillMasked=retry ? 0U : old;
-    uint32_t retryMasks[3] {};
+    // Fixed engine fields keep this IRQ snapshot on the stack without libc++.
+    struct {
+        uint32_t vcs0 {},vcs2 {},vecs {};
+        uint32_t &at(unsigned n) {
+            if(n==0)return vcs0;
+            if(n==1)return vcs2;
+            return vecs; // Every caller iterates exactly the three owned slots.
+        }
+    } retryMasks;
     if(retry) {
         ++s.retries;
         for(unsigned n=0;n<3;++n)if((old&bits[n])!=0) {
-            retryMasks[n]=io.read(masks[n]);
-            io.write(masks[n],(retryMasks[n]&0xffff0000U)|s.saved[n]);
+            retryMasks.at(n)=io.read(masks[n]);
+            io.write(masks[n],(retryMasks.at(n)&0xffff0000U)|s.saved[n]);
         }
     }
     uint32_t todo=(snapshot&Owned)|old,completed=0;
@@ -86,7 +94,7 @@ template<class IO> void service(IO &io,State &s,uint32_t snapshot,uint64_t &even
     // Old retry obligations reuse this call's restore snapshot: the serialized
     // service has no intervening mask writer. Never retain it across calls.
     for(unsigned n=0;n<3;++n)if((s.pending&~stillMasked)&bits[n]) {
-        const auto mask=retry && (old&bits[n])!=0 ? retryMasks[n] : io.read(masks[n]);
+        const auto mask=retry && (old&bits[n])!=0 ? retryMasks.at(n) : io.read(masks[n]);
         if(!(old&bits[n]))s.saved[n]=mask&0xffffU;
         io.write(masks[n],mask|0xffffU);
     }

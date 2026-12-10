@@ -44,7 +44,7 @@ mutations = {
         "rollback overwrote foreign-owned instruction bytes",
     ),
     "omit_joint_readback": (
-        "!memcmp(reinterpret_cast<void *>(address+0x246D9),iosCCSInitial,sizeof(iosCCSInitial)) &&",
+        "!memcmp(reinterpret_cast<void *>(address+0x246D9),&iosCCSInitial[0],sizeof(iosCCSInitial)) &&",
         "true &&",
         "stale first-site readback admitted policy",
     ),
