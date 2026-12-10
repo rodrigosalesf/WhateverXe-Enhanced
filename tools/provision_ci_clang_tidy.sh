@@ -129,25 +129,42 @@ printf '%s  %s\n' \
   56bb12c01aa3f619f88d4f06220fa2ddd6e7d4dcc87860e3f3087ec211e1bf41 \
   "$phase3_bottle" | shasum -a 256 --check
 test "$(stat -f %z "$phase3_bottle")" = 435105971
-brew install --dry-run --force-bottle "$phase3_formula_ref" 2>&1 | tee "$phase3_report/llvm18-install-plan.txt"
-python3 - "$phase3_report/llvm18-install-plan.txt" <<'PY'
-from pathlib import Path
-import re
-import sys
+# Homebrew 7.0.20 dry-run/ask computes dependencies before initializing bottle
+# minima. Resolve the read-only plan in the installer's real metadata order;
+# never omit dependencies or accept an empty/unverified manifest as a plan.
+brew ruby -e '
+require "formula"
+require "formulary"
+require "formula_installer"
+require "json"
+f = Formulary.factory("phase3/llvm18-ci/llvm@18")
+abort "Unexpected formula/version" unless f.full_name == "phase3/llvm18-ci/llvm@18" && f.pkg_version.to_s == "18.1.8"
+abort "Unexpected existing LLVM keg" if f.any_installed_keg
+i = FormulaInstaller.new(f, force_bottle: true)
+abort "Installer cannot pour the pinned bottle" unless i.pour_bottle?
+b = i.selected_bottle
+abort "Unexpected installer bottle" unless b && b.tag.to_sym == :sonoma && f.bottle_specification.rebuild == 2
+abort "Unexpected installer checksum" unless b.resource.checksum.hexdigest == "56bb12c01aa3f619f88d4f06220fa2ddd6e7d4dcc87860e3f3087ec211e1bf41"
+abort "Unexpected installer manifest" unless f.bottle_specification.manifest_sha256 == "3897d136a4d5465a5dad2f39cc7fc4f5151955e5b6acfd2999887c713d7acd7c"
+i.fetch_bottle_tab
+i.determine_bottle_tab_attributes
+runtime = i.bottle_tab_runtime_dependencies.transform_values { |d| [d.fetch("version"), d.fetch("revision")] }
+abort "Installer did not load the pinned runtime minima" unless runtime == {"lz4" => ["1.10.0", 0], "xz" => ["5.8.2", 0], "zstd" => ["1.5.7", 1]}
+dependencies = i.compute_dependencies
+dependents = f.runtime_installed_formula_dependents
+receipt = {formula: f.full_name, version: f.pkg_version.to_s, bottle_tag: b.tag.to_s,
+  metadata_order: "fetch_bottle_tab,determine_bottle_tab_attributes,compute_dependencies",
+  runtime_minima: runtime, additional_dependency_actions: dependencies.map(&:name),
+  installed_dependents: dependents.map(&:full_name), force_bottle: i.force_bottle?}
+File.write("build/tahoe-environment/llvm18-install-plan.json", JSON.pretty_generate(receipt) + "\n")
+abort "Unexpected additional dependency actions" unless dependencies.empty?
+abort "Unexpected installed LLVM dependents" unless dependents.empty?
+puts "Verified native installer plan: only llvm@18 18.1.8; zero dependency/dependent actions"
+' | tee "$phase3_report/llvm18-install-plan.txt"
 
-text = re.sub(r"\x1b\[[0-9;]*m", "", Path(sys.argv[1]).read_text())
-actions = re.findall(r"^==> Would .+$", text, re.MULTILINE)
-if actions != ["==> Would install 1 formula:"]:
-    raise SystemExit("Unexpected installation/dependency plan")
-# General platform notices are not installation actions. Homebrew's actual
-# source-build plans are headings emitted by Install.source_build_heading.
-if re.search(r"^==> .*\b(?:would build|from source)\b", text, re.MULTILINE | re.IGNORECASE):
-    raise SystemExit("Source build is outside the pinned bottle plan")
-if "phase3/llvm18-ci/llvm@18" not in text or "18.1.8" not in text:
-    raise SystemExit("Pinned formula/version absent from installation plan")
-PY
-
-brew install --force-bottle "$phase3_formula_ref" 2>&1 | tee "$phase3_report/llvm18-install.txt"
+# Avoid the pre-prelude prompt path caching a graph without bottle minima.
+# The normal installer still performs its complete dependency and sanity checks.
+brew install --no-ask --force-bottle "$phase3_formula_ref" 2>&1 | tee "$phase3_report/llvm18-install.txt"
 brew linkage --test "$phase3_formula_ref"
 phase3_prefix="$(brew --prefix "$phase3_formula_ref")"
 test "$phase3_prefix" = "$(brew --prefix llvm@18)"
