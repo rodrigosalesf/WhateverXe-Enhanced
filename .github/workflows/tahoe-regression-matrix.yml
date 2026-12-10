@@ -9,8 +9,32 @@ on:
 permissions:
   contents: read
 jobs:
+  media-fixtures:
+    if: github.ref == 'refs/heads/research/advanced-media-acceleration'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Generate clear software reference clips
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python3 research/tahoe-regression-matrix/generate_media_references.py media-reference
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: media-reference-inputs
+          path: |
+            media-reference/matrix.json
+            media-reference/decoded/
+            media-reference/h264-*.mp4
+            media-reference/hevc-*.mp4
+          if-no-files-found: error
+          retention-days: 14
   media:
     if: github.ref == 'refs/heads/research/advanced-media-acceleration'
+    needs: media-fixtures
     runs-on: macos-26-intel
     timeout-minutes: 18
     steps:
@@ -31,18 +55,27 @@ jobs:
             -o "$RUNNER_TEMP/video_decode_probe.swift"
           xcrun swiftc -swift-version 5 "$RUNNER_TEMP/video_decode_probe.swift" -o "$RUNNER_TEMP/video_decode_probe"
           "$RUNNER_TEMP/video_decode_probe" --self-test
-      - name: Generate clear software reference clips
-        run: |
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            brew install ffmpeg
-          fi
-          python3 research/tahoe-regression-matrix/generate_media_references.py "$RUNNER_TEMP/media-reference"
-          cp "$RUNNER_TEMP/media-reference/matrix.json" media-evidence/
-          cp -R "$RUNNER_TEMP/media-reference/decoded" media-evidence/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: media-reference-inputs
+          path: ${{ runner.temp }}/media-reference
       - name: Decode H.264 and HEVC reference clips with VideoToolbox software sessions
         shell: bash
         run: |
           set -euo pipefail
+          cp "$RUNNER_TEMP/media-reference/matrix.json" media-evidence/
+          cp -R "$RUNNER_TEMP/media-reference/decoded" media-evidence/
+          python3 - "$RUNNER_TEMP/media-reference" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          matrix = json.loads((root / "matrix.json").read_text())
+          files = {row["file"]: row["sha256"] for row in matrix["samples"]
+                   if row["codec_name"] in {"h264", "hevc"}}
+          assert len(files) == 12
+          for name, digest in files.items():
+              assert hashlib.sha256((root / name).read_bytes()).hexdigest() == digest, name
+          PY
           failed=0
           for codec in h264 hevc-main hevc-main10; do
             format=nv12
