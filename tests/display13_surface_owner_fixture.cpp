@@ -1,4 +1,5 @@
 #include "kern_display13_fb_memory.hpp"
+#include "kern_display13_fb_sysmem.hpp"
 #include "test_check.hpp"
 #include <cstring>
 #include <vector>
@@ -12,10 +13,13 @@ struct OSObject {
     alignas(uint64_t) uint8_t storage[0x4B90] {};
     MetaClass meta;
     const char *kind;
+    OSObject *provider {};
     explicit OSObject(const char *name, uint32_t size) : meta {size}, kind(name) {}
     const MetaClass *getMetaClass() const { return &meta; }
     bool metaCast(const char *name) const { return std::strcmp(kind, name) == 0; }
+    OSObject *getProvider() const { return provider; }
 };
+using IOService = OSObject;
 struct IOMemoryDescriptor : OSObject {
     uint64_t length {16384}, base {0x180000000ULL};
     unsigned physicalCalls {};
@@ -35,12 +39,27 @@ struct IOMemoryDescriptor : OSObject {
 using IOByteCount = uint64_t;
 struct IOMemoryMap {
     std::vector<uint64_t> words = std::vector<uint64_t>(0x1000000 / 8);
+    uint64_t length {0x1000000};
     unsigned addressReads {}, changeAt {};
     void (*change)(void *) {};
     void *context {};
+    uint64_t getLength() const { return length; }
     uintptr_t getVirtualAddress() {
         if (++addressReads == changeAt && change) change(context);
         return reinterpret_cast<uintptr_t>(words.data());
+    }
+};
+struct IOPCIDevice : OSObject {
+    IOMemoryDescriptor *aperture {};
+    uint16_t command {2};
+    IOPCIDevice() : OSObject("IOPCIDevice", 0x100) {}
+    uint16_t configRead16(unsigned reg) const {
+        TEST_REQUIRE(reg == 4);
+        return command;
+    }
+    IOMemoryDescriptor *getDeviceMemoryWithRegister(unsigned reg) const {
+        TEST_REQUIRE(reg == 0x18);
+        return aperture;
     }
 };
 static uint64_t lastReason;
@@ -52,6 +71,47 @@ static void adlnPublishMemory(const char *, unsigned, void *data, unsigned bytes
 }
 
 // SURFACE_IO
+
+static struct PowerContext {
+    struct Pipe {
+        IOService *memoryFramebuffer {};
+        uintptr_t publishedScanout {};
+        Display13FBMemory::Readout memory;
+        Display13FBMemory::SurfaceReadout scanout;
+    } pipe[3];
+    struct {
+        bool begun {true};
+        struct { bool faulted {}; } state;
+        unsigned bootPort {1};
+    } bridge;
+    bool memoryFaulted {}, bootDP {}, bootPanel {};
+    void *controller {};
+    IOMemoryMap *map {};
+    AlderLakeN::DisplayReadout displayScratch;
+    struct { bool dsi(unsigned) const { return false; } } transcoders;
+    XELP::DSI::Readout bootDSI;
+    uint32_t clippedDSIBootSize {};
+} display13FBPower;
+static struct { uint32_t sharedPoolPrefix {}; } display13FBGTT;
+static struct { struct { void *buffer {}; } slot[3]; } display13FBSysMem;
+static auto xelpMemory = XELPMemory::decode(0x03C1, 0x7A800001, 0);
+static bool deviceReady = true, layoutReady = true, sharedReady = true;
+static uintptr_t dsiLogicalSurface(const void *) { return 0; }
+static bool xelpDisplay13Device(const IOPCIDevice *) { return deviceReady; }
+static bool xelpMemoryMatches(const IOPCIDevice *) { return layoutReady; }
+static uintptr_t display13FBExpectedOwner(const void *controller) {
+    return controller ? Display13FBMemory::field<uintptr_t>(controller, 0xC0) : 0;
+}
+static bool adlnSharedBinding(const void *, const void *) { return sharedReady; }
+static bool adlnSysMemOwner(const void *, const Display13FBMemory::Pool &) { return true; }
+static Display13FBSysMem::Result adlnInspectSysMem(
+    const void *, const void *, unsigned, const Display13FBMemory::PoolLayout &) {
+    return {};
+}
+
+// IRQ_CONSUMER
+
+// INSPECT_MEMORY
 
 template <class T> static void put(void *object, size_t offset, T value) {
     std::memcpy(static_cast<uint8_t *>(object) + offset, &value, sizeof(value));
@@ -122,6 +182,67 @@ struct Fixture {
     }
 };
 
+static void testPublication() {
+    using Display13FBMemory::Status;
+    for (unsigned failure = 0; failure < 13; ++failure) {
+        Fixture f;
+        IOPCIDevice pci;
+        IOMemoryDescriptor aperture;
+        aperture.length = 0x10000000;
+        pci.aperture = &aperture;
+        f.controller.provider = &pci;
+        put(&f.controller, 0xC80, &aperture);
+        put(&f.owner, 0x13C0, uint32_t(Fixture::Reserve));
+        display13FBPower = {};
+        display13FBPower.controller = &f.controller;
+        display13FBPower.map = &f.bar;
+        auto &selected = display13FBPower.pipe[0];
+        selected.memoryFramebuffer = &f.fb;
+        const auto record = reinterpret_cast<uintptr_t>(f.surface);
+        deviceReady = layoutReady = sharedReady = true;
+        display13FBGTT.sharedPoolPrefix = 0;
+        auto &peer = display13FBPower.pipe[1];
+        peer.memoryFramebuffer = &f.mapping;
+        peer.publishedScanout = 0x123400;
+        TEST_REQUIRE(display13FBInspectMemory(&f.fb, false).status == Status::Complete);
+        TEST_REQUIRE(selected.publishedScanout == record && peer.publishedScanout == 0x123400);
+        TEST_REQUIRE(display13FBAssociations(&f.controller, f.controller.meta.bytes, &f.fb,
+            f.fb.meta.bytes, reinterpret_cast<uintptr_t>(&f.owner)));
+        switch (failure) {
+            case 0: f.bar.words[(0x800000 + (Fixture::GPU >> 9)) / 8] ^= 4096; break;
+            case 1: f.descriptor.length = 4096; break;
+            case 2: put(&f.mapping, 0x90, uintptr_t(0)); break;
+            case 3: display13FBGTT.sharedPoolPrefix = 4096; break;
+            case 4: sharedReady = false; break;
+            case 5: put(&f.fb, 0x4288, uint8_t(0)); break;
+            case 6: aperture.length = 4096; break;
+            case 7: f.bar.length = 4096; break;
+            case 8: display13FBPower.bridge.state.faulted = true; break;
+            case 9: deviceReady = false; break;
+            case 10: layoutReady = false; break;
+            case 11: pci.command = 0; break;
+            case 12: display13FBPower.memoryFaulted = true; break;
+        }
+        // Requalification must withdraw the old CPU authorization even when
+        // the caller requested no new publication (as retirement does).
+        const auto result = display13FBInspectMemory(&f.fb, false, 0, failure & 1U);
+        TEST_REQUIRE(result.status != Status::Complete);
+        TEST_REQUIRE(!selected.publishedScanout && peer.publishedScanout == 0x123400);
+        TEST_REQUIRE(!display13FBAssociations(&f.controller, f.controller.meta.bytes, &f.fb,
+            f.fb.meta.bytes, reinterpret_cast<uintptr_t>(&f.owner)));
+    }
+    // An invalid caller's selected pipe must never revoke a peer's proof.
+    Fixture f;
+    display13FBPower = {};
+    display13FBPower.pipe[1].memoryFramebuffer = &f.fb;
+    display13FBPower.pipe[1].publishedScanout = 0x567800;
+    TEST_REQUIRE(display13FBInspectMemory(&f.fb, false, 0).status != Status::Complete);
+    TEST_REQUIRE(display13FBPower.pipe[1].publishedScanout == 0x567800);
+    TEST_REQUIRE(display13FBInspectMemory(&f.fb, false, 3).status != Status::Complete);
+    TEST_REQUIRE(display13FBPower.pipe[1].publishedScanout == 0x567800);
+    std::puts("PASS surface publication: 13 failed requalifications revoke stale IRQ authorization; peers retained");
+}
+
 int main() {
     using Display13FBMemory::SurfaceStatus;
     {
@@ -160,5 +281,6 @@ int main() {
         TEST_REQUIRE(!f.bar.addressReads && !f.descriptor.physicalCalls);
     }
     TEST_REQUIRE(publications > 0);
+    testPublication();
     std::puts("PASS native surface owner: stable backing, six mid-walk changes, fresh bindings and four entry refusals");
 }

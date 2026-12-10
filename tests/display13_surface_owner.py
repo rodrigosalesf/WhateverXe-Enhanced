@@ -23,6 +23,12 @@ start = source.index("struct Display13SurfaceIO {")
 end = source.index("\n};", start) + len("\n};")
 fixture = (ROOT / "tests/display13_surface_owner_fixture.cpp").read_text()
 fixture = fixture.replace("// SURFACE_IO", source[start:end])
+start = source.index("static Display13FBMemory::Readout display13FBInspectMemory(")
+end = source.index("\n}\n}", start) + len("\n}")
+fixture = fixture.replace("// INSPECT_MEMORY", source[start:end])
+start = source.index("static bool display13FBAssociations(")
+end = source.index("\n}", start) + len("\n}")
+fixture = fixture.replace("// IRQ_CONSUMER", source[start:end])
 
 with tempfile.TemporaryDirectory(prefix="display13-surface-owner-") as directory:
     directory = Path(directory)
