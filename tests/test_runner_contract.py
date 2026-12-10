@@ -65,7 +65,11 @@ class RunnerContract(unittest.TestCase):
         self.assertEqual(len(normal), len(expected_sources))
         normal_by_source = {j.steps[0][1][-3]: j for j in normal}
         self.assertEqual(normal_by_source.keys(), expected_sources)
-        variants = {'tgl_csb', 'tgl_host_map_overlap', 'xelp_queue_memory', 'xelp_queue_trace', 'xelp_video_irq_host', 'e6_display_quality', 'xelp_flight_recorder'}
+        variants = {
+            'tgl_csb', 'tgl_host_map_overlap', 'xelp_queue_memory', 'xelp_queue_trace',
+            'xelp_video_irq_host', 'e6_display_quality', 'xelp_flight_recorder',
+            'display13_fb_surface', 'display13_power_efficiency',
+        }
         self.assertEqual(len(release), len(variants))
         for job in release:
             source = Path(job.steps[0][1][-3])
