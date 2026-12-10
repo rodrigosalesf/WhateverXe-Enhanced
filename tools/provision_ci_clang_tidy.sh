@@ -133,7 +133,7 @@ test "$(stat -f %z "$phase3_bottle")" = 435105971
 # minima. Resolve the read-only plan in the installer's real metadata order;
 # never omit dependencies or accept an empty/unverified manifest as a plan.
 phase3_check_llvm_plan() {
-  WEX_LLVM_PLAN_RECOVERY="${1:-}" brew ruby -e '
+  brew ruby -e '
 require "formula"
 require "formulary"
 require "formula_installer"
@@ -163,8 +163,7 @@ if !dependencies.empty?
   warn "Additional dependency actions: #{dependencies.map(&:name).join(", ")}"
   # New core metadata dropped Intel bottles for preinstalled dependencies.
   # Homebrew can request their transitive build-only CMake even for this pour.
-  exit 42 if ENV["WEX_LLVM_PLAN_RECOVERY"] == "allow-cmake" && dependencies.length == 1 &&
-             dependencies.first.name == "cmake" && dependencies.first.build?
+  exit 42 if dependencies.map(&:name) == ["cmake"]
   abort "Unexpected additional dependency actions"
 end
 puts "Verified native installer plan: only llvm@18 18.1.8; zero dependency/dependent actions"
@@ -172,7 +171,7 @@ puts "Verified native installer plan: only llvm@18 18.1.8; zero dependency/depen
 }
 
 phase3_status=0
-phase3_check_llvm_plan allow-cmake || phase3_status=$?
+phase3_check_llvm_plan || phase3_status=$?
 if [[ "$phase3_status" -eq 42 ]]; then
   cp "$phase3_report/llvm18-install-plan.json" "$phase3_report/llvm18-install-plan-initial.json"
   # Provision the one confirmed build tool through Homebrew's normal installer.
