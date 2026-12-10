@@ -1,6 +1,6 @@
 ---
 Checks: '-*,clang-analyzer-core.*,clang-analyzer-cplusplus.*,bugprone-use-after-move,bugprone-sizeof-expression'
 WarningsAsErrors: '*'
-HeaderFilterRegex: '(^|/)WhateverXe/kern_xelp_flight_recorder\.hpp$'
+HeaderFilterRegex: '(^|/)WhateverXe/(kern_xelp_flight_recorder|kern_display13_fb_memory|kern_display13_power_bridge)\.hpp$'
 FormatStyle: none
 ...
