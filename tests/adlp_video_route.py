@@ -191,7 +191,6 @@ def replay(tgl, mask):
     struct.pack_into('<Q',frame,0x40,sentinel)
     C.memset(C.addressof(bar),0,C.sizeof(bar))
     run(0x3aa02,[0x3aa40],'48 89 fb 48 89 d5','',bound,0,C.addressof(frame)+0x80)
-    target = 0x1d0000 if mask == 4 else 0x1c0000
     assert struct.unpack_from('<Q',bar,target+0x510)[0] == sentinel
     assert struct.unpack_from('<I',bar,target+0x550)[0] == 1
     other = 0x1c0000 if mask == 4 else 0x1d0000
