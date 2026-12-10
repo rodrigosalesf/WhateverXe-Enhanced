@@ -12111,7 +12111,8 @@ static void xelpIRQRetry(OSObject *,IOTimerEventSource *) {
  // All native leaves below already run on the hardware IRQ path; no sleeping
  // IOAccel calls are made. Stop joins this source before releasing the bridge.
  const auto entryPrior=IOSimpleLockLockDisableInterrupt(xelpIRQLock);
- auto bridge=xelpIRQEnabled ? xelpIRQBridge : nullptr;
+ auto bridge=xelpIRQEnabled && xelpIRQState.pending ? xelpIRQBridge : nullptr;
+ if(!bridge)xelpIRQArmed=false;
  IOSimpleLockUnlockEnableInterrupt(xelpIRQLock,entryPrior);
  if(!bridge)return;
  auto owner=*reinterpret_cast<void **>(reinterpret_cast<uint8_t *>(bridge)+0x10);
@@ -12120,7 +12121,7 @@ static void xelpIRQRetry(OSObject *,IOTimerEventSource *) {
  xelpIRQArmed=false;
  uint64_t events=0;
  // Stop can close admission while this callout is acquiring forcewake.
- if(xelpIRQEnabled) {
+ if(xelpIRQEnabled && xelpIRQState.pending) {
   auto io=xelpIRQIO(bridge);
   XELPVideoIRQ::service(io,xelpIRQState,io.read(XELPVideoIRQ::Bank),events,true);
   xelpIRQArm();

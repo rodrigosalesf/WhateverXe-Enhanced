@@ -34,6 +34,9 @@ inline void dispatch(unsigned n,uint32_t identity,uint64_t &events) {
 // acquire a late identity even if masked engines do not populate the latch.
 template<class IO> void service(IO &io,State &s,uint32_t snapshot,uint64_t &events,bool retry) {
     const auto old=s.pending;
+    // Native class-enable is the only other mask writer and retires the
+    // entire software epoch. Only the retry path opens a quarantined mask.
+    const auto stillMasked=retry ? 0U : old;
     if(retry) {
         ++s.retries;
         for(unsigned n=0;n<3;++n)if(old&bits[n])
@@ -63,7 +66,8 @@ template<class IO> void service(IO &io,State &s,uint32_t snapshot,uint64_t &even
                 dispatch(actual,identity,events);
                 completed|=bits[actual];
                 if(s.pending&bits[actual]) {
-                    io.write(masks[actual],(io.read(masks[actual])&0xffff0000U)|s.saved[actual]);
+                    if(stillMasked&bits[actual])
+                        io.write(masks[actual],(io.read(masks[actual])&0xffff0000U)|s.saved[actual]);
                     s.pending&=~bits[actual];++s.resolved;
                 }
             } else ++s.unknown;
@@ -77,7 +81,7 @@ template<class IO> void service(IO &io,State &s,uint32_t snapshot,uint64_t &even
         }
     }
     // Reapply quarantine after peer handling, before the parent bank unlock.
-    for(unsigned n=0;n<3;++n)if(s.pending&bits[n])
+    for(unsigned n=0;n<3;++n)if((s.pending&~stillMasked)&bits[n])
         io.write(masks[n],io.read(masks[n])|0xffffU);
     // The bank read locks its snapshot. Always release that snapshot, including
     // faults, AFTER taking responsibility for every unresolved owned selector.
