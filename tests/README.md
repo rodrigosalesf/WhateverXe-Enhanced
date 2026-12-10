@@ -564,6 +564,16 @@ its own configured workflow actually executes.
 
 ## Maintaining test contracts
 
+`display13_power_efficiency` compares the production composite output-power
+predicate with the existing pipe and DDI predicates using independently modeled
+register fields. Every selected port and pipe, missing logical lease, individual
+request/state/fuse bit, inaccessible register, suspension and subsequent power
+loss is covered. A successful composite proof reads Driver, DDI and Fuses once
+each, instead of repeating Driver and Fuses. Both normal and `NDEBUG` checks
+remain active. The caller still owns serialization and lease lifetime; this
+stable-register fixture does not simulate physical transitions between reads or
+establish measured energy savings.
+
 `xelp_video_irq_host` checks both the acquired event and mask accesses during
 VECS delivery while a VCS source is quarantined. The native IRQ fixture also
 models delayed identity delivery by a peer before the scheduled retry, and

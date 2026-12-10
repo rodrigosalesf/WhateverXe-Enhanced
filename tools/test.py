@@ -91,7 +91,7 @@ def host_jobs(root, output):
             ('compile', ['clang++','-std=c++17','-O1','-g','-fsanitize=address,undefined',
                          '-fno-omit-frame-pointer','-I'+str(root/'WhateverXe'),str(source),'-o',str(exe)]),
             ('execute', [str(exe)])]))
-        if source.stem in {"tgl_csb", "tgl_host_map_overlap", "xelp_queue_memory", "xelp_queue_trace", "xelp_video_irq_host", "e6_display_quality", "xelp_flight_recorder", "display13_fb_surface"}:
+        if source.stem in {"tgl_csb", "tgl_host_map_overlap", "xelp_queue_memory", "xelp_queue_trace", "xelp_video_irq_host", "e6_display_quality", "xelp_flight_recorder", "display13_fb_surface", "display13_power_efficiency"}:
             release_exe = output/(name+"_ndebug")/"test"
             jobs.append(Job(name+"_ndebug", 'cpu', [
                 ('compile', ['clang++','-std=c++17','-O1','-g','-DNDEBUG',

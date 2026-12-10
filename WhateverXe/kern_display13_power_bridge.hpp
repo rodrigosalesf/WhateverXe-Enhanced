@@ -93,16 +93,25 @@ struct NativeBridge {
     template<class IO> bool ddiHeld(IO &io,unsigned port) const {
         return retainsDDI(port) && held(io,state,ddiDomain(port));
     }
-    template<class IO> bool pipeHeld(IO &io,unsigned pipe) const {
+    bool retainsPipe(unsigned pipe) const {
         if(pipe>=3)return false;
         const auto domain=bit(static_cast<Domain>(static_cast<unsigned>(Domain::PipeA)+pipe));
         bool retained=false;
         for(unsigned pg=0;pg<4;++pg)if(pgRefs[pg] && pgLease[pg].owner==&state &&
             pgLease[pg].domains==dependencies(nativeScope(pg+1)) && (pgLease[pg].domains&domain))retained=true;
-        return retained && held(io,state,domain);
+        return retained;
+    }
+    template<class IO> bool pipeHeld(IO &io,unsigned pipe) const {
+        return retainsPipe(pipe) && held(io,state,
+            bit(static_cast<Domain>(static_cast<unsigned>(Domain::PipeA)+pipe)));
     }
     template<class IO> bool outputHeld(IO &io,unsigned port,unsigned pipe) const {
-        return pipeHeld(io,pipe) && ddiHeld(io,port);
+        // Both logical leases precede one current hardware observation under
+        // the caller's owner lock. The union retains every pipe/DDI/PW/fuse
+        // requirement without reading shared PW1 and fuses twice. No snapshot
+        // is retained across calls, unlocked work, suspend or restore.
+        return retainsPipe(pipe) && retainsDDI(port) && held(io,state,
+            bit(static_cast<Domain>(static_cast<unsigned>(Domain::PipeA)+pipe)) | ddiDomain(port));
     }
 
     template<class IO> Result begin(IO &io, unsigned port=1, uint32_t ports=2) {
