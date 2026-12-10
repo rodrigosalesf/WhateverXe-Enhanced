@@ -1,0 +1,32 @@
+name: Phase III reviewed source transport
+on:
+  push:
+    branches: [codex/ama-phase3-reviewed-transport]
+permissions:
+  contents: read
+jobs:
+  prepare-blobs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: transport
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: f4a06e4088c32d4dfc267cc2a5c6b37ad6fe5da9
+          path: source
+          persist-credentials: false
+      - name: Verify reviewed tree and prepare immutable blobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 transport/.github/phase3_source_transport.py source transport-receipts
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase3-reviewed-source-receipt
+          path: transport-receipts/
+          if-no-files-found: error
+          retention-days: 30
