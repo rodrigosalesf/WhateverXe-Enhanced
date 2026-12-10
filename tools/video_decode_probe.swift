@@ -86,10 +86,10 @@ func selfTest() -> Bool {
         let fixture = directory.appendingPathComponent("reference")
         let symlink = directory.appendingPathComponent("link")
         try Data().write(to: empty)
-        guard try !validMediaFile(empty), !validMediaFile(directory) else { return false }
+        guard try !validMediaFile(empty), try !validMediaFile(directory) else { return false }
         try Data([1]).write(to: fixture)
         try files.createSymbolicLink(at: symlink, withDestinationURL: fixture)
-        guard try validMediaFile(fixture), !validMediaFile(symlink) else { return false }
+        guard try validMediaFile(fixture), try !validMediaFile(symlink) else { return false }
     } catch {
         return false
     }
