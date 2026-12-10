@@ -10,6 +10,7 @@ import Darwin
 #endif
 
 enum DecodeMode: String { case required, automatic, software }
+enum CodecExperiment: String { case candidate, supplemental }
 
 enum OutputFormat: String {
     case native, nv12, p010
@@ -191,7 +192,7 @@ func nextCompressedSample(_ output: AVAssetReaderTrackOutput) throws -> CMSample
     throw ProbeFailure.reader
 }
 
-func decode(_ options: Options) throws -> Bool {
+func decode(_ options: Options, experiment: CodecExperiment?) throws -> Bool {
     let url = URL(fileURLWithPath: options.path)
     guard (try? validMediaFile(url)) == true else { throw ProbeFailure.file }
     let asset = AVURLAsset(url: url)
@@ -211,12 +212,22 @@ func decode(_ options: Options) throws -> Bool {
     }
     let codec = CMFormatDescriptionGetMediaSubType(format)
     let dimensions = CMVideoFormatDescriptionGetDimensions(format)
-    guard (codec == kCMVideoCodecType_H264 || codec == kCMVideoCodecType_HEVC),
-          dimensions.width > 0, dimensions.width <= 4096,
+    let installedCodecs: [CMVideoCodecType: String] = [
+        kCMVideoCodecType_H264: "h264", kCMVideoCodecType_HEVC: "hevc",
+    ]
+    let experimentalCodecs: [CMVideoCodecType: String] = [
+        0x76703038: "vp8", kCMVideoCodecType_VP9: "vp9", kCMVideoCodecType_AV1: "av1",
+    ]
+    let codecs = experiment == nil ? installedCodecs : experimentalCodecs
+    guard let codecName = codecs[codec], dimensions.width > 0, dimensions.width <= 4096,
           dimensions.height > 0, dimensions.height <= 2160 else {
         throw ProbeFailure.format
     }
     let width = Int(dimensions.width), height = Int(dimensions.height)
+    if let experiment {
+        if experiment == .supplemental { VTRegisterSupplementalVideoDecoderIfAvailable(codec) }
+        print("CAPABILITY codec=\(codecName) process=\(experiment.rawValue) hardware_api=\(VTIsHardwareDecodeSupported(codec))")
+    }
     let specification = [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder as String: options.mode != .software,
         kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder as String: options.mode == .required]
     let outputAttributes: CFDictionary? = options.output.pixelFormat.map {
@@ -277,7 +288,6 @@ func decode(_ options: Options) throws -> Bool {
     func observation(_ flag: Bool?) -> String {
         flag.map { $0 ? "hardware" : "software" } ?? "unknown"
     }
-    let codecName = codec == kCMVideoCodecType_H264 ? "h264" : "hevc"
     print("VIDEO codec=\(codecName) width=\(width) height=\(height) mode=\(options.mode.rawValue) output=\(options.output.rawValue)")
     print("DECODE first=\(observation(firstHardware)) last=\(observation(finalHardware)) submitted=\(submitted) decoded=\(result.decoded) errors=\(result.errors)")
     print(String(format: "ELAPSED seconds=%.3f", elapsed))
@@ -286,7 +296,13 @@ func decode(_ options: Options) throws -> Bool {
 }
 #endif
 
-let args = Array(CommandLine.arguments.dropFirst())
+var args = Array(CommandLine.arguments.dropFirst())
+var experiment: CodecExperiment?
+if args.count >= 2 && args[0] == "--codec-experiment" {
+    guard let requested = CodecExperiment(rawValue: args[1]) else { exit(2) }
+    experiment = requested
+    args.removeFirst(2)
+}
 if args == ["--self-test"] { exit(selfTest() ? 0 : 1) }
 guard let options = Options(args) else {
     print("Usage: video_decode_probe --file local-video --mode required|automatic|software --frames 1...600 [--output-format native|nv12|p010]")
@@ -300,7 +316,7 @@ DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(90)) {
     fflush(stdout)
     _exit(124)
 }
-do { exit(try decode(options) ? 0 : 1) }
+do { exit(try decode(options, experiment: experiment) ? 0 : 1) }
 catch let failure as ProbeFailure {
     print("FAIL stage=\(failure)")
     exit(1)

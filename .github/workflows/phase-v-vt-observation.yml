@@ -1,0 +1,94 @@
+name: Phase V supplemental codec observation
+
+on:
+  push:
+    branches: [codex/ama-phase-v-vt-observation]
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Generate short clear codec fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v ffmpeg
+          mkdir media
+          ffmpeg -version > media/ffmpeg.txt
+          generate() {
+            local name="$1" pixel="$2"
+            shift 2
+            ffmpeg -nostdin -hide_banner -loglevel error -filter_threads 1               -f lavfi -i "testsrc2=size=1920x1080:rate=30,format=$pixel"               -frames:v 8 -an -threads 2 "$@" "media/$name"
+            ffprobe -v error -select_streams v:0 -count_frames               -show_entries stream=codec_name,profile,width,height,pix_fmt,avg_frame_rate,nb_read_frames               -of json "media/$name" > "media/$name.json"
+            jq -e --arg pixel "$pixel" '.streams[0]|.nb_read_frames=="8" and .pix_fmt==$pixel' "media/$name.json"
+          }
+          generate vp9-p0.mp4 yuv420p -c:v libvpx-vp9 -profile:v 0 -deadline realtime -cpu-used 8
+          generate vp9-p2.mp4 yuv420p10le -c:v libvpx-vp9 -profile:v 2 -deadline realtime -cpu-used 8
+          generate vp8.webm yuv420p -c:v libvpx -deadline realtime -cpu-used 8
+          av1=(-c:v libaom-av1 -usage realtime -cpu-used 8 -row-mt 1)
+          generate av1-8.mp4 yuv420p "${av1[@]}"
+          generate av1-10.mp4 yuv420p10le "${av1[@]}"
+          ffmpeg -nostdin -hide_banner -loglevel error -i media/vp9-p0.mp4 -c copy media/vp9-p0.webm
+          (cd media && sha256sum ./*.mp4 ./*.webm > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Phase-V-clear-codec-fixtures
+          path: media/
+          if-no-files-found: error
+          retention-days: 7
+
+  tahoe-observer:
+    runs-on: macos-26-intel
+    needs: fixtures
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Phase-V-clear-codec-fixtures
+          path: media
+      - name: Compare isolated VideoToolbox sessions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          [[ "$(sw_vers -productVersion)" == 26.* ]]
+          mkdir evidence
+          {
+            git rev-parse HEAD
+            sw_vers
+            xcrun --sdk macosx --show-sdk-version
+            shasum -a 256 tools/video_decode_probe.swift
+          } > evidence/provenance.txt
+          (cd media && shasum -a 256 -c SHA256SUMS)
+          cp media/*.json media/SHA256SUMS evidence/
+          xcrun swiftc -swift-version 5 tools/video_decode_probe.swift -o "$RUNNER_TEMP/vt_probe"
+          "$RUNNER_TEMP/vt_probe" --self-test
+          # Each case gets a fresh process and the same compressed source.
+          for clip in vp9-p0.mp4 vp9-p2.mp4 vp9-p0.webm vp8.webm av1-8.mp4 av1-10.mp4; do
+            output=nv12
+            case "$clip" in *p2*|*av1-10*) output=p010 ;; esac
+            for process in candidate supplemental; do
+              for mode in automatic required; do
+                receipt="evidence/$clip-$process-$mode.txt"
+                status=0
+                "$RUNNER_TEMP/vt_probe" --codec-experiment "$process"                   --file "media/$clip" --mode "$mode" --frames 8 --output-format "$output"                   > "$receipt" 2>&1 || status=$?
+                printf 'CONTROL_EXIT=%s\n' "$status" >> "$receipt"
+                cat "$receipt"
+                [[ "$status" -eq 0 || "$status" -eq 1 ]]
+              done
+            done
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: Phase-V-supplemental-codec-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 14
