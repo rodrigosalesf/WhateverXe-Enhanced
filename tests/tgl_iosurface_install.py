@@ -407,7 +407,9 @@ with tempfile.TemporaryDirectory(prefix="tgl-iosurface-install-") as directory:
             if expected is None:
                 subprocess.run([str(executable)], check=True)
             else:
-                result = subprocess.run([str(executable)], capture_output=True, text=True)
+                result = subprocess.run(
+                    [str(executable)], capture_output=True, text=True, check=False
+                )
                 diagnostic = rf"FAIL scenario \d+: {re.escape(expected)}\n"
                 if (
                     result.returncode != 1
