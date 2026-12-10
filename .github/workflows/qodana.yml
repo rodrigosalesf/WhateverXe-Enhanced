@@ -1,7 +1,7 @@
 name: Qodana Community
 on:
   pull_request:
-    branches: [main, base/ci486, codex/ama-media-irq-mask-efficiency]
+    branches: [main, base/ci486, codex/ama-media-irq-mask-efficiency, codex/ama-media-lifecycle-efficiency]
   push:
     branches: [main, codex/tahoe-intel-development]
   workflow_dispatch:
