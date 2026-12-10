@@ -49,7 +49,7 @@ if not args.baseline_root:
          "incomplete rollback was not explicit"),
         ("missing_admission_gate", "admission",
          "candidateReady = candidateReady && !pitchRollbackFailed;",
-         "candidateReady = candidateReady;",
+         "static_cast<void>(candidateReady);",
          "production candidate admission ignored rollback result"),
     )
     for name, target, old, new, expected in mutations:
