@@ -351,6 +351,8 @@ jobs:
             build/media-irq-replay/results.json
             build/media-surface-replay/**/test.log
             build/media-surface-replay/results.json
+            build/ccs-pixel-shader-replay/**/test.log
+            build/ccs-pixel-shader-replay/results.json
             build/media-routing-replay/**/test.log
             build/media-routing-replay/results.json
             build/upstream087-h264-pitch/**/test.log
