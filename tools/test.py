@@ -49,7 +49,7 @@ display13_boot_handoff display13_clock_runtime display13_training_frontend frame
 dsi_restart dsi_panel dsi_command_adapter dsi_irq_live dsi_surface_adapter dsi_aperture_adapter
 display13_shutdown display13_wake_notifications display13_scanout_observer display13_wm_arm released_physical_admission released_topology
 accelerator_resources display13_power_dispatch tgl_recovery test_runner_contract kext_build_symbols kext_package sleepable_delay
-tgl_iosurface_install adlp_video_route_install
+tgl_iosurface_install adlp_video_route_install display13_power_release
 hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe xelp_flight_recorder_mutants install_preflight tgl_csb_integration tgl_csb_guard_mutants tgl_rps_notify e51_qualification e6_display_probe e6_qualification e6_ui_probe e6_visual_model plist_safe checked_exec pvs_gate_test
 """.split()
 MACOS_HOST_TESTS = set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter'.split())
@@ -91,7 +91,7 @@ def host_jobs(root, output):
             ('compile', ['clang++','-std=c++17','-O1','-g','-fsanitize=address,undefined',
                          '-fno-omit-frame-pointer','-I'+str(root/'WhateverXe'),str(source),'-o',str(exe)]),
             ('execute', [str(exe)])]))
-        if source.stem in {"tgl_csb", "tgl_host_map_overlap", "xelp_queue_memory", "xelp_queue_trace", "xelp_video_irq_host", "e6_display_quality", "xelp_flight_recorder"}:
+        if source.stem in {"tgl_csb", "tgl_host_map_overlap", "xelp_queue_memory", "xelp_queue_trace", "xelp_video_irq_host", "e6_display_quality", "xelp_flight_recorder", "display13_fb_surface", "display13_power_efficiency"}:
             release_exe = output/(name+"_ndebug")/"test"
             jobs.append(Job(name+"_ndebug", 'cpu', [
                 ('compile', ['clang++','-std=c++17','-O1','-g','-DNDEBUG',

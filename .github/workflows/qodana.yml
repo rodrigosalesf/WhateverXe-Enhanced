@@ -1,7 +1,7 @@
 name: Qodana Community
 on:
   pull_request:
-    branches: [main, base/ci486, codex/ama-media-irq-mask-efficiency]
+    branches: [main, base/ci486, codex/ama-media-irq-mask-efficiency, codex/ama-media-lifecycle-efficiency]
   push:
     branches: [main, codex/tahoe-intel-development]
   workflow_dispatch:
@@ -40,6 +40,8 @@ jobs:
               "tests/e6_display_quality.cpp",
               "tests/xelp_flight_recorder.cpp",
               "tests/xelp_video_irq_host.cpp",
+              "tests/display13_fb_surface.cpp",
+              "tests/display13_power_efficiency.cpp",
           )
           entries = []
           for unit in units:

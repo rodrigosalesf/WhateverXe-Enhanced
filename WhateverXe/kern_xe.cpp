@@ -11508,7 +11508,11 @@ bool XE::adlnPowerReference(void *power,uint32_t operation,uint32_t domain) {
 		}
         // A bank may be off by the time global STOP runs. Capture it before
         // its last native PG put; retain snapshots of already parked peers.
-        if(operation==2 && c.dbuf.begun) {
+        // A nested put changes only the native counter; its hardware lease
+        // remains held. PG0 is a no-op. Neither can power down a credit bank.
+        // Keep the existing DBUF fault refusal even when no MMIO is needed.
+        if(operation==2 && c.dbuf.begun && (c.dbuf.faulted ||
+           (domain>=1 && domain<=4 && c.bridge.pgRefs[domain-1]==1))) {
             Display13FBDBUFIO snapshot{c.map};
             if(Display13DBUF::captureCredits(snapshot,c.dbuf)!=Display13DBUF::Status::Complete) {
                 IOLockUnlock(c.lock);return false;
@@ -12079,6 +12083,9 @@ struct XELPVideoIRQIO {
 };
 using XELPIRQRead=void (*)(void *,uint64_t *,uint32_t);
 static XELPIRQRead xelpIRQBank0[4] {};
+// The installer verifies each native reader's side-effect-free absent-bit
+// return. Keep the complete bank snapshot as the argument to active readers.
+static constexpr uint32_t xelpIRQBank0Bits[] {1U,0x10U,0x8000U,0x2000000U};
 static void (*xelpIRQDispatch)(void *,const uint64_t *);
 static void (*xelpIRQWake)(void *,bool,unsigned);
 static IOSimpleLock *xelpIRQLock;
@@ -12214,7 +12221,11 @@ static void xelpVideoIRQ(void *bridge,uint64_t *events) {
  const auto master=io.read(0x190010);
  if(master&1) {
   const auto bank=io.read(0x190018);
-  if(bank) {for(auto read:xelpIRQBank0)read(bridge,events,bank);io.write(0x190018,bank);}
+  if(bank) {
+   for(unsigned n=0;n<4;++n)
+    if(bank&xelpIRQBank0Bits[n])xelpIRQBank0[n](bridge,events,bank);
+   io.write(0x190018,bank);
+  }
  }
  // Bank0-only traffic has no shared video latch or retry state to service.
  // Pending media obligations remain owned by the already armed timer.
@@ -12744,13 +12755,27 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
                   "__ZN17IGInterruptBridge25readAndClearBCSInterruptsER8IGBitSetILm46EEj",
                   "__ZN17IGInterruptBridge25readAndClearGuCInterruptsER8IGBitSetILm46EEj"};
                  const uint32_t offsets[]={0x4b0c0,0x4b116,0x4b16c,0x4b1c2};
+                 // Before touching bridge/event/MMIO storage these exact
+                 // readers test bank bits 0, 4, 15 and 25, then return when
+                 // absent. Qualify both the branch and its target epilogue
+                 // before omitting a native call for an inactive source.
+                 const uint8_t inactiveHeads[4][10]={
+                  {0x55,0x48,0x89,0xe5,0xf6,0xc2,0x01,0x74,0x4a},
+                  {0x55,0x48,0x89,0xe5,0xf6,0xc2,0x10,0x74,0x4a},
+                  {0x55,0x48,0x89,0xe5,0x66,0x85,0xd2,0x79,0x4b},
+                  {0x55,0x48,0x89,0xe5,0x0f,0xba,0xe2,0x19,0x73,0x42}};
+                 const uint8_t inactiveReturns[]={0x53,0x53,0x54,0x4c};
+                 const uint8_t inactiveTail[]={0x5d,0xc3};
                  hostOK=size>0x4B480 &&
                   patcher.solveSymbol<mach_vm_address_t>(index,symbol,address,size)==address+0x4AFF0 &&
                   !memcmp(reinterpret_cast<void *>(address+0x4AFF0),head,sizeof(head)) &&
                   !memcmp(reinterpret_cast<void *>(address+0x4B0AF),tail,sizeof(tail));
                  for(unsigned n=0;n<4 && hostOK;++n) {
                   const auto method=patcher.solveSymbol<mach_vm_address_t>(index,readers[n],address,size);
-                  hostOK=method==address+offsets[n];xelpIRQBank0[n]=reinterpret_cast<XELPIRQRead>(method);
+                  hostOK=method==address+offsets[n] &&
+                   !memcmp(reinterpret_cast<void *>(method),inactiveHeads[n],n==3?10:9) &&
+                   !memcmp(reinterpret_cast<void *>(method+inactiveReturns[n]),inactiveTail,sizeof(inactiveTail));
+                  xelpIRQBank0[n]=reinterpret_cast<XELPIRQRead>(method);
                  }
                  const auto service=patcher.solveSymbol<mach_vm_address_t>(index,"__ZN17IGInterruptBridge17serviceInterruptsERK8IGBitSetILm46EE",address,size);
                  const auto wake=patcher.solveSymbol<mach_vm_address_t>(index,"__ZN16IntelAccelerator22SafeForceWakeInterruptEbj",address,size);
@@ -17269,7 +17294,10 @@ bool XE::installTGLBlitCopy(KernelPatcher &patcher,size_t index,mach_vm_address_
     // resolve paths. Keep native events, validation and engine selection.
     const char *blitExecute="__ZN21IntelMTLBlitFunctions7executeEN12IntelMTLBlit7eTokensER19IGAccelCommandQueueR26IGAccelSegmentResourceListRK20IOAccelKernelCommandR24IGAccelCommandDescriptorR13IGHeapsAccessR22IOGraphicsAccelerator2R17IGHardwareContextR12IOAccelEvent";
     static const uint8_t blitExecuteHead[] {0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x81,0xEC,0xD8,0x01,0,0};
-    static const uint8_t replayHead[] {0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xEC,0x48,0x4C,0x8B,0xBF,0x48,0x07,0,0};
+    static const uint8_t replayHead[] {0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xEC,0x48,0x4C,0x8B,0xBF,0x48,0x07,0,0,0x4D,0x85,0xFF,0x0F,0x84,0x3C,0x02,0,0};
+    // A null deferred command reaches this pure epilogue before any native
+    // calls, stores or resource access. Qualify both ends before eliding it.
+    static const uint8_t replayEmptyReturn[] {0x48,0x83,0xC4,0x48,0x5B,0x41,0x5C,0x41,0x5D,0x41,0x5E,0x41,0x5F,0x5D,0xC3};
     static const uint8_t textureCopyHeader[] {0x41,0x83,0x7D,0x04,0x38,0x0F,0x85,0x52,0x02,0,0};
     static const uint8_t sourceLookup[] {
         0x41,0x8B,0x55,0x24,0x41,0x8B,0x4E,0x0C,0x39,0xD1,0x0F,0x86,0xA0,0x02,0,0,
@@ -17284,6 +17312,7 @@ bool XE::installTGLBlitCopy(KernelPatcher &patcher,size_t index,mach_vm_address_
         patcher.solveSymbol<mach_vm_address_t>(index,blitExecute,address,size)==address+0x59950 &&
         !memcmp(reinterpret_cast<void *>(address+0x59950),blitExecuteHead,sizeof(blitExecuteHead)) &&
         !memcmp(reinterpret_cast<void *>(address+0x5ADAC),replayHead,sizeof(replayHead)) &&
+        !memcmp(reinterpret_cast<void *>(address+0x5B009),replayEmptyReturn,sizeof(replayEmptyReturn)) &&
         !memcmp(reinterpret_cast<void *>(address+0x59A0A),textureCopyHeader,sizeof(textureCopyHeader)) &&
         !memcmp(reinterpret_cast<void *>(address+0x59A19),sourceLookup,sizeof(sourceLookup)) &&
         !memcmp(reinterpret_cast<void *>(address+0x59CC9),destinationLookup,sizeof(destinationLookup));
@@ -17316,8 +17345,15 @@ uint32_t XE::wrapTGLMTLBlitExecute(uint32_t token, void *queue, void *resources,
                 const void *const *entries;
                 memcpy(&entries,segment+0x10,sizeof(entries));
                 if (entries && entries[source] && entries[destination]) {
-                    using Replay=void (*)(void *,bool);
-                    reinterpret_cast<Replay>(replay)(queue,false);
+                    // Mirror only the qualified replay's first load and null
+                    // return, at the same synchronous queue-owned call site.
+                    // Keep all prior validation and the native decoder call.
+                    uintptr_t pending;
+                    memcpy(&pending,static_cast<const uint8_t *>(queue)+0x748,sizeof(pending));
+                    if (pending) {
+                        using Replay=void (*)(void *,bool);
+                        reinterpret_cast<Replay>(replay)(queue,false);
+                    }
                 }
             }
         }

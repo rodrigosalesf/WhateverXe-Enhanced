@@ -35,14 +35,18 @@ struct XE {uintptr_t orgTGLMTLBlitExecute{},tglMTLBlitReplay{};
  static uint32_t wrapTGLMTLBlitExecute(uint32_t,void*,void*,const void*,void*,void*,void*,void*,void*);
 } object,*callbackXE=&object;
 #define FunctionCast(f,p) reinterpret_cast<decltype(&f)>(p)
-struct Queue {bool pending,visible;};
+struct Queue {
+ uint8_t reserved[0x748]{};void *deferred;bool pending,visible;
+ Queue(bool p,bool v):deferred(p?this:nullptr),pending(p),visible(v){}
+};
+static_assert(offsetof(Queue,deferred)==0x748,"native deferred command pointer");
 struct SegmentResources {uint8_t reserved[12];uint32_t count;void **entries;};
 static_assert(offsetof(SegmentResources,count)==0xc && offsetof(SegmentResources,entries)==0x10,
               "native resource table layout");
 void *expected[8];uint32_t token,result;bool replayExpected;unsigned replayCalls,copyCalls;
 void replay(void *p,bool force){
  assert(p==expected[0]&&!force&&copyCalls==0&&replayCalls==0);
- auto q=static_cast<Queue*>(p);if(q->pending){q->pending=false;q->visible=true;}++replayCalls;
+ auto q=static_cast<Queue*>(p);if(q->pending){q->pending=false;q->visible=true;q->deferred=nullptr;}++replayCalls;
 }
 uint32_t decoder(uint32_t t,void*q,void*r,const void*c,void*d,void*h,void*a,void*x,void*e){
  void *got[]={q,r,const_cast<void*>(c),d,h,a,x,e};
@@ -65,7 +69,7 @@ int main(){
   expected[0]=&q;expected[1]=&resources;expected[2]=present?command:nullptr;
   for(unsigned i=3;i<8;i++)expected[i]=objects+i-2;
   object.tglMTLBlitReplay=installed?(uintptr_t)replay:0;
-  replayExpected=installed&&present&&t==0x30001&&size==56;
+  replayExpected=installed&&present&&t==0x30001&&size==56&&pending;
   replayCalls=copyCalls=0;
   auto got=XE::wrapTGLMTLBlitExecute(t,expected[0],expected[1],expected[2],expected[3],expected[4],expected[5],expected[6],expected[7]);
   assert(got==status&&copyCalls==1&&replayCalls==unsigned(replayExpected));
@@ -86,8 +90,29 @@ int main(){
  Queue q{true,false};expected[0]=&q;expected[2]=guard;token=0x40000;result=0xe00002c2;
  object.tglMTLBlitReplay=(uintptr_t)replay;replayCalls=copyCalls=0;replayExpected=false;
  assert(XE::wrapTGLMTLBlitExecute(token,expected[0],expected[1],guard,expected[3],expected[4],expected[5],expected[6],expected[7])==result);
- assert(q.pending&&copyCalls==1&&!replayCalls);munmap(guard,4096);
- printf("PASS %u production handoffs: render visibility before copy, native arguments/results, other tokens and malformed headers retained; native bodies/GPU are boundaries\n",cases+1);
+ assert(q.pending&&copyCalls==1&&!replayCalls);++cases;
+ // The new queue field is not read before existing readiness and input
+ // validation. The decoder is a leaf model and still receives the same queue.
+ expected[0]=guard;expected[2]=command;token=0x30001;
+ for(unsigned invalid=0;invalid<4;++invalid) {
+  object.tglMTLBlitReplay=invalid?(uintptr_t)replay:0;
+  command[1]=invalid==1?55:56;command[9]=invalid==2?3:0;command[10]=invalid==3?1:2;
+  replayCalls=copyCalls=0;replayExpected=false;
+  assert(XE::wrapTGLMTLBlitExecute(token,guard,&resources,command,expected[3],expected[4],expected[5],expected[6],expected[7])==result);
+  assert(copyCalls==1&&!replayCalls);++cases;
+ }
+ munmap(guard,4096);
+ // Reuse the same queue across idle, pending and consumed states. An empty
+ // snapshot is local to one invocation and cannot suppress later render work.
+ Queue persistent{false,true};expected[0]=&persistent;command[1]=56;command[9]=0;command[10]=2;
+ object.tglMTLBlitReplay=(uintptr_t)replay;
+ for(bool pending:{false,true,false,true,false}) {
+  persistent.pending=pending;persistent.visible=!pending;persistent.deferred=pending?&persistent:nullptr;
+  replayExpected=pending;replayCalls=copyCalls=0;
+  assert(XE::wrapTGLMTLBlitExecute(token,&persistent,&resources,command,expected[3],expected[4],expected[5],expected[6],expected[7])==result);
+  assert(!persistent.pending&&persistent.visible&&!persistent.deferred&&copyCalls==1);++cases;
+ }
+ printf("PASS %u production handoffs: pending render before copy, no empty replay call, native arguments/results and prior validation retained; native bodies/GPU are boundaries\n",cases);
 }
 '''
 mutations=[
@@ -99,6 +124,7 @@ mutations=[
  ('missing_destination_slot','entries && entries[source] && entries[destination]',
                              'entries && entries[source]'),
  ('corrupt_context','accelerator,context,event);','accelerator,descriptor,event);'),
+ ('replay_empty_queue','if (pending)', 'if (true)'),
 ]
 with tempfile.TemporaryDirectory(prefix='tgl-blit-copy-') as directory:
  d=Path(directory)
@@ -191,9 +217,10 @@ int main(int argc,char **argv){
  assert(argc==2);FILE *f=fopen(argv[1],"rb");assert(f);fseek(f,0,SEEK_END);size_t length=ftell(f);rewind(f);
  std::vector<uint8_t> bytes(length);assert(fread(bytes.data(),1,length,f)==length);fclose(f);
  const uint8_t execute[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x81,0xec,0xd8,1,0,0};
- const uint8_t replay[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xec,0x48,0x4c,0x8b,0xbf,0x48,7,0,0};
+ const uint8_t replay[]={0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xec,0x48,0x4c,0x8b,0xbf,0x48,7,0,0,0x4d,0x85,0xff,0x0f,0x84,0x3c,2,0,0};
+ const uint8_t emptyReturn[]={0x48,0x83,0xc4,0x48,0x5b,0x41,0x5c,0x41,0x5d,0x41,0x5e,0x41,0x5f,0x5d,0xc3};
  const uint8_t copy[]={0x41,0x83,0x7d,4,0x38,0x0f,0x85,0x52,2,0,0};
- assert(length>0x5b018&&!memcmp(bytes.data()+0x59950,execute,sizeof(execute))&&!memcmp(bytes.data()+0x5adac,replay,sizeof(replay))&&!memcmp(bytes.data()+0x59a0a,copy,sizeof(copy)));
+ assert(length>0x5b018&&!memcmp(bytes.data()+0x59950,execute,sizeof(execute))&&!memcmp(bytes.data()+0x5adac,replay,sizeof(replay))&&!memcmp(bytes.data()+0x59a0a,copy,sizeof(copy))&&!memcmp(bytes.data()+0x5b009,emptyReturn,sizeof(emptyReturn)));
  unsigned cases=0;
  // Exact-name and address guards must fail independently.
  {KernelPatcher p;XE x;const auto base=(uintptr_t)bytes.data();
@@ -222,6 +249,7 @@ int main(int argc,char **argv){
  check(false,1,false,length);check(false,2,false,length);
  check(false,0,false,0);check(false,0,false,0x59950);check(false,0,false,0x5b018);
  for(auto range:{std::pair<size_t,size_t>{0x59950,sizeof(execute)},{0x5adac,sizeof(replay)},
+                 {0x5b009,sizeof(emptyReturn)},
                  {0x59a0a,sizeof(copy)},{0x59a19,0x59a36-0x59a19},{0x59cc9,0x59ceb-0x59cc9}})
   for(size_t i=0;i<range.second;i++){bytes[range.first+i]^=1;check(false,0,false,length);bytes[range.first+i]^=1;}
  printf("PASS %u pinned-donor production installs: every opcode/symbol/bounds guard, route failures, registration and readiness; native callees/GPU unexecuted\n",cases);
@@ -251,11 +279,34 @@ int main(int argc,char **argv){
    r=exercise_install(gate.replace(old,new))
    assert r.returncode == -signal.SIGABRT and marker in r.stderr,(name,r.stdout,r.stderr)
    print('DETECTED',name)
+  for name,guard in (
+      ('missing_replay_prefix',
+       '!memcmp(reinterpret_cast<void *>(address+0x5ADAC),replayHead,sizeof(replayHead)) &&'),
+      ('missing_empty_epilogue',
+       '!memcmp(reinterpret_cast<void *>(address+0x5B009),replayEmptyReturn,sizeof(replayEmptyReturn)) &&'),
+  ):
+   assert text.count(guard)==1,name
+   original=text
+   text=text.replace(guard,'')
+   r=exercise_install(production_gate)
+   text=original
+   assert r.returncode == -signal.SIGABRT and 'ready==expected' in r.stderr,(name,r.stdout,r.stderr)
+   print('DETECTED',name)
 
  # Independently check the rejection codes in the original decoder. These
  # exits precede resource/event calls and so need no callable GPU stubs.
  if platform.machine() == 'x86_64':
   image=Image(data)
+  # Execute the exact empty replay branch with no imports bound. The body
+  # must reach its guarded epilogue without changing any queue storage.
+  replay=C.CFUNCTYPE(None,C.c_void_p,C.c_bool)(image.base+0x5ADAC)
+  for value in (0,0xa5,0xff):
+   queue=C.create_string_buffer(bytes([value])*0x750)
+   put(queue,0x748,0)
+   before=bytes(queue)
+   replay(address(queue),False)
+   assert bytes(queue)==before
+  print('PASS native empty replay: all queue bytes unchanged, no imports required')
   symbol = (
       '__ZN21IntelMTLBlitFunctions7executeEN12IntelMTLBlit7eTokensER19IGAccelCommandQueue'
       'R26IGAccelSegmentResourceListRK20IOAccelKernelCommandR24IGAccelCommandDescriptor'

@@ -110,6 +110,16 @@ establish kernel write-protection behavior.
 Run the default `tgl_blit_copy` and `tgl_push_wait` CPU fixtures without a
 donor. The fixtures build host code with Clang and exercise recorded or modeled
 queue behavior. Use Python with assertions enabled for these replay fixtures.
+The texture-copy wrapper retains its token, header and both resource checks,
+then mirrors the qualified replay's first load of the deferred-command pointer.
+An empty queue skips that replay call; pending work still replays before the
+unchanged native decoder. The installer qualifies the exact load, null branch
+target and complete return epilogue. The host fixture checks empty/pending
+transitions on one queue, inaccessible queue storage behind rejected inputs or
+closed readiness, and detection of a mutant restoring the redundant call.
+The native mode mutates every added guard byte and executes the original empty
+replay with sentinel queue storage. It establishes the donor's no-op branch,
+not concurrent kernel queue ownership or GPU resource visibility.
 
 For the pinned Tahoe accelerator, use an Intel macOS host or an x86_64 Python
 process on macOS with the matching compiler and the exact donor file qualified
@@ -564,6 +574,25 @@ its own configured workflow actually executes.
 
 ## Maintaining test contracts
 
+`display13_power_efficiency` compares the production composite output-power
+predicate with the existing pipe and DDI predicates using independently modeled
+register fields. Every selected port and pipe, missing logical lease, individual
+request/state/fuse bit, inaccessible register, suspension and subsequent power
+loss is covered. A successful composite proof reads Driver, DDI and Fuses once
+each, instead of repeating Driver and Fuses. Both normal and `NDEBUG` checks
+remain active. The caller still owns serialization and lease lifetime; this
+stable-register fixture does not simulate physical transitions between reads or
+establish measured energy savings.
+
+`display13_power_release` executes the production PG credit-capture block with
+the real native bridge release and DBUF restoration consumers. Nested PG puts
+and PG0 must perform no credit MMIO; the final put still captures before any
+owned well is released. Existing DBUF fault refusal, unavailable final snapshots,
+borrowed power and saved sleep allocations retain their failure/ownership
+behavior. The fixture counts the eliminated 2/3/4 reads for one/two/three powered
+banks and runs with active normal/`NDEBUG` checks and ASan/UBSan. Object binding,
+native owner/IRQ quiescence and register IO remain modeled boundaries.
+
 `xelp_video_irq_host` checks both the acquired event and mask accesses during
 VECS delivery while a VCS source is quarantined. The native IRQ fixture also
 models delayed identity delivery by a peer before the scheduled retry, and
@@ -577,6 +606,20 @@ native IRQ fixture also requires no media lock for an empty or bank0-only
 master snapshot, including bank0 traffic while media waits for its timer.
 Media and mixed snapshots retain the serialized latch path. These are modeled MMIO counts, not
 physical latency or power measurements.
+
+The same native fixture qualifies the four bank0 readers' complete inactive
+entry predicates and return epilogues before filtering native calls by bits
+0/4/15/25. It executes the original inactive branches with a null bridge and
+unchanged event storage, and the original active branches against a RAM-backed
+BAR. All 16 owned-bit subsets, four foreign-bit patterns and mixed media
+snapshots retain the full bank argument, events, reader order and bank W1C.
+A spurious master bit with an empty bank still performs no W1C. Each guarded
+entry/return byte is independently mutated and must reject routing. Semantic
+mutants detect lost work and redundant calls. A render-only bank invokes one
+reader instead of four; absent-bit readers already avoided MMIO, so this is
+a native callback-count reduction, not an additional MMIO saving. The fixture
+uses qualified Clang with ASan/UBSan by default; an explicit `--compiler` and
+`--sanitizer` invocation provides supplemental compiler coverage.
 
 `tgl_iosurface_install` and `adlp_video_route_install` execute the production
 installation blocks with modeled Lilu writes and independent native byte
@@ -640,6 +683,25 @@ scaling clearing during the GGTT walk while the old logical pointer is
 still present. Both production inspectors must report a changed state.
 Stable GPU scaling and an explicit DSI association still pass. The fixtures
 model state changes between PTE reads and do not exercise actual GPU DMA.
+`display13_fb_surface` additionally compares native contiguous segment lengths
+with an independent page-at-a-time view of the same backing. Apple's
+[`IOMemoryDescriptor::getPhysicalSegment`](https://developer.apple.com/documentation/kernel/iomemorydescriptor/1812807-getphysicalsegment)
+returns the contiguous length from the queried offset; the existing caller
+stabilizes the descriptor and record under the native framebuffer and display
+locks. Reuse is restricted to a single inspection, with every PTE read and the
+final owner, geometry and descriptor checks retained. A 22,500-page contiguous
+fixture requires one descriptor query and all 22,500 PTE reads; fragmented and
+partial extents, physical-address limits and 512 seeded layout/PTE variations
+must match the page-wise readout and PTE order. Repeated inspections query anew.
+Checks remain active under `NDEBUG`. This reduces descriptor traversal during
+scanout allocation/setup/retirement checks; it does not reuse an IOSurface,
+remove a transfer or establish physical latency/power improvements.
+Header assertions preserve the version 1 binary layouts published as
+`N97FBMemory`/`N97FBBacking` and `N97FBAcceleratorBacking`: their status fields
+remain 32 and 64 bits. The enum-size analysis exceptions apply only to those
+serialized fields. Four parameter-order exceptions preserve the established
+project helper interfaces; their separate geometry, object-size, owner and
+address-bound checks remain active. Other analysis checks remain enabled.
 The `display13_wm` cursor-trigger cases verify pre-flush intent and the cursor
 state inherited by subsequent updates. A valid, same-pipe CURBASE packet
 supersedes earlier direct cursor intent. An ordinary update may omit the
