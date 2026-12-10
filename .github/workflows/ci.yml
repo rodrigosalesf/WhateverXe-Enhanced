@@ -185,6 +185,7 @@ jobs:
           build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require tgl_ccs0_forcewake_native --only tgl_ccs0_forcewake_native --output "$PWD/build/ccs0-forcewake-replay"
           build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require xelp_video_irq_native --only xelp_video_irq_native --output "$PWD/build/media-irq-replay"
           build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require tgl_iosurface_compression_native --only tgl_iosurface_compression_native --output "$PWD/build/media-surface-replay"
+          build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require tgl_ccs_native --only tgl_ccs_native --output "$PWD/build/ccs-pixel-shader-replay"
           build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require adlp_video_route_native --only adlp_video_route_native --output "$PWD/build/media-routing-replay"
           va="$RUNNER_TEMP/AppleIntelTGLGraphicsVADriver-Tahoe"
           curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 120 --max-filesize 10000000 -o "$va" \
