@@ -319,10 +319,10 @@ inline bool publishObject(const NativeBridge &b, void *power, size_t powerBytes,
     *reinterpret_cast<void **>(p+0x78) = *reinterpret_cast<void **>(c+0xC40);
     p[0x18] = 0; // Never select the simulator PowerWell backend.
     for (unsigned slot=0; slot<5; ++slot)
-        *reinterpret_cast<uint32_t *>(p+0x1C+4*slot) = b.nativeRefs(slot);
+        *reinterpret_cast<uint32_t *>(p+0x1C+size_t(4)*slot) = b.nativeRefs(slot);
     for (unsigned port=0; port<9; ++port) {
-        *reinterpret_cast<uint32_t *>(p+0x30+4*port) = b.nativeDDIRefs(port);
-        *reinterpret_cast<uint32_t *>(p+0x54+4*port) = b.nativeAUXRefs(port);
+        *reinterpret_cast<uint32_t *>(p+0x30+size_t(4)*port) = b.nativeDDIRefs(port);
+        *reinterpret_cast<uint32_t *>(p+0x54+size_t(4)*port) = b.nativeAUXRefs(port);
     }
     return true;
 }

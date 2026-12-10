@@ -460,14 +460,14 @@ with tempfile.TemporaryDirectory() as directory:
         assert header.count(old)==1
         (directory/'kern_xelp_video_irq.hpp').write_text(header.replace(old,new))
         subprocess.run([compiler,*compile_flags,'-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
-        result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True)
+        result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True,check=False)
         assert result.returncode == -signal.SIGABRT and 'assert' in result.stderr.lower(),(name,result)
         print('DETECTED',name)
     (directory/'kern_xelp_video_irq.hpp').write_text(header)
     assert code.count('if(events)xelpIRQDispatch(bridge,&events);')==1
     cpp.write_text(code.replace('if(events)xelpIRQDispatch(bridge,&events);','/* lost retry delivery */'))
     subprocess.run([compiler,*compile_flags,'-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
-    result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True)
+    result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True,check=False)
     assert result.returncode == -signal.SIGABRT and 'assert' in result.stderr.lower(),result
     print('DETECTED lost_retry_dispatch')
     # The attachment failure must preserve ownership of the delayed interrupt.
@@ -475,7 +475,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert code.count(old)==1
     cpp.write_text(code.replace(old,'/* retry not scheduled */'))
     subprocess.run([compiler,*compile_flags,'-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
-    result=subprocess.run([str(directory/'mutant'),str(donor),'fail-attachment'],capture_output=True,text=True,timeout=15)
+    result=subprocess.run([str(directory/'mutant'),str(donor),'fail-attachment'],capture_output=True,text=True,timeout=15,check=False)
     assert result.returncode and 'scheduled()' in result.stderr,result
     print('DETECTED lost_fallback_retry')
     # Both backends must join active work without using the accelerator gate.
@@ -492,6 +492,6 @@ with tempfile.TemporaryDirectory() as directory:
         assert code.count(old)==1
         cpp.write_text(code.replace(old,new))
         subprocess.run([compiler,*compile_flags,'-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
-        result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True,timeout=15)
+        result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True,timeout=15,check=False)
         assert result.returncode and oracle in result.stderr,(name,result.stderr)
         print('DETECTED',name)
