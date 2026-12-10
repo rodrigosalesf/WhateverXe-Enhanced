@@ -6,6 +6,7 @@ The MMIO model retains late identities, independently latches a bank snapshot,
 and honors per-engine masks. Workloop timers, thread calls, gates and forcewake are modeled;
 this does not establish electrical IRQ behavior or GPU waiter recovery.
 """
+import argparse
 import hashlib
 from pathlib import Path
 import signal
@@ -14,7 +15,18 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-donor = Path(sys.argv[1]).resolve()
+sys.path.insert(0, str(root / 'tools'))
+import checked_exec
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('donor', type=Path)
+parser.add_argument('--compiler')
+parser.add_argument('--sanitizer', default='address,undefined')
+args = parser.parse_args()
+donor = args.donor.resolve()
+compiler = args.compiler or checked_exec.find_compiler()
+compile_flags = ['-std=c++17', '-O1', '-g', '-fno-omit-frame-pointer',
+                 '-fsanitize=' + args.sanitizer]
 assert hashlib.sha256(donor.read_bytes()).hexdigest() in {
     '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449',  # Graphics 0.4.6 Tahoe
     'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0',
@@ -123,7 +135,8 @@ struct Hardware {
  uint32_t bank=0,bank0=0,latch=0,mask[3]={0x5a5a0000,0xa5a50000,0x12340000};
  uint32_t intr[3]={0x111,0x111,0x111};
  unsigned delay[3]={},polls[3]={},reads=0,acks=0,clears=0,wake=0,wakeCalls=0;
- unsigned selected=0,ns=0,tick=1000;bool locked=false,stopped=false;
+ unsigned selected=0,ns=0,tick=1000;bool locked=false,stopped=false,spuriousBank0=false;
+ unsigned bank0Calls[4] {};
  std::deque<uint32_t> stale;
  std::vector<unsigned> choices,order;
  uint32_t pending()const {return bank&~((mask[0]&0xffff)?1U:0)&~((mask[1]&0xffff)?4U:0)&~((mask[2]&0xffff)?0x80000000U:0);}
@@ -135,7 +148,7 @@ struct XELPVideoIRQIO {
  uint64_t now(){auto &hw=h();hw.ns+=hw.tick;return hw.ns;}
  uint32_t read(uint32_t reg) {
   auto &hw=h();assert(!hw.stopped);
-  if(reg==0x190010)return (hw.bank0?1:0)|(hw.pending()?2:0);
+  if(reg==0x190010)return ((hw.bank0 || hw.spuriousBank0)?1:0)|(hw.pending()?2:0);
   if(reg==0x190018)return hw.bank0;
   if(reg==0x19001c){assert(!hw.locked);hw.locked=true;return hw.pending();}
   if(reg==0x190064) {
@@ -206,7 +219,15 @@ static void tglFBIRQEnd(void *,unsigned){}
 LIFECYCLE
 static std::vector<unsigned> hits;
 static void hit(void *,void *arg){hits.push_back(reinterpret_cast<uintptr_t>(arg));}
-static void bank0(unsigned n,void *,uint64_t *events,uint32_t p){assert(p==0x2008011);active->order.push_back(n);*events|=1ULL<<(n==3?36:6+n);}
+// Independent exact-donor predicates: TEST DL,1; TEST DL,0x10;
+// TEST DX,DX/JNS; BT EDX,25/JAE. The original readers have no side effects
+// before these predicates and return when their bit is absent.
+static constexpr uint32_t nativeBank0Bits[] {1U,0x10U,0x8000U,0x2000000U};
+static void bank0(unsigned n,void *,uint64_t *events,uint32_t p) {
+ assert(p==active->bank0);++active->bank0Calls[n];
+ if(!(p&nativeBank0Bits[n]))return;
+ active->order.push_back(n);*events|=1ULL<<(n==3?36:6+n);
+}
 static void rcs(void *b,uint64_t *e,uint32_t p){bank0(0,b,e,p);}
 static void ccs(void *b,uint64_t *e,uint32_t p){bank0(1,b,e,p);}
 static void bcs(void *b,uint64_t *e,uint32_t p){bank0(2,b,e,p);}
@@ -221,8 +242,46 @@ int main(int argc,char **argv) {
  std::ifstream f(argv[1],std::ios::binary);std::vector<char> original((std::istreambuf_iterator<char>(f)),{});
  auto image=static_cast<uint8_t *>(mmap(nullptr,original.size(),PROT_READ|PROT_WRITE|PROT_EXEC,MAP_ANON|MAP_PRIVATE,-1,0));assert(image!=MAP_FAILED);memcpy(image,original.data(),original.size());
  auto base=reinterpret_cast<uintptr_t>(image);
+ // Execute the unmodified donor's inactive branches with no bridge storage.
+ // Any hidden access before their return would fault. Positive branches use
+ // a RAM-backed BAR and keep the native selector/identity/event semantics.
+ const unsigned nativeReaders[] {0x4b0c0,0x4b116,0x4b16c,0x4b1c2};
+ std::vector<uint8_t> nativeBAR(0x190074);
+ alignas(8) uint8_t nativeOwner[0x1248] {},nativeBridge[0x18] {};
+ *reinterpret_cast<void **>(nativeBridge+0x10)=nativeOwner;
+ *reinterpret_cast<void **>(nativeOwner+0x1240)=nativeBAR.data();
+ for(unsigned n=0;n<4;++n) {
+  auto reader=reinterpret_cast<XELPIRQRead>(image+nativeReaders[n]);
+  for(unsigned subset=0;subset<16;++subset) {
+   uint32_t bank=0;for(unsigned j=0;j<4;++j)if(subset&(1U<<j))bank|=nativeBank0Bits[j];
+   if(bank&nativeBank0Bits[n])continue;
+   uint64_t events=0x123456789abcdef0ULL;
+   reader(nullptr,&events,bank|0x80000004U);
+   assert(events==0x123456789abcdef0ULL);
+  }
+  *reinterpret_cast<uint32_t *>(nativeBAR.data()+0x190060)=0x80008151U;
+  *reinterpret_cast<uint32_t *>(nativeBAR.data()+0x190070)=0;
+  uint64_t events=0;reader(nativeBridge,&events,nativeBank0Bits[n]);
+  const uint64_t expected=n==3 ? (1ULL<<36)|(1ULL<<45) :
+   (1ULL<<n)|(1ULL<<(6+n))|(1ULL<<(12+n));
+  assert(events==expected);
+  assert(*reinterpret_cast<uint32_t *>(nativeBAR.data()+0x190070)==nativeBank0Bits[n]);
+ }
  assert(!install(base,0x4b480) && !routed);
  image[0x4b0af]^=1;assert(!install(base,original.size()) && !routed);image[0x4b0af]^=1;
+ // Every byte in the inactive entry/branch and its destination epilogue is
+ // required. A different donor must not lose callbacks through this filter.
+ const unsigned inactiveReturns[] {0x53,0x53,0x54,0x4c};
+ for(unsigned n=0;n<4;++n) {
+  for(unsigned i=0;i<(n==3?10U:9U);++i) {
+   const auto at=nativeReaders[n]+i;image[at]^=1;
+   assert(!install(base,original.size()) && !routed);image[at]^=1;
+  }
+  for(unsigned i=0;i<2;++i) {
+   const auto at=nativeReaders[n]+inactiveReturns[n]+i;image[at]^=1;
+   assert(!install(base,original.size()) && !routed);image[at]^=1;
+  }
+ }
  alignas(8) uint8_t unclaimed[0x20]={};Hardware native;active=&native;
  failLock=true;assert(install(base,original.size()) && !routed);failLock=false;
  failTimer=failCall=true;assert(install(base,original.size()) && !routed);
@@ -247,6 +306,35 @@ int main(int argc,char **argv) {
   *reinterpret_cast<uint64_t *>(owner+0x1300)=media==1?0x2f:media==4?0x37:0x3f;
   active=&hw;*reinterpret_cast<void **>(owner+0x1240)=&hw;xelpIRQState={};XE::wrapTGLHostIRQClassEnable(bridge);assert(xelpIRQEnabled);};
  auto stop=[&](){XE::wrapTGLHostIRQClassDisable(bridge);assert(!xelpIRQBridge && !scheduled() && refs[reinterpret_cast<OSObject *>(bridge)]==0);};
+ // All 16 owned-bit subsets, unrelated bits, and mixed media traffic retain
+ // the same events and native order. Call only readers with actual work;
+ // the bank is still released with its complete original snapshot.
+ for(unsigned subset=0;subset<16;++subset)for(uint32_t foreign:{0U,4U,0x80000000U,~0x2008011U})
+  for(uint32_t media:{0U,5U}) {
+   Hardware hw;start(hw);uint64_t expected=expect(media);std::vector<unsigned> order;
+   hw.bank=media;hw.bank0=foreign;
+   for(unsigned n=0;n<4;++n)if(subset&(1U<<n)) {
+    hw.bank0|=nativeBank0Bits[n];expected|=1ULL<<(n==3?36:6+n);order.push_back(n);
+   }
+   if(hw.bank0)order.push_back(4);
+   const auto locks=lockAcquisitions;
+   process(bridge);checkHits(expected);
+   assert(hw.bank0==0 && hw.order==order && !hw.locked && !xelpIRQState.pending);
+   assert(lockAcquisitions==locks+(media!=0));
+   for(unsigned n=0;n<4;++n)
+    assert(hw.bank0Calls[n]==unsigned((subset&(1U<<n))!=0) && "bank0 redundant native callback");
+   stop();
+  }
+ puts("PASS bank0 subsets: 128 mixed snapshots, native inactive/active predicates, calls 4 -> 1 for RCS");
+ // A spurious master bit with an empty bank retains the native no-W1C path.
+ for(uint32_t media:{0U,5U}) {
+  Hardware hw;start(hw);hw.spuriousBank0=true;hw.bank=media;
+  const auto locks=lockAcquisitions;
+  process(bridge);checkHits(expect(media));
+  assert(hw.order.empty() && lockAcquisitions==locks+(media!=0));
+  for(auto calls:hw.bank0Calls)assert(calls==0);
+  stop();
+ }
  for(unsigned mask:{0U,1U,4U,5U,0x80000000U,0x80000005U}) {
   Hardware hw;start(hw);hw.bank=mask;hw.bank0=0x2008011;
   const auto locks=lockAcquisitions;
@@ -355,7 +443,7 @@ with tempfile.TemporaryDirectory() as directory:
     directory = Path(directory)
     cpp=directory/'test.cpp'
     cpp.write_text(code)
-    subprocess.run(['clang++','-std=c++17','-I'+str(root/'WhateverXe'),str(cpp),'-o',str(directory/'test')],check=True)
+    subprocess.run([compiler,*compile_flags,'-I'+str(root/'WhateverXe'),str(cpp),'-o',str(directory/'test')],check=True)
     for args in ([], ['fail-attachment']):
         subprocess.run([str(directory/'test'),str(donor),*args],check=True)
     # Compiled semantic faults must reach and fail behavior assertions. A
@@ -371,14 +459,14 @@ with tempfile.TemporaryDirectory() as directory:
     for name,(old,new) in mutants.items():
         assert header.count(old)==1
         (directory/'kern_xelp_video_irq.hpp').write_text(header.replace(old,new))
-        subprocess.run(['clang++','-std=c++17','-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
+        subprocess.run([compiler,*compile_flags,'-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
         result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True)
         assert result.returncode == -signal.SIGABRT and 'assert' in result.stderr.lower(),(name,result)
         print('DETECTED',name)
     (directory/'kern_xelp_video_irq.hpp').write_text(header)
     assert code.count('if(events)xelpIRQDispatch(bridge,&events);')==1
     cpp.write_text(code.replace('if(events)xelpIRQDispatch(bridge,&events);','/* lost retry delivery */'))
-    subprocess.run(['clang++','-std=c++17','-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
+    subprocess.run([compiler,*compile_flags,'-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
     result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True)
     assert result.returncode == -signal.SIGABRT and 'assert' in result.stderr.lower(),result
     print('DETECTED lost_retry_dispatch')
@@ -386,7 +474,7 @@ with tempfile.TemporaryDirectory() as directory:
     old='thread_call_enter_delayed(xelpIRQCall,deadline);'
     assert code.count(old)==1
     cpp.write_text(code.replace(old,'/* retry not scheduled */'))
-    subprocess.run(['clang++','-std=c++17','-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
+    subprocess.run([compiler,*compile_flags,'-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
     result=subprocess.run([str(directory/'mutant'),str(donor),'fail-attachment'],capture_output=True,text=True,timeout=15)
     assert result.returncode and 'scheduled()' in result.stderr,result
     print('DETECTED lost_fallback_retry')
@@ -398,10 +486,12 @@ with tempfile.TemporaryDirectory() as directory:
         ('retry_after_stop','if(xelpIRQEnabled && xelpIRQState.pending) {','{','hw.reads==reads'),
         ('late_bank_after_stop','xelpIRQEnabled && xelpIRQBridge==bridge','true','got==expected'),
         ('unrelated_media_lock','if((master&2U)==0)return;','','lockAcquisitions==locks'),
+        ('redundant_bank0_calls','if(bank&xelpIRQBank0Bits[n])','', 'bank0 redundant native callback'),
+        ('lost_bank0_reader','if(bank&xelpIRQBank0Bits[n])','if(false)', 'got==expected'),
     ]:
         assert code.count(old)==1
         cpp.write_text(code.replace(old,new))
-        subprocess.run(['clang++','-std=c++17','-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
+        subprocess.run([compiler,*compile_flags,'-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
         result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True,timeout=15)
         assert result.returncode and oracle in result.stderr,(name,result.stderr)
         print('DETECTED',name)

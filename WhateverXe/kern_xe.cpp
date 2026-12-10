@@ -12079,6 +12079,9 @@ struct XELPVideoIRQIO {
 };
 using XELPIRQRead=void (*)(void *,uint64_t *,uint32_t);
 static XELPIRQRead xelpIRQBank0[4] {};
+// The installer verifies each native reader's side-effect-free absent-bit
+// return. Keep the complete bank snapshot as the argument to active readers.
+static constexpr uint32_t xelpIRQBank0Bits[] {1U,0x10U,0x8000U,0x2000000U};
 static void (*xelpIRQDispatch)(void *,const uint64_t *);
 static void (*xelpIRQWake)(void *,bool,unsigned);
 static IOSimpleLock *xelpIRQLock;
@@ -12214,7 +12217,11 @@ static void xelpVideoIRQ(void *bridge,uint64_t *events) {
  const auto master=io.read(0x190010);
  if(master&1) {
   const auto bank=io.read(0x190018);
-  if(bank) {for(auto read:xelpIRQBank0)read(bridge,events,bank);io.write(0x190018,bank);}
+  if(bank) {
+   for(unsigned n=0;n<4;++n)
+    if(bank&xelpIRQBank0Bits[n])xelpIRQBank0[n](bridge,events,bank);
+   io.write(0x190018,bank);
+  }
  }
  // Bank0-only traffic has no shared video latch or retry state to service.
  // Pending media obligations remain owned by the already armed timer.
@@ -12744,13 +12751,27 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
                   "__ZN17IGInterruptBridge25readAndClearBCSInterruptsER8IGBitSetILm46EEj",
                   "__ZN17IGInterruptBridge25readAndClearGuCInterruptsER8IGBitSetILm46EEj"};
                  const uint32_t offsets[]={0x4b0c0,0x4b116,0x4b16c,0x4b1c2};
+                 // Before touching bridge/event/MMIO storage these exact
+                 // readers test bank bits 0, 4, 15 and 25, then return when
+                 // absent. Qualify both the branch and its target epilogue
+                 // before omitting a native call for an inactive source.
+                 const uint8_t inactiveHeads[4][10]={
+                  {0x55,0x48,0x89,0xe5,0xf6,0xc2,0x01,0x74,0x4a},
+                  {0x55,0x48,0x89,0xe5,0xf6,0xc2,0x10,0x74,0x4a},
+                  {0x55,0x48,0x89,0xe5,0x66,0x85,0xd2,0x79,0x4b},
+                  {0x55,0x48,0x89,0xe5,0x0f,0xba,0xe2,0x19,0x73,0x42}};
+                 const uint8_t inactiveReturns[]={0x53,0x53,0x54,0x4c};
+                 const uint8_t inactiveTail[]={0x5d,0xc3};
                  hostOK=size>0x4B480 &&
                   patcher.solveSymbol<mach_vm_address_t>(index,symbol,address,size)==address+0x4AFF0 &&
                   !memcmp(reinterpret_cast<void *>(address+0x4AFF0),head,sizeof(head)) &&
                   !memcmp(reinterpret_cast<void *>(address+0x4B0AF),tail,sizeof(tail));
                  for(unsigned n=0;n<4 && hostOK;++n) {
                   const auto method=patcher.solveSymbol<mach_vm_address_t>(index,readers[n],address,size);
-                  hostOK=method==address+offsets[n];xelpIRQBank0[n]=reinterpret_cast<XELPIRQRead>(method);
+                  hostOK=method==address+offsets[n] &&
+                   !memcmp(reinterpret_cast<void *>(method),inactiveHeads[n],n==3?10:9) &&
+                   !memcmp(reinterpret_cast<void *>(method+inactiveReturns[n]),inactiveTail,sizeof(inactiveTail));
+                  xelpIRQBank0[n]=reinterpret_cast<XELPIRQRead>(method);
                  }
                  const auto service=patcher.solveSymbol<mach_vm_address_t>(index,"__ZN17IGInterruptBridge17serviceInterruptsERK8IGBitSetILm46EE",address,size);
                  const auto wake=patcher.solveSymbol<mach_vm_address_t>(index,"__ZN16IntelAccelerator22SafeForceWakeInterruptEbj",address,size);

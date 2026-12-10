@@ -578,6 +578,20 @@ master snapshot, including bank0 traffic while media waits for its timer.
 Media and mixed snapshots retain the serialized latch path. These are modeled MMIO counts, not
 physical latency or power measurements.
 
+The same native fixture qualifies the four bank0 readers' complete inactive
+entry predicates and return epilogues before filtering native calls by bits
+0/4/15/25. It executes the original inactive branches with a null bridge and
+unchanged event storage, and the original active branches against a RAM-backed
+BAR. All 16 owned-bit subsets, four foreign-bit patterns and mixed media
+snapshots retain the full bank argument, events, reader order and bank W1C.
+A spurious master bit with an empty bank still performs no W1C. Each guarded
+entry/return byte is independently mutated and must reject routing. Semantic
+mutants detect lost work and redundant calls. A render-only bank invokes one
+reader instead of four; absent-bit readers already avoided MMIO, so this is
+a native callback-count reduction, not an additional MMIO saving. The fixture
+uses qualified Clang with ASan/UBSan by default; an explicit `--compiler` and
+`--sanitizer` invocation provides supplemental compiler coverage.
+
 `tgl_iosurface_install` and `adlp_video_route_install` execute the production
 installation blocks with modeled Lilu writes and independent native byte
 expectations. Failed, ignored or partial writes must leave admission false
