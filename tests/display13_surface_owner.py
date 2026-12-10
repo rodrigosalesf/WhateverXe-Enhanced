@@ -39,6 +39,8 @@ end = irq_model.index("\nint main()", start)
 fixture = fixture.replace("// IRQ_MODEL", irq_model[start:end].replace("assert(", "TEST_REQUIRE("))
 irq_methods = []
 for signature in (
+    "static uint32_t display13FBUnprovenNativePipes(",
+    "static TGLFBBinding::Readout adlnInspectPathBinding(",
     "static bool adlnIRQOwner(",
     "static void adlnIRQCache(",
     "static void adlnIRQRecord(",
@@ -47,6 +49,7 @@ for signature in (
     "void XE::wrapDisplay13FBConfigureVBL(",
     "bool XE::wrapDisplay13FBProcessIRQ(",
     "void XE::wrapDisplay13FBProcessDE(",
+    "bool XE::wrapAlderLakeNScanoutAllocate(",
 ):
     start = source.index(signature)
     end = source.index("\n}", start) + len("\n}")

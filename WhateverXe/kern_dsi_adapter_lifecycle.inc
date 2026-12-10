@@ -866,9 +866,10 @@ bool XE::resumeDSIPath(IOService *controller,IOService *fb,OSObject *path) {
                         irqReceipt[7+3*p]=irqIO.read(Display13FBIRQ::PipeIIR(p)+4);
                         irqReceipt[8+3*p]=irqIO.read(Display13FBIRQ::PipeIIR(p)-4);
                     }
+                    const auto unproven=display13FBUnprovenNativePipes(controller,irq.admittedPipes);
                     const auto status=irq.powerLost ?
-                        Display13FBIRQ::restoreAfterPowerLoss(irqIO,irq.state,irq.admittedPipes) :
-                        Display13FBIRQ::extendActivePipes(irqIO,irq.state,irq.admittedPipes);
+                        Display13FBIRQ::restoreAfterPowerLoss(irqIO,irq.state,irq.admittedPipes,unproven) :
+                        Display13FBIRQ::extendActivePipes(irqIO,irq.state,irq.admittedPipes,unproven);
                     if(status==Display13FBIRQ::Status::Complete)irq.powerLost=false;
                     irqReceipt[15]=static_cast<uint32_t>(status);irqReceipt[16]=irq.state.active;
                     irqReceipt[17]=static_cast<uint32_t>(irq.state.firstFailure);

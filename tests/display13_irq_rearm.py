@@ -35,6 +35,7 @@ bool adlnIRQOwner(IOService*p){return p==owner;}
 bool display13FBAssociations(IOService*c,unsigned,IOService*f,size_t,uintptr_t){return c==owner && f==framebuffer;}
 uintptr_t display13FBExpectedOwner(IOService*){return 1;}
 uintptr_t dsiLogicalSurface(const void*){return 0;}
+uint32_t display13FBUnprovenNativePipes(const void*,uint32_t){return 0;}
 uint32_t adlnSharedGT(IOService*){return NativeGT;}
 void adlnIRQCache(IOService*,Display13FBIRQIO&){}void adlnIRQRecord(uint64_t*,unsigned){}
 struct XE {

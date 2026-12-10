@@ -32,7 +32,7 @@ struct Pipe {IOService *memoryFramebuffer{};uintptr_t publishedScanout{};bool de
 struct Power {int *lock{};IOService *controller{};void *map{};bool memoryFaulted{};
  void *firmwareLink{}; Display13FBMemory::Readout firmwarePlane;
  struct Bridge {unsigned forgotten{};bool forgetBootPath(uintptr_t){++forgotten;return true;}}bridge;
- Pipe pipe[3];Display13DBUF::State dbuf;}display13FBPower;
+ Pipe pipe[3];Display13DBUF::State dbuf;volatile uint32_t nativeScanoutBlocked{};}display13FBPower;
 struct {struct Slot{IOService *framebuffer{};void *buffer{};}slot[3];}display13FBSysMem;
 struct {unsigned admittedPipes{};}display13FBIRQ;
 struct Display13FBDBUFIO {void *map;};
@@ -47,6 +47,7 @@ struct XE {
  static void drainDisplay13TCMode(unsigned ddi) {
   assert(ddi==3 && ctlDepth && !ownerDepth);
   assert(!display13FBPower.pipe[0].memoryFramebuffer && !display13FBPower.pipe[0].publishedScanout);
+  assert(display13FBPower.nativeScanoutBlocked==2);
  }
  static uint32_t releaseDisplay13Path(IOService*,OSObject*),retireDisplay13Paths(void*),wrapDisplay13FreeResources(void*);
  static bool display13RetirementHealthy(),wrapDisplay13AllocateResources(void*),retireDisplay13Controller(void*);
@@ -69,12 +70,16 @@ bool XE::adlnFreeStoppedPipe(IOService*f){
  // code must check its return AND actual slot/backing state before disposal.
  ++memoryCalls;if(failure==1)return false;
  if(failure==2)return true; // false success: outstanding backing must reject it
+ // Model the memory leaf's withdrawal receipt; releaseDisplay13Path must
+ // retain it through failed disposal and clear it only after identity removal.
+ display13FBPower.nativeScanoutBlocked|=1U;
  put(f,0x4288,uint8_t(0xff));put(f,0x4348,uintptr_t(0));
  display13FBPower.pipe[0].publishedScanout=0;return true;
 }
 void nativePath(IOService*f,OSObject*p){
  assert(ctlDepth&&fbDepth&&!ownerDepth);++pathCalls;
  assert(!Display13FBMemory::field<uintptr_t>(f,0x4348));
+ assert(display13FBPower.nativeScanoutBlocked==3);
  if(failure==4)return; // no progress must terminate the enclosing native loop
  put(f,0x49e8,0U);put(f,0x49f0,static_cast<void*>(nullptr));
  put(p,0x3644,0U);put(p,0x32b0,static_cast<void*>(nullptr));put(p,0x3648,static_cast<void*>(nullptr));
@@ -82,6 +87,7 @@ void nativePath(IOService*f,OSObject*p){
 unsigned dsiDisposals=0;bool dsiRefuse=false;
 bool XE::disposeDSIPath(IOService *f,OSObject *p){
  assert(ctlDepth && fbDepth && !ownerDepth);++dsiDisposals;
+ assert(display13FBPower.nativeScanoutBlocked==3);
  if(dsiRefuse)return false;
  put(f,0x49e8,0U);put(f,0x49f0,uintptr_t(0));put(p,0x3644,0U);put(p,0x32b0,uintptr_t(0));put(p,0x3648,uintptr_t(0));
  return true;
@@ -110,6 +116,7 @@ void setup(uintptr_t native){
  c.firmwareLink=peer;c.firmwarePlane.status=Display13FBMemory::Status::Complete;
  c.pipe[0].memoryFramebuffer=reinterpret_cast<IOService*>(fb);c.pipe[0].memoryFramebuffer->retain();c.pipe[0].publishedScanout=backing;
  c.pipe[1].memoryFramebuffer=reinterpret_cast<IOService*>(peer);c.pipe[1].publishedScanout=0x5678000;c.pipe[1].wmPending=7;
+ c.nativeScanoutBlocked=2; // Independent retained peer must never be cleared.
  display13FBSysMem={};display13FBIRQ.admittedPipes=3;
  Display13DBUF::refuseDetach=failure==3;Display13DBUF::detachCalls=0;
  state={};state.orgAlderLakeNFreePath=(uintptr_t)nativePath;state.orgDisplay13FreeResources=native;
@@ -136,6 +143,10 @@ int main(int argc,char**argv){
   auto result=agdc(ctl,&handle);assert(result==(failure?kIOReturnNotReady:0U));
   assert(!ctlDepth&&!fbDepth&&!ownerDepth&&transactionStops==1);
   assert(display13FBPower.pipe[1].memoryFramebuffer==peerBefore.memoryFramebuffer&&display13FBPower.pipe[1].publishedScanout==peerBefore.publishedScanout&&display13FBPower.pipe[1].wmPending==7);
+  // Only DDB refusal and no native path progress follow memory withdrawal.
+  // Earlier refusal does not withdraw; complete retirement clears just pipe A.
+  static constexpr unsigned expectedBlocked[]={2,2,2,3,3,2,2};
+  assert(display13FBPower.nativeScanoutBlocked==expectedBlocked[failure]);
   if(failure){
    assert(!postCalls&&Display13FBMemory::field<unsigned>(fb,0x49e8)==(failure==6?3U:1U));
    assert(Display13FBMemory::field<void*>(path,0x32b0)==fb&&Display13FBMemory::field<void*>(path,0x3648)==peer);
@@ -160,11 +171,14 @@ int main(int argc,char**argv){
  setup(native);state.adlnOutputWiring.dsi=1;dsiRefuse=true;dsiDisposals=0;
  assert(XE::wrapDisplay13FreeResources(fb)==kIOReturnNotReady && dsiDisposals==1 && !pathCalls && !postCalls);
  assert(Display13FBMemory::field<void*>(path,0x32b0)==fb && display13FBPower.pipe[0].memoryFramebuffer==reinterpret_cast<IOService*>(fb));
+ assert(display13FBPower.nativeScanoutBlocked==3);
  setup(native);state.adlnOutputWiring.dsi=1;dsiRefuse=false;dsiDisposals=0;
  assert(!XE::wrapDisplay13FreeResources(fb) && dsiDisposals==1 && !pathCalls && postCalls==4);
  assert(!display13FBPower.pipe[0].memoryFramebuffer);
+ assert(display13FBPower.nativeScanoutBlocked==2);
  setup(native);state.display13FramebufferRequested=false;display13FBPower.memoryFaulted=true;
  assert(XE::display13RetirementHealthy()&&XE::retireDisplay13Controller(nullptr)); // other backends unchanged
  if(image)munmap(image,bytes);
+ puts("PASS retirement native proof mask: partial memory/path failures stay blocked, complete native and DSI path disposal clear only the retired identity");
  puts("PASS D13 production path/loop/return: memory refusal, false memory success, DDB refusal after partial release, no progress, active path, excess count, AGDC error, allocation/pool blocking, peer preservation and success");
 }

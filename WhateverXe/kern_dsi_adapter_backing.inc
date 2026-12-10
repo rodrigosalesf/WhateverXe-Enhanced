@@ -375,6 +375,7 @@ bool XE::publishDSINativeBacking() {
             *reinterpret_cast<uint32_t *>(reinterpret_cast<uint8_t *>(fb)+0x4330)=static_cast<uint32_t>(o.proof.gpu);
             c.pipe[0].scanout=o.proof;
             __atomic_store_n(&c.pipe[0].publishedScanout,reinterpret_cast<uintptr_t>(o.record),__ATOMIC_RELEASE);
+            __atomic_fetch_and(&c.nativeScanoutBlocked,~1U,__ATOMIC_RELEASE);
             o.published=true;receipt[1]=2;
         }
         IOLockUnlock(c.lock);
@@ -498,6 +499,7 @@ bool XE::retireDSINativeBacking(IOService *fb,OSObject *path) {
     if(published && !dsiPublishedTarget(fb)) {IOLockUnlock(c.lock);return false;}
     o.modeReady=false;
     if(published) {
+        __atomic_fetch_or(&c.nativeScanoutBlocked,1U,__ATOMIC_RELEASE);
         *reinterpret_cast<void **>(reinterpret_cast<uint8_t *>(fb)+0x4348)=nullptr;
         __atomic_store_n(&c.pipe[0].publishedScanout,uintptr_t(0),__ATOMIC_RELEASE);
         c.pipe[0].scanout={};o.published=false;

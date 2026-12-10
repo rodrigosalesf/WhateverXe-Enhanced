@@ -136,6 +136,22 @@ template<class IO> Status fail(IO &io,State &s,Status status,uint32_t reg=0,uint
     if(io.readable(Master))io.write(Master,0); // Stop a repeated unsupported DE IRQ.
     return status;
 }
+// A retained path may be admitted before its IRQ bank is armed, or after a
+// stopped bank was parked. Missing backing never grants activation. Verify
+// that refusing it leaves no enabled source hidden behind software inactivity;
+// keep every pending bit and never access an unpowered pipe bank.
+template<class IO> Status refuseUnarmedVBL(IO &io,State &s,unsigned pipe) {
+    if(s.faulted)return Status::Faulted;
+    if(!s.begun || pipe>=3 || (s.active&(1U<<pipe)))return fail(io,s,Status::Topology);
+    const auto wells=io.read(Driver);
+    if(wells==UINT32_MAX)return fail(io,s,Status::Readback);
+    if(!powered(wells,pipe))return Status::Unavailable;
+    const auto iir=PipeIIR(pipe),ier=io.read(iir+4),imr=io.read(iir-4);
+    const auto sources=ier&~imr;
+    if(ier==UINT32_MAX)return fail(io,s,Status::Readback,iir+4,ier);
+    if(sources)return fail(io,s,(sources&~PipeOwned) ? Status::ForeignIRQ : Status::Topology,iir+4,sources);
+    return Status::Unavailable;
+}
 // Only powered banks are touched. Unrelated enabled IRQ sources constitute a
 // different owner; do not clear them or pretend to have installed their handler.
 constexpr uint32_t NativeGT=(3U)|(1U<<29); // Exact donor non-display callback dispatch.
@@ -143,13 +159,13 @@ constexpr uint32_t NativeGT=(3U)|(1U<<29); // Exact donor non-display callback d
 // pipe's resources. Keep the live boot backend's default at pipe A. Changing
 // the set requires the existing masked/quiesced transition, not an idempotent
 // enable that silently admits a newly active bank.
-template<class IO> Status enable(IO &io,State &s,uint32_t excludedPCH=0,uint32_t sharedGT=0,uint32_t expectedPipes=1,uint32_t ports=3,uint32_t typeC=0) {
+template<class IO> Status enable(IO &io,State &s,uint32_t excludedPCH=0,uint32_t sharedGT=0,uint32_t expectedPipes=1,uint32_t ports=3,uint32_t typeC=0,uint32_t withheld=0) {
     if(s.faulted)return Status::Faulted;
     const bool dsi=s.transcoders.dsi0Pipe!=UINT32_MAX;
     if(!s.transcoders.valid() || (!ports && !dsi) || (dsi && (ports&1)) || (ports&~0x7FU) || (typeC&~(ports&0x78)) || (s.begun && (ports!=s.ports || typeC!=s.typeC)))return fail(io,s,Status::Topology);
     if(dsi)excludedPCH|=1U<<16; // HPD-A is the panel reset GPIO, not hotplug.
     s.ports=ports;s.typeC=typeC;excludedPCH|=(typeC>>3)<<24;
-    if((excludedPCH&pchOwned(s)) || (excludedPCH&~(PCHTypeC|PCHCombo)) || (sharedGT && sharedGT!=NativeGT) || !expectedPipes || (expectedPipes&~7U))return fail(io,s,Status::Topology);
+    if((excludedPCH&pchOwned(s)) || (excludedPCH&~(PCHTypeC|PCHCombo)) || (sharedGT && sharedGT!=NativeGT) || !expectedPipes || (expectedPipes&~7U) || (withheld&~7U))return fail(io,s,Status::Topology);
     if(!available(io) || (typeC && !io.readable(NorthControl)) || ((ports&0x78) && !io.readable(TCControl)))return Status::Unavailable;
     // Native repeated enable is idempotent. Do not drop a pending flip/DSB
     // completion or undo hwSetInterruptForTransaction's VBL mask.
@@ -178,6 +194,9 @@ template<class IO> Status enable(IO &io,State &s,uint32_t excludedPCH=0,uint32_t
         configured|=1U<<p;
     }
     if(active!=expectedPipes)return fail(io,s,Status::Topology);
+    // Initial/reinstalled banks require current native backing, not just
+    // structural admission. No master/mask/status write precedes this refusal.
+    if(active&withheld)return Status::Unavailable;
     // Fixed links use PCH HPD; USB-C DP-alt uses north TC HPD. TBT is not
     // implemented. Preserve status for excluded transports while masking them.
     const uint32_t excludedHPD=hpdExcluded(excludedPCH|((ports&0x78)<<21))&~northOwned(s);
@@ -274,14 +293,16 @@ template<class IO> Status enable(IO &io,State &s,uint32_t excludedPCH=0,uint32_t
 // Caller has proved total display power loss and restored its power/clock
 // dependencies. Cached armed banks no longer describe hardware. Reinstall
 // both pipe interrupts and connector detection, not just the live DSI bank.
-template<class IO> Status restoreAfterPowerLoss(IO &io,State &s,uint32_t allowed) {
+template<class IO> Status restoreAfterPowerLoss(IO &io,State &s,uint32_t allowed,uint32_t withheld=0) {
     if(!s.begun || s.faulted)return Status::Unavailable;
     const auto actual=readActivePipes(io,allowed,s.transcoders);
     if(actual.status!=Status::Complete)return actual.status;
+    if(withheld&~allowed)return Status::Topology;
+    if(actual.active&withheld)return Status::Unavailable;
     io.write(Master,0);
     if(io.read(Master)&Enable)return fail(io,s,Status::Readback);
     s.enabled=false;s.active=0;
-    return enable(io,s,s.excludedPCH,NativeGT,actual.active,s.ports,s.typeC);
+    return enable(io,s,s.excludedPCH,NativeGT,actual.active,s.ports,s.typeC,withheld);
 }
 // A previously installed IRQ owner may be resumed before its pipe. Keep this
 // temporary absence distinct from enable()'s permanent topology/IRQ failures.
@@ -308,17 +329,27 @@ template<class IO> Status disable(IO &io,State &s) {
 // Caller holds the native IRQ lock. Add only newly active qualified banks;
 // peer masks/status, PCH, GT and both masters are untouched. No IRQ reset or
 // stale-status ACK is part of this native activation boundary.
-template<class IO> Status extendActivePipes(IO &io,State &s,uint32_t allowed) {
+template<class IO> Status extendActivePipes(IO &io,State &s,uint32_t allowed,uint32_t withheld=0) {
     if(!s.begun || !s.enabled || s.faulted)return Status::Unavailable;
     const auto actual=readActivePipes(io,allowed,s.transcoders);
     if(actual.status!=Status::Complete)return actual.status;
+    if(withheld&~allowed)return Status::Topology;
     // s.active tracks armed IRQ banks, not currently running transcoders.
     // Native display-off may stop a peer while retaining its powered bank.
     // Preserve that bank and pending completions until explicit retirement;
     // it must not prevent another pipe from being rearmed during wake.
     const auto master=io.read(Master),gfx=io.read(GfxMaster);
     if(master==UINT32_MAX || gfx==UINT32_MAX || !(master&Enable) || !(gfx&Enable))return Status::Readback;
-    const auto added=actual.active&~s.active;
+    const auto candidates=actual.active&~s.active;
+    // Keep admitted hardware visible to topology validation. A peer's valid
+    // VBL must not indirectly arm a retained native surface whose proof was
+    // withdrawn. Such banks must remain physically masked, with pending
+    // statuses untouched; already armed banks retain their completion path.
+    for(unsigned p=0;p<3;++p)if(candidates&withheld&(1U<<p)) {
+        const auto status=refuseUnarmedVBL(io,s,p);
+        if(status!=Status::Unavailable)return status;
+    }
+    const auto added=candidates&~withheld;
     uint32_t ier[3] {},imr[3] {},dsb[3][3] {};
     for(unsigned p=0;p<3;++p)if(added&(1U<<p)) {
         ier[p]=io.read(PipeIIR(p)+4);imr[p]=io.read(PipeIIR(p)-4);

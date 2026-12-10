@@ -54,6 +54,9 @@ void compute(void *fb,const AppleAdapter::Timing*) {
 }
 void freeSlot(IOService *fb) {
  assert(locks==std::vector<unsigned>{1} && gpuDepth==1 && !Display13FBMemory::field<void*>(fb,0x4348));
+ // These cases begin with a withheld native proof. Returning a stolen slot
+ // must not clear either bit before the new native backing is published.
+ assert(display13FBPower.nativeScanoutBlocked==3);
  ++slotReturns;if(failSlotReturn)return;
  auto controller=display13FBPower.controller;put(controller,0xDF0,0U);put(controller,0xDF4,uint8_t(0));put(fb,0x4288,uint8_t(0xFF));
 }
@@ -139,20 +142,36 @@ int main(){
   assert(c.xe.dsiArmedBackingOwned(&c.fb,&c.path));failDiscard=false;assert(c.retire() && discards==2);}
  {Case c;assert(c.run());auto &o=dsiPendingBacking;o.published=o.modeReady=true;
   put(&c.fb,0x4348,&c.record);display13FBPower.pipe[0].publishedScanout=reinterpret_cast<uintptr_t>(&c.record);
-  assert(!c.retire() && dsiPublishedTarget(&c.fb));c.stopped();failDiscard=true;
+  display13FBPower.nativeScanoutBlocked=2; // Unrelated pipe remains withheld.
+  assert(!c.retire() && dsiPublishedTarget(&c.fb));
+  assert(display13FBPower.nativeScanoutBlocked==2); // Stop was not proved.
+  c.stopped();failDiscard=true;
   assert(!c.retire() && dsiPublishedTarget(&c.fb) && !o.modeReady && o.armed);
-  failDiscard=false;assert(c.retire() && !Display13FBMemory::field<void*>(&c.fb,0x4348) && !display13FBPower.pipe[0].publishedScanout);}
+  // A failed native discard restores ownership, not the withdrawn IRQ proof.
+  assert(display13FBPower.nativeScanoutBlocked==3 && !display13FBPower.pipe[0].publishedScanout);
+  assert(Display13FBMemory::field<void*>(&c.fb,0x4348)==&c.record);
+  failDiscard=false;assert(c.retire() && !Display13FBMemory::field<void*>(&c.fb,0x4348) && !display13FBPower.pipe[0].publishedScanout);
+  // The framebuffer/path identity is still retained; only final path retirement
+  // or a newly verified publication may clear its withheld bit.
+  assert(display13FBPower.nativeScanoutBlocked==3);}
  for(unsigned failure=0;failure<5;++failure) {Case c;assert(c.run());
   put(&c.fb,0x4348,uintptr_t(0));put(&c.fb,0x4288,uint8_t(0));
+  display13FBPower.pipe[0].publishedScanout=0;display13FBPower.nativeScanoutBlocked=3;
   failSlotReturn=failure==1;failCache=failure==2;failLogical=failure==3;failModeDBUF=failure==4;
   locks={1};gpuDepth=1;dsiPendingBacking.allocating=true;
   const bool published=c.xe.publishDSINativeBacking();dsiPendingBacking.allocating=false;gpuDepth=0;
   assert(published==(failure==0 || failure>=3) && slotReturns==1);
+  // Slot-return failure never commits a backing. A later cache/mode failure
+  // does not revoke the independently completed native backing publication.
+  assert(display13FBPower.nativeScanoutBlocked==(failure==1?3U:2U));
+  assert(bool(display13FBPower.pipe[0].publishedScanout)==(failure!=1));
   const bool ready=c.xe.publishDSINativeMode(&c.fb);
   assert(ready==(failure==0));assert(cpuInitial==(failure==0 || failure==4) && cpuCaps==(failure==0 || failure==4));
+  assert(display13FBPower.nativeScanoutBlocked==(failure==1?3U:2U));
   if(!failure)assert(dsiPublishedTarget(&c.fb) && dsiPendingBacking.modeReady && Display13FBMemory::field<uint32_t>(&c.fb,0x4330)==c.record.gpu);
   locks.clear();
  }
+ puts("PASS DSI native proof mask: stop refusal unchanged, discard rollback remains blocked, new publication clears only its pipe, five publication/mode outcomes preserve peer bit");
  puts("PASS production DSI surface: actual MMIO allowlist/WM/latch, GPU/owner/IRQ locking, retained partial switches and stopped cleanup retry");
 }
 '''

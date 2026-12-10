@@ -612,6 +612,32 @@ the shared master, and the selected pipe's flip/DSB events. Sixty negative
 ownership, topology and mismatched-publication cases retain rejection, and
 eight power/readback failures preserve the original fault semantics. Native
 dispatch and lock ownership are modeled, not kernel scheduling or IRQ timing.
+The complete scanout-allocation producer and native FB/path/plane/port binding
+are composed with those consumers as well. Forty-eight initial-activation
+cases publish retained ownership and IRQ admission through allocation before
+the target bank is armed: both initially powered/configured and initially
+unpowered/unconfigured targets preserve the active peer after final setup
+rejects their proof. Peer VBL disable/enable and repeated global enable still
+work without indirectly arming the rejected target, before a new peer edge
+reaches native dispatch. Twenty-four further cases reach the same refusal through
+the real `parkStoppedPipe` operation, and 24 valid controls still reach
+`extendActivePipes` after a matching proof. An unarmed bank is refused without
+writes or pending-status acknowledgements; live IER/IMR must show no enabled
+source when powered. Seventy-two boundary cases preserve rejection of active
+or foreign sources, inaccessible reads, sticky faults, quiescence and blocked
+pipes, and prohibit target-bank reads while its power well is unavailable.
+The original negative with a cleared software active bit and still-enabled
+hardware IRQ sources remains a failure; software inactivity alone is no proof.
+Twenty-four global rearm cases refuse fresh enable or power-loss/pending
+restore before MMIO writes or resetting the saved active/configured state;
+pending flags and peer events remain intact. Twelve replacement controls
+require a complete stolen-pool proof on the same retained framebuffer before
+clearing its prior native refusal, and two no-native GOP controls preserve
+existing admission. IRQ rearm consumes only a per-pipe atomic refusal mask,
+published by the backing hooks; it never dereferences peer framebuffers.
+These tests do not claim detection of arbitrary native-field changes outside
+those hooks or full DSI-resume execution. DSI publication/retirement adapters
+and their rollback tests cover the corresponding refusal-mask producers.
 
 `display13_dbuf_efficiency` checks the real DBUF power and credit-capture
 helpers with active normal/`NDEBUG` expectations. Its 1,296 independent
