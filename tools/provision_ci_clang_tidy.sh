@@ -14,6 +14,20 @@ export HOMEBREW_NO_AUTO_UPDATE=1
 export HOMEBREW_NO_COLOR=1
 phase3_report=build/tahoe-environment
 mkdir -p "$phase3_report"
+brew --version | tee "$phase3_report/homebrew-before.txt"
+# The runner's Homebrew 6 lacks the immutable manifest DSL. Use a reviewed
+# official release, checking its commit before loading any of its Ruby code.
+# This changes only the package manager checkout on this ephemeral runner.
+phase3_brew_repository="$(brew --repository)"
+test "$phase3_brew_repository" = /usr/local/Homebrew
+test -z "$(git -C "$phase3_brew_repository" status --porcelain --untracked-files=no)"
+git -C "$phase3_brew_repository" rev-parse HEAD > "$phase3_report/homebrew-before-commit.txt"
+git -C "$phase3_brew_repository" fetch --no-tags --depth=1 \
+  https://github.com/Homebrew/brew refs/tags/7.0.20:refs/tags/7.0.20
+test "$(git -C "$phase3_brew_repository" rev-parse 'refs/tags/7.0.20^{commit}')" = 80d61bb6f2b3fcd63005e14c4bd5752ca7a81cf1
+git -C "$phase3_brew_repository" switch --detach 80d61bb6f2b3fcd63005e14c4bd5752ca7a81cf1
+test "$(git -C "$phase3_brew_repository" rev-parse HEAD)" = 80d61bb6f2b3fcd63005e14c4bd5752ca7a81cf1
+git -C "$phase3_brew_repository" rev-parse HEAD > "$phase3_report/homebrew-pinned-commit.txt"
 brew --version | tee "$phase3_report/homebrew-version.txt"
 brew config > "$phase3_report/homebrew-config.txt"
 
