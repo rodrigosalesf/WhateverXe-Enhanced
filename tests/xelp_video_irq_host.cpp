@@ -11,6 +11,7 @@ void require(bool condition) {
 }
 struct FixtureIO {
     uint32_t identity {};
+    bool latePeer {};
     uint32_t selected {};
     std::array<uint32_t,3> mask {0x12340020U,0x56780040U,0x9abc0080U};
     uint32_t bankAck {};
@@ -40,7 +41,11 @@ struct FixtureIO {
     void storeRegister(RegisterWrite request) {
         const auto reg=request.address;
         const auto value=request.value;
-        if(reg==Selector){selected=value;return;}
+        if(reg==Selector){
+            selected=value;
+            if(latePeer && value==bits[1])identity=Valid|(1U<<16)|1U;
+            return;
+        }
         if(reg==Identity){require(value==Valid);identity=0;++acknowledgements;return;}
         if(reg==Bank){bankAck=value;return;}
         for(unsigned i=0;i<mask.size();++i)if(reg==masks[i]){++maskWrites.at(i);mask.at(i)=value;return;}
@@ -72,6 +77,36 @@ int main() {
     }
     require(slot(Valid|(1U<<16)|(1U<<20))==-1);
     require(slot(Valid|(3U<<16))==-1);
+
+    // A fresh quarantine needs exactly one mask read. A subsequent retry
+    // must preserve the original low bits, including after a repeated timeout.
+    for(unsigned n=0;n<3;++n) {
+        FixtureIO fresh;State pending;uint64_t observed=0;
+        const auto original=fresh.mask.at(n);
+        service(fresh,pending,bits[n],observed,false);
+        require(fresh.maskReads.at(n)==1 && fresh.maskWrites.at(n)==1);
+        require(pending.pending==bits[n] && pending.saved[n]==(original&0xffffU));
+        require(fresh.mask.at(n)==(original|0xffffU) && fresh.bankAck==bits[n] && !observed);
+        service(fresh,pending,0,observed,true);
+        require(pending.saved[n]==(original&0xffffU) && pending.delayMS==2);
+        require(fresh.mask.at(n)==(original|0xffffU));
+        fresh.identity=identities.at(n)|1U;
+        service(fresh,pending,0,observed,true);
+        require(!pending.pending && fresh.mask.at(n)==original);
+        require(observed==(1ULL<<(3+n)) && pending.delayMS==1);
+    }
+    // A late peer resolves a newly pending source before quarantine.
+    // Only the remaining source needs its mask saved and programmed.
+    {
+        FixtureIO peer;State pending;uint64_t observed=0;
+        peer.latePeer=true;
+        service(peer,pending,bits[0]|bits[1],observed,false);
+        require(peer.maskReads.at(0)==0 && peer.maskWrites.at(0)==0);
+        require(peer.maskReads.at(1)==1 && peer.maskWrites.at(1)==1);
+        require(pending.pending==bits[1] && pending.resolved==1);
+        require(observed==(1ULL<<3) && peer.acknowledgements==1);
+        require(peer.bankAck==(bits[0]|bits[1]));
+    }
 
     // Missing identity must quarantine the selector, not dispatch an event.
     // Retry recovers a late identity and restores its original mask.
