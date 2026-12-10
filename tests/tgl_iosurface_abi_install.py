@@ -246,4 +246,6 @@ with tempfile.TemporaryDirectory() as temp:
             ],
             check=True,
         )
-        subprocess.run([str(binary)], env={**os.environ, "UBSAN_OPTIONS": "halt_on_error=1"}, check=True)
+        subprocess.run(
+            [str(binary)], env={**os.environ, "UBSAN_OPTIONS": "halt_on_error=1"}, check=True
+        )
