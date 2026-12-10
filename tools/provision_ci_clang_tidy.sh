@@ -139,7 +139,9 @@ text = re.sub(r"\x1b\[[0-9;]*m", "", Path(sys.argv[1]).read_text())
 actions = re.findall(r"^==> Would .+$", text, re.MULTILINE)
 if actions != ["==> Would install 1 formula:"]:
     raise SystemExit("Unexpected installation/dependency plan")
-if "would build" in text.lower() or "from source" in text.lower():
+# General platform notices are not installation actions. Homebrew's actual
+# source-build plans are headings emitted by Install.source_build_heading.
+if re.search(r"^==> .*\b(?:would build|from source)\b", text, re.MULTILINE | re.IGNORECASE):
     raise SystemExit("Source build is outside the pinned bottle plan")
 if "phase3/llvm18-ci/llvm@18" not in text or "18.1.8" not in text:
     raise SystemExit("Pinned formula/version absent from installation plan")
