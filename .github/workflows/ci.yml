@@ -113,7 +113,7 @@ jobs:
           [[ "$(sw_vers -productVersion)" == 26.* ]]
           [[ "$(xcrun --sdk macosx --show-sdk-version)" == 26.* ]]
           if ! test -x "$(brew --prefix llvm@18)/bin/clang-tidy"; then
-            brew install llvm@18
+            bash tools/provision_ci_clang_tidy.sh
           fi
       - name: Prepare Lilu development files
         shell: bash
@@ -344,7 +344,8 @@ jobs:
         with:
           name: Test-results
           path: |
-            build/tahoe-environment/toolchain.txt
+            build/tahoe-environment/*.txt
+            build/tahoe-environment/*.json
             build/tests/**/test.log
             build/tests/**/results.json
             build/upstream087-replays/**/test.log

@@ -111,6 +111,10 @@ jobs:
           set -euo pipefail
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.11
           "$(go env GOPATH)/bin/actionlint" -shellcheck= -pyflakes=
+      - name: ShellCheck (pinned tool provisioner)
+        run: |
+          shellcheck --version
+          shellcheck tools/provision_ci_clang_tidy.sh
       - name: Zizmor security baseline
         uses: zizmorcore/zizmor-action@0dce2577a4760a2749d8cfb7a84b7d5585ebcb7d # v0.5.0
         with:

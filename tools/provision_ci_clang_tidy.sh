@@ -1,0 +1,126 @@
+#!/bin/bash
+# Install the official LLVM 18 Sonoma Intel bottle on an ephemeral Tahoe runner.
+# Keep Apple's compiler/SDK and all analysis gates unchanged. Never build this
+# analysis dependency from source or omit its runtime dependencies.
+set -euo pipefail
+
+test "$(uname -m)" = x86_64
+[[ "$(sw_vers -productVersion)" == 26.* ]]
+test "$(brew --prefix)" = /usr/local
+test "$(brew --cellar)" = /usr/local/Cellar
+xcrun --find clang
+pkgutil --pkg-info com.apple.pkg.CLTools_Executables
+export HOMEBREW_NO_AUTO_UPDATE=1
+export HOMEBREW_NO_COLOR=1
+phase3_report=build/tahoe-environment
+mkdir -p "$phase3_report"
+brew --version | tee "$phase3_report/homebrew-version.txt"
+brew config > "$phase3_report/homebrew-config.txt"
+
+# A conflicting/partial installation needs inspection, not an implicit migration.
+test ! -e /usr/local/Cellar/llvm@18
+brew tap-new --no-git phase3/llvm18-ci
+phase3_tap_dir="$(brew --repository phase3/llvm18-ci)"
+phase3_formula="$phase3_tap_dir/Formula/llvm@18.rb"
+mkdir -p "$phase3_tap_dir/Formula"
+curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
+  --retry 2 --connect-timeout 15 --max-time 120 \
+  'https://raw.githubusercontent.com/Homebrew/homebrew-core/39e6f3e2d16ab4947c2ff6018576d342e078dc1d/Formula/l/llvm@18.rb' \
+  --output "$phase3_formula"
+
+# Preserve the complete upstream formula and its dependency declarations. Add
+# only the official registry and immutable OCI index that carries its bottle tab.
+python3 - "$phase3_formula" <<'PY'
+from pathlib import Path
+import hashlib
+import sys
+
+path = Path(sys.argv[1])
+original = path.read_bytes()
+if hashlib.sha256(original).hexdigest() != "6bc9b53f3d10235fc6ef8fa4a5a341321f432c86f030fb9ea2be85c7db10f592":
+    raise SystemExit("Unexpected historical formula")
+needle = b"  bottle do\n"
+if original.count(needle) != 1:
+    raise SystemExit("Unexpected bottle block")
+updated = original.replace(needle, needle + (
+    b'    root_url "https://ghcr.io/v2/homebrew/core"\n'
+    b'    manifest_sha256 "3897d136a4d5465a5dad2f39cc7fc4f5151955e5b6acfd2999887c713d7acd7c"\n'
+))
+if hashlib.sha256(updated).hexdigest() != "6c714f96deca2c63341fcfab77d8d7000d4563f340f91d1a8a76f64f57e93ce6":
+    raise SystemExit("Unexpected derived formula")
+path.write_bytes(updated)
+PY
+
+# Use Homebrew's native OS/architecture selection and manifest verification.
+# The three real runtime dependencies must already satisfy the bottle minima;
+# an unexpected graph or unsupported Homebrew API is an explicit failure.
+brew ruby -e '
+require "formula"
+require "formulary"
+f = Formulary.factory("phase3/llvm18-ci/llvm@18")
+native = Utils::Bottles.tag
+b = f.bottle_for_tag(native)
+abort "Expected native Tahoe Intel" unless native.system == :tahoe && native.standardized_arch == :x86_64
+abort "Expected Sonoma Intel bottle" unless b && b.tag.to_sym == :sonoma
+abort "Unexpected bottle rebuild" unless f.bottle_specification.rebuild == 2
+abort "Unexpected bottle checksum" unless b.resource.checksum.hexdigest == "56bb12c01aa3f619f88d4f06220fa2ddd6e7d4dcc87860e3f3087ec211e1bf41"
+abort "Unpinned manifest" unless f.bottle_specification.manifest_sha256 == "3897d136a4d5465a5dad2f39cc7fc4f5151955e5b6acfd2999887c713d7acd7c"
+b.fetch_tab
+runtime = b.tab_attributes.fetch("runtime_dependencies").to_h { |d| [d.fetch("full_name"), [d.fetch("version"), d.fetch("revision")]] }
+abort "Unexpected runtime metadata" unless runtime == {"lz4" => ["1.10.0", 0], "xz" => ["5.8.2", 0], "zstd" => ["1.5.7", 1]}
+{"lz4" => [1, 10, 0, 0], "xz" => [5, 8, 2, 0], "zstd" => [1, 5, 7, 1]}.each do |name, minimum|
+  installed = Formulary.factory(name).opt_prefix.realpath.basename.to_s
+  m = /\A(\d+)\.(\d+)\.(\d+)(?:_(\d+))?\z/.match(installed)
+  abort "Unrecognized active version for #{name}" unless m
+  version = [m[1].to_i, m[2].to_i, m[3].to_i, m[4].to_i]
+  abort "Missing minimum runtime version for #{name}" unless (version <=> minimum) >= 0
+  puts "runtime #{name}=#{installed} satisfies bottle minimum"
+end
+puts "native=#{native} selected=#{b.tag} rebuild=2 manifest=verified"
+' | tee "$phase3_report/llvm18-preflight.txt"
+
+phase3_formula_ref=phase3/llvm18-ci/llvm@18
+brew fetch --force-bottle --bottle-tag=sonoma "$phase3_formula_ref"
+phase3_bottle="$(brew --cache --force-bottle --bottle-tag=sonoma "$phase3_formula_ref")"
+test -f "$phase3_bottle"
+printf '%s  %s\n' \
+  56bb12c01aa3f619f88d4f06220fa2ddd6e7d4dcc87860e3f3087ec211e1bf41 \
+  "$phase3_bottle" | shasum -a 256 --check
+test "$(stat -f %z "$phase3_bottle")" = 435105971
+brew install --dry-run --force-bottle "$phase3_formula_ref" 2>&1 | tee "$phase3_report/llvm18-install-plan.txt"
+python3 - "$phase3_report/llvm18-install-plan.txt" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+text = re.sub(r"\x1b\[[0-9;]*m", "", Path(sys.argv[1]).read_text())
+actions = re.findall(r"^==> Would .+$", text, re.MULTILINE)
+if actions != ["==> Would install 1 formula:"]:
+    raise SystemExit("Unexpected installation/dependency plan")
+if "would build" in text.lower() or "from source" in text.lower():
+    raise SystemExit("Source build is outside the pinned bottle plan")
+if "phase3/llvm18-ci/llvm@18" not in text or "18.1.8" not in text:
+    raise SystemExit("Pinned formula/version absent from installation plan")
+PY
+
+brew install --force-bottle "$phase3_formula_ref" 2>&1 | tee "$phase3_report/llvm18-install.txt"
+brew linkage --test "$phase3_formula_ref"
+phase3_prefix="$(brew --prefix "$phase3_formula_ref")"
+test "$phase3_prefix" = "$(brew --prefix llvm@18)"
+test -x "$phase3_prefix/bin/clang-tidy"
+"$phase3_prefix/bin/clang-tidy" --version | tee "$phase3_report/clang-tidy-version.txt"
+python3 - "$phase3_prefix" "$phase3_report" <<'PY'
+from pathlib import Path
+import json
+import re
+import sys
+
+prefix = Path(sys.argv[1]).resolve(strict=True)
+report = Path(sys.argv[2])
+receipt = json.loads((prefix / "INSTALL_RECEIPT.json").read_text())
+if prefix != Path("/usr/local/Cellar/llvm@18/18.1.8") or not receipt.get("poured_from_bottle"):
+    raise SystemExit("Unexpected installed keg/provenance")
+if not re.search(r"\bLLVM version 18\.1\.8\b", (report / "clang-tidy-version.txt").read_text()):
+    raise SystemExit("Unexpected clang-tidy version")
+(report / "llvm18-install-receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+PY
