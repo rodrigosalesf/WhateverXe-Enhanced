@@ -570,7 +570,9 @@ models delayed identity delivery by a peer before the scheduled retry, and
 requires that the stale callback skip ForceWake and allow future retry arming.
 
 `video_decode_probe --mode software` requires VideoToolbox to report software
-decoding throughout the observed session. The optional `--output-format nv12`
+decoding throughout the observed session.
+All modes require exactly the requested frame count: an early end of stream
+or a short decode cannot qualify a longer sample, even with no decode errors. The optional `--output-format nv12`
 or `--output-format p010` qualifies the requested video-range buffer type, both
 plane dimensions and minimum row stride, including padded and odd sizes in
 the host fixture. Run the same clip with `--mode required` to compare qualified
