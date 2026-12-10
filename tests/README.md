@@ -574,6 +574,18 @@ its own configured workflow actually executes.
 
 ## Maintaining test contracts
 
+`tgl_h264_pitch_install` exercises the production opt-in SurfacePitch installer,
+candidate admission and Graphics receipt with 224 failure/retry scenarios in
+normal and `NDEBUG` builds. An owned partial jump may be restored with at most
+two checked attempts; a failed restore or foreign bytes keep admission closed.
+The fixture covers all 196 partial-prefix/restoration combinations, observes
+bounded retries, preserves foreign changes, and requires four semantic mutants
+to fail for their intended reasons. A compiler or sanitizer failure does not
+count as mutant detection. Lilu writes are modeled. The separately required
+`tgl_h264_surface_pitch` replay still qualifies the exact Tahoe accelerator/VA
+producer and executes the installed decoder; this recovery change adds no
+codec or per-frame acceleration capability.
+
 `display13_surface_owner` extracts the production `Display13SurfaceIO` adapter
 and runs the real surface inspector. A descriptor, mapper policy, manager or
 task change during the GGTT walk must invalidate the result; final readiness
@@ -582,6 +594,13 @@ Stable backing and a fresh inspection of a valid replacement remain admitted.
 The fixture retains six mid-walk changes and four entry refusal classes with
 active normal/`NDEBUG` checks and ASan/UBSan. Native object storage and MMIO
 are modeled; this does not establish allocator lifetime or physical scanout.
+The same mode executes the complete memory inspector and the real hard-IRQ
+association consumer. Failed requalification withdraws the retained framebuffer's
+published scanout identity even when failure precedes the PTE walk or diagnostic
+publication is disabled. Thirteen failure classes and invalid/peer pipe cases
+verify that an obsolete proof is unavailable to IRQ consumers, peers retain
+their proofs, and successful fresh validation can publish again. Withdrawal
+does not free backing or replace the native retirement/fence protocol.
 
 `display13_dbuf_efficiency` checks the real DBUF power and credit-capture
 helpers with active normal/`NDEBUG` expectations. Its 1,296 independent

@@ -29,6 +29,7 @@ struct IO {
     std::vector<Event> events;
     uint32_t rejected {UINT32_MAX};
     uint32_t failRegister {UINT32_MAX};
+    uint32_t failValue {UINT32_MAX};
     unsigned failRead {};
     bool stalled {};
     unsigned reads {}, writes {}, delays {};
@@ -52,7 +53,7 @@ struct IO {
         ++reads;
         const auto ordinal = ++counts[reg];
         const auto value = reg == failRegister && ordinal == failRead ?
-            UINT32_MAX : values.at(reg);
+            failValue : values.at(reg);
         events.push_back({'r', reg, value});
         return value;
     }
@@ -176,6 +177,14 @@ void powerCases() {
         bad.failRead = 3;
         check(Display13DBUF::power(bad, candidate, 3, 0) == Status::Readback &&
             candidate.faulted && bad.writes == 0, "lost final no-write readback");
+        IO changedRequest;
+        auto changedState = state();
+        changedRequest.failRegister = Display13DBUF::regs[slice];
+        changedRequest.failRead = 3;
+        changedRequest.failValue = changedRequest.values.at(changedRequest.failRegister) ^ Request;
+        check(Display13DBUF::power(changedRequest, changedState, 3, 0) == Status::Readback &&
+            changedState.faulted && changedRequest.writes == 0,
+            "request change after current ownership check escaped final readback");
     }
     IO rejected;
     auto rejectedState = state();
