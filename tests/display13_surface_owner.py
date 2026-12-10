@@ -29,6 +29,10 @@ fixture = fixture.replace("// INSPECT_MEMORY", source[start:end])
 start = source.index("static bool display13FBAssociations(")
 end = source.index("\n}", start) + len("\n}")
 fixture = fixture.replace("// IRQ_CONSUMER", source[start:end])
+setup = source.index("void XE::wrapAlderLakeNScanoutSetup(")
+start = source.index("\tif(admitted) {\n\t\tr=display13FBInspectMemory(", setup)
+end = source.index("\n\tif(swap[6])swap[22]=c.memoryFaulted;", start)
+fixture = fixture.replace("// SETUP_FINAL_OUTCOME", source[start:end])
 
 with tempfile.TemporaryDirectory(prefix="display13-surface-owner-") as directory:
     directory = Path(directory)

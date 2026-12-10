@@ -9297,14 +9297,23 @@ void XE::wrapAlderLakeNScanoutSetup(IOService *fb) {
 		}
 	}
 	if(admitted) {
-		r=display13FBInspectMemory(fb,false,pipe);
+		r=display13FBInspectMemory(fb,false,pipe,false);
 		record[10]=Display13FBMemory::field<uint8_t>(fb,0x4288);record[11]=Display13FBMemory::field<uint32_t>(c.controller,0xDF0);
 		record[12]=Display13FBMemory::field<uintptr_t>(fb,0x4348);record[13]=Display13FBMemory::field<uint32_t>(fb,0x4330);
 		record[14]=static_cast<uint32_t>(r.status);record[15]=c.memoryFaulted;
 		const auto base=record[12] ? c.pipe[pipe].scanout.gpu : r.pool.base;
 		if(r.status==Display13FBMemory::Status::Complete && record[13]!=base)r.status=Display13FBMemory::Status::ApertureRange;
+		if(r.status==Display13FBMemory::Status::Complete && record[12])
+			__atomic_store_n(&c.pipe[pipe].publishedScanout,static_cast<uintptr_t>(c.pipe[pipe].scanout.record),__ATOMIC_RELEASE);
 	}
-	if(pipe<3)c.pipe[pipe].memory=r;if(r.status!=Display13FBMemory::Status::Complete)adlnFault(c.memoryFaulted,__LINE__,static_cast<uint32_t>(r.status));
+	if(pipe<3)c.pipe[pipe].memory=r;
+	if(r.status!=Display13FBMemory::Status::Complete) {
+		// Setup has its own final native-base check after the backing walk.
+		// Revoke that proof as well when this later admission fails.
+		if(pipe<3 && Display13FBMemory::boundPipe(c.pipe,fb)==pipe)
+			__atomic_store_n(&c.pipe[pipe].publishedScanout,uintptr_t(0),__ATOMIC_RELEASE);
+		adlnFault(c.memoryFaulted,__LINE__,static_cast<uint32_t>(r.status));
+	}
 	if(swap[6])swap[22]=c.memoryFaulted;
 	IOLockUnlock(c.lock);
 	IORecursiveLockUnlock(mutex);record[1]=2;record[17]=static_cast<uint32_t>(r.status);

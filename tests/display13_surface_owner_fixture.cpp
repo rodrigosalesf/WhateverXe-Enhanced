@@ -113,6 +113,15 @@ static Display13FBSysMem::Result adlnInspectSysMem(
 
 // INSPECT_MEMORY
 
+static void adlnFault(bool &fault, unsigned, uint32_t) { fault = true; }
+static Display13FBMemory::Readout setupFinalOutcome(
+    IOService *fb, unsigned pipe, bool admitted, uint64_t (&record)[20]) {
+    auto &c = display13FBPower;
+    Display13FBMemory::Readout r;
+    // SETUP_FINAL_OUTCOME
+    return r;
+}
+
 template <class T> static void put(void *object, size_t offset, T value) {
     std::memcpy(static_cast<uint8_t *>(object) + offset, &value, sizeof(value));
 }
@@ -243,6 +252,50 @@ static void testPublication() {
     std::puts("PASS surface publication: 13 failed requalifications revoke stale IRQ authorization; peers retained");
 }
 
+static void testSetupOutcome() {
+    using Display13FBMemory::Status;
+    for (const bool matching : {false, true}) {
+        Fixture f;
+        IOPCIDevice pci;
+        IOMemoryDescriptor aperture;
+        aperture.length = 0x10000000;
+        pci.aperture = &aperture;
+        f.controller.provider = &pci;
+        put(&f.controller, 0xC80, &aperture);
+        put(&f.owner, 0x13C0, uint32_t(Fixture::Reserve));
+        put(&f.fb, 0x4330, uint32_t(Fixture::GPU + (matching ? 0 : 4096)));
+        display13FBPower = {};
+        display13FBPower.controller = &f.controller;
+        display13FBPower.map = &f.bar;
+        auto &selected = display13FBPower.pipe[0];
+        selected.memoryFramebuffer = &f.fb;
+        auto &peer = display13FBPower.pipe[1];
+        peer.memoryFramebuffer = &f.mapping;
+        peer.publishedScanout = 0x123400;
+        deviceReady = layoutReady = sharedReady = true;
+        display13FBGTT.sharedPoolPrefix = 0;
+        uint64_t record[20] {};
+        // This executes the real setup's final backing inspection and its
+        // independent native-base check. A complete PTE proof is insufficient
+        // when setup then rejects that final address.
+        const auto result = setupFinalOutcome(&f.fb, 0, true, record);
+        TEST_REQUIRE(result.status == (matching ? Status::Complete : Status::ApertureRange));
+        TEST_REQUIRE(selected.memory.status == result.status);
+        TEST_REQUIRE(display13FBPower.memoryFaulted == !matching);
+        TEST_REQUIRE(selected.publishedScanout ==
+            (matching ? reinterpret_cast<uintptr_t>(f.surface) : uintptr_t(0)));
+        TEST_REQUIRE(peer.publishedScanout == 0x123400);
+        TEST_REQUIRE(display13FBAssociations(&f.controller, f.controller.meta.bytes, &f.fb,
+            f.fb.meta.bytes, reinterpret_cast<uintptr_t>(&f.owner)) == matching);
+        if (matching) {
+            // A refused setup for another framebuffer cannot revoke its peer.
+            TEST_REQUIRE(setupFinalOutcome(&f.fb, 1, false, record).status == Status::Unavailable);
+            TEST_REQUIRE(peer.publishedScanout == 0x123400);
+        }
+    }
+    std::puts("PASS final setup: matching base admitted; post-proof base mismatch withdraws IRQ authorization; peer retained");
+}
+
 int main() {
     using Display13FBMemory::SurfaceStatus;
     {
@@ -282,5 +335,6 @@ int main() {
     }
     TEST_REQUIRE(publications > 0);
     testPublication();
+    testSetupOutcome();
     std::puts("PASS native surface owner: stable backing, six mid-walk changes, fresh bindings and four entry refusals");
 }
