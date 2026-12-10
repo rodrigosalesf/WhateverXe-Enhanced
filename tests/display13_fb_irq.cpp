@@ -1,9 +1,15 @@
 #include "kern_display13_fb_irq.hpp"
 #include <assert.h>
-#include <stdio.h>
+#include <cstdio>
 #include <map>
 #include <vector>
 #include <algorithm>
+#include <cstdlib>
+#undef assert
+#define assert(condition) do { if (!(condition)) { \
+    std::fprintf(stderr,"IRQ contract failed at %s:%d: %s\n",__FILE__,__LINE__,#condition); \
+    std::abort(); \
+} } while (false)
 using namespace Display13FBIRQ;
 struct IO {
     std::map<uint32_t,uint32_t> r;
@@ -47,7 +53,198 @@ struct IO {
         if(reg==0xC4008 || reg==HPDBank)r[reg]&=~value;else r[reg]=value;
     }
 };
+// A withheld native backing is still part of the physical topology. A peer
+// may resume only if that bank is already masked; recovery must neither arm
+// the withheld bank nor consume pending work as an installation side effect.
+static void partialRearm() {
+    unsigned cases=0;
+    for(unsigned target=0;target<3;++target)for(bool cold:{false,true})for(bool stoppedPeer:{false,true})for(bool initiallyPowered:{false,true}) {
+        IO io;State s;const unsigned peer=(target+1)%3,third=(target+2)%3;
+        const auto bit=1U<<target,peerBit=1U<<peer,thirdBit=1U<<third;
+        const auto originallyArmed=peerBit|(stoppedPeer?thirdBit:0);
+        if(!initiallyPowered)io.wells&=~(1U<<(10+2*target));
+        for(unsigned p=0;p<3;++p)io.r[0x70008+0x1000*p]=(originallyArmed&(1U<<p))?Enable:0;
+        assert(enable(io,s,0,NativeGT,originallyArmed,0x1A,0x10)==Status::Complete);
+        assert(vblank(io,s,peer,false)==Status::Complete);
+        assert(disable(io,s)==Status::Complete);
+        if(!cold && stoppedPeer) {
+            // Disable followed by temporarily stopped transcoders can defer
+            // native rearm without losing power or retiring an armed bank.
+            for(unsigned p=0;p<3;++p)io.r[0x70008+0x1000*p]=0;
+            assert(deferRearm(io,s,7));
+            assert(s.active==originallyArmed && !s.enabled && !s.faulted);
+        }
+        if(cold)io=IO{}; // Real well loss erased IRQ enables, not the backing proof.
+        io.wells|=1U<<(10+2*target);
+        for(unsigned p=0;p<3;++p)io.r[0x70008+0x1000*p]=(p==target||p==peer)?Enable:0;
+        constexpr uint32_t pending=1U|8U|(1U<<13);
+        for(unsigned p=0;p<3;++p) {
+            io.r[PipeIIR(p)]=pending;
+            for(unsigned d=0;d<3;++d)io.r[DSBInterrupt(p,d)]|=1;
+        }
+        io.r[DDIControl]|=0x20;io.r[TCControl]|=2;io.r[NorthControl]|=0x20;
+        io.r[0xC4008]=(1U<<17)|(1U<<24);io.r[HPDBank]=1U<<17;
+        const auto before=io.r;const auto oldConfigured=s.configured;
+        io.reads.clear();io.writes.clear();
+        const auto result=cold?restoreAfterPowerLoss(io,s,7,bit):enable(io,s,0,NativeGT,bit|peerBit,0x1A,0x10,bit);
+        assert(result==Status::Complete && s.enabled && !s.faulted);
+        const auto armed=peerBit|(!cold&&stoppedPeer?thirdBit:0);
+        assert(s.active==armed && s.configured==oldConfigured);
+        for(unsigned p=0;p<3;++p) {
+            assert(io.r[PipeIIR(p)]==pending);
+            for(unsigned d=0;d<3;++d)assert((io.r[DSBInterrupt(p,d)]&15)==1);
+        }
+        // The refused target's entire bank is byte-for-byte retained.
+        for(auto reg:{PipeIIR(target)-4,PipeIIR(target),PipeIIR(target)+4,
+                     DSBInterrupt(target,0),DSBInterrupt(target,1),DSBInterrupt(target,2)}) {
+            assert(io.r[reg]==before.at(reg));
+            assert(std::find(io.writes.begin(),io.writes.end(),reg)==io.writes.end());
+        }
+        if(!cold)for(unsigned p=0;p<3;++p)if(originallyArmed&(1U<<p)) {
+            for(auto reg:{PipeIIR(p)-4,PipeIIR(p)+4,DSBInterrupt(p,0),DSBInterrupt(p,1),DSBInterrupt(p,2)}) {
+                assert(io.r[reg]==before.at(reg));
+                assert(std::find(io.writes.begin(),io.writes.end(),reg)==io.writes.end());
+            }
+        }
+        assert(io.r[0xC4008]==before.at(0xC4008) && io.r[HPDBank]==before.at(HPDBank));
+        assert((io.r[DDIControl]&0x3333)==(before.at(DDIControl)&0x3333));
+        assert((io.r[TCControl]&0x333333)==(before.at(TCControl)&0x333333));
+        assert((io.r[NorthControl]&0x333333)==(before.at(NorthControl)&0x333333));
+        // Repeated enable must not activate the withheld bank or consume work.
+        const auto restored=io.r;io.writes.clear();
+        assert(enable(io,s,0,NativeGT,bit|peerBit,0x1A,0x10,bit)==Status::Complete);
+        assert(io.r==restored && io.writes.empty());
+        // Drive real collection: the peer's flip/DSB stays deliverable, and its
+        // native DSB completion status remains for the native consumer to ACK.
+        io.r[Master]=Enable|(peerBit<<16);const auto event=collect(io,s);
+        const uint32_t expected=(1U<<(3+peer))|(1U<<(14+peer))|(cold?peerBit:0);
+        assert(event.status==Status::Complete && event.pipe==expected);
+        assert(io.r[DSBInterrupt(peer,0)]&1);
+        assert(io.r[PipeIIR(target)]==pending && (io.r[DSBInterrupt(target,0)]&1));
+        if(!cold && stoppedPeer) {
+            // Its transcoder remains stopped, but the third bank still owns
+            // completion work. The ordinary retry must retain its delivery.
+            io.r[Master]=Enable|(thirdBit<<16);const auto stoppedEvent=collect(io,s);
+            assert(stoppedEvent.status==Status::Complete &&
+                stoppedEvent.pipe==(thirdBit|(1U<<(3+third))|(1U<<(14+third))));
+            assert(s.active==originallyArmed && (io.r[DSBInterrupt(third,0)]&1));
+            assert(io.r[PipeIIR(target)]==pending && (io.r[DSBInterrupt(target,0)]&1));
+        }
+        ++cases;
+    }
+    unsigned stoppedCases=0;
+    for(unsigned target=0;target<3;++target)for(bool cold:{false,true})for(unsigned kind=0;kind<3;++kind) {
+        IO io;State s;const unsigned peer=(target+1)%3;
+        const auto bit=1U<<target,peerBit=1U<<peer,initial=peerBit|(kind==2?bit:0U);
+        for(unsigned p=0;p<3;++p)io.r[0x70008+0x1000*p]=(initial&(1U<<p))?Enable:0;
+        assert(enable(io,s,0,NativeGT,initial,2)==Status::Complete);
+        assert(vblank(io,s,peer,false)==Status::Complete);
+        assert(disable(io,s)==Status::Complete);
+        if(cold&&kind!=2)io=IO{};
+        for(unsigned p=0;p<3;++p)io.r[0x70008+0x1000*p]=0;
+        const auto running=kind==1?bit:peerBit;io.r[0x70008+0x1000*(kind==1?target:peer)]=Enable;
+        // Even physically masking an old armed target cannot erase the
+        // software obligation which only explicit retirement may discharge.
+        io.r[PipeIIR(target)+4]=0;io.r[PipeIIR(target)-4]=UINT32_MAX;
+        io.r[PipeIIR(target)]=io.r[PipeIIR(peer)]=8U|(1U<<13);
+        io.r[DSBInterrupt(target,0)]|=1;io.r[DSBInterrupt(peer,0)]|=1;
+        const auto before=io.r;const auto oldActive=s.active,oldConfigured=s.configured;
+        io.writes.clear();
+        const auto status=cold?restoreAfterPowerLoss(io,s,7,bit):enable(io,s,0,NativeGT,running,2,0,bit);
+        if(kind==2 || (cold&&kind==1)) {
+            assert(status==Status::Unavailable && !s.enabled && !s.faulted);
+            assert(s.active==oldActive && s.configured==oldConfigured && io.r==before && io.writes.empty());
+        } else {
+            assert(status==Status::Complete && s.active==peerBit);
+            assert(io.r[PipeIIR(target)]==before.at(PipeIIR(target)) && io.r[DSBInterrupt(target,0)]==before.at(DSBInterrupt(target,0)));
+            for(auto reg:io.writes)assert(reg!=PipeIIR(target)-4&&reg!=PipeIIR(target)&&reg!=PipeIIR(target)+4);
+            io.r[Master]=Enable|(peerBit<<16);
+            const auto event=collect(io,s);
+            assert(event.status==Status::Complete && event.pipe==((1U<<(3+peer))|(1U<<(14+peer))));
+            assert(io.r[DSBInterrupt(peer,0)]&1);
+        }
+        ++stoppedCases;
+    }
+    // No new activation may hide a live/foreign target source, an armed old
+    // obligation, inaccessible masks, missing peer state or foreign topology.
+    for(unsigned kind=0;kind<9;++kind)for(bool cold:{false,true}) {
+        IO io;State s;assert(enable(io,s,0,NativeGT,1,2)==Status::Complete);
+        assert(disable(io,s)==Status::Complete);io.r[0x71008]=Enable;
+        if(kind==0){io.r[PipeIIR(1)+4]=8;io.r[PipeIIR(1)-4]&=~8U;}
+        if(kind==1){io.r[PipeIIR(1)+4]=1U<<4;io.r[PipeIIR(1)-4]&=~(1U<<4);}
+        if(kind==2)s.active|=2;
+        if(kind==3)io.r[PipeIIR(1)+4]=UINT32_MAX;
+        if(kind==4)io.r[PipeIIR(0)+4]&=~8U;
+        if(kind==5)io.r[0x72008]=Enable;
+        if(kind==6)io.r[DSBInterrupt(0,1)]&=~0x10000U;
+        if(kind==8)s={};
+        io.r[PipeIIR(0)]=io.r[PipeIIR(1)]=9;io.r[DSBInterrupt(0,0)]|=1;
+        const auto before=io.r;io.writes.clear();
+        // True power loss permits reinstalling erased peer state and resets
+        // old armed bookkeeping only after the target's physical preflight.
+        const auto withheld=kind==7?3U:2U;
+        const auto result=cold?restoreAfterPowerLoss(io,s,3,withheld):enable(io,s,0,NativeGT,3,2,0,withheld);
+        const bool mayReinstall=cold&&(kind==4||kind==6);
+        if(mayReinstall)assert(result==Status::Complete && s.active==1);
+        else {
+            assert(result!=Status::Complete);
+            if(cold&&(kind==0||kind==1||kind==3||kind==7||kind==8))assert(io.writes.empty());
+            for(const auto &entry:before)if(entry.first!=Master)assert(io.r[entry.first]==entry.second);
+            assert(io.r[PipeIIR(0)]==9 && io.r[PipeIIR(1)]==9 && (io.r[DSBInterrupt(0,0)]&1));
+        }
+    }
+    std::printf("PASS selective IRQ rearm: %u retained/cold cases preserve masked target, peer masks, pending pipe/HPD/DSB and native delivery; %u stopped-bank cases; 18 boundary cases\n",cases,stoppedCases);
+    std::puts("PASS pending retry without power loss: six retained/stopped-peer cases use actual deferRearm and deliver both peers through collect while preserving the withheld target");
+}
+// No withheld backing is needed to create a deferred retry. A synchronous
+// caller may have just validated its own backing and therefore pass zero.
+// That fact never authorizes resetting another stopped bank's pending work.
+static void pendingRetryRetained() {
+    unsigned cases=0;
+    for(unsigned idle=0;idle<3;++idle)for(bool stoppedVBL:{false,true}) {
+        IO io;State s;const unsigned running=(idle+1)%3,stopped=(idle+2)%3;
+        const auto idleBit=1U<<idle,runningBit=1U<<running,stoppedBit=1U<<stopped;
+        const auto armed=runningBit|stoppedBit;
+        for(unsigned p=0;p<3;++p)io.r[0x70008+0x1000*p]=(armed&(1U<<p))?Enable:0;
+        assert(enable(io,s,0,NativeGT,armed,0x1A,0x10)==Status::Complete);
+        assert(vblank(io,s,running,false)==Status::Complete);
+        assert(vblank(io,s,stopped,stoppedVBL)==Status::Complete);
+        assert(disable(io,s)==Status::Complete);
+        for(unsigned p=0;p<3;++p)io.r[0x70008+0x1000*p]=0;
+        assert(deferRearm(io,s,7) && s.active==armed && !s.enabled);
+        io.r[0x70008+0x1000*running]=Enable;
+        constexpr uint32_t pending=1U|8U|(1U<<13);
+        for(unsigned p=0;p<3;++p) {
+            io.r[PipeIIR(p)]=pending;
+            for(unsigned d=0;d<3;++d)io.r[DSBInterrupt(p,d)]|=1;
+        }
+        io.r[DDIControl]|=0x20;io.r[TCControl]|=2;io.r[NorthControl]|=0x20;
+        io.r[0xC4008]=(1U<<17)|(1U<<24);io.r[HPDBank]=1U<<17;
+        const auto actual=readActivePipes(io,7,s.transcoders);
+        assert(actual.status==Status::Complete && actual.active==runningBit);
+        const auto before=io.r;const auto configured=s.configured;io.writes.clear();
+        const auto result=enable(io,s,s.excludedPCH,NativeGT,actual.active,s.ports,s.typeC,0,true);
+        assert(result==Status::Complete && s.enabled && !s.faulted);
+        assert(s.active==armed && s.configured==configured);
+        for(unsigned p=0;p<3;++p)for(auto reg:{PipeIIR(p)-4,PipeIIR(p),PipeIIR(p)+4,
+                DSBInterrupt(p,0),DSBInterrupt(p,1),DSBInterrupt(p,2)}) {
+            assert(io.r[reg]==before.at(reg));
+            assert(std::find(io.writes.begin(),io.writes.end(),reg)==io.writes.end());
+        }
+        for(auto reg:{0xC4008U,HPDBank,DDIControl,TCControl,NorthControl})assert(io.r[reg]==before.at(reg));
+        io.r[Master]=Enable|(armed<<16);const auto event=collect(io,s);
+        const auto expected=(1U<<(3+running))|(1U<<(14+running))|
+            (1U<<(3+stopped))|(1U<<(14+stopped))|(stoppedVBL?stoppedBit:0);
+        assert(event.status==Status::Complete && event.pipe==expected && !(event.pipe&idleBit));
+        assert((io.r[DSBInterrupt(running,0)]&1) && (io.r[DSBInterrupt(stopped,0)]&1));
+        assert(io.r[PipeIIR(idle)]==pending && (io.r[DSBInterrupt(idle,0)]&1));
+        ++cases;
+    }
+    std::printf("PASS explicit retained retry: %u zero-withheld cases preserve armed stopped-bank/VBL state, every pending W1C and both peers' real completion delivery\n",cases);
+}
 int main() {
+    partialRearm();
+    pendingRetryRetained();
     // Empty/shared DE notification: no pipe power read, same master handshake.
     {IO io;State state;assert(enable(io,state,0,NativeGT,1,2)==Status::Complete);
      io.r[Master]=Enable;io.reads.clear();io.writes.clear();

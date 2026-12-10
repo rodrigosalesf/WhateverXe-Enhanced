@@ -25,6 +25,11 @@ static constexpr auto display13ClockVariant(){return Display13Clock::Variant::RP
 #include <map>
 #include <vector>
 #include <new>
+#include <cstdlib>
+#undef assert
+#define assert(condition) do { if (!(condition)) { \
+ std::fprintf(stderr,"DSI adapter contract failed at %s:%d: %s\n",__FILE__,__LINE__,#condition);std::abort(); \
+} } while(false)
 using namespace XELP::DSI;
 FIXTURE
 std::vector<unsigned> locks;
@@ -74,8 +79,11 @@ struct Display13FBIRQIO {
 struct {IORecursiveLock *lock=nullptr;uintptr_t thread=0;XELPComboClock::ClockAllocation allocation;}comboClockTransaction;
 struct {IOLock *lock=nullptr;IOService *controller=nullptr;void *power=nullptr;IOMemoryMap *map=nullptr;IOWorkLoop *workLoop=nullptr;OSObject *dsiPort=nullptr;
  Display13Transcoder::Bindings transcoders;Readout bootDSI;Display13Power::NativeBridge bridge;bool clockFaulted=false,memoryFaulted=false,watermarkFaulted=false;
- Display13DBUF::State dbuf;unsigned dsiNativeWriters=0;
- struct {IOService *memoryFramebuffer=nullptr;uintptr_t publishedScanout=0;struct {uintptr_t record=0;}scanout;bool destroyingPath=false,wmProgramming=false,wmCommitting=false;}pipe[3];
+ Display13DBUF::State dbuf;unsigned dsiNativeWriters=0;volatile uint32_t nativeScanoutBlocked=0;
+ struct {IOService *memoryFramebuffer=nullptr;uintptr_t publishedScanout=0;
+ uintptr_t scanoutIRQFramebuffer=0,scanoutIRQRecord=0,scanoutSetupOwner=0,scanoutSetupToken=0;
+ uint64_t scanoutIRQBase=0;uint32_t scanoutIRQSlot=0;bool scanoutIRQValid=false;
+ struct {uintptr_t record=0;}scanout;bool destroyingPath=false,wmProgramming=false,wmCommitting=false;}pipe[3];
 }display13FBPower;
 struct {uintptr_t base=0;IOSimpleLock *lock=nullptr;IOService *controller=nullptr;Display13FBIRQ::State state;
  unsigned handlers=0,softwareHandlers=0,admittedPipes=0,blockedPipes=0;bool quiescing=false;

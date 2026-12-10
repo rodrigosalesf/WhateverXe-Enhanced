@@ -74,7 +74,7 @@ jobs:
           set -euo pipefail
           mkdir -p quality-results
           clang-tidy --version | tee quality-results/clang-tidy-version.txt
-          units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp tests/xelp_video_irq_host.cpp tests/display13_fb_surface.cpp tests/display13_power_efficiency.cpp)
+          units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp tests/xelp_video_irq_host.cpp tests/display13_fb_surface.cpp tests/display13_power_efficiency.cpp tests/display13_dbuf_efficiency.cpp)
           rc=0
           for unit in "${units[@]}"; do
             clang-tidy "$unit" --checks='clang-analyzer-*,bugprone-*,performance-*' --warnings-as-errors='*' -- -std=c++17 -IWhateverXe 2>&1 | tee "quality-results/$(basename "$unit").tidy.txt" || rc=1
@@ -86,7 +86,7 @@ jobs:
           set -euo pipefail
           mkdir -p quality-results
           cppcheck --version | tee quality-results/cppcheck-version.txt
-          units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp tests/xelp_video_irq_host.cpp tests/display13_fb_surface.cpp tests/display13_power_efficiency.cpp)
+          units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp tests/xelp_video_irq_host.cpp tests/display13_fb_surface.cpp tests/display13_power_efficiency.cpp tests/display13_dbuf_efficiency.cpp)
           rc=0
           cppcheck --error-exitcode=1 --enable=warning,performance,portability --std=c++17 --language=c++ --inline-suppr -IWhateverXe --xml --xml-version=2 "${units[@]}" 2>quality-results/cppcheck.xml || rc=$?
           cat quality-results/cppcheck.xml
@@ -111,6 +111,10 @@ jobs:
           set -euo pipefail
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.11
           "$(go env GOPATH)/bin/actionlint" -shellcheck= -pyflakes=
+      - name: ShellCheck (pinned tool provisioner)
+        run: |
+          shellcheck --version
+          shellcheck tools/provision_ci_clang_tidy.sh
       - name: Zizmor security baseline
         uses: zizmorcore/zizmor-action@0dce2577a4760a2749d8cfb7a84b7d5585ebcb7d # v0.5.0
         with:
@@ -166,7 +170,7 @@ jobs:
           if-no-files-found: error
 
   thread-sanitizer:
-    name: ThreadSanitizer (concurrent CSB history and serialized recorder)
+    name: ThreadSanitizer (CSB, recorder and scanout publication)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -177,10 +181,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p quality-results
+          g++ --version | tee quality-results/tsan-compiler.txt
           g++ -std=c++17 -O1 -g -fsanitize=thread -fno-omit-frame-pointer -IWhateverXe tools/ci/host_concurrency.cpp -pthread -o /tmp/wex-host-tsan
           TSAN_OPTIONS=halt_on_error=1 /tmp/wex-host-tsan 2>&1 | tee quality-results/tsan.txt
           g++ -std=c++17 -O1 -g -DNDEBUG -fsanitize=thread -fno-omit-frame-pointer -IWhateverXe tools/ci/host_concurrency.cpp -pthread -o /tmp/wex-host-tsan-ndebug
           TSAN_OPTIONS=halt_on_error=1 /tmp/wex-host-tsan-ndebug 2>&1 | tee quality-results/tsan-ndebug.txt
+      - name: Instrument and run scanout publication concurrency
+        run: |
+          set -euo pipefail
+          TSAN_OPTIONS=halt_on_error=1 python3 tools/test.py --only display13_surface_owner_tsan --require display13_surface_owner_tsan --thread-sanitizer --output "$PWD/quality-results/scanout-tsan"
+          cp quality-results/scanout-tsan/display13_surface_owner_tsan/test.log quality-results/tsan-scanout.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:

@@ -574,6 +574,168 @@ its own configured workflow actually executes.
 
 ## Maintaining test contracts
 
+`tgl_h264_pitch_install` exercises the production opt-in SurfacePitch installer,
+candidate admission and Graphics receipt with 224 failure/retry scenarios in
+normal and `NDEBUG` builds. An owned partial jump may be restored with at most
+two checked attempts; a failed restore or foreign bytes keep admission closed.
+The fixture covers all 196 partial-prefix/restoration combinations, observes
+bounded retries, preserves foreign changes, and requires four semantic mutants
+to fail for their intended reasons. A compiler or sanitizer failure does not
+count as mutant detection. Lilu writes are modeled. The separately required
+`tgl_h264_surface_pitch` replay still qualifies the exact Tahoe accelerator/VA
+producer and executes the installed decoder; this recovery change adds no
+codec or per-frame acceleration capability.
+
+`display13_surface_owner` extracts the production `Display13SurfaceIO` adapter
+and runs the real surface inspector. A descriptor, mapper policy, manager or
+task change during the GGTT walk must invalidate the result; final readiness
+cannot replace the backing identity against which the PTEs were checked.
+Stable backing and a fresh inspection of a valid replacement remain admitted.
+The fixture retains six mid-walk changes and four entry refusal classes with
+active normal/`NDEBUG` checks and ASan/UBSan. Native object storage and MMIO
+are modeled; this does not establish allocator lifetime or physical scanout.
+The same mode executes the complete memory inspector and the real hard-IRQ
+association consumer. Failed requalification withdraws the retained framebuffer's
+published scanout identity even when failure precedes the PTE walk or successful
+proof publication is disabled. Thirteen failure classes and invalid/peer pipe cases
+verify that an obsolete proof is unavailable to IRQ consumers, peers retain
+their proofs, and successful fresh validation can publish again. Withdrawal
+does not free backing or replace the native retirement/fence protocol.
+The final native-base check and complete VBL/IRQ wrappers are also composed:
+48 cases exercise failed final setup or backing requalification, VBL enable
+and disable, both native lock modes, three pipes and shared GT/no-GT dispatch.
+An unpublished surface on a structurally valid, retained, admitted active
+path can only have its own VBL masked; a requested enable remains unavailable.
+The real handler scope and DE consumer must still deliver pending peer VBL,
+flip and DSB events. Exact writes preserve all peer masks and pending status,
+the shared master, and the selected pipe's flip/DSB events. Sixty negative
+ownership, topology and mismatched-publication cases retain rejection, and
+eight power/readback failures preserve the original fault semantics. Native
+dispatch and lock ownership are modeled, not kernel scheduling or IRQ timing.
+The complete scanout-allocation producer and native FB/path/plane/port binding
+are composed with those consumers as well. Forty-eight initial-activation
+cases publish retained ownership and IRQ admission through allocation before
+the target bank is armed: both initially powered/configured and initially
+unpowered/unconfigured targets preserve the active peer after final setup
+rejects their proof. Peer VBL disable/enable and repeated global enable still
+work without indirectly arming the rejected target, before a new peer edge
+reaches native dispatch. Twenty-four further cases reach the same refusal through
+the real `parkStoppedPipe` operation, and 24 valid controls still reach
+`extendActivePipes` after a matching proof. An unarmed bank is refused without
+writes or pending-status acknowledgements; live IER/IMR must show no enabled
+source when powered. Seventy-two boundary cases preserve rejection of active
+or foreign sources, inaccessible reads, sticky faults, quiescence and blocked
+pipes, and prohibit target-bank reads while its power well is unavailable.
+The original negative with a cleared software active bit and still-enabled
+hardware IRQ sources remains a failure; software inactivity alone is no proof.
+Twenty-four global rearm cases recover a qualified running peer while leaving
+the refused, never-armed target physically masked. These replace the blanket
+unavailable expectation for that valid partial-recovery contract. The direct
+IRQ fixture still refuses an already-armed withheld target, an unsafe bank,
+or power-loss recovery without a valid running peer. Fresh enable and
+power-loss/pending restore preserve target masks and pending status; a real
+peer VBL request acknowledges only the VBL event permitted by its existing
+contract before other pending events reach native delivery. Event injection
+preserves the DSB enable bits, which ordinary rearm must independently verify.
+Forty-eight further cases admit a third framebuffer through the real path,
+backing and allocation producer, then arm its bank through VBL. The native
+disable/enable wrappers create `rearmPending` while all transcoders are stopped;
+only one peer subsequently resumes. A retry without power loss must retain
+the other stopped-but-armed bank, its VBL choice and pending flip/DSB delivery,
+both with and without a withheld backing. It must not reset armed bookkeeping
+as though display power had been lost or reprogram the unrelated masked target.
+Thirty-two DSI-first controls cover pipe A resuming before a qualified B/C path,
+both native VBL lock modes, shared GT, ordinary/cold restoration and a pending
+retry on an already enabled owner. Extracted IRQ blocks from `quiesceDSIPath`
+capture the enabled owner, validate and mask the master, park the stopped bank
+with the real handler/E08 inputs, then restore the captured master and enabled
+state through readback. Warm resume retains this owner. Cold controls use the
+real disable/deferred-enable wrappers before the modeled power-restoration
+boundary. The actual `resumeDSIPath` IRQ admission guards run before any modeled
+panel restore, followed by its real master restoration, IRQ decision and cleanup.
+Four separate warm-disabled controls require rejection without writes or ACKs;
+a semantic mutant that bypasses both warm ownership guards must fail in normal
+and `NDEBUG`. Cold runs first so a regression failure identifies its real
+deferred-rearm producer before the defensive pending-retry controls.
+A real VBL request then activates B/C without masking the shared master or
+touching A's IRQ masks and pending IIR/DSB status, and the production IRQ collector
+forwards A's events to the native-dispatch boundary. Completion status stays
+owned by the native completion handler. Panel/clock/cursor operations and the
+outer lifecycle qualification remain modeled boundaries; these controls do not
+execute complete quiesce/resume functions or validate physical DSI hardware.
+The publication interleaving check observes both proof and refusal-mask state at
+the arm write; a semantic mutation of only the refusal-mask ordering must fail
+in normal and `NDEBUG`. Cold VBL controls remove the hardware enables while
+retaining cached ownership, so ordinary retained rearm cannot pass as cold restore.
+Twelve replacement controls
+require a complete stolen-pool proof on the same retained framebuffer before
+clearing its prior native refusal, and two no-native GOP controls preserve
+existing admission. IRQ rearm consumes only per-pipe producer state under its
+native lock; it never dereferences peer framebuffers.
+The full Setup wrapper, including preflight, modeled native callback, nested
+allocation and final proof, executes as well. Thirty initial/retry intervals
+keep implicit peer activation withheld through native and pool base rejection.
+Twenty-four synchronous controls exercise native backing, a proved stolen
+pool, a different allocation published by the real routed producer and two
+simultaneous setup holds. They observe the target VBL enable and disable
+before the native callback returns, repeat disable afterwards and preserve
+the peer. Twelve late-rejection cases first accept that synchronous request,
+then reject the final native or pool base and retire only the target VBL.
+Sixty negative cases retain refusal for an invalid/stale framebuffer, record,
+base or slot tuple, old publication without explicit validity, a zero pool
+tuple without proof, a missing setup thread, a genuinely different host thread
+and a real failed backing inspection. Twelve recursive native/pool setups
+preserve the outer transaction token and thread while honoring both inner and
+outer synchronous VBL requests. A local valid request can exclude only its
+own temporary hold; it never clears the global hold or a failed-proof mask.
+Six two-thread cases compose the real inspector with a peer arm operation:
+publication/withdrawal and IRQ programming must share one exclusion domain.
+The distinct `display13_surface_owner_tsan` registry mode runs this host
+synchronization boundary with GCC ThreadSanitizer. It requires Linux and the
+explicit `--thread-sanitizer` opt-in; select and require it with
+`python3 tools/test.py --only display13_surface_owner_tsan --require display13_surface_owner_tsan --thread-sanitizer`.
+Missing either prerequisite is a visible skip and a failed required mode.
+Engineering Quality uses that command and retains its separate `results.json`
+and fixture log; it is not an additional execution in the main CI report.
+The original `display13_surface_owner` mode keeps ASan/UBSan by default.
+Both modes run normal and `NDEBUG` configurations with every check active.
+These tests do not claim detection of arbitrary native-field changes outside
+those hooks, absence of a wait in an unavailable native Setup donor, kernel
+scheduling, or full DSI-resume execution. The synchronous controls require the
+observed request to be serviced before the modeled callback returns. DSI publication/retirement adapters
+and their rollback tests cover the corresponding refusal-mask producers.
+
+`display13_retirement` composes the real stopped-free, path and controller
+retirement adapters with the memory inspector's extracted production finalizer.
+An injected failed GGTT result must withdraw the retained proof even when the
+caller suppresses successful proof publication with `publish=false`; backing and path
+remain retained, and neither the native allocator nor path disposal may run.
+The separate allocator no-progress case must reach that callback once after
+withdrawal and retain the backing. A semantic mutant makes failed withdrawal
+incorrectly depend on `publish` and must be detected in normal and `NDEBUG`
+configurations, alongside the existing publication/retirement mutants. MMIO,
+the GGTT result, DBUF and native callback bodies remain modeled boundaries.
+The optional exact donor replay retains its original qualification requirements.
+
+`display13_dbuf_efficiency` checks the real DBUF power and credit-capture
+helpers with active normal/`NDEBUG` expectations. Its 1,296 independent
+predecessor/owned/demand cases retain the complete four-slice preflight,
+per-slice ownership check, final Request/On readback and every changed
+request's posting read followed by the full 10us delay. Unchanged slices
+omit only the posting read for a write that did not occur: 18 becomes 14
+total reads when all four requests stay unchanged. Actual primary
+preparation, completion and frame-qualified retirement retain their old
+allocation obligations; a subsequent call must observe power loss.
+Rejected writes, final read failures and transition timeouts still refuse.
+The 64 credit selection/restore combinations skip the otherwise unused
+power observation only when no bank can be captured. Existing sticky
+faults and unbegun state still refuse, retained pre-sleep credits and
+deselected-bank trimming remain, and a newly eligible bank requires a
+fresh power observation. An empty snapshot is not a power-admission proof;
+discovery of unreadable wells is deferred to a consumer that needs them.
+IO, serialization and hardware transitions are modeled; operation counts
+do not establish physical latency or energy savings.
+
 `display13_power_efficiency` compares the production composite output-power
 predicate with the existing pipe and DDI predicates using independently modeled
 register fields. Every selected port and pipe, missing logical lease, individual
@@ -1041,10 +1203,13 @@ These sources specify hardware facts, not Apple private ABI compatibility.
 ### Display13 deferred IRQ, GGTT resume and AUX backlight
 
 `display13_irq_rearm` executes the production enable/disable/VBL wrappers and
-real IRQ bank logic. The donor calls VBL after PIPECONF (0x49193/0x491ad).
+real IRQ bank logic and producer-mask reader, with active normal/`NDEBUG`
+checks and ASan/UBSan. The donor calls VBL after PIPECONF (0x49193/0x491ad).
 Disabled pipes defer without permanent fault, then rearm on actual activation;
 quiescing, blocked pipes and foreign owners cannot arm interrupts. Association
 validation and kernel lock primitives are modeled leaves, not GPU IRQ timing.
+Its legacy rearm cases initialize no Setup transaction; the composed
+`display13_surface_owner` mode supplies that separate synchronous contract.
 Combo DP/HDMI, TC DP-alt, eDP plus external, and DSI plus external also resume
 in two stages across pipes A/B/C. A later peer must preserve pending pipe/DSB
 completions and peer masks; both native lock conventions execute. Replacing

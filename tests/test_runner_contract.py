@@ -21,7 +21,7 @@ import test as runner
 class RunnerContract(unittest.TestCase):
     @staticmethod
     def args():
-        return argparse.Namespace(donor=None,accelerator=None,h264_va=None,ioaccel=None,kernels={},host=[],hde_source=None,ccs_records=None,outer_source=None,linux_tables=None,pcode_donor=None)
+        return argparse.Namespace(donor=None,accelerator=None,h264_va=None,ioaccel=None,kernels={},host=[],hde_source=None,ccs_records=None,outer_source=None,linux_tables=None,pcode_donor=None,thread_sanitizer=False)
 
     def test_every_registered_script_exists_and_names_are_unique(self):
         jobs = runner.make_jobs(self.args(),ROOT,Path('unused'))
@@ -51,6 +51,77 @@ class RunnerContract(unittest.TestCase):
         self.assertEqual(jobs['xelp_forcewake_irq'].kind,'source-lint')
         self.assertEqual(jobs['host_power_native'].requires,('host','hde_source'))
 
+
+    def test_scanout_tsan_registration_and_exact_arguments(self):
+        args = self.args()
+        jobs = {job.name: job for job in runner.make_jobs(args, ROOT, Path('unused'))}
+        mode = 'display13_surface_owner_tsan'
+        job = jobs[mode]
+        command = [sys.executable, str(ROOT/'tests/display13_surface_owner.py'),
+                   '--compiler', 'g++', '--sanitizer', 'thread']
+        self.assertEqual(job.kind, 'cpu')
+        self.assertEqual(job.requires, ('linux', 'thread_sanitizer'))
+        self.assertEqual(job.steps, [('script', command)])
+        # The default ASan/UBSan mode remains separate and needs no opt-in.
+        self.assertEqual(jobs['display13_surface_owner'].requires, ())
+        self.assertEqual(jobs['display13_surface_owner'].steps,
+                         [('script', command[:2])])
+        with patch.object(runner.sys, 'platform', 'linux'):
+            self.assertEqual(runner.missing_inputs(job, args), ['thread_sanitizer'])
+            args.thread_sanitizer = True
+            self.assertEqual(runner.missing_inputs(job, args), [])
+        with patch.object(runner.sys, 'platform', 'darwin'):
+            self.assertEqual(runner.missing_inputs(job, args), ['linux'])
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)/mode
+            self.assertEqual(runner._stage_argv('script', command, directory, False, ()), command)
+            normal = Path(tmp)/'display13_surface_owner'
+            self.assertEqual(runner._stage_argv('script', command[:2], normal, False, ()), command[:2])
+            invalid = [
+                (command[:2], directory),
+                (command[:3]+['clang++']+command[4:], directory),
+                (command[:-1]+['address,undefined'], directory),
+                (command+['--unexpected'], directory),
+                ([sys.executable, str(ROOT/'tests/test_runner_contract.py'), *command[2:]], directory),
+                (command, normal),
+            ]
+            for altered, target in invalid:
+                with self.subTest(command=altered, directory=target), self.assertRaises(ValueError):
+                    runner._stage_argv('script', altered, target, False, tuple(altered[2:]))
+        workflow = (ROOT/'.github/workflows/engineering-quality.yml').read_text()
+        self.assertIn('--only '+mode+' --require '+mode+' --thread-sanitizer', workflow)
+
+    def test_scanout_tsan_missing_opt_in_or_platform_is_not_passed(self):
+        mode = 'display13_surface_owner_tsan'
+        cases = [
+            ('linux', False, False, ['thread_sanitizer'], 0),
+            ('linux', False, True, ['thread_sanitizer'], 1),
+            ('darwin', True, True, ['linux'], 1),
+        ]
+        for system, opt_in, required, missing, expected_rc in cases:
+            with (
+                self.subTest(system=system, opt_in=opt_in, required=required),
+                tempfile.TemporaryDirectory() as tmp,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                output = Path(tmp)/'run'
+                command = ['--only', mode, '--output', str(output)]
+                if required:
+                    command += ['--require', mode]
+                if opt_in:
+                    command += ['--thread-sanitizer']
+                with patch.object(runner.sys, 'platform', system), patch.object(runner.checked_exec, '_run') as launch:
+                    rc = runner.main(command)
+                launch.assert_not_called()
+                report = json.loads((output/'results.json').read_text())
+                self.assertEqual(rc, expected_rc)
+                self.assertEqual(report['jobs'][mode]['status'], 'skipped')
+                self.assertEqual(report['jobs'][mode]['missing'], missing)
+                self.assertEqual(report['summary']['required_skips'], [mode] if required else [])
+                self.assertEqual(report['summary']['passed'], 0)
+                self.assertEqual(report['summary']['failed'], [])
+                self.assertFalse(report['summary']['fully_executed'])
+
     def test_cpp_baseline_and_release_variants(self):
         # These used to overwrite each other's log and dict entry. Inventory
         # must retain the core state-machine test as well as the adapter test.
@@ -68,7 +139,7 @@ class RunnerContract(unittest.TestCase):
         variants = {
             'tgl_csb', 'tgl_host_map_overlap', 'xelp_queue_memory', 'xelp_queue_trace',
             'xelp_video_irq_host', 'e6_display_quality', 'xelp_flight_recorder',
-            'display13_fb_surface', 'display13_power_efficiency',
+            'display13_fb_surface', 'display13_power_efficiency', 'display13_dbuf_efficiency',
         }
         self.assertEqual(len(release), len(variants))
         for job in release:
