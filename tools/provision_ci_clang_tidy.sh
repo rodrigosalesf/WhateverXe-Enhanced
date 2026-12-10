@@ -122,8 +122,8 @@ end
 puts "native=#{native} selected=#{b.tag} rebuild=2 manifest=verified"
 ' | tee "$phase3_report/llvm18-preflight.txt"
 
-brew fetch --force-bottle --bottle-tag=sonoma "$phase3_formula_ref"
-phase3_bottle="$(brew --cache --force-bottle --bottle-tag=sonoma "$phase3_formula_ref")"
+brew fetch --bottle-tag=sonoma "$phase3_formula_ref"
+phase3_bottle="$(brew --cache --bottle-tag=sonoma "$phase3_formula_ref")"
 test -f "$phase3_bottle"
 printf '%s  %s\n' \
   56bb12c01aa3f619f88d4f06220fa2ddd6e7d4dcc87860e3f3087ec211e1bf41 \
