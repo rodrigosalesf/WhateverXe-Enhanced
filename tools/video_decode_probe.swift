@@ -170,6 +170,21 @@ func validOutput(_ buffer: CVImageBuffer, width: Int, height: Int, format: Outpu
     return true
 }
 
+func nextCompressedSample(_ output: AVAssetReaderTrackOutput) throws -> CMSampleBuffer? {
+    // Core Media can deliver an empty marker ahead of the first compressed
+    // sample. Keep that metadata out of the decoder and bound the search.
+    for _ in 0...16 {
+        guard let sample = output.copyNextSampleBuffer() else { return nil }
+        if CMSampleBufferGetNumSamples(sample) != 0 ||
+            CMSampleBufferGetFormatDescription(sample) != nil ||
+            CMSampleBufferGetDataBuffer(sample) != nil ||
+            CMSampleBufferGetImageBuffer(sample) != nil {
+            return sample
+        }
+    }
+    throw ProbeFailure.reader
+}
+
 func decode(_ options: Options) throws -> Bool {
     let url = URL(fileURLWithPath: options.path)
     guard (try? validMediaFile(url)) == true else { throw ProbeFailure.file }
@@ -184,7 +199,7 @@ func decode(_ options: Options) throws -> Bool {
     reader.add(output)
     guard reader.startReading() else { throw ProbeFailure.reader }
     defer { reader.cancelReading() }
-    guard var sample = output.copyNextSampleBuffer(),
+    guard var sample = try nextCompressedSample(output),
           let format = CMSampleBufferGetFormatDescription(sample) else {
         throw ProbeFailure.firstSample
     }
@@ -238,7 +253,7 @@ func decode(_ options: Options) throws -> Bool {
         if submitted == 1 { firstHardware = hardware(session) }
         if counts.snapshot().errors != 0 { throw ProbeFailure.decode }
         if submitted == options.frames { break }
-        guard let next = output.copyNextSampleBuffer() else {
+        guard let next = try nextCompressedSample(output) else {
             guard reader.status == .completed else { throw ProbeFailure.reader }
             break
         }
