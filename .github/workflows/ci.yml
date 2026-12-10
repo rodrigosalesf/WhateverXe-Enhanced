@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, enhanced-e5, e6/advanced-display-quality, codex/tahoe-intel-development]
+    branches: [main, enhanced-e5, e6/advanced-display-quality, codex/tahoe-intel-development, codex/advanced-media-acceleration]
     tags: ['*']
   pull_request:
   workflow_dispatch:
@@ -77,7 +77,7 @@ jobs:
 
   build:
     name: Test and build
-    runs-on: ${{ github.ref == 'refs/heads/codex/tahoe-intel-development' && 'macos-26-intel' || 'macos-15-intel' }}
+    runs-on: ${{ (github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.base_ref == 'codex/tahoe-intel-development') && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -96,7 +96,7 @@ jobs:
           path: build/dependencies/Lilu
           persist-credentials: false
       - name: Record and validate the Tahoe Intel build environment
-        if: github.ref == 'refs/heads/codex/tahoe-intel-development'
+        if: runner.os == 'macOS' && (github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.base_ref == 'codex/tahoe-intel-development')
         shell: bash
         run: |
           set -euo pipefail
@@ -312,7 +312,7 @@ jobs:
           python3 tools/package.py --build build/RELEASE --configuration RELEASE --tag "$RELEASE_TAG"
           cd build/dist
           shasum -a 256 *.zip > SHA256SUMS
-          if [[ "$GITHUB_REF" == refs/heads/codex/tahoe-intel-development ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/codex/tahoe-intel-development || "$GITHUB_REF" == refs/heads/codex/advanced-media-acceleration || "$GITHUB_BASE_REF" == codex/tahoe-intel-development ]]; then
             git rev-parse HEAD > source-commit.txt
             cp ../DEBUG/build-manifest.json build-manifest-DEBUG.json
             cp ../RELEASE/build-manifest.json build-manifest-RELEASE.json

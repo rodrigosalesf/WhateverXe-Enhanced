@@ -564,6 +564,19 @@ its own configured workflow actually executes.
 
 ## Maintaining test contracts
 
+`xelp_video_irq_host` checks both the acquired event and mask accesses during
+VECS delivery while a VCS source is quarantined. The native IRQ fixture also
+models delayed identity delivery by a peer before the scheduled retry, and
+requires that the stale callback skip ForceWake and allow future retry arming.
+
+`video_decode_probe --mode software` requires VideoToolbox to report software
+decoding throughout the observed session. The optional `--output-format nv12`
+or `--output-format p010` qualifies the requested video-range buffer type, both
+plane dimensions and minimum row stride, including padded and odd sizes in
+the host fixture. Run the same clip with `--mode required` to compare qualified
+hardware output. Requested output layout alone leaves coded depth, decoded
+pixel values and physical throughput to separate tests.
+
 `host_console_framebuffer` runs the production IOGraphics init wrapper with
 a padded console image. Native init replaces the mapping in the model.
 A full span retains the exact copy or zero-fill, while a short, unmapped
