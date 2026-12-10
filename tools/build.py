@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build the standalone x86_64 Lilu plugin and donor symbol provider."""
-import argparse,hashlib,json,plistlib,subprocess
+import argparse,hashlib,json,plistlib,re,subprocess
 import fcntl
 import tempfile
 from pathlib import Path
@@ -8,6 +8,26 @@ from check_compat_version import check as check_compat_version, check_exports as
 from check_boot_stack import check_objects as check_boot_stack
 ROOT=Path(__file__).resolve().parents[1]
 XCRUN = "/usr/bin/xcrun"
+
+
+def source_revision(root):
+    """Identify clean WhateverXe sources. The build manifest identifies the binary."""
+    try:
+        prefix = subprocess.check_output(
+            ["git", "rev-parse", "--show-prefix"], cwd=root, stderr=subprocess.DEVNULL, text=True,
+        )
+        if prefix.strip():
+            return None
+        changes = subprocess.check_output(
+            ["git", "status", "--porcelain", "--untracked-files=normal", "--", "WhateverXe", "tools/build.py"],
+            cwd=root, stderr=subprocess.DEVNULL, text=True,
+        )
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=root, stderr=subprocess.DEVNULL, text=True,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return revision if not changes and re.fullmatch(r"[a-f0-9]{40}", revision) else None
 
 
 def check_kext_symbols(executable):
@@ -75,6 +95,7 @@ def build(a, out, receipt):
         '-ffile-prefix-map='+str(sdk)+'=/MacKernelSDK', '-ffile-prefix-map='+str(lilu)+'=/Lilu']
  manifest={}
  analysis={}
+ revision=source_revision(ROOT)
  for name,version,sources in [('WhateverXe','0.8.7',sorted((ROOT/'WhateverXe').glob('*.cpp'))+[lilu/'Library/plugin_start.cpp']),('AppleIntelTGLCompat','0.8.1',[ROOT/'AppleIntelTGLCompat/AppleIntelTGLCompat.cpp'])]:
   bundle=out/(name+'.kext')/'Contents';(bundle/'MacOS').mkdir(parents=True,exist_ok=True);objdir=out/name;objdir.mkdir(exist_ok=True)
   objects=[]
@@ -85,6 +106,7 @@ def build(a, out, receipt):
     # introduces DriverKit vtable slots and userspace stack/fortify imports.
     cmd=[x for x in cmd if x not in ['-mkernel','-mmacosx-version-min=10.15']]
     cmd+=['-mmacosx-version-min=10.6','-DAPPLE_KEXT_ASSERTIONS=1','-DDRIVER_PRIVATE','-DAPPLE','-DNeXT','-fno-common','-fasm-blocks','-mmmx','-msse','-msse2','-msse3','-mssse3','-mfpmath=sse','-ftree-vectorize','-fno-non-call-exceptions']
+    if revision and source.name=='kern_start.cpp':cmd+=['-DWEX_GIT_REVISION="'+revision+'"']
    if not a.release:cmd+=['-DDEBUG=1']
    if a.analyze_only:
     if name=='WhateverXe' and source.name in {'kern_xe.cpp','kern_host.cpp','kern_start.cpp'}:
@@ -125,6 +147,7 @@ def build(a, out, receipt):
   run([XCRUN,'strip','-S',exe])
   check_kext_symbols(exe)
   manifest[name]={'identifier':ident,'version':version,'configuration':'RELEASE' if a.release else 'DEBUG','sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'source_sha256':{str(s.relative_to(ROOT)) if s.is_relative_to(ROOT) else 'Lilu/'+str(s.relative_to(lilu)):hashlib.sha256(s.read_bytes()).hexdigest() for s in sources}}
+  if name=='WhateverXe':manifest[name]['source_revision']=revision
   if name=='AppleIntelTGLCompat':manifest[name]['personality_sha256']=hashlib.sha256((ROOT/'AppleIntelTGLCompat/GraphicsPolicy.plist').read_bytes()).hexdigest()
  if a.analyze_only:
   if set(analysis)!={'kern_xe.cpp','kern_host.cpp','kern_start.cpp'}:raise ValueError('incomplete analyzer coverage')

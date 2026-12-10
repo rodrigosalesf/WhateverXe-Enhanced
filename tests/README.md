@@ -584,6 +584,26 @@ scaling clearing during the GGTT walk while the old logical pointer is
 still present. Both production inspectors must report a changed state.
 Stable GPU scaling and an explicit DSI association still pass. The fixtures
 model state changes between PTE reads and do not exercise actual GPU DMA.
+The `display13_wm` cursor-trigger cases verify pre-flush intent and the cursor
+state inherited by subsequent updates. A valid, same-pipe CURBASE packet
+supersedes earlier direct cursor intent. An ordinary update may omit the
+CPU cursor snapshot, power-well and CURBASE observations in this case.
+A peer-pipe packet cannot supersede it. Full observation remains mandatory for WM ownership or trace,
+and rejecting a malformed packet still forbids publishing its intent. A
+discarded packet list also skips the snapshot and observation when there is no receipt
+consumer, even if a valid primary packet preceded the error.
+The fixture models the register read and runs the packet decoder used under
+the native framebuffer and bridge locks. It does not run native scanout.
+
+`display13_wm_arm` runs the production transaction through flush dispatch,
+latch-result handling and the DBUF retirement helper. Withdrawal, replacement
+or migration at either lock boundary must leave peer work intact. The fixture
+also checks native fallback, wake invalidation, undrained or malformed packets,
+unavailable latch proof, DBUF readback failure and the cursor intent inherited
+by the next update. The callback, latch outcome, lifecycle transitions and
+registers are modeled. Registry diagnostics, donor execution, concurrent kernel
+scheduling and physical latch/scanout require separate evidence.
+
 `display13_wm` tests the physical line-time readback and VBlank
 deadline separately from the scaler-adjusted CDCLK budget.
 
@@ -595,14 +615,27 @@ The unmodified decoder reproduces double pitch. The patched decoder preserves
 the sideband input, other opcodes/directions/shifts and already-clear bases,
 including the expected MFX DW3 from decode and VCS PAK. It also exercises
 length, symbol, installed bytes, opt-in, PCI identity and partial-write/restore
-guards. This replay does not execute the VA encoder, measure VideoToolbox
+guards. It also checks the v1 receipt from the production admission branch for
+compatible and incompatible requests, successful installation, failed
+installation and failed restoration. This replay does not execute the VA encoder, measure VideoToolbox
 output or exercise macOS kernel write protection.
 
+`wxge_surface_pitch_receipt` verifies the fixed little-endian IORegistry
+format, boot request state and build provenance fields using the production
+encoder. `compat_exports` also runs the accepted plugin callback and receipt publisher against a modeled IORegistry, checks inactive and
+requested states, and verifies that the ABI1 consumer still activates.
+Actual IOKit publication and accelerator execution require macOS.
+
 `tgl_csb_integration` executes the production CSB recording and selection
-across the 32-bit legacy counter boundary. Its LOAD and submission scans use
-modeled publishers advancing the counters while readers select already
-published entries. `tgl_submit_history` checks that partial no-fault copies
-leave the receipt invalid, with no incomplete scalar or pointer traversal,
+across the 32-bit legacy counter boundary. It also runs the production wake
+and GPU-reset entries with modeled ring I/O. A stale or unbound streamer
+cannot write either pointer, touch HWSP, replace the registered owner or call
+native reset replay. The registered streamer can reset and replay normally.
+Failed ring initialization on that path still stops replay. This fixture
+does not establish native serialization or reproduce a physical stale wake.
+Its LOAD and submission scans use modeled publishers advancing the counters
+while readers select already published entries. `tgl_submit_history` checks
+that partial no-fault copies leave the receipt invalid, with no incomplete scalar or pointer traversal,
 and that render ACK cannot authorize a capture when MMIO returns all ones.
 These checks model memory and callback leaves and do not reproduce a GPU hang.
 `display13_scanout_observer` runs the production read-only sampler with modeled
@@ -638,6 +671,33 @@ native scratch writes, forcewake release and context-replay/false exits, checks
 the VECS bit above bit 7 and detects timeout, truncation and cleanup mutants.
 MMIO acknowledgement, time/forcewake and the scheduler replay leaf are models;
 this does not establish electrical reset or GPU progress.
+
+`tgl_ccs0_forcewake_native` uses the SHA-256-pinned Tahoe Graphics 0.4.6
+accelerator and x86_64 Python. The original donor reaches the shared diagnostic
+tail with zero CSB base and releases ForceWake without acquiring it for CCS0.
+The candidate redirects only the CCS0 dispatch slot to the native unavailable
+return. It executes `doHangAnalysis` through the per-engine decision, including
+the RCS and VCS2 consumers and the final signature callback. It also executes
+`encodeDebugInfo` through the `Triage` property write. The original encoder
+serializes eight freshly collected GuC words and a fixed RCS section, even
+after unsuccessful collection. The candidate retains the common words and
+publishes the RCS section only after successful RCS collection in that call.
+The controls seed old data, vary engine presence and use an unavailable RCS
+return after a successful report. VCS2 success cannot validate RCS data.
+Changing either native formatting loop bound must refuse installation before
+writing. The eight GuC words and 66 RCS words must agree with the advertised
+byte counts in the Triage header.
+
+The replay checks the full dispatch table, donor signatures, no MMIO for
+CCS0, balanced native calls, ignored/partial writes at every site and verified
+restoration. The production admission block uses the real CPU profile
+selector with modeled loader prerequisites. A failed restore publishes
+`TGLCCS0DiagnosticWakeRollbackFailed`, rejects accelerator admission and clears
+the blit replay target. The replay models ForceWake, BAR memory, formatting
+and IORegistry. Native writer serialization, kernel write protection, live
+report handling, RC6 and physical recovery remain separate evidence. Credit
+to coolchenK for the finding and dispatch approach, and 91270 for the shared
+tail analysis. [Upstream #298](https://github.com/b00t0x/WhateverXe/issues/298)
 
 `tgl_recovery_native` takes `--accelerator` and `--ioaccel`.
 The accepted Big Sur through Tahoe originals execute eventTimeout, FIFO restart,

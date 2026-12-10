@@ -27,11 +27,6 @@ guard_end = admission.index("  tglCSBRecordAdmission(", guard_start)
 guard = admission[guard_start:guard_end]
 assert "TGLCSB::drain(engine.state,io,admit,consume)" in wrapper
 # Enforce the actual kernel wiring, not just an independent mock.
-reset_start = source.index("void tglCSBInitialize(")
-reset_end = source.index("bool tglCSBModeSerialize(", reset_start)
-reset = source[reset_start:reset_end]
-assert reset.index("if (!TGLCSB::initialize(engine.state,io))") < reset.index("engine.streamer=streamer")
-assert "PANIC(" in reset
 assert wrapper.index(" auto admit=") < wrapper.index(" auto consume=")
 expected = ("None", "NotInitialized", "InvalidPointer", "Unavailable",
             "Rejected", "ConflictingSample", "ReentrantDrain", "ResetDuringDrain")
@@ -64,6 +59,107 @@ assert native < finish_trace < submit.index("if(executionSlot!=UINT32_MAX)", nat
 def native_function(signature):
     start = source.index(signature)
     return source[start:source.index("\n}", start)+2]
+
+reset_wrappers = "\n".join((
+    native_function("void tglCSBInitialize("),
+    source[source.index("void XE::wrapTGLCSBWake("):source.index("void XE::wrapTGLCSBProcess(")],
+))
+engine_type = source[source.index("struct TGLCSBEngine {"):source.index("struct TGLCSBIO {")]
+reset_fixture = r'''
+#include "kern_tgl_csb.hpp"
+#include <array>
+#include <cassert>
+#include <initializer_list>
+
+ENGINE_TYPE
+
+struct Streamer {
+ alignas(8) std::array<uint32_t, 0x1C08 / 4> native{};
+ unsigned engine{};
+ unsigned pointerWrites{}, tailWrites{}, slotWrites{}, flushes{};
+ uint32_t mode=8;
+ bool pointerAccessible=true;
+};
+
+struct TGLCSBIO {
+ Streamer &device;
+ uint8_t *streamer;
+ volatile uint8_t *bar;
+ unsigned engine, modeReg=0;
+ TGLCSBIO(void *object, uint32_t) : device(*static_cast<Streamer *>(object)),
+  streamer(reinterpret_cast<uint8_t *>(device.native.data())),
+  bar(reinterpret_cast<volatile uint8_t *>(&device.mode)), engine(device.engine) {}
+ bool resetPointers(uint32_t) {++device.pointerWrites; return device.pointerAccessible;}
+ void writeTail(uint32_t) {++device.tailWrites;}
+ void writeEntry(uint32_t, uint64_t) {++device.slotWrites;}
+ void flushEntriesAndTail() {++device.flushes;}
+};
+
+struct XE {
+ static void wrapTGLCSBWake(void *);
+ static void wrapTGLCSBReset(void *);
+};
+struct Panic {};
+#define PANIC(...) throw Panic{}
+#define FunctionCast(a,b) replayNativeReset
+static unsigned nativeResets;
+static void replayNativeReset(void *object) {
+ const auto &device=*static_cast<Streamer *>(object);
+ const auto &engine=tglCSBEngines[device.engine];
+ assert(engine.streamer==object && engine.hardwareReady && engine.state.error==TGLCSB::Error::None);
+ assert(device.native[0x1C04 / 4]==TGLCSB::ResetIndex);
+ ++nativeResets;
+}
+RESET_WRAPPERS
+
+int main() {
+ // Cover distinct donor engine slots, including RCS, BCS and CCS0.
+ for (unsigned index : {0U, 2U, 1U}) {
+  for (auto entry : {XE::wrapTGLCSBWake, XE::wrapTGLCSBReset}) {
+   Streamer owned{}, stale{};
+   owned.engine=stale.engine=index;
+   owned.native[0x1C04 / 4]=stale.native[0x1C04 / 4]=4;
+   auto &engine=tglCSBEngines[index];
+   for (void *owner : {static_cast<void *>(&owned), static_cast<void *>(nullptr)}) {
+    engine={};
+    engine.streamer=owner;
+    engine.state.head=4;
+    engine.state.error=TGLCSB::Error::Rejected;
+    engine.resets=7;
+    engine.hardwareReady=owner!=nullptr;
+    nativeResets=0;
+    bool refused=false;
+    try {entry(&stale);} catch (const Panic &) {refused=true;}
+    assert(refused && nativeResets==0 && stale.native[0x1C04 / 4]==4);
+    assert(!stale.pointerWrites && !stale.tailWrites && !stale.slotWrites && !stale.flushes);
+    assert(engine.streamer==owner && engine.resets==7 && engine.hardwareReady==(owner!=nullptr));
+    assert(engine.state.head==4 && engine.state.error==TGLCSB::Error::Rejected);
+   }
+   engine.streamer=&owned;
+   entry(&owned);
+   assert(owned.pointerWrites==2 && owned.tailWrites==1 && owned.slotWrites==12 && owned.flushes==1);
+   assert(engine.hardwareReady && engine.resets==8 && engine.modeAtInit==8);
+   assert(owned.native[0x1C04 / 4]==11 && engine.state.head==11 && engine.state.error==TGLCSB::Error::None);
+   assert(nativeResets==unsigned(entry==XE::wrapTGLCSBReset));
+
+   owned.pointerAccessible=false;
+   bool refused=false;
+   try {entry(&owned);} catch (const Panic &) {refused=true;}
+   assert(refused && owned.pointerWrites==3 && owned.tailWrites==1);
+   assert(engine.resets==8 && engine.state.error==TGLCSB::Error::Unavailable);
+   assert(nativeResets==unsigned(entry==XE::wrapTGLCSBReset));
+  }
+ }
+}
+'''.replace("ENGINE_TYPE", engine_type).replace("RESET_WRAPPERS", reset_wrappers)
+with tempfile.TemporaryDirectory(prefix="wex-csb-reset-owner-") as directory:
+    out = Path(directory)
+    cpp, exe = out / "test.cpp", out / "test"
+    cpp.write_text(reset_fixture)
+    subprocess.run(["clang++", "-std=c++17", "-O1", "-g", "-fsanitize=address,undefined",
+                    "-I" + str(ROOT / "WhateverXe"), str(cpp), "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+print("PASS CSB wake and reset preserve registered streamer ownership (host-only)")
 
 regs_start = source.index("static const uint32_t tglExecutionRegs[]")
 execution_regs = source[regs_start:source.index(";", regs_start)+1]
