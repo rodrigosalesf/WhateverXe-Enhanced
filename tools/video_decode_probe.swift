@@ -39,9 +39,9 @@ func validMediaFile(_ url: URL) throws -> Bool {
     return size > 0 && size <= 512 * 1024 * 1024
 }
 
-func qualified(_ mode: DecodeMode, submitted: Int, decoded: Int, errors: Int,
+func qualified(_ mode: DecodeMode, requested: Int, submitted: Int, decoded: Int, errors: Int,
                before: Bool?, after: Bool?) -> Bool {
-    guard submitted > 0, submitted == decoded, errors == 0,
+    guard requested > 0, submitted == requested, submitted == decoded, errors == 0,
           let first = before, let last = after, first == last else { return false }
     switch mode {
     case .required: return first
@@ -51,21 +51,27 @@ func qualified(_ mode: DecodeMode, submitted: Int, decoded: Int, errors: Int,
 }
 
 func selfTest() -> Bool {
-    let tests: [(DecodeMode, Int, Int, Int, Bool?, Bool?, Bool)] = [
-        (.required, 10, 10, 0, true, true, true),
-        (.required, 10, 10, 0, false, false, false),
-        (.automatic, 10, 10, 0, false, false, true),
-        (.software, 10, 10, 0, false, false, true),
-        (.software, 10, 10, 0, true, true, false),
-        (.automatic, 10, 10, 0, true, false, false),
-        (.automatic, 10, 10, 0, nil, true, false),
-        (.required, 10, 9, 0, true, true, false),
-        (.required, 10, 10, 1, true, true, false),
-        (.required, 0, 0, 0, true, true, false)
+    let tests: [(DecodeMode, Int, Int, Int, Int, Bool?, Bool?, Bool)] = [
+        (.required, 10, 10, 10, 0, true, true, true),
+        (.required, 10, 10, 10, 0, false, false, false),
+        (.automatic, 10, 10, 10, 0, false, false, true),
+        (.software, 10, 10, 10, 0, false, false, true),
+        (.software, 10, 10, 10, 0, true, true, false),
+        (.automatic, 10, 10, 10, 0, true, false, false),
+        (.automatic, 10, 10, 10, 0, nil, true, false),
+        (.required, 10, 10, 9, 0, true, true, false),
+        (.required, 10, 10, 10, 1, true, true, false),
+        (.required, 10, 0, 0, 0, true, true, false),
+        (.required, 60, 30, 30, 0, true, true, false),
+        (.automatic, 60, 30, 30, 0, false, false, false),
+        (.software, 60, 30, 30, 0, false, false, false),
+        (.software, 30, 60, 60, 0, false, false, false),
+        (.software, 0, 0, 0, 0, false, false, false),
+        (.software, 60, 60, 60, 0, nil, nil, false)
     ]
-    for (mode, submitted, decoded, errors, before, after, expected) in tests {
-        guard qualified(mode, submitted: submitted, decoded: decoded, errors: errors,
-                        before: before, after: after) == expected else { return false }
+    for (mode, requested, submitted, decoded, errors, before, after, expected) in tests {
+        guard qualified(mode, requested: requested, submitted: submitted, decoded: decoded,
+                        errors: errors, before: before, after: after) == expected else { return false }
     }
     guard validPlane(width: 1920, height: 1080, stride: 8192,
                      expectedWidth: 1920, expectedHeight: 1080, bytesPerPixel: 4),
@@ -266,7 +272,7 @@ func decode(_ options: Options) throws -> Bool {
     let finalHardware = hardware(session)
     let result = counts.snapshot()
     let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000_000
-    let passed = qualified(options.mode, submitted: submitted, decoded: result.decoded,
+    let passed = qualified(options.mode, requested: options.frames, submitted: submitted, decoded: result.decoded,
                            errors: result.errors, before: firstHardware, after: finalHardware)
     func observation(_ flag: Bool?) -> String {
         flag.map { $0 ? "hardware" : "software" } ?? "unknown"
