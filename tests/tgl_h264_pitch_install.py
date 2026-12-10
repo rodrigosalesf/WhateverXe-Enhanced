@@ -72,7 +72,8 @@ with tempfile.TemporaryDirectory(prefix="wex-h264-install-") as temporary:
             cpp.write_text(fixture.replace("// PRODUCTION_ADMISSION", integration))
             subprocess.run(
                 [compiler, "-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
-                 f"-fsanitize={args.sanitizer}", "-fno-omit-frame-pointer", *flags,
+                 f"-fsanitize={args.sanitizer}", "-fno-sanitize-recover=all",
+                 "-fno-omit-frame-pointer", *flags,
                  "-I", str(directory), "-I", str(source_root / "WhateverXe"),
                  str(cpp), "-o", str(binary)],
                 check=True,
