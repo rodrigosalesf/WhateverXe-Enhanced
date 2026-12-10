@@ -5540,33 +5540,34 @@ struct Display13SurfaceIO {
 static Display13FBMemory::Readout display13FBInspectMemory(IOService *fb,bool bootScanout=true,unsigned pipe=0,bool publish=true) {
 	auto &c=display13FBPower;
 	Display13FBMemory::Readout r;
-	const auto finish=[&](Display13FBMemory::Readout result) {
+	// Finalize in place: do not copy Readout through another return-by-value
+	// boundary on every early exit of the DEBUG kernel build.
+	const auto finish=[&]() {
 		// Hard IRQ observes only this published identity. A failed current
 		// proof must withdraw the previous authorization, including failures
 		// before the PTE walk. Never revoke a different framebuffer's pipe.
 		if(pipe<3 && Display13FBMemory::boundPipe(c.pipe,fb)==pipe) {
-			if(result.status!=Display13FBMemory::Status::Complete) {
+			if(r.status!=Display13FBMemory::Status::Complete) {
 				display13FBUpdateScanoutProof(pipe,0,Display13FBScanoutProof::Withdraw);
 			} else if(publish)display13FBUpdateScanoutProof(pipe,
 				Display13FBMemory::field<uintptr_t>(fb,0x4348) ? static_cast<uintptr_t>(c.pipe[pipe].scanout.record) : 0,
-				Display13FBScanoutProof::Publish,&result);
+				Display13FBScanoutProof::Publish,&r);
 		}
-		return result;
 	};
 	auto controller=static_cast<IOService *>(c.controller);
 	auto pci=controller ? OSDynamicCast(IOPCIDevice,controller->getProvider()) : nullptr;
 	if(pipe>=3 || !fb || !pci || !c.bridge.begun || c.bridge.state.faulted || c.memoryFaulted ||
 		!c.map || c.map->getLength()!=0x1000000 || !c.map->getVirtualAddress() ||
 		!xelpDisplay13Device(pci) ||
-		!xelpMemoryMatches(pci) || !(pci->configRead16(4)&2))return finish(r);
+		!xelpMemoryMatches(pci) || !(pci->configRead16(4)&2)){finish();return r;}
 	auto aperture=pci->getDeviceMemoryWithRegister(0x18);
 	if(!aperture || aperture->getLength()!=0x10000000 ||
-		*reinterpret_cast<IOMemoryDescriptor **>(static_cast<uint8_t *>(c.controller)+0xC80)!=aperture)return finish(r);
+		*reinterpret_cast<IOMemoryDescriptor **>(static_cast<uint8_t *>(c.controller)+0xC80)!=aperture){finish();return r;}
 	if(Display13FBMemory::field<uintptr_t>(fb,0x4348)) {
 		const auto owner=display13FBExpectedOwner(controller);
 		if(Display13FBMemory::field<uint8_t>(fb,0x4288)!=0xFF ||
 			!adlnSharedBinding(controller,reinterpret_cast<void *>(owner)) ||
-			!Display13FBMemory::identityAvailable(c.pipe,fb,pipe))return finish(r);
+			!Display13FBMemory::identityAvailable(c.pipe,fb,pipe)){finish();return r;}
 		Display13SurfaceIO io {c.map,pipe};
 		const auto reserve=owner ? Display13FBMemory::field<uint32_t>(reinterpret_cast<void *>(owner),0x13C0) : 0;
 		c.pipe[pipe].scanout=Display13FBMemory::inspectSurface(io,controller,controller->getMetaClass()->getClassSize(),
@@ -5575,7 +5576,7 @@ static Display13FBMemory::Readout display13FBInspectMemory(IOService *fb,bool bo
 		adlnPublishMemory("N97FBAcceleratorBacking",pipe,&c.pipe[pipe].scanout,sizeof(c.pipe[pipe].scanout));
 		const auto prefix=__atomic_load_n(&display13FBGTT.sharedPoolPrefix,__ATOMIC_ACQUIRE);
 		const bool dualReservation=prefix && prefix==reserve && adlnSysMemOwner(controller,Display13FBMemory::pool(controller));
-		if(prefix && !dualReservation)return finish(r);
+		if(prefix && !dualReservation){finish();return r;}
 		if(c.pipe[pipe].scanout.status==Display13FBMemory::SurfaceStatus::Complete &&
 		   (dualReservation || Display13FBMemory::same(c.pipe[pipe].memory.pool,Display13FBMemory::pool(controller)))) {
 			// The reserved stolen prefix remains backed; the active scanout
@@ -5588,18 +5589,18 @@ static Display13FBMemory::Readout display13FBInspectMemory(IOService *fb,bool bo
 			}
 			r.status=Display13FBMemory::Status::Complete;r.surface=static_cast<uint32_t>(c.pipe[pipe].scanout.gpu);
 		}
-		return finish(r);
+		finish();return r;
 	}
 	const auto slot=Display13FBMemory::allocatedSlot(controller,fb);
 	if(slot>0 && slot<3 && display13FBSysMem.slot[slot].buffer) {
 		// The GOP handoff remains stolen-only. For later native SysMem
 		// allocations, qualify actual retained scatter backing without writes.
 		if(bootScanout || !display13FBAssociations(controller,controller->getMetaClass()->getClassSize(),
-			fb,fb->getMetaClass()->getClassSize(),display13FBExpectedOwner(controller)))return finish(r);
+			fb,fb->getMetaClass()->getClassSize(),display13FBExpectedOwner(controller))){finish();return r;}
 		const auto layout=Display13FBMemory::poolLayout(controller,controller->getMetaClass()->getClassSize(),aperture->getLength());
 		const auto verified=adlnInspectSysMem(controller,fb,slot,layout);r.pool=layout.slots[slot];r.verifiedPages=verified.verified;
 		r.status=verified.status==Display13FBSysMem::Status::Complete ? Display13FBMemory::Status::Complete : Display13FBMemory::Status::PTE;
-		return finish(r);
+		finish();return r;
 	}
 
 	struct IO {
@@ -5614,11 +5615,12 @@ static Display13FBMemory::Readout display13FBInspectMemory(IOService *fb,bool bo
     const bool dp=bootScanout && c.bootDP;
     auto &source=c.displayScratch;AlderLakeN::readDisplay(io,dp,source);
 	const auto owner=display13FBExpectedOwner(controller);
-	return finish(Display13FBMemory::inspect(io,controller,controller->getMetaClass()->getClassSize(),
+	r=Display13FBMemory::inspect(io,controller,controller->getMetaClass()->getClassSize(),
 		fb,fb->getMetaClass()->getClassSize(),aperture->getLength(),xelpMemory,bootScanout,owner,c.bridge.bootPort,
         c.bridge.bootPort>=3 ? &tc : nullptr,dp?&source:nullptr,
         c.bootPanel,bootScanout && c.transcoders.dsi(0) ? &c.bootDSI : nullptr,c.clippedDSIBootSize,
-        dsiLogicalSurface(fb)));
+        dsiLogicalSurface(fb));
+	finish();return r;
 }
 }
 
