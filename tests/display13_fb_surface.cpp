@@ -127,20 +127,28 @@ static void testSegmentWalk() {
         }
         comparePagewise(changed,SurfaceStatus::StateChanged);assert(changed.reads==32);
     }
+    unsigned outcomes[4] {};
     uint32_t seed=0x7930A51U;
     for(unsigned sample=0;sample<512;++sample) {
         const auto next=[&]() {seed=seed*1664525U+1013904223U;return seed;};
         const auto pages=1+next()%512,run=1+next()%128;
-        Fixture f;segments(f,pages,run);
-        const unsigned bad=next()%pages,kind=next()%4;
-        if(kind==1)f.ptes[bad]^=4096;
-        if(kind==2)f.ptes[bad]|=2;
-        if(kind==3)f.ptes[bad]&=~1ULL;
-        comparePagewise(f,kind ? SurfaceStatus::PTE : SurfaceStatus::Complete);
-        assert(f.reads==(kind ? bad+1 : pages));
+        const unsigned bad=next()%pages;
+        // Enumerate every outcome per layout; the LCG's low bits correlate
+        // with a fixed number of draws and must not select the error class.
+        for(unsigned kind=0;kind<4;++kind) {
+            Fixture f;segments(f,pages,run);
+            if(kind==1)f.ptes[bad]^=4096;
+            if(kind==2)f.ptes[bad]|=2;
+            if(kind==3)f.ptes[bad]&=~1ULL;
+            comparePagewise(f,kind ? SurfaceStatus::PTE : SurfaceStatus::Complete);
+            assert(f.reads==(kind ? bad+1 : pages));
+            ++outcomes[kind];
+        }
     }
+    for(auto count:outcomes)assert(count==512);
     printf("PASS segment walk: 22500 to 1 descriptor queries, 22500 PTE reads retained; "
-                "512 differential layouts and boundary/ownership failures\n");
+           "512 differential layouts, 2048 outcomes (%u valid, %u address, %u local, %u absent) "
+           "and boundary/ownership failures\n",outcomes[0],outcomes[1],outcomes[2],outcomes[3]);
 }
 int main() {
     testSegmentWalk();
