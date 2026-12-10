@@ -95,6 +95,11 @@ jobs:
           ref: e4748cc081bf060302c7d3c44a643ce1d11b7e1d # 1.7.2
           path: build/dependencies/Lilu
           persist-credentials: false
+      - name: Compile the planar playback experiment and validate shared surfaces
+        run: |
+          mkdir -p build/diagnostics
+          xcrun swiftc -parse-as-library -swift-version 5 -target x86_64-apple-macos14.0 tools/lab/planar_playback.swift -o build/diagnostics/planar_playback
+          build/diagnostics/planar_playback --self-test
       - name: Record and validate the Tahoe Intel build environment
         if: runner.os == 'macOS' && (github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.ref == 'refs/heads/codex/ama-media-lifecycle-efficiency' || github.ref == 'refs/heads/codex/ama-runtime-memory-power' || github.ref == 'refs/heads/codex/ama-advanced-media-performance' || github.ref == 'refs/heads/codex/ama-4k-next-generation-codecs' || github.ref == 'refs/heads/codex/ama-phase-v' || github.base_ref == 'codex/tahoe-intel-development' || github.base_ref == 'codex/ama-media-irq-mask-efficiency' || github.base_ref == 'codex/ama-media-lifecycle-efficiency' || github.base_ref == 'codex/ama-runtime-memory-power')
         shell: bash
@@ -328,7 +333,7 @@ jobs:
           python3 tools/package.py --build build/RELEASE --configuration RELEASE --tag "$RELEASE_TAG"
           cd build/dist
           shasum -a 256 *.zip > SHA256SUMS
-          if [[ "$GITHUB_REF" == refs/heads/codex/tahoe-intel-development || "$GITHUB_REF" == refs/heads/codex/advanced-media-acceleration || "$GITHUB_REF" == refs/heads/codex/ama-media-lifecycle-efficiency || "$GITHUB_REF" == refs/heads/codex/ama-runtime-memory-power || "$GITHUB_REF" == refs/heads/codex/ama-advanced-media-performance || "$GITHUB_REF" == refs/heads/codex/ama-4k-next-generation-codecs || "$GITHUB_BASE_REF" == codex/tahoe-intel-development || "$GITHUB_BASE_REF" == codex/ama-media-irq-mask-efficiency || "$GITHUB_BASE_REF" == codex/ama-media-lifecycle-efficiency || "$GITHUB_BASE_REF" == codex/ama-runtime-memory-power ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/codex/tahoe-intel-development || "$GITHUB_REF" == refs/heads/codex/advanced-media-acceleration || "$GITHUB_REF" == refs/heads/codex/ama-media-lifecycle-efficiency || "$GITHUB_REF" == refs/heads/codex/ama-runtime-memory-power || "$GITHUB_REF" == refs/heads/codex/ama-advanced-media-performance || "$GITHUB_REF" == refs/heads/codex/ama-4k-next-generation-codecs || "$GITHUB_REF" == refs/heads/codex/ama-phase-v || "$GITHUB_BASE_REF" == codex/tahoe-intel-development || "$GITHUB_BASE_REF" == codex/ama-media-irq-mask-efficiency || "$GITHUB_BASE_REF" == codex/ama-media-lifecycle-efficiency || "$GITHUB_BASE_REF" == codex/ama-runtime-memory-power ]]; then
             git rev-parse HEAD > source-commit.txt
             cp ../DEBUG/build-manifest.json build-manifest-DEBUG.json
             cp ../RELEASE/build-manifest.json build-manifest-RELEASE.json

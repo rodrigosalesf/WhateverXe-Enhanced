@@ -1,0 +1,263 @@
+// Experimental clear-video presentation using shared CoreVideo surfaces.
+import AppKit
+import AVFoundation
+import CoreMedia
+import CoreVideo
+import IOSurface
+
+private enum Failure: Error {
+    case input, reader, surface, timing, renderer
+}
+
+private enum PlanarFormat: String {
+    case nv12, p010
+
+    var pixelFormat: OSType {
+        switch self {
+        case .nv12: return kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        case .p010: return kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        }
+    }
+
+    func accepts(_ buffer: CVPixelBuffer) -> Bool {
+        guard CVPixelBufferGetPixelFormatType(buffer) == pixelFormat,
+              CVPixelBufferGetPlaneCount(buffer) == 2,
+              CVPixelBufferGetIOSurface(buffer) != nil else { return false }
+
+        let width = CVPixelBufferGetWidth(buffer)
+        let height = CVPixelBufferGetHeight(buffer)
+        guard (1...3840).contains(width), (1...2160).contains(height) else { return false }
+
+        let bytes = self == .nv12 ? 1 : 2
+        for plane in 0..<2 {
+            let planeWidth = plane == 0 ? width : (width + 1) / 2
+            let planeHeight = plane == 0 ? height : (height + 1) / 2
+            let rowBytes = planeWidth * bytes * (plane + 1)
+            guard CVPixelBufferGetWidthOfPlane(buffer, plane) == planeWidth,
+                  CVPixelBufferGetHeightOfPlane(buffer, plane) == planeHeight,
+                  CVPixelBufferGetBytesPerRowOfPlane(buffer, plane) >= rowBytes else { return false }
+        }
+        return true
+    }
+}
+
+// Only this queue owns the reader or calls enqueue/flush on the renderer.
+// The renderer retains queued samples. This code never recycles or modifies
+// their pixels, even after a presentation deadline has passed.
+private final class Playback {
+    private let queue = DispatchQueue(label: "WhateverXe.planar-playback")
+    private let layer = AVSampleBufferDisplayLayer()
+    private let synchronizer = AVSampleBufferRenderSynchronizer()
+    private let reader: AVAssetReader
+    private let output: AVAssetReaderTrackOutput
+    private let format: PlanarFormat
+    private let preRoll = CMTime(value: 1, timescale: 10)
+    private let queueLimit = 6
+    private var submitted: [CMTime] = []
+    private var firstPTS: CMTime?
+    private var lastPTS: CMTime?
+    private var lastEnd: CMTime?
+    private var pending: CMSampleBuffer?
+    private var timer: DispatchSourceTimer?
+    private var endOfInput = false
+    private var didFinish = false
+
+    init(asset: AVURLAsset, track: AVAssetTrack, format: PlanarFormat, view: NSView) throws {
+        self.format = format
+        reader = try AVAssetReader(asset: asset)
+        output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: format.pixelFormat,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+        ])
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { throw Failure.reader }
+        reader.add(output)
+        layer.videoGravity = .resizeAspect
+        view.wantsLayer = true
+        view.layer = layer
+        synchronizer.addRenderer(layer.sampleBufferRenderer)
+    }
+
+    func start() {
+        queue.async {
+            guard self.reader.startReading() else { return self.finish(.reader) }
+            let timer = DispatchSource.makeTimerSource(queue: self.queue)
+            timer.schedule(deadline: .now())
+            timer.setEventHandler { [weak self] in self?.advance() }
+            self.timer = timer
+            timer.activate()
+        }
+    }
+
+    func close() {
+        queue.async {
+            self.finish(nil)
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        }
+    }
+
+    private func schedule(after seconds: Double) {
+        // Wake near the next frame deadline instead of polling at a fixed rate.
+        let milliseconds = Int(min(100, max(1, seconds * 1000)).rounded(.up))
+        timer?.schedule(deadline: .now() + .milliseconds(milliseconds), leeway: .milliseconds(1))
+    }
+
+    private func finish(_ failure: Failure?) {
+        guard !didFinish else { return }
+        didFinish = true
+        timer?.cancel()
+        timer = nil
+        pending = nil
+        reader.cancelReading()
+        synchronizer.setRate(0, time: synchronizer.currentTime())
+        layer.sampleBufferRenderer.flush()
+        if let failure {
+            fputs("Playback stopped at \(failure)\n", stderr)
+            DispatchQueue.main.async { exit(1) }
+        }
+    }
+
+    private func advance() {
+        let renderer = layer.sampleBufferRenderer
+        guard renderer.status != .failed, !renderer.requiresFlushToResumeDecoding else {
+            return finish(.renderer)
+        }
+
+        var now = synchronizer.currentTime()
+        submitted.removeAll { CMTimeCompare($0, now) <= 0 }
+        for _ in 0..<queueLimit {
+            guard !endOfInput, submitted.count < queueLimit, renderer.isReadyForMoreMediaData else {
+                break
+            }
+            if pending == nil { pending = output.copyNextSampleBuffer() }
+            guard let sample = pending else {
+                guard reader.status == .completed, firstPTS != nil else { return finish(.reader) }
+                endOfInput = true
+                break
+            }
+            let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+            let duration = CMSampleBufferGetDuration(sample)
+            let end = CMTimeAdd(pts, duration)
+            guard pts.isNumeric, pts.epoch == 0, duration.isNumeric, duration.epoch == 0,
+                  end.isNumeric, CMTimeCompare(duration, .zero) > 0,
+                  lastPTS.map({ CMTimeCompare(pts, $0) > 0 }) ?? true else {
+                return finish(.timing)
+            }
+            if firstPTS != nil {
+                now = synchronizer.currentTime()
+                let delay = CMTimeSubtract(CMTimeSubtract(pts, preRoll), now).seconds
+                if delay > 0 { return schedule(after: delay) }
+            }
+            guard CMSampleBufferDataIsReady(sample), CMSampleBufferGetNumSamples(sample) == 1,
+                  let image = CMSampleBufferGetImageBuffer(sample), format.accepts(image) else {
+                return finish(.surface)
+            }
+
+            pending = nil
+            lastPTS = pts
+            lastEnd = end
+            if firstPTS != nil && CMTimeCompare(end, now) <= 0 { continue }
+            // Pass the original sample and its color attachments to AVFoundation.
+            // No pixel-buffer locking, transfer session or intermediate RGB buffer.
+            renderer.enqueue(sample)
+            submitted.append(end)
+            if firstPTS == nil {
+                firstPTS = pts
+                synchronizer.setRate(1, time: CMTimeSubtract(pts, preRoll))
+            }
+        }
+
+        now = synchronizer.currentTime()
+        if endOfInput, let lastEnd {
+            let remaining = CMTimeSubtract(lastEnd, now).seconds
+            if remaining > 0 { return schedule(after: remaining) }
+            timer?.cancel()
+            timer = nil
+            synchronizer.setRate(0, time: now)
+        } else if submitted.count == queueLimit, let first = submitted.first {
+            schedule(after: CMTimeSubtract(first, now).seconds)
+        } else {
+            schedule(after: 0.008)
+        }
+    }
+}
+
+private final class WindowDelegate: NSObject, NSWindowDelegate {
+    let playback: Playback
+    init(_ playback: Playback) { self.playback = playback }
+
+    func windowWillClose(_ notification: Notification) {
+        playback.close()
+    }
+}
+
+@main
+private enum PlanarPlayback {
+    private static func checkSurfaces() -> Bool {
+        let attributes = [
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+        ] as CFDictionary
+        for (width, height) in [(1920, 1080), (3840, 2160)] {
+            for format in [PlanarFormat.nv12, .p010] {
+                var buffer: CVPixelBuffer?
+                guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, format.pixelFormat,
+                                          attributes, &buffer) == kCVReturnSuccess,
+                      let buffer, format.accepts(buffer) else { return false }
+                let wrong: PlanarFormat = format == .nv12 ? .p010 : .nv12
+                guard !wrong.accepts(buffer) else { return false }
+            }
+        }
+        print("PASS: shared NV12/P010 plane admission at 1080p and 2160p")
+        return true
+    }
+
+    @MainActor static func main() {
+        if CommandLine.arguments.dropFirst().elementsEqual(["--self-test"]) {
+            exit(checkSurfaces() ? 0 : 1)
+        }
+        let app = NSApplication.shared
+        Task { await open(app) }
+        app.run()
+    }
+
+    @MainActor private static var retainedWindow: (NSWindow, WindowDelegate)?
+
+    @MainActor private static func open(_ app: NSApplication) async {
+        let args = CommandLine.arguments
+        guard args.count == 3, let format = PlanarFormat(rawValue: args[1]) else {
+            fputs("Usage: planar_playback nv12|p010 local-clear-video\n", stderr)
+            exit(2)
+        }
+
+        do {
+            let url = URL(fileURLWithPath: args[2])
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard values.isRegularFile == true, let size = values.fileSize,
+                  size > 0 else { throw Failure.input }
+            app.setActivationPolicy(.regular)
+            let asset = AVURLAsset(url: url)
+            guard try await asset.load(.hasProtectedContent) == false else { throw Failure.input }
+            let tracks = try await asset.loadTracks(withMediaType: .video)
+            guard tracks.count == 1 else { throw Failure.input }
+            let bounds = NSRect(x: 0, y: 0, width: 960, height: 540)
+            let window = NSWindow(contentRect: bounds,
+                                  styleMask: [.titled, .closable, .resizable, .miniaturizable],
+                                  backing: .buffered, defer: false)
+            let view = NSView(frame: bounds)
+            window.contentView = view
+            window.title = "WhateverXe · \(format.rawValue.uppercased())"
+            window.collectionBehavior = .fullScreenPrimary
+            let playback = try Playback(asset: asset, track: tracks[0], format: format, view: view)
+            let delegate = WindowDelegate(playback)
+            window.delegate = delegate
+            window.center()
+            window.makeKeyAndOrderFront(nil)
+            app.activate(ignoringOtherApps: true)
+            playback.start()
+            retainedWindow = (window, delegate)
+        } catch {
+            fputs("Could not open the local clear-video track.\n", stderr)
+            exit(1)
+        }
+    }
+}
