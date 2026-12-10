@@ -291,13 +291,57 @@ static bool dsiSharedWriterStopped(IOService *, unsigned) { return false; }
 #define FunctionCast(wrapper, target) (target)
 // IRQ_METHODS
 #undef FunctionCast
-static Display13FBIRQ::Status resumeDSIIRQForTest(IOService *controller) {
+static bool stopRetainedDSIIRQForTest(IOService *controller) {
     auto &irq = display13FBIRQ;
-    const auto saved = IOSimpleLockLockDisableInterrupt(irq.lock);
+    auto saved = IOSimpleLockLockDisableInterrupt(irq.lock);
     Display13FBIRQIO irqIO {irq.base};
-    // DSI_RESUME_IRQ
+    uint64_t record[20] {};
+    uint32_t master = 0;
+    bool enabled = false, masked = false, maskOK = false, parked = false, restored = false;
+    struct { bool complete() const { return true; } } dsiStop;
+    // DSI_STOP_ADMISSION
     IOSimpleLockUnlockEnableInterrupt(irq.lock, saved);
-    return status;
+    if (maskOK) {
+        // Panel quiesce is a modeled leaf between the real IRQ mask and park.
+        nativeRegisterIO->r[0x7B008] = 0;
+        nativeRegisterIO->r[0x6B400] = 0;
+    }
+    if (masked) {
+        saved = IOSimpleLockLockDisableInterrupt(irq.lock);
+        // DSI_STOP_PARK
+        IOSimpleLockUnlockEnableInterrupt(irq.lock, saved);
+        // Retained panel/clock stop is modeled; restore the captured IRQ owner.
+        saved = IOSimpleLockLockDisableInterrupt(irq.lock);
+        // DSI_STOP_RESTORE
+    }
+    return parked && restored;
+}
+struct DSIResumeIRQResult {
+    bool admitted {};
+    Display13FBIRQ::Status status {Display13FBIRQ::Status::Unavailable};
+};
+static DSIResumeIRQResult resumeDSIIRQForTest(IOService *controller, unsigned coldStage) {
+    auto &irq = display13FBIRQ;
+    auto saved = IOSimpleLockLockDisableInterrupt(irq.lock);
+    Display13FBIRQIO irqIO {irq.base};
+    uint32_t master = 0;
+    bool masked = false, restored = false;
+    DSIResumeIRQResult result;
+    // DSI_RESUME_ADMISSION
+    IOSimpleLockUnlockEnableInterrupt(irq.lock, saved);
+    result.admitted = canStart;
+    if (!canStart) return result;
+    // Panel/clock/cursor restoration is modeled only after real IRQ admission.
+    nativeRegisterIO->r[0x6B400] = Display13FBIRQ::Enable;
+    nativeRegisterIO->r[0x7B008] = 0xC0000000;
+    saved = IOSimpleLockLockDisableInterrupt(irq.lock);
+    // DSI_RESUME_RESTORE
+    if (restored) {
+        // DSI_RESUME_IRQ
+        result.status = status;
+    } else if (irq.state.faulted) result.status = Display13FBIRQ::Status::Faulted;
+    // DSI_RESUME_CLEANUP
+    return result;
 }
 static Display13FBIRQ::Events delivered;
 static unsigned nativeIRQCalls;
@@ -1600,31 +1644,22 @@ static void testDSIFirstResume() {
     for (unsigned pipe : {1U, 2U})
         for (const bool getLock : {false, true})
             for (const bool shared : {false, true})
-                for (const bool cold : {false, true})
+                for (const bool cold : {true, false})
                     for (const bool pendingRetry : {false, true}) {
                         InitialVBLFixture f(pipe, shared, true, true);
                         auto &irq = display13FBIRQ;
                         TEST_REQUIRE(f.peer == 0 && irq.state.transcoders.dsi0Pipe == 0);
                         TEST_REQUIRE(irq.state.active == 1 && !f.mmio.r[0x70008]);
-                        // Use the real global wrappers to defer IRQ rearm while
-                        // both transcoders are stopped. Panel/clock restoration
-                        // itself remains outside this CPU fixture.
-                        TEST_REQUIRE(XE::wrapDisplay13FBDisableIRQ(&f.controller) == kIOReturnSuccess);
-                        f.mmio.r[0x7B008] = 0;
-                        f.mmio.r[0x6B400] = 0;
-                        // The real DSI resume caller requires an unarmed A
-                        // bank. Retire its stopped, empty bank through the real
-                        // operation before modeling any resumed hardware.
-                        const auto parkLock = IOSimpleLockLockDisableInterrupt(irq.lock);
-                        Display13FBIRQIO parkIO {irq.base};
-                        TEST_REQUIRE(parkStoppedPipe(parkIO, irq.state, 0, irq.handlers, irq.softwareHandlers,
-                            Display13FBMemory::field<uint32_t>(&f.controller, 0xE08)) == Status::Complete);
-                        IOSimpleLockUnlockEnableInterrupt(irq.lock, parkLock);
-                        TEST_REQUIRE(!(irq.state.active & 1));
-                        TEST_REQUIRE(XE::wrapDisplay13FBEnableIRQ(&f.controller) == kIOReturnNotReady);
-                        TEST_REQUIRE(irq.rearmPending && !irq.state.enabled && !irq.state.faulted);
-                        irq.powerLost = cold; // Result of the modeled power-restore boundary.
+                        // The real stop IRQ path captures and restores the
+                        // enabled owner while parking A. Warm resume retains it.
+                        TEST_REQUIRE(stopRetainedDSIIRQForTest(&f.controller));
+                        TEST_REQUIRE(!(irq.state.active & 1) && irq.state.enabled && (f.mmio.r[Master] & Enable));
                         if (cold) {
+                            TEST_REQUIRE(XE::wrapDisplay13FBDisableIRQ(&f.controller) == kIOReturnSuccess);
+                            TEST_REQUIRE(XE::wrapDisplay13FBEnableIRQ(&f.controller) == kIOReturnNotReady);
+                            TEST_REQUIRE(irq.rearmPending && !irq.state.enabled && !irq.state.faulted);
+                            irq.powerLost = true; // Modeled physical power-restore boundary.
+                            f.mmio.r[GfxMaster] &= ~Enable;
                             for (unsigned p = 0; p < 3; ++p) {
                                 f.mmio.r[PipeIIR(p) + 4] &= ~PipeOwned;
                                 f.mmio.r[PipeIIR(p) - 4] |= PipeOwned;
@@ -1632,16 +1667,8 @@ static void testDSIFirstResume() {
                                     f.mmio.r[DSBInterrupt(p, d)] &= ~0xF0000U;
                             }
                         }
-                        f.mmio.r[0x6B400] = Enable;
-                        f.mmio.r[0x7B008] = 0xC0000000;
-                        // resumeDSIPath restores the master before its actual
-                        // IRQ decision. Model that completed hardware boundary.
-                        const auto saved = IOSimpleLockLockDisableInterrupt(irq.lock);
-                        Display13FBIRQIO io {irq.base};
-                        io.write(Master, Enable);
-                        irq.state.enabled = true;
-                        IOSimpleLockUnlockEnableInterrupt(irq.lock, saved);
-                        TEST_REQUIRE(resumeDSIIRQForTest(&f.controller) == Status::Complete);
+                        const auto resumed = resumeDSIIRQForTest(&f.controller, cold ? 5 : 0);
+                        TEST_REQUIRE(resumed.admitted && resumed.status == Status::Complete);
                         TEST_REQUIRE(irq.state.active == 1 && irq.state.enabled && !irq.state.faulted);
                         const bool flagsCleared = !irq.powerLost && !irq.rearmPending;
                         if (pendingRetry) {
@@ -1658,6 +1685,9 @@ static void testDSIFirstResume() {
                         TEST_REQUIRE(setupFinalOutcome(&f.fb, pipe, true, record).status == Display13FBMemory::Status::Complete);
                         f.mmio.writes.clear();
                         f.vbl(true, getLock);
+                        if (!(irq.state.enabled && !irq.state.faulted && (f.mmio.r[Master] & Enable)))
+                            std::fprintf(stderr, "DSI VBL ownership: cold=%u pendingRetry=%u pipe=%u getLock=%u shared=%u\n",
+                                unsigned(cold), unsigned(pendingRetry), pipe, unsigned(getLock), unsigned(shared));
                         TEST_REQUIRE(irq.state.enabled && !irq.state.faulted && (f.mmio.r[Master] & Enable));
                         TEST_REQUIRE(irq.status == Status::Complete && irq.state.active == (1U | (1U << pipe)));
                         TEST_REQUIRE(!irq.powerLost && !irq.rearmPending && flagsCleared);
@@ -1675,7 +1705,34 @@ static void testDSIFirstResume() {
                         ++cases;
                     }
     TEST_REQUIRE(cases == 32);
-    std::puts("PASS DSI-first resume: 32 native B/C activations preserve the live A owner and its pending completion after cold/ordinary resume and deferred retries");
+    std::puts("PASS DSI-first resume: 32 B/C activations after production stop/admission/restore IRQ blocks preserve the live A owner and pending completion; panel/clock leaves modeled");
+}
+
+static void testDSIWarmDisabledRefusal() {
+    using namespace Display13FBIRQ;
+    unsigned cases = 0;
+    for (unsigned pipe : {1U, 2U})
+        for (const bool shared : {false, true}) {
+            InitialVBLFixture f(pipe, shared, true, true);
+            auto &irq = display13FBIRQ;
+            TEST_REQUIRE(stopRetainedDSIIRQForTest(&f.controller));
+            TEST_REQUIRE(irq.state.enabled && !(irq.state.active & 1));
+            TEST_REQUIRE(XE::wrapDisplay13FBDisableIRQ(&f.controller) == kIOReturnSuccess);
+            TEST_REQUIRE(!irq.state.enabled && !(f.mmio.r[Master] & Enable));
+            constexpr uint32_t pending = 1U | 8U | (1U << 13);
+            f.mmio.r[PipeIIR(0)] = pending;
+            f.mmio.r[DSBInterrupt(0, 0)] |= 1;
+            const auto registers = f.mmio.r;
+            f.mmio.writes.clear();
+            const auto result = resumeDSIIRQForTest(&f.controller, 0);
+            TEST_REQUIRE(!result.admitted);
+            TEST_REQUIRE(result.status == Status::Unavailable && !irq.state.enabled && !irq.state.faulted);
+            TEST_REQUIRE(f.mmio.writes.empty() && f.mmio.r == registers);
+            TEST_REQUIRE(!irq.state.active && !irq.quiescing && !irq.blockedPipes && !nativeIRQCalls);
+            ++cases;
+        }
+    TEST_REQUIRE(cases == 4);
+    std::puts("PASS DSI warm admission: 4 disabled-owner refusals preserve pending IRQ/DSB and perform no restore writes or acknowledgement");
 }
 
 static void testProofRecoveryAndGOP() {
@@ -1894,5 +1951,6 @@ int main() {
     const bool deferredPeerRetention = testDeferredPeerRetention();
     TEST_REQUIRE(setupPublication && publicationExclusion && deferredPeerRetention);
     testDSIFirstResume();
+    testDSIWarmDisabledRefusal();
     std::puts("PASS native surface owner: stable backing, six mid-walk changes, fresh bindings and four entry refusals");
 }

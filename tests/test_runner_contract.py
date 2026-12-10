@@ -86,9 +86,8 @@ class RunnerContract(unittest.TestCase):
                 (command, normal),
             ]
             for altered, target in invalid:
-                with self.subTest(command=altered, directory=target):
-                    with self.assertRaises(ValueError):
-                        runner._stage_argv('script', altered, target, False, tuple(altered[2:]))
+                with self.subTest(command=altered, directory=target), self.assertRaises(ValueError):
+                    runner._stage_argv('script', altered, target, False, tuple(altered[2:]))
         workflow = (ROOT/'.github/workflows/engineering-quality.yml').read_text()
         self.assertIn('--only '+mode+' --require '+mode+' --thread-sanitizer', workflow)
 
@@ -100,25 +99,28 @@ class RunnerContract(unittest.TestCase):
             ('darwin', True, True, ['linux'], 1),
         ]
         for system, opt_in, required, missing, expected_rc in cases:
-            with self.subTest(system=system, opt_in=opt_in, required=required):
-                with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
-                    output = Path(tmp)/'run'
-                    command = ['--only', mode, '--output', str(output)]
-                    if required:
-                        command += ['--require', mode]
-                    if opt_in:
-                        command += ['--thread-sanitizer']
-                    with patch.object(runner.sys, 'platform', system), patch.object(runner.checked_exec, '_run') as launch:
-                        rc = runner.main(command)
-                    launch.assert_not_called()
-                    report = json.loads((output/'results.json').read_text())
-                    self.assertEqual(rc, expected_rc)
-                    self.assertEqual(report['jobs'][mode]['status'], 'skipped')
-                    self.assertEqual(report['jobs'][mode]['missing'], missing)
-                    self.assertEqual(report['summary']['required_skips'], [mode] if required else [])
-                    self.assertEqual(report['summary']['passed'], 0)
-                    self.assertEqual(report['summary']['failed'], [])
-                    self.assertFalse(report['summary']['fully_executed'])
+            with (
+                self.subTest(system=system, opt_in=opt_in, required=required),
+                tempfile.TemporaryDirectory() as tmp,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                output = Path(tmp)/'run'
+                command = ['--only', mode, '--output', str(output)]
+                if required:
+                    command += ['--require', mode]
+                if opt_in:
+                    command += ['--thread-sanitizer']
+                with patch.object(runner.sys, 'platform', system), patch.object(runner.checked_exec, '_run') as launch:
+                    rc = runner.main(command)
+                launch.assert_not_called()
+                report = json.loads((output/'results.json').read_text())
+                self.assertEqual(rc, expected_rc)
+                self.assertEqual(report['jobs'][mode]['status'], 'skipped')
+                self.assertEqual(report['jobs'][mode]['missing'], missing)
+                self.assertEqual(report['summary']['required_skips'], [mode] if required else [])
+                self.assertEqual(report['summary']['passed'], 0)
+                self.assertEqual(report['summary']['failed'], [])
+                self.assertFalse(report['summary']['fully_executed'])
 
     def test_cpp_baseline_and_release_variants(self):
         # These used to overwrite each other's log and dict entry. Inventory

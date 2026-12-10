@@ -64,11 +64,38 @@ for signature in (
     irq_methods.append(source[start:end])
 fixture = fixture.replace("// IRQ_METHODS", "\n".join(irq_methods))
 
-# The panel/clock restore is a modeled boundary. Exercise the actual IRQ
-# restoration decision and flag transition from resumeDSIPath, then the full
-# native VBL and event-consumer wrappers already extracted above.
+# Panel/clock operations remain modeled leaves. Preserve the real IRQ producer,
+# admission, restore and cleanup around them before invoking VBL/IRQ consumers.
 lifecycle = (ROOT / "WhateverXe/kern_dsi_adapter_lifecycle.inc").read_text()
+stop = lifecycle.index("bool XE::quiesceDSIPath(")
 resume = lifecycle.index("bool XE::resumeDSIPath(")
+def lifecycle_fragment(begin, finish, origin):
+    function = lifecycle[origin:lifecycle.index("\n}", origin) + 2]
+    if function.count(begin) != 1:
+        raise SystemExit("DSI fragment needs one production anchor: " + begin)
+    start = function.index(begin)
+    return function[start:function.index(finish, start)]
+
+stop_source = lifecycle[stop:resume]
+def stop_fragment(begin, finish):
+    if stop_source.count(begin) != 1:
+        raise SystemExit("DSI stop fragment needs one production anchor: " + begin)
+    start = stop_source.index(begin)
+    return stop_source[start:stop_source.index(finish, start)]
+
+fixture = fixture.replace("// DSI_STOP_ADMISSION", stop_fragment(
+    "const auto queued=[&](unsigned offset)", "\n        IOSimpleLockUnlockEnableInterrupt(irq.lock,saved);"))
+fixture = fixture.replace("// DSI_STOP_PARK", stop_fragment(
+    "record[8]=irq.handlers;", "\n            IOSimpleLockUnlockEnableInterrupt(irq.lock,saved);"))
+fixture = fixture.replace("// DSI_STOP_RESTORE", stop_fragment(
+    "irq.quiescing=false;irq.blockedPipes=0;", "\n        }\n    }\n    if(masked)dsiIRQParked="))
+fixture = fixture.replace("// DSI_RESUME_ADMISSION", lifecycle_fragment(
+    "const auto queued=[&](unsigned offset)", "\n        IOSimpleLockUnlockEnableInterrupt(irq.lock,saved);", resume))
+restore = lifecycle_fragment("const auto wells=irqIO.read(Display13FBIRQ::Driver);",
+    "\n                if(restored && cursor && owned())", resume)
+fixture = fixture.replace("// DSI_RESUME_RESTORE", restore + "\n    }")
+fixture = fixture.replace("// DSI_RESUME_CLEANUP", lifecycle_fragment(
+    "irq.quiescing=false;irq.blockedPipes=0;", "\n            complete=restored", resume))
 start = lifecycle.index("const auto unproven=display13FBUnprovenNativePipes(", resume)
 end = lifecycle.index("\n                    irqReceipt[15]", start)
 fixture = fixture.replace("// DSI_RESUME_IRQ", lifecycle[start:end])
@@ -84,6 +111,13 @@ mutant = fixture.replace(withdrawal, "", 1)
 mutant = mutant.replace(lock_acquire,
     " if(action==Display13FBScanoutProof::Withdraw)\n" + withdrawal + lock_acquire, 1)
 variants.append(("refusal_before_irq_lock", mutant, "!race.armedAfterWithdrawal"))
+# Admission must reject a warm disabled owner before any restoration writes.
+owner_guard = "(irq.state.enabled || coldStage==5)"
+master_guard = "((master&Display13FBIRQ::Enable) || coldStage==5)"
+if fixture.count(owner_guard) != 1 or fixture.count(master_guard) != 1:
+    raise SystemExit("warm admission mutation must identify both production guards")
+mutant = fixture.replace(owner_guard, "true", 1).replace(master_guard, "true", 1)
+variants.append(("warm_disabled_admitted", mutant, "!result.admitted"))
 
 with tempfile.TemporaryDirectory(prefix="display13-surface-owner-") as directory:
     directory = Path(directory)

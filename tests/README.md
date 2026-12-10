@@ -645,15 +645,24 @@ the other stopped-but-armed bank, its VBL choice and pending flip/DSB delivery,
 both with and without a withheld backing. It must not reset armed bookkeeping
 as though display power had been lost or reprogram the unrelated masked target.
 Thirty-two DSI-first controls cover pipe A resuming before a qualified B/C path,
-both native lock modes, shared GT, ordinary/cold restoration and a pending retry
-on an already enabled owner. The real stopped-bank retirement establishes the
-unarmed-A precondition required by `resumeDSIPath`; its IRQ restoration decision
-and flag transition are extracted directly from production. Panel/clock restore
-remains a modeled boundary. A real VBL request then activates B/C without masking
-the shared master or touching A's IRQ masks and pending IIR/DSB status, and the
-production IRQ collector forwards A's events to the native-dispatch boundary.
-Completion status stays owned by the native completion handler. These controls
-do not execute the full panel-resume body or validate physical DSI hardware.
+both native VBL lock modes, shared GT, ordinary/cold restoration and a pending
+retry on an already enabled owner. Extracted IRQ blocks from `quiesceDSIPath`
+capture the enabled owner, validate and mask the master, park the stopped bank
+with the real handler/E08 inputs, then restore the captured master and enabled
+state through readback. Warm resume retains this owner. Cold controls use the
+real disable/deferred-enable wrappers before the modeled power-restoration
+boundary. The actual `resumeDSIPath` IRQ admission guards run before any modeled
+panel restore, followed by its real master restoration, IRQ decision and cleanup.
+Four separate warm-disabled controls require rejection without writes or ACKs;
+a semantic mutant that bypasses both warm ownership guards must fail in normal
+and `NDEBUG`. Cold runs first so a regression failure identifies its real
+deferred-rearm producer before the defensive pending-retry controls.
+A real VBL request then activates B/C without masking the shared master or
+touching A's IRQ masks and pending IIR/DSB status, and the production IRQ collector
+forwards A's events to the native-dispatch boundary. Completion status stays
+owned by the native completion handler. Panel/clock/cursor operations and the
+outer lifecycle qualification remain modeled boundaries; these controls do not
+execute complete quiesce/resume functions or validate physical DSI hardware.
 The publication interleaving check observes both proof and refusal-mask state at
 the arm write; a semantic mutation of only the refusal-mask ordering must fail
 in normal and `NDEBUG`. Cold VBL controls remove the hardware enables while
