@@ -51,6 +51,35 @@ if hashlib.sha256(updated).hexdigest() != "6c714f96deca2c63341fcfab77d8d7000d456
 path.write_bytes(updated)
 PY
 
+# Homebrew grants trust to a formula name, not its content hash. Authorize only
+# this reviewed formula; the separate pinned SHA256 checks establish integrity.
+phase3_formula_ref=phase3/llvm18-ci/llvm@18
+brew trust --formula "$phase3_formula_ref"
+python3 - "$phase3_formula_ref" "$phase3_report" <<'PY'
+from pathlib import Path
+import json
+import subprocess
+import sys
+
+formula = sys.argv[1]
+trusted = json.loads(subprocess.check_output(
+    ["brew", "trust", "--formula", "--json=v1"], text=True,
+))
+if not isinstance(trusted, list) or not all(isinstance(name, str) for name in trusted):
+    raise SystemExit("Unexpected Homebrew formula-trust JSON schema")
+if formula not in trusted:
+    raise SystemExit("Reviewed formula trust was not registered")
+receipt = {
+    "formula": formula,
+    "trusted": True,
+    "trust_scope": "formula_name",
+    "trust_binds_content_hash": False,
+}
+(Path(sys.argv[2]) / "llvm18-formula-trust.json").write_text(
+    json.dumps(receipt, indent=2) + "\n",
+)
+PY
+
 # Use Homebrew's native OS/architecture selection and manifest verification.
 # The three real runtime dependencies must already satisfy the bottle minima;
 # an unexpected graph or unsupported Homebrew API is an explicit failure.
@@ -79,7 +108,6 @@ end
 puts "native=#{native} selected=#{b.tag} rebuild=2 manifest=verified"
 ' | tee "$phase3_report/llvm18-preflight.txt"
 
-phase3_formula_ref=phase3/llvm18-ci/llvm@18
 brew fetch --force-bottle --bottle-tag=sonoma "$phase3_formula_ref"
 phase3_bottle="$(brew --cache --force-bottle --bottle-tag=sonoma "$phase3_formula_ref")"
 test -f "$phase3_bottle"
