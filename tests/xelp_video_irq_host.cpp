@@ -86,13 +86,13 @@ int main() {
         service(fresh,pending,bits[n],observed,false);
         require(fresh.maskReads.at(n)==1 && fresh.maskWrites.at(n)==1);
         require(pending.pending==bits[n] && pending.saved[n]==(original&0xffffU));
-        require(fresh.mask.at(n)==(original|0xffffU) && fresh.bankAck==bits[n] && !observed);
+        require(fresh.mask.at(n)==(original|0xffffU) && fresh.bankAck==bits[n] && observed==0);
         service(fresh,pending,0,observed,true);
         require(pending.saved[n]==(original&0xffffU) && pending.delayMS==2);
         require(fresh.mask.at(n)==(original|0xffffU));
         fresh.identity=identities.at(n)|1U;
         service(fresh,pending,0,observed,true);
-        require(!pending.pending && fresh.mask.at(n)==original);
+        require(pending.pending==0 && fresh.mask.at(n)==original);
         require(observed==(1ULL<<(3+n)) && pending.delayMS==1);
     }
     // A late peer resolves a newly pending source before quarantine.
