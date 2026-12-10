@@ -53,6 +53,28 @@ jobs:
             --max-time 60 --max-filesize 65536 \
             "https://raw.githubusercontent.com/rodrigosalesf/WhateverXe-Enhanced/$revision/tools/video_decode_probe.swift" \
             -o "$RUNNER_TEMP/video_decode_probe.swift"
+          # Record AVAssetReader's failure details in the reference run and
+          # compare its copy setting with a separate control invocation.
+          python3 - "$RUNNER_TEMP/video_decode_probe.swift" <<'PY'
+          from pathlib import Path
+          import sys
+
+          path = Path(sys.argv[1])
+          source = path.read_text()
+          settings = 'output.alwaysCopiesSampleData = false'
+          failure = '        throw ProbeFailure.firstSample'
+          assert source.count(settings) == source.count(failure) == 1
+          source = source.replace(settings, 'output.alwaysCopiesSampleData = ProcessInfo.processInfo.environment["WEX_REFERENCE_COPY"] == "1"')
+          source = source.replace(failure, r'''        print("READER status=\(reader.status.rawValue) copies=\(output.alwaysCopiesSampleData)")
+                  if let error = reader.error as NSError? {
+                      print("READER domain=\(error.domain) code=\(error.code)")
+                      if let cause = error.userInfo[NSUnderlyingErrorKey] as? NSError {
+                          print("READER underlying-domain=\(cause.domain) code=\(cause.code)")
+                      }
+                  }
+                  throw ProbeFailure.firstSample''')
+          path.write_text(source)
+          PY
           xcrun swiftc -swift-version 5 "$RUNNER_TEMP/video_decode_probe.swift" -o "$RUNNER_TEMP/video_decode_probe"
           "$RUNNER_TEMP/video_decode_probe" --self-test
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -95,6 +117,10 @@ jobs:
             --file "$RUNNER_TEMP/media-reference/h264-1080p30.mp4" \
             --mode software --frames 30 > media-evidence/h264-native-output-control.txt 2>&1 || failed=1
           cat media-evidence/h264-native-output-control.txt
+          WEX_REFERENCE_COPY=1 "$RUNNER_TEMP/video_decode_probe" \
+            --file "$RUNNER_TEMP/media-reference/h264-1080p30.mp4" \
+            --mode software --frames 30 > media-evidence/h264-copy-control.txt 2>&1 || failed=1
+          cat media-evidence/h264-copy-control.txt
           exit "$failed"
       - name: Upload VideoToolbox reference evidence
         if: always()
