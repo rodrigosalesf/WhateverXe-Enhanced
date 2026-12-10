@@ -359,7 +359,7 @@ with tempfile.TemporaryDirectory() as directory:
         'wrong_consumer': ('dispatch(actual,identity,events);','dispatch(n,identity,events);'),
         'absent_engine_consumer': ('if(actual>=0 && !(s.present&bits[actual]))actual=-1;', ''),
         'missing_ack': ('io.write(Identity,Valid);++identities;','++identities;'),
-        'unmasked_storm': ('io.read(masks[n])|0xffffU','io.read(masks[n])'),
+        'unmasked_storm': ('io.write(masks[n],mask|0xffffU);','io.write(masks[n],mask);'),
     }
     for name,(old,new) in mutants.items():
         assert header.count(old)==1

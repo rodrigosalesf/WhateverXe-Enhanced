@@ -75,14 +75,16 @@ template<class IO> void service(IO &io,State &s,uint32_t snapshot,uint64_t &even
             ++s.foreign;
             if(io.now()-start>=100000)break;
         }
-        if(!matched && !(completed&bits[n])) {
-            if(!(s.pending&bits[n]))s.saved[n]=io.read(masks[n])&0xffff;
-            s.pending|=bits[n];
-        }
+        if(!matched && !(completed&bits[n]))s.pending|=bits[n];
     }
     // Reapply quarantine after peer handling, before the parent bank unlock.
-    for(unsigned n=0;n<3;++n)if((s.pending&~stillMasked)&bits[n])
-        io.write(masks[n],io.read(masks[n])|0xffffU);
+    // A new obligation resolved by a peer needs no mask access. Otherwise
+    // use the same read to save its original low bits and quarantine it.
+    for(unsigned n=0;n<3;++n)if((s.pending&~stillMasked)&bits[n]) {
+        const auto mask=io.read(masks[n]);
+        if(!(old&bits[n]))s.saved[n]=mask&0xffffU;
+        io.write(masks[n],mask|0xffffU);
+    }
     // The bank read locks its snapshot. Always release that snapshot, including
     // faults, AFTER taking responsibility for every unresolved owned selector.
     io.write(Bank,snapshot);

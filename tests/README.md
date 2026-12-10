@@ -568,6 +568,10 @@ its own configured workflow actually executes.
 VECS delivery while a VCS source is quarantined. The native IRQ fixture also
 models delayed identity delivery by a peer before the scheduled retry, and
 requires that the stale callback skip ForceWake and allow future retry arming.
+The host fixture also requires a single mask read for a newly quarantined
+source, no mask access when a peer resolves it before quarantine, and exact
+mask restoration after repeated retry. These are modeled MMIO counts, not
+physical latency or power measurements.
 
 `video_decode_probe --mode software` requires VideoToolbox to report software
 decoding throughout the observed session.
