@@ -132,7 +132,8 @@ test "$(stat -f %z "$phase3_bottle")" = 435105971
 # Homebrew 7.0.20 dry-run/ask computes dependencies before initializing bottle
 # minima. Resolve the read-only plan in the installer's real metadata order;
 # never omit dependencies or accept an empty/unverified manifest as a plan.
-brew ruby -e '
+phase3_check_llvm_plan() {
+  WEX_LLVM_PLAN_RECOVERY="${1:-}" brew ruby -e '
 require "formula"
 require "formulary"
 require "formula_installer"
@@ -157,10 +158,41 @@ receipt = {formula: f.full_name, version: f.pkg_version.to_s, bottle_tag: b.tag.
   runtime_minima: runtime, additional_dependency_actions: dependencies.map(&:name),
   installed_dependents: dependents.map(&:full_name), force_bottle: i.force_bottle?}
 File.write("build/tahoe-environment/llvm18-install-plan.json", JSON.pretty_generate(receipt) + "\n")
-abort "Unexpected additional dependency actions" unless dependencies.empty?
 abort "Unexpected installed LLVM dependents" unless dependents.empty?
+if !dependencies.empty?
+  warn "Additional dependency actions: #{dependencies.map(&:name).join(", ")}"
+  # New core metadata dropped Intel bottles for preinstalled dependencies.
+  # Homebrew can request their transitive build-only CMake even for this pour.
+  exit 42 if ENV["WEX_LLVM_PLAN_RECOVERY"] == "allow-cmake" && dependencies.length == 1 &&
+             dependencies.first.name == "cmake" && dependencies.first.build?
+  abort "Unexpected additional dependency actions"
+end
 puts "Verified native installer plan: only llvm@18 18.1.8; zero dependency/dependent actions"
 ' | tee "$phase3_report/llvm18-install-plan.txt"
+}
+
+phase3_status=0
+phase3_check_llvm_plan allow-cmake || phase3_status=$?
+if [[ "$phase3_status" -eq 42 ]]; then
+  cp "$phase3_report/llvm18-install-plan.json" "$phase3_report/llvm18-install-plan-initial.json"
+  # Provision the one confirmed build tool through Homebrew's normal installer.
+  # Reject additional CMake dependency actions before changing the runner.
+  brew ruby -e '
+require "formula"
+require "formulary"
+require "formula_installer"
+f = Formulary.factory("cmake")
+abort "Unexpected CMake installation plan" unless f.full_name == "cmake" &&
+  FormulaInstaller.new(f).compute_dependencies.empty? &&
+  f.runtime_installed_formula_dependents.empty?
+puts "Provisioning Homebrew cmake #{f.pkg_version}"
+'
+  brew install --no-ask cmake 2>&1 | tee "$phase3_report/cmake-install.txt"
+  "$(brew --prefix cmake)/bin/cmake" --version | tee "$phase3_report/cmake-version.txt"
+  phase3_check_llvm_plan
+elif [[ "$phase3_status" -ne 0 ]]; then
+  exit "$phase3_status"
+fi
 
 # Avoid the pre-prelude prompt path caching a graph without bottle minima.
 # The normal installer still performs its complete dependency and sanity checks.
