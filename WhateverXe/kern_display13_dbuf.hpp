@@ -297,11 +297,14 @@ template<class IO> Status power(IO &io,State &s,uint32_t wanted,uint32_t consume
         if(enable && !(value&Request)) {
             io.write(regs[i],value|Request);s.owned|=bit;changed=true;
         } else if(!enable && (s.owned&bit)) {io.write(regs[i],value&~Request);changed=true;}
-        // Linux gen9_dbuf_slice_set performs a posting read, then a full 10us
-        // settling delay, even when the state bit appears to change earlier.
-        value=io.read(regs[i]);
-        if(value==UINT32_MAX || bool(value&Request)!=enable)return fail(s,Status::Readback);
-        if(changed)io.delayUs(10);
+        // A changed request retains its posting read and full 10us settling
+        // delay (Linux gen9_dbuf_slice_set). An unchanged request has no write
+        // to flush; keep its current ownership check and final state read.
+        if(changed) {
+            value=io.read(regs[i]);
+            if(value==UINT32_MAX || bool(value&Request)!=enable)return fail(s,Status::Readback);
+            io.delayUs(10);
+        }
         value=io.read(regs[i]);s.raw[i]=value;
         if(value==UINT32_MAX || bool(value&Request)!=enable)return fail(s,Status::Readback);
         if(bool(value&On)!=enable)return fail(s,Status::Timeout);
@@ -320,6 +323,9 @@ template<class IO> Status captureCredits(IO &io,State &s) {
     s.creditSaved&=s.selected; // Keep banks already powered down by earlier callbacks.
     // A probe may get/put PG before native allocation restore. Its reset bank
     // is not a new snapshot and must not replace the retained credits.
+    // With no eligible bank the power sample has no consumer. This is only
+    // snapshot preparation; native power admission keeps its own live proof.
+    if(!(s.selected&~s.restorePending))return Status::Complete;
     const auto wells=io.read(0x45404);
     if(wells==UINT32_MAX)return fail(s,Status::Power);
     for(unsigned p=0;p<3;++p)if((s.selected&(1U<<p)) && !(s.restorePending&(1U<<p)) && Display13FBIRQ::powered(wells,p)) {

@@ -574,6 +574,34 @@ its own configured workflow actually executes.
 
 ## Maintaining test contracts
 
+`display13_surface_owner` extracts the production `Display13SurfaceIO` adapter
+and runs the real surface inspector. A descriptor, mapper policy, manager or
+task change during the GGTT walk must invalidate the result; final readiness
+cannot replace the backing identity against which the PTEs were checked.
+Stable backing and a fresh inspection of a valid replacement remain admitted.
+The fixture retains six mid-walk changes and four entry refusal classes with
+active normal/`NDEBUG` checks and ASan/UBSan. Native object storage and MMIO
+are modeled; this does not establish allocator lifetime or physical scanout.
+
+`display13_dbuf_efficiency` checks the real DBUF power and credit-capture
+helpers with active normal/`NDEBUG` expectations. Its 1,296 independent
+predecessor/owned/demand cases retain the complete four-slice preflight,
+per-slice ownership check, final Request/On readback and every changed
+request's posting read followed by the full 10us delay. Unchanged slices
+omit only the posting read for a write that did not occur: 18 becomes 14
+total reads when all four requests stay unchanged. Actual primary
+preparation, completion and frame-qualified retirement retain their old
+allocation obligations; a subsequent call must observe power loss.
+Rejected writes, final read failures and transition timeouts still refuse.
+The 64 credit selection/restore combinations skip the otherwise unused
+power observation only when no bank can be captured. Existing sticky
+faults and unbegun state still refuse, retained pre-sleep credits and
+deselected-bank trimming remain, and a newly eligible bank requires a
+fresh power observation. An empty snapshot is not a power-admission proof;
+discovery of unreadable wells is deferred to a consumer that needs them.
+IO, serialization and hardware transitions are modeled; operation counts
+do not establish physical latency or energy savings.
+
 `display13_power_efficiency` compares the production composite output-power
 predicate with the existing pipe and DDI predicates using independently modeled
 register fields. Every selected port and pipe, missing logical lease, individual
