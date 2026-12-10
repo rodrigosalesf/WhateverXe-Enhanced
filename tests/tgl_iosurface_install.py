@@ -4,27 +4,52 @@
 The fixed donor instruction windows are independent fixture inputs. Ignored,
 partial, reported and silent write failures must preserve native bytes or make
 incomplete rollback explicit. The fixture also checks foreign-byte ownership,
-joint readback and retry. No kernel writer, IOSurface allocator or GPU runs here.
+joint readback and retry. Real installer outcomes also feed the production
+admission aggregate and native probe/start wrappers. No kernel writer,
+IOSurface allocator or GPU runs here.
 The existing tgl_iosurface_compression native mode qualifies the donor bytes and
-executes the policy writers; accelerator_resources protects admission separately.
+executes the policy writers; accelerator_resources covers physical resource admission.
 """
 
 import argparse
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import checked_exec
+
+
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--compiler", default="clang++")
+parser.add_argument("--compiler")
 parser.add_argument(
     "--sanitizer", default="address,undefined", choices=("address,undefined", "undefined")
 )
 args = parser.parse_args()
+compiler = args.compiler or checked_exec.find_compiler()
 
 source = (ROOT / "WhateverXe/kern_xe.cpp").read_text()
+aggregate = re.search(r"bool candidateReady = resourcesReady &&[^;]+;", source)[0]
+aggregate = aggregate.replace("installTGLBlitCopy(patcher,index,address,size)", "blitCopyReady")
+aggregate = aggregate.replace(
+    "installTGLHeapDepthResolve(patcher,currentGraphics,index,address,size,heapRollbackFailed)",
+    "heapDepthReady",
+)
+transfer = re.search(r"tglAcceleratorReady = candidateReady;", source)[0]
+probe = re.search(r"IOService \*XE::wrapTGLAcceleratorProbe\(.*?\n\}", source, re.S)[0]
+start_wrapper = re.search(r"bool XE::wrapTGLAcceleratorStart\(.*?\n\}", source, re.S)[0]
+# Explicit, unrelated installer/resource outcomes. New production requirements
+# must fail compilation until their boundary contract is reviewed; do not infer
+# passing prerequisites from the aggregate. iosCCSOK comes from the installer.
+prerequisites = """resourcesReady surfaceABIReady adlnObserved skuReady urbReady
+videoRoutingReady ccsReady hizReady ccsPSReady ggttOK observed ok gucOK dmaWriteOK
+hostOK scratchOK blitInitOK tglMMIOUCReady copyOK auxAlignOK ffModeOK cpsOK flushOK
+tlbPreparserOK semaphoreTLBOK hangOK recoveryOK completionCacheOK contextCacheOK
+blitCopyReady heapDepthReady""".split()
 start = source.index("static const uint8_t iosCCSNative[]")
 end_marker = (
     'IORegistryEntry::getRegistryRoot()->setProperty("TGLIOSurfaceCCSRollbackFailed",'
@@ -49,11 +74,22 @@ mutations = {
         "stale first-site readback admitted policy",
     ),
 }
-cases = [("production", installer, None)]
+cases = [("production", installer, aggregate, None)]
 for name, (before, after, expected) in mutations.items():
     if installer.count(before) != 1:
         raise SystemExit(f"{name}: mutation no longer identifies exactly one production expression")
-    cases.append((name, installer.replace(before, after, 1), expected))
+    cases.append((name, installer.replace(before, after, 1), aggregate, expected))
+admission_gate = " && iosCCSOK &&"
+if aggregate.count(admission_gate) != 1:
+    raise SystemExit("admission mutation no longer identifies exactly one IOSurface prerequisite")
+cases.append(
+    (
+        "omit_admission_gate",
+        installer,
+        aggregate.replace(admission_gate, " && true &&", 1),
+        "failed IOSurface installation reached native lifecycle",
+    )
+)
 
 harness = r"""
 #include <cstddef>
@@ -185,7 +221,137 @@ struct IORegistryEntry {
         if (std::strcmp(name, "TGLIOSurfaceCCSPolicyReady") == 0) policy = value ? 1 : 0;
         if (std::strcmp(name, "TGLIOSurfaceCCSRollbackFailed") == 0) rollback = value ? 1 : 0;
     }
+    template<class... T> void setProperty(const char *, T...) {}
 };
+
+// The native lifecycle bodies below are extracted intact. Inert framework
+// boundaries keep unrelated opt-in branches compilable; this consumer test
+// selects the default path with independently passing external prerequisites.
+using SInt32 = int;
+struct OSObject { virtual ~OSObject() = default; void release() {} };
+struct OSNumber : OSObject {
+    static OSNumber *withNumber(unsigned long long, unsigned) { return nullptr; }
+    uint64_t unsigned64BitValue() { return 0; }
+    uint32_t unsigned32BitValue() { return 0; }
+};
+struct OSDictionary : OSObject {
+    static OSDictionary *withDictionary(OSDictionary *) { return nullptr; }
+    OSObject *getObject(const char *) { return nullptr; }
+    bool setObject(const char *, OSObject *) { return false; }
+};
+struct OSSerializer : OSObject {
+    template<class T> static OSSerializer *forTarget(void *, T) { return nullptr; }
+};
+struct IOService : OSObject {
+    // A successful native start reads the donor's CCS byte at offset 0x1474.
+    uint8_t storage[0x1500] {};
+    OSObject *getProperty(const char *) { return nullptr; }
+    template<class... T> bool setProperty(T...) { return true; }
+};
+struct IOPCIDevice : IOService {
+    uint32_t configRead32(unsigned) { return 0x46a38086; }
+    struct Memory { size_t getLength() { return 0; } };
+    Memory *getDeviceMemoryWithRegister(unsigned) { return nullptr; }
+};
+#define OSDynamicCast(T, p) dynamic_cast<T *>(p)
+#define FunctionCast(fn, p) reinterpret_cast<decltype(&fn)>(p)
+#define SYSLOG(...) ((void)0)
+bool checkKernelArgument(const char *) { return false; }
+bool xelpSelectedDevice(IOPCIDevice *pci) { return pci && pci->configRead32(0) == 0x46a38086; }
+bool xelpDisplay13RenderDevice(IOPCIDevice *pci) { return xelpSelectedDevice(pci); }
+template<class... T> void tglObserveAccelerator(T...) {}
+template<class... T> void tglRecordStartOrder(T...) {}
+bool adlnNativeRCSProfileRequested = false, adlnNativeRCSProfileReady = false;
+bool tglAlderLakeNContextPublishEnabled = false, adlnQueueTraceEnabled = false;
+int tglIRQLiveSerialize, tglSubmitCaptureSerialize, tglAlderLakeNContextPublishSerialize;
+int tglFaultSerialize, adlnQueueTraceSerialize, adlnQueueMemorySerialize, tglExecutionSerialize;
+uint64_t scratchSize = 0xd240;
+uint64_t *tglBlitScratchSize = &scratchSize;
+struct {
+    IOService *startingOwner = nullptr, *owner = nullptr;
+    bool captureStarted = false, startupDone = false;
+    size_t barSize = 0;
+    uintptr_t startThread = 0;
+} tglHost;
+void *current_thread() { return nullptr; }
+void tglHostPublish() {}
+void tglHostClock(uint64_t *end) { *end = 0; }
+void adlnRunKernelContextTrial(IOService *) {}
+bool startAlderLakeNParentBoundary(IOService *, IOService *) { return false; }
+
+unsigned nativeProbeCalls = 0, nativeStartCalls = 0;
+IOService *nativeProbeThat = nullptr, *nativeProbeProvider = nullptr;
+IOService *nativeStartThat = nullptr, *nativeStartProvider = nullptr;
+SInt32 *nativeProbeScore = nullptr;
+bool nativeStartResult = true;
+IOService *nativeProbe(IOService *that, IOService *provider, SInt32 *score) {
+    ++nativeProbeCalls;
+    nativeProbeThat = that; nativeProbeProvider = provider; nativeProbeScore = score;
+    return that;
+}
+bool nativeStart(IOService *that, IOService *provider) {
+    ++nativeStartCalls;
+    nativeStartThat = that; nativeStartProvider = provider;
+    return nativeStartResult;
+}
+struct XE {
+    static XE *callbackXE;
+    bool tglGT2Detected = false, tglGT2Ready = false;
+    bool display12SmallGTDetected = false, display12SmallGTReady = false;
+    bool adlsDisplaySelected = false, adlsDisplayHooksReady = true, adlsBootConsumersFailed = false;
+    bool adlnDetected = false, adlnParentBoundaryReady = false, adlnNativeReady = false;
+    bool tglAcceleratorRequested = true, tglAcceleratorReady = false, iosCCSOK = false;
+    IOService *tglAcceleratorOwner = nullptr;
+    size_t tglAcceleratorBARSize = 0;
+    uintptr_t orgTGLAcceleratorProbe = reinterpret_cast<uintptr_t>(&nativeProbe);
+    uintptr_t orgTGLAcceleratorStart = reinterpret_cast<uintptr_t>(&nativeStart);
+    PREREQUISITES
+    void report() { AGGREGATE TRANSFER }
+    static IOService *wrapTGLAcceleratorProbe(IOService *, IOService *, SInt32 *);
+    static bool wrapTGLAcceleratorStart(IOService *, IOService *);
+};
+XE *XE::callbackXE;
+PROBE_WRAPPER
+START_WRAPPER
+
+static void admission(bool installed) {
+    XE xe;
+    XE::callbackXE = &xe;
+    xe.iosCCSOK = installed;
+    xe.report();
+    IOService accelerator;
+    IOPCIDevice pci;
+    SInt32 score = 0;
+    nativeProbeCalls = nativeStartCalls = 0;
+    nativeProbeThat = nativeProbeProvider = nativeStartThat = nativeStartProvider = nullptr;
+    nativeProbeScore = nullptr;
+    nativeStartResult = true;
+    scratchSize = 0xd240;
+    tglHost = {};
+    const auto probed = XE::wrapTGLAcceleratorProbe(&accelerator, &pci, &score);
+    const bool started = XE::wrapTGLAcceleratorStart(&accelerator, &pci);
+    if (!installed) {
+        require(nativeProbeCalls == 0 && nativeStartCalls == 0,
+                "failed IOSurface installation reached native lifecycle");
+        require(!xe.tglAcceleratorReady && probed == nullptr && !started,
+                "failed IOSurface installation advertised admission");
+        require(xe.tglAcceleratorOwner == nullptr && scratchSize == 0xd240,
+                "failed admission reached native preparation");
+    } else {
+        require(xe.tglAcceleratorReady && probed == &accelerator && started &&
+                    nativeProbeCalls == 1 && nativeStartCalls == 1,
+                "successful IOSurface installation did not reach native lifecycle");
+        require(nativeProbeThat == &accelerator && nativeStartThat == &accelerator &&
+                    nativeProbeProvider == &pci && nativeStartProvider == &pci &&
+                    nativeProbeScore == &score,
+                "admitted lifecycle changed native arguments");
+        nativeStartResult = false;
+        nativeStartCalls = 0;
+        require(!XE::wrapTGLAcceleratorStart(&accelerator, &pci) && nativeStartCalls == 1,
+                "admitted lifecycle fabricated native start success");
+    }
+    XE::callbackXE = nullptr;
+}
 
 static bool install(KernelPatcher &patcher, size_t index, uintptr_t address, size_t size) {
 INSTALLER
@@ -378,19 +544,57 @@ int main() {
         published(false, true);
         require(bytes == wanted, "final rollback readback concealed a changed site");
     }
-    std::printf("PASS IOSurface installer: %u ownership, failure, rollback and retry scenarios\n", scenarios);
+    // Pass actual installer results to the production admission aggregate and
+    // both native consumers. Keep successful entry and retry as positive cases.
+    for (unsigned kind = 0; kind < 3; ++kind) {
+        ++scenarios;
+        auto bytes = image();
+        auto wanted = bytes;
+        KernelPatcher patcher(bytes);
+        if (kind != 0) {
+            patcher.failAt = 2;
+            patcher.failedPrefix = 10;
+        }
+        if (kind == 1) patcher.restoreFaultSite = 1;
+        if (kind == 0)
+            std::memcpy(wanted.data() + Offsets[0], PatchedInitial, sizeof(PatchedInitial));
+        if (kind != 2)
+            std::memcpy(wanted.data() + Offsets[1], PatchedSetter, sizeof(PatchedSetter));
+        const bool installed = run(patcher);
+        require(installed == (kind == 0) && bytes == wanted,
+                "lifecycle case did not produce its expected installation outcome");
+        published(kind == 0, kind == 1);
+        admission(installed);
+        if (kind == 2) {
+            ++scenarios;
+            KernelPatcher retry(bytes);
+            const bool retried = run(retry);
+            require(retried, "restored installer did not admit a valid retry");
+            published(true, false);
+            admission(retried);
+        }
+    }
+    std::printf("PASS IOSurface installer: %u ownership, failure, rollback, retry and admission scenarios\n", scenarios);
 }
 """
 
 with tempfile.TemporaryDirectory(prefix="tgl-iosurface-install-") as directory:
     directory = Path(directory)
     cpp = directory / "fixture.cpp"
-    for name, implementation, expected in cases:
-        cpp.write_text(harness.replace("INSTALLER", implementation))
+    for name, implementation, candidate, expected in cases:
+        code = harness.replace("INSTALLER", implementation).replace("AGGREGATE", candidate)
+        for marker, body in (
+            ("PREREQUISITES", "\n".join(f"bool {name} = true;" for name in prerequisites)),
+            ("TRANSFER", transfer),
+            ("PROBE_WRAPPER", probe),
+            ("START_WRAPPER", start_wrapper),
+        ):
+            code = code.replace(marker, body)
+        cpp.write_text(code)
         for mode in ("normal", "ndebug"):
             executable = directory / f"{name}-{mode}"
             command = [
-                args.compiler,
+                compiler,
                 "-std=c++17",
                 "-O1",
                 "-g",
@@ -420,4 +624,4 @@ with tempfile.TemporaryDirectory(prefix="tgl-iosurface-install-") as directory:
                         f"{name}/{mode}: expected semantic rejection: {expected}\n"
                         f"returncode={result.returncode}\n{result.stdout}{result.stderr}"
                     )
-            print(f"PASS {name}/{mode}: {args.compiler}, {args.sanitizer}", flush=True)
+            print(f"PASS {name}/{mode}: {compiler}, {args.sanitizer}", flush=True)

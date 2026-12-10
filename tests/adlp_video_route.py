@@ -10,6 +10,9 @@ import struct
 import sys
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / 'tools'))
+import checked_exec
+
 original = Path(sys.argv[1]).read_bytes()
 assert hashlib.sha256(original).hexdigest() in {
     'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0',
@@ -89,7 +92,7 @@ directory = Path(tmp.name)
 (directory/'adapter.cpp').write_text(adapter)
 arch = ['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']
 shared = ['-dynamiclib'] if sys.platform == 'darwin' else ['-shared', '-fPIC']
-subprocess.run(['clang++',*arch,'-std=c++17',*shared,'-I'+str(root/'WhateverXe'),
+subprocess.run([checked_exec.find_compiler(),*arch,'-std=c++17',*shared,'-I'+str(root/'WhateverXe'),
                 str(directory/'adapter.cpp'),'-o',str(directory/'adapter.dylib')],check=True)
 install = C.CDLL(str(directory/'adapter.dylib')).install
 install.argtypes = [C.c_size_t,C.c_size_t,C.c_bool,C.c_uint32,C.c_bool]

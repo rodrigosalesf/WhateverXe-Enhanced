@@ -1,17 +1,20 @@
 """Exercise the production VCS2 installer with bounded patch-write failures.
 
-Only Lilu's byte writer is modeled. The native fuse-to-ring replay remains
-adlp_video_route_native; this host check does not establish kernel writer
-serialization, page protection or physical engine execution.
+Lilu's byte writer and the IORegistry sink are modeled. The native fuse-to-ring
+replay remains adlp_video_route_native; this host check does not establish
+kernel writer serialization, page protection or physical engine execution.
 """
 
 import argparse
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import checked_exec
 
 FIXTURE = r'''
 #include <array>
@@ -27,6 +30,23 @@ static void require(bool condition, const char *message) {
         std::abort();
     }
 }
+
+struct IORegistryEntry {
+    unsigned publications {0};
+    bool rollbackFailed {false};
+
+    static IORegistryEntry *getRegistryRoot() {
+        static IORegistryEntry entry;
+        return &entry;
+    }
+
+    void setProperty(const char *name, bool value) {
+        require(std::strcmp(name, "TGLVideoRoutingRollbackFailed") == 0,
+                "rollback status uses the native registry key");
+        ++publications;
+        rollbackFailed = value;
+    }
+};
 
 // Immutable native inputs and expected replacements, independent of the
 // source extractor. Context type and physical instance must change together.
@@ -55,6 +75,7 @@ struct KernelPatcher {
     unsigned restoreSite {0};
     PriorFault priorFault {PriorFault::None};
     unsigned priorSite {0};
+    bool foreignAfterStartupRestore {false};
     Error error {Error::NoError};
     std::array<unsigned, 3> writes {}, restores {};
     std::vector<unsigned> order {};
@@ -113,6 +134,14 @@ struct KernelPatcher {
             return;
         }
         std::memcpy(site, patch->to, length);
+        if (restoring && index == 0 && foreignAfterStartupRestore) {
+            // Per-site success is insufficient if an earlier restored site
+            // changes before the transaction's final aggregate readback.
+            auto *media = base + Offsets[2];
+            require(restores[2] == 1 && std::memcmp(media, Context, sizeof(Context)) == 0,
+                    "late foreign write follows the successful media restore");
+            media[1] ^= 0x80U;
+        }
         if (!restoring && index == 2 && priorFault != PriorFault::None) {
             require(priorSite < 2, "late fault changes an earlier site only");
             auto *earlier = base + Offsets[priorSite];
@@ -133,8 +162,11 @@ static Outcome install(KernelPatcher &patcher, size_t size,
                        bool mobilePrimaryVCS2 = true, bool urbReady = true) {
     const auto address = reinterpret_cast<uintptr_t>(patcher.base);
     void *currentGraphics = nullptr;
+    auto &registry = *IORegistryEntry::getRegistryRoot();
+    registry = {};
     PRODUCTION_INSTALL
-    return {videoRoutingReady, videoRoutingRollbackFailed};
+    require(registry.publications == 1, "rollback status is published exactly once");
+    return {videoRoutingReady, registry.rollbackFailed};
 }
 
 static std::vector<uint8_t> donor() {
@@ -211,6 +243,20 @@ int main() {
                 patcher.order == std::vector<unsigned> {0, 1, 2, 5, 4, 3},
                 "rollback reverses all attempted writes including the failed one");
     }
+    {
+        auto image = original, expected = original;
+        KernelPatcher patcher {image.data()};
+        patcher.fault = Fault::CompleteError;
+        patcher.faultSite = 2;
+        patcher.foreignAfterStartupRestore = true;
+        expected[Offsets[2] + 1] ^= 0x80U;
+        const auto result = install(patcher, image.size());
+        require(!result.ready, "a late foreign write never admits a failed installation");
+        require(result.rollbackFailed,
+                "final rollback readback publishes a late foreign write");
+        require(image == expected && patcher.order == std::vector<unsigned> {0, 1, 2, 5, 4, 3},
+                "late foreign bytes survive the completed reverse restoration");
+    }
     for (unsigned site = 0; site < 3; ++site) {
         for (const auto restoreFault : {RestoreFault::Ignore, RestoreFault::PrefixOnce,
                                        RestoreFault::ForeignBeforeCompare}) {
@@ -267,22 +313,25 @@ int main() {
             require(patcher.order.size() <= 9, "late mutation recovery remains bounded");
         }
     }
-    std::puts("PASS: production VCS2 installer rollback, ownership and admission");
+    std::puts("PASS: production VCS2 installer rollback, registry publication, ownership and admission");
 }
 '''
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--compiler", default="clang++")
+    parser.add_argument("--compiler", default=None)
     parser.add_argument(
         "--sanitizers", choices=("address,undefined", "undefined"), default="address,undefined",
         help="CI requires the default; undefined alone is a supplemental host run",
     )
     args = parser.parse_args()
+    compiler = checked_exec.find_compiler() if args.compiler is None else args.compiler
     source = (ROOT / "WhateverXe/kern_xe.cpp").read_text()
     start = source.index("bool videoRoutingReady =")
-    end = source.index("patcher.clearError();", source.index("replace(mediaContext", start))
+    publication = ('IORegistryEntry::getRegistryRoot()->setProperty('
+                   '"TGLVideoRoutingRollbackFailed",videoRoutingRollbackFailed);')
+    end = source.index(publication, start) + len(publication)
     body = source[start:end]
     code = FIXTURE.replace("PRODUCTION_INSTALL", body)
     with tempfile.TemporaryDirectory(prefix="wex-video-route-install-") as directory:
@@ -292,7 +341,7 @@ def main():
         for name, flags in (("debug", []), ("ndebug", ["-DNDEBUG"])):
             output = directory / name
             subprocess.run([
-                args.compiler, "-std=c++17", "-O1", "-g",
+                compiler, "-std=c++17", "-O1", "-g",
                 f"-fsanitize={args.sanitizers}", "-fno-sanitize-recover=all",
                 "-fno-omit-frame-pointer", *flags, str(path), "-o", str(output),
             ], check=True)

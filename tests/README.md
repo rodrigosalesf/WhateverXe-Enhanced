@@ -586,11 +586,18 @@ checked byte snapshot, is bounded to two attempts per site and preserves
 foreign bytes. Final readback must cover every coupled site; incomplete
 restoration is reported separately from readiness. Both fixtures run with
 active checks under normal compilation and `NDEBUG`, with Clang ASan/UBSan
-by default. The IOSurface fixture also requires its missing-rollback,
-foreign-byte-overwrite and missing-joint-readback mutants to compile and
+by default and the compiler resolved through `checked_exec.find_compiler`.
+The IOSurface fixture passes real installation outcomes through the production
+candidate gate and native `probe`/`start` wrappers: failed installation must
+reach neither native callback, while successful installation and retry retain
+valid entry. It also requires its missing-rollback, foreign-byte-overwrite,
+missing-joint-readback and missing-admission-gate mutants to compile and
 fail with their specific semantic diagnostic in both modes; compilation
-or sanitizer failures do not qualify as detection. Their optional GCC/UBSan invocation is supplemental and does
-not replace the required CI runs.
+or sanitizer failures do not qualify as detection. The VCS2 fixture observes
+the production rollback-property publication and a foreign change to an earlier
+restored site after the last restore, requiring the final joint readback to
+report incomplete restoration. Their optional GCC/UBSan invocation is
+supplemental and does not replace the required CI runs.
 
 These installation checks complement `tgl_iosurface_compression_native`,
 which executes the native and replacement flag writers, and
