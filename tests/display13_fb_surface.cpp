@@ -15,12 +15,12 @@ struct Fixture {
     uint8_t controller[0x1C20] {},fb[0x4B90] {},surface[64] {};
     std::vector<uint64_t> ptes;
     uintptr_t owner {0x123400},mapping {0x345600},memory {0x567800};
-    uint64_t reserve {0x06192000},gpu {0x06400000},bytes {50*450*4096ULL};
+    uint64_t reserve {0x06192000},gpu {0x06400000},bytes {50ULL*450*4096};
     bool ownerReady {true},changeRecord {},changeOwner {},shortSegment {},clearGPUScaling {};
     unsigned reads {},physicalCalls {};uint64_t physicalBase {0x180000000ULL};
     bool pagewise {};
     std::vector<uint64_t> physicalPages,physicalSpans,readOffsets;
-    Fixture() : ptes(50*450) {
+    Fixture() : ptes(size_t(50)*450) {
         put(controller,0xC0,owner);put(controller,0xD5C,uint32_t(1));
         put(controller,0xD60,reinterpret_cast<uintptr_t>(fb));
         put(fb,0x1D0,reinterpret_cast<uintptr_t>(controller));put(fb,0x4288,uint8_t(0xFF));
@@ -28,7 +28,7 @@ struct Fixture {
         put(surface,4,uint32_t(50));put(surface,8,uint32_t(450));
         put(surface,0x10,mapping);put(surface,0x18,memory);put(surface,0x20,gpu);
         put(surface,0x2C,uint32_t(25600));put(surface,0x38,uint32_t(1));put(surface,0x3C,uint32_t(1));
-        for(unsigned i=0;i<ptes.size();++i)ptes[i]=(0x180000000ULL+i*4096)|0x99;
+        for(unsigned i=0;i<ptes.size();++i)ptes[i]=(0x180000000ULL+i*4096ULL)|0x99;
     }
     bool memoryReady(uintptr_t map,uintptr_t mem,uintptr_t o,uint64_t n) {
         return ownerReady && map==mapping && mem==memory && o==owner && n<=bytes;
@@ -160,10 +160,10 @@ int main() {
     Fixture f;auto r=f.inspect();assert(r.status==SurfaceStatus::Complete && r.verifiedPages==22500);
     assert(r.gpu==f.gpu && r.bytes==f.bytes && r.pitch==25600);
     // Native GGTT policy permits PAT attributes; the backing identity is exact.
-    Fixture native;native.gpu=0x41300000;native.bytes=200*113*4096ULL;native.ptes.resize(200*113);
+    Fixture native;native.gpu=0x41300000;native.bytes=200ULL*113*4096;native.ptes.resize(size_t(200)*113);
     put(native.surface,4,uint32_t(200));put(native.surface,8,uint32_t(113));
     put(native.surface,0x20,native.gpu);put(native.surface,0x3C,uint32_t(2));
-    for(unsigned i=0;i<native.ptes.size();++i)native.ptes[i]=(0x180000000ULL+i*4096)|0x99;
+    for(unsigned i=0;i<native.ptes.size();++i)native.ptes[i]=(0x180000000ULL+i*4096ULL)|0x99;
     assert(native.inspect().status==SurfaceStatus::Complete && native.reads==22600);
     Fixture physical;physical.ptes[123]+=4096;assert(physical.inspect().status==SurfaceStatus::PTE);
     Fixture scratch;scratch.ptes[10]=0xdead0001;assert(scratch.inspect().status==SurfaceStatus::PTE);

@@ -17,7 +17,9 @@ namespace Display13FBMemory {
 // Four RGB pixels at a Y-tile origin (32 pixels x 32 lines), or a
 // 16-byte aligned linear position. Sample origins avoid guessing the tile's
 // internal swizzle. Stride units are tiles for Y and 64 bytes for linear.
-inline bool scanoutSampleOffset(bool yTiled,uint32_t stride,uint32_t width,uint32_t height,
+// Preserve the established geometry order; each dimension/origin has its own
+// bound below and call sites pass the corresponding guarded scanout fields.
+inline bool scanoutSampleOffset(bool yTiled,uint32_t stride,uint32_t width,uint32_t height, // NOLINT(bugprone-easily-swappable-parameters)
                                uint32_t origin,uint32_t x,uint32_t y,uint64_t &offset) {
     if(!stride || stride>4095 || !width || !height || width>8192 || height>8192 ||
        x>=width || width-x<4 || y>=height)return false;
@@ -41,7 +43,8 @@ inline SetupTransition setupTransition(bool apertureDisabled,bool accelerator,ui
     const bool aperture=!apertureDisabled && (!accelerator || serverState==0 || serverState==2);
     return {aperture,aperture ? surface : !surface};
 }
-enum class Status : uint32_t {
+// Readout version 1 is published as raw IORegistry bytes with a 32-bit status.
+enum class Status : uint32_t { // NOLINT(performance-enum-size)
     Unavailable, Complete, Association, UnsupportedPool, PoolRange,
     DisplayState, PTE, StateChanged, ApertureRange
 };
@@ -55,8 +58,10 @@ struct Readout {
     Pool pool;
     uint32_t surface {}, control {}, stride {}, size {}, verifiedPages {};
 };
+static_assert(sizeof(Status)==4 && offsetof(Readout,status)==4 &&
+    offsetof(Readout,pool)==8 && sizeof(Readout)==72,"Readout version 1 wire layout");
 template<class T> inline T field(const void *object, size_t offset) {
-    T v; memcpy(&v,static_cast<const uint8_t *>(object)+offset,sizeof(v));return v;
+    T v; memcpy(static_cast<void *>(&v),static_cast<const uint8_t *>(object)+offset,sizeof(v));return v;
 }
 // Read-only hard-IRQ identity lookup. Callers retain FBs and publish each
 // identity before its validated surface. No native map/GGTT traversal here.
@@ -207,7 +212,8 @@ struct PoolLayout {
     uint32_t count {},nativePrefix {},fixedPoolEnd {};
     Pool slots[3] {};
 };
-inline PoolLayout poolLayout(const void *controller,size_t controllerBytes,uint64_t gpuLimit) {
+// Keep object/size followed by the independently checked GPU address limit.
+inline PoolLayout poolLayout(const void *controller,size_t controllerBytes,uint64_t gpuLimit) { // NOLINT(bugprone-easily-swappable-parameters)
     PoolLayout r;
     if(!controller || controllerBytes<0x1C20)return r;
     r.count=field<uint8_t>(controller,0xDF5);
@@ -289,17 +295,21 @@ inline bool apertureRange(const Pool &p,uint32_t base,uint32_t bytes,uint64_t ap
 // references are owned by the display pipe until native deallocateScanoutMemory.
 // This readout neither maps pages nor extends their lifetime. The caller holds
 // the native FB mutex and validates the real map/memory classes and owner.
-enum class SurfaceStatus : uint64_t {Unavailable,Complete,Association,Shape,Range,PTE,StateChanged};
+// N97FBAcceleratorBacking version 1 publishes sixteen complete 64-bit fields.
+enum class SurfaceStatus : uint64_t {Unavailable,Complete,Association,Shape,Range,PTE,StateChanged}; // NOLINT(performance-enum-size)
 struct SurfaceReadout {
     uint64_t version {1};SurfaceStatus status {SurfaceStatus::Unavailable};
     uint64_t record {},map {},memory {},gpu {},bytes {},pitch {},refs {},kind {},flags {};
     uint64_t verifiedPages {},firstBadGPU {},expectedPhysical {},actualPTE {},reserve {};
 };
+static_assert(sizeof(SurfaceStatus)==8 && offsetof(SurfaceReadout,status)==8 &&
+    offsetof(SurfaceReadout,record)==16 && sizeof(SurfaceReadout)==128,"SurfaceReadout version 1 wire layout");
 // Caller pins the record and native memory/map through the PTE walk. A pending
 // record need not be published into FB+4348; its existing pointer is checked
 // separately so publication during the inspection is detected.
+// Preserve object/size, then owner/reservation/bound; each is independently validated.
 template<class IO> SurfaceReadout inspectSurfaceRecord(IO &io,const void *controller,size_t controllerBytes,
-                    const void *fb,size_t fbBytes,uintptr_t owner,uint64_t reserve,uint64_t gpuLimit,
+                    const void *fb,size_t fbBytes,uintptr_t owner,uint64_t reserve,uint64_t gpuLimit, // NOLINT(bugprone-easily-swappable-parameters)
                     const XELPMemory::Layout &memory,const void *surface,const void *attached,uintptr_t dsiLogical=0) {
     SurfaceReadout r;r.reserve=reserve;
     const auto logicalSurface=resolvedLogicalSurface(fb,fbBytes,owner,dsiLogical);
@@ -352,7 +362,7 @@ template<class IO> SurfaceReadout inspectSurfaceRecord(IO &io,const void *contro
     }
     if(resolvedLogicalSurface(fb,fbBytes,owner,dsiLogical)!=logicalSurface ||
        !associations(controller,controllerBytes,fb,fbBytes,owner,true,logicalSurface) ||
-       field<const void *>(fb,0x4348)!=attached || memcmp(snapshot,surface,sizeof(snapshot)) || !io.memoryReady(r.map,r.memory,owner,r.bytes)) {
+       field<const void *>(fb,0x4348)!=attached || memcmp(snapshot,surface,sizeof(snapshot))!=0 || !io.memoryReady(r.map,r.memory,owner,r.bytes)) {
         r.status=SurfaceStatus::StateChanged;return r;
     }
     r.status=SurfaceStatus::Complete;return r;
@@ -385,8 +395,9 @@ template<class IO> SurfaceReadout inspectPendingSurface(IO &io,const void *contr
        field<uint8_t>(controller,0xDF5)!=count || !same(before,pool(controller))))r.status=SurfaceStatus::StateChanged;
     return r;
 }
+// Keep the framebuffer/size pair before the separate aperture bound.
 template<class IO> Readout inspect(IO &io,const void *controller,size_t controllerBytes,
-                                  const void *framebuffer,size_t framebufferBytes,
+                                  const void *framebuffer,size_t framebufferBytes, // NOLINT(bugprone-easily-swappable-parameters)
                                   uint64_t apertureBytes,const XELPMemory::Layout &memory,bool bootScanout=true,uintptr_t expectedOwner=0,
                                   unsigned expectedDDI=1,const Display13TC::Boot *tc=nullptr,
                                   const AlderLakeN::DisplayReadout *dp=nullptr,bool panel=false,

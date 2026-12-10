@@ -696,6 +696,12 @@ must match the page-wise readout and PTE order. Repeated inspections query anew.
 Checks remain active under `NDEBUG`. This reduces descriptor traversal during
 scanout allocation/setup/retirement checks; it does not reuse an IOSurface,
 remove a transfer or establish physical latency/power improvements.
+Header assertions preserve the version 1 binary layouts published as
+`N97FBMemory`/`N97FBBacking` and `N97FBAcceleratorBacking`: their status fields
+remain 32 and 64 bits. The enum-size analysis exceptions apply only to those
+serialized fields. Four parameter-order exceptions preserve the established
+project helper interfaces; their separate geometry, object-size, owner and
+address-bound checks remain active. Other analysis checks remain enabled.
 The `display13_wm` cursor-trigger cases verify pre-flush intent and the cursor
 state inherited by subsequent updates. A valid, same-pipe CURBASE packet
 supersedes earlier direct cursor intent. An ordinary update may omit the
