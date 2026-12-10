@@ -19,14 +19,14 @@ private enum PlanarFormat: String {
         }
     }
 
-    func accepts(_ buffer: CVPixelBuffer) -> Bool {
+    func allocationSize(_ buffer: CVPixelBuffer) -> Int? {
         guard CVPixelBufferGetPixelFormatType(buffer) == pixelFormat,
               CVPixelBufferGetPlaneCount(buffer) == 2,
-              CVPixelBufferGetIOSurface(buffer) != nil else { return false }
+              let surface = CVPixelBufferGetIOSurface(buffer) else { return nil }
 
         let width = CVPixelBufferGetWidth(buffer)
         let height = CVPixelBufferGetHeight(buffer)
-        guard (1...3840).contains(width), (1...2160).contains(height) else { return false }
+        guard (1...3840).contains(width), (1...2160).contains(height) else { return nil }
 
         let bytes = self == .nv12 ? 1 : 2
         for plane in 0..<2 {
@@ -35,10 +35,44 @@ private enum PlanarFormat: String {
             let rowBytes = planeWidth * bytes * (plane + 1)
             guard CVPixelBufferGetWidthOfPlane(buffer, plane) == planeWidth,
                   CVPixelBufferGetHeightOfPlane(buffer, plane) == planeHeight,
-                  CVPixelBufferGetBytesPerRowOfPlane(buffer, plane) >= rowBytes else { return false }
+                  CVPixelBufferGetBytesPerRowOfPlane(buffer, plane) >= rowBytes else { return nil }
         }
-        return true
+        let bytesAllocated = IOSurfaceGetAllocSize(surface.takeUnretainedValue())
+        return bytesAllocated > 0 ? bytesAllocated : nil
     }
+}
+
+private struct PresentationQueue {
+    static let frameLimit = 6
+    static let byteLimit = 96 * 1024 * 1024
+
+    private var deadlines: [(end: CMTime, bytes: Int)] = []
+
+    var isFull: Bool { deadlines.count >= Self.frameLimit }
+
+    var nextDeadline: CMTime? {
+        deadlines.map(\.end).min { CMTimeCompare($0, $1) < 0 }
+    }
+
+    func fits(_ bytes: Int) -> Bool {
+        !isFull && bytes > 0 &&
+            bytes <= Self.byteLimit - deadlines.reduce(0) { $0 + $1.bytes }
+    }
+
+    mutating func append(end: CMTime, bytes: Int) {
+        deadlines.append((end, bytes))
+    }
+
+    mutating func advance(to now: CMTime) {
+        deadlines.removeAll { CMTimeCompare($0.end, now) <= 0 }
+    }
+}
+
+private struct Frame {
+    let sample: CMSampleBuffer
+    let pts: CMTime
+    let end: CMTime
+    let bytes: Int
 }
 
 // Only this queue owns the reader or calls enqueue/flush on the renderer.
@@ -52,12 +86,11 @@ private final class Playback {
     private let output: AVAssetReaderTrackOutput
     private let format: PlanarFormat
     private let preRoll = CMTime(value: 1, timescale: 10)
-    private let queueLimit = 6
-    private var submitted: [CMTime] = []
-    private var firstPTS: CMTime?
+    private var submitted = PresentationQueue()
+    private var started = false
     private var lastPTS: CMTime?
     private var lastEnd: CMTime?
-    private var pending: CMSampleBuffer?
+    private var pending: Frame?
     private var timer: DispatchSourceTimer?
     private var endOfInput = false
     private var didFinish = false
@@ -117,53 +150,72 @@ private final class Playback {
         }
     }
 
+    private func nextFrame() throws -> Frame? {
+        guard let sample = output.copyNextSampleBuffer() else {
+            guard reader.status == .completed, started else { throw Failure.reader }
+            return nil
+        }
+        let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+        let duration = CMSampleBufferGetDuration(sample)
+        let end = CMTimeAdd(pts, duration)
+        guard pts.isNumeric, pts.epoch == 0, duration.isNumeric, duration.epoch == 0,
+              end.isNumeric, CMTimeCompare(duration, .zero) > 0,
+              lastPTS.map({ CMTimeCompare(pts, $0) > 0 }) ?? true else {
+            throw Failure.timing
+        }
+        guard CMSampleBufferDataIsReady(sample), CMSampleBufferGetNumSamples(sample) == 1,
+              let image = CMSampleBufferGetImageBuffer(sample),
+              let bytes = format.allocationSize(image), bytes <= PresentationQueue.byteLimit else {
+            throw Failure.surface
+        }
+        return Frame(sample: sample, pts: pts, end: end, bytes: bytes)
+    }
+
     private func advance() {
+        do { try feedRenderer() }
+        catch let failure as Failure { finish(failure) }
+        catch { finish(.reader) }
+    }
+
+    private func feedRenderer() throws {
         let renderer = layer.sampleBufferRenderer
         guard renderer.status != .failed, !renderer.requiresFlushToResumeDecoding else {
-            return finish(.renderer)
+            throw Failure.renderer
         }
 
         var now = synchronizer.currentTime()
-        submitted.removeAll { CMTimeCompare($0, now) <= 0 }
-        for _ in 0..<queueLimit {
-            guard !endOfInput, submitted.count < queueLimit, renderer.isReadyForMoreMediaData else {
+        submitted.advance(to: now)
+        for _ in 0..<PresentationQueue.frameLimit {
+            guard !endOfInput, !submitted.isFull, renderer.isReadyForMoreMediaData else {
                 break
             }
-            if pending == nil { pending = output.copyNextSampleBuffer() }
-            guard let sample = pending else {
-                guard reader.status == .completed, firstPTS != nil else { return finish(.reader) }
+            if pending == nil { pending = try nextFrame() }
+            guard let frame = pending else {
                 endOfInput = true
                 break
             }
-            let pts = CMSampleBufferGetPresentationTimeStamp(sample)
-            let duration = CMSampleBufferGetDuration(sample)
-            let end = CMTimeAdd(pts, duration)
-            guard pts.isNumeric, pts.epoch == 0, duration.isNumeric, duration.epoch == 0,
-                  end.isNumeric, CMTimeCompare(duration, .zero) > 0,
-                  lastPTS.map({ CMTimeCompare(pts, $0) > 0 }) ?? true else {
-                return finish(.timing)
-            }
-            if firstPTS != nil {
+            if started {
                 now = synchronizer.currentTime()
-                let delay = CMTimeSubtract(CMTimeSubtract(pts, preRoll), now).seconds
+                let delay = CMTimeSubtract(CMTimeSubtract(frame.pts, preRoll), now).seconds
                 if delay > 0 { return schedule(after: delay) }
             }
-            guard CMSampleBufferDataIsReady(sample), CMSampleBufferGetNumSamples(sample) == 1,
-                  let image = CMSampleBufferGetImageBuffer(sample), format.accepts(image) else {
-                return finish(.surface)
+            if !submitted.fits(frame.bytes), let deadline = submitted.nextDeadline {
+                return schedule(after: CMTimeSubtract(deadline, now).seconds)
             }
 
             pending = nil
-            lastPTS = pts
-            lastEnd = end
-            if firstPTS != nil && CMTimeCompare(end, now) <= 0 { continue }
+            lastPTS = frame.pts
+            if lastEnd.map({ CMTimeCompare(frame.end, $0) > 0 }) ?? true {
+                lastEnd = frame.end
+            }
+            if started && CMTimeCompare(frame.end, now) <= 0 { continue }
             // Pass the original sample and its color attachments to AVFoundation.
             // No pixel-buffer locking, transfer session or intermediate RGB buffer.
-            renderer.enqueue(sample)
-            submitted.append(end)
-            if firstPTS == nil {
-                firstPTS = pts
-                synchronizer.setRate(1, time: CMTimeSubtract(pts, preRoll))
+            renderer.enqueue(frame.sample)
+            submitted.append(end: frame.end, bytes: frame.bytes)
+            if !started {
+                started = true
+                synchronizer.setRate(1, time: CMTimeSubtract(frame.pts, preRoll))
             }
         }
 
@@ -174,8 +226,8 @@ private final class Playback {
             timer?.cancel()
             timer = nil
             synchronizer.setRate(0, time: now)
-        } else if submitted.count == queueLimit, let first = submitted.first {
-            schedule(after: CMTimeSubtract(first, now).seconds)
+        } else if submitted.isFull, let deadline = submitted.nextDeadline {
+            schedule(after: CMTimeSubtract(deadline, now).seconds)
         } else {
             schedule(after: 0.008)
         }
@@ -202,12 +254,24 @@ private enum PlanarPlayback {
                 var buffer: CVPixelBuffer?
                 guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, format.pixelFormat,
                                           attributes, &buffer) == kCVReturnSuccess,
-                      let buffer, format.accepts(buffer) else { return false }
+                      let buffer, let bytes = format.allocationSize(buffer) else { return false }
                 let wrong: PlanarFormat = format == .nv12 ? .p010 : .nv12
-                guard !wrong.accepts(buffer) else { return false }
+                let end = CMTime(value: 1, timescale: 60)
+                var queue = PresentationQueue()
+                let expected = min(PresentationQueue.frameLimit, PresentationQueue.byteLimit / bytes)
+                guard wrong.allocationSize(buffer) == nil, expected > 0 else { return false }
+                for _ in 0..<expected {
+                    guard queue.fits(bytes) else { return false }
+                    queue.append(end: end, bytes: bytes)
+                }
+                guard !queue.fits(bytes), !queue.fits(PresentationQueue.byteLimit + 1),
+                      queue.nextDeadline == end else { return false }
+                queue.advance(to: end)
+                guard queue.fits(bytes), queue.nextDeadline == nil else { return false }
+                print("\(format.rawValue) \(width)x\(height) allocation=\(bytes) queue_limit=\(expected)")
             }
         }
-        print("PASS: shared NV12/P010 plane admission at 1080p and 2160p")
+        print("PASS: shared NV12/P010 plane admission and queue budgets at 1080p and 2160p")
         return true
     }
 
