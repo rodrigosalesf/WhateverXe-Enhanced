@@ -11508,7 +11508,11 @@ bool XE::adlnPowerReference(void *power,uint32_t operation,uint32_t domain) {
 		}
         // A bank may be off by the time global STOP runs. Capture it before
         // its last native PG put; retain snapshots of already parked peers.
-        if(operation==2 && c.dbuf.begun) {
+        // A nested put changes only the native counter; its hardware lease
+        // remains held. PG0 is a no-op. Neither can power down a credit bank.
+        // Keep the existing DBUF fault refusal even when no MMIO is needed.
+        if(operation==2 && c.dbuf.begun && (c.dbuf.faulted ||
+           (domain>=1 && domain<=4 && c.bridge.pgRefs[domain-1]==1))) {
             Display13FBDBUFIO snapshot{c.map};
             if(Display13DBUF::captureCredits(snapshot,c.dbuf)!=Display13DBUF::Status::Complete) {
                 IOLockUnlock(c.lock);return false;

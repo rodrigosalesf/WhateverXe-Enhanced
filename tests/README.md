@@ -574,6 +574,15 @@ remain active. The caller still owns serialization and lease lifetime; this
 stable-register fixture does not simulate physical transitions between reads or
 establish measured energy savings.
 
+`display13_power_release` executes the production PG credit-capture block with
+the real native bridge release and DBUF restoration consumers. Nested PG puts
+and PG0 must perform no credit MMIO; the final put still captures before any
+owned well is released. Existing DBUF fault refusal, unavailable final snapshots,
+borrowed power and saved sleep allocations retain their failure/ownership
+behavior. The fixture counts the eliminated 2/3/4 reads for one/two/three powered
+banks and runs with active normal/`NDEBUG` checks and ASan/UBSan. Object binding,
+native owner/IRQ quiescence and register IO remain modeled boundaries.
+
 `xelp_video_irq_host` checks both the acquired event and mask accesses during
 VECS delivery while a VCS source is quarantined. The native IRQ fixture also
 models delayed identity delivery by a peer before the scheduled retry, and
