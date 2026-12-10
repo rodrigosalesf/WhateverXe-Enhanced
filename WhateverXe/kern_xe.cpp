@@ -13385,7 +13385,7 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
                 using TGLH264SurfacePitch::Status;
                 const bool eligible = candidateReady && XELP::kernelOS(version) == XELP::OS::Tahoe &&
                     !xeProfile.overridden();
-                const auto pitchFix = TGLH264SurfacePitch::install(patcher, index, address, size,
+                const auto pitchFix = TGLH264SurfacePitch::install(patcher, currentGraphics, index, address, size,
                     eligible, xeProfile.identity);
                 const bool pitchRollbackFailed = pitchFix == Status::RollbackFailed;
                 candidateReady = candidateReady && !pitchRollbackFailed;
