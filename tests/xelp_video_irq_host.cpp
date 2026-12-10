@@ -15,12 +15,14 @@ struct FixtureIO {
     uint32_t selected {};
     std::array<uint32_t,3> mask {0x12340020U,0x56780040U,0x9abc0080U};
     uint32_t bankAck {};
+    uint32_t bank {};
     unsigned acknowledgements {};
     std::array<unsigned,3> maskReads {}, maskWrites {};
     uint64_t clock {};
     uint64_t now() { clock+=100000;return clock; }
     uint32_t loadRegister(uint32_t reg) {
         if(reg==Identity)return identity;
+        if(reg==Bank)return bank;
         for(unsigned i=0;i<mask.size();++i)if(reg==masks[i]){++maskReads.at(i);return mask.at(i);}
         std::abort();
     }
@@ -59,6 +61,10 @@ struct FixtureIO {
         }
     };
     RegisterWriter write{*this};
+    void service(State &state,uint32_t snapshot,uint64_t &events,bool retry) {
+        bank=snapshot;
+        XELPVideoIRQ::service(*this,state,events,retry);
+    }
 };
 }
 
@@ -70,7 +76,7 @@ int main() {
         require(slot(identities.at(n))==static_cast<int>(n));
         FixtureIO io;State state;uint64_t events=0;
         io.identity=identities.at(n)|0x111U;
-        service(io,state,bits[n],events,false);
+        io.service(state,bits[n],events,false);
         require(events==((1ULL<<(3+n))|(1ULL<<(15+n))|(1ULL<<(9+n))));
         require(io.selected==bits[n] && io.acknowledgements==1 && io.bankAck==bits[n]);
         require(!state.pending && !state.timeouts && state.delayMS==1);
@@ -84,16 +90,16 @@ int main() {
     for(unsigned n=0;n<3;++n) {
         FixtureIO fresh;State pending;uint64_t observed=0;
         const auto original=fresh.mask.at(n);
-        service(fresh,pending,bits[n],observed,false);
+        fresh.service(pending,bits[n],observed,false);
         require(fresh.maskReads.at(n)==1 && fresh.maskWrites.at(n)==1);
         require(pending.pending==bits[n] && pending.saved[n]==(original&0xffffU));
         require(fresh.mask.at(n)==(original|0xffffU) && fresh.bankAck==bits[n] && observed==0);
-        service(fresh,pending,0,observed,true);
+        fresh.service(pending,0,observed,true);
         require(fresh.maskReads.at(n)==2 && fresh.maskWrites.at(n)==3);
         require(pending.saved[n]==(original&0xffffU) && pending.delayMS==2);
         require(fresh.mask.at(n)==(original|0xffffU));
         fresh.identity=identities.at(n)|1U;
-        service(fresh,pending,0,observed,true);
+        fresh.service(pending,0,observed,true);
         require(fresh.maskReads.at(n)==3 && fresh.maskWrites.at(n)==4);
         require(pending.pending==0 && fresh.mask.at(n)==original);
         require(observed==(1ULL<<(3+n)) && pending.delayMS==1);
@@ -103,10 +109,10 @@ int main() {
     {
         FixtureIO mixed;State pending;uint64_t observed=0;
         const auto original=mixed.mask;
-        service(mixed,pending,bits[0],observed,false);
+        mixed.service(pending,bits[0],observed,false);
         // Upper mask bits may differ between calls and must be sampled anew.
         mixed.mask.at(0)=0x7654ffffU;
-        service(mixed,pending,bits[1],observed,true);
+        mixed.service(pending,bits[1],observed,true);
         require(mixed.maskReads.at(0)==2 && mixed.maskWrites.at(0)==3);
         require(mixed.maskReads.at(1)==1 && mixed.maskWrites.at(1)==1);
         require(mixed.maskReads.at(2)==0 && mixed.maskWrites.at(2)==0);
@@ -121,7 +127,7 @@ int main() {
     {
         FixtureIO peer;State pending;uint64_t observed=0;
         peer.latePeer=true;
-        service(peer,pending,bits[0]|bits[1],observed,false);
+        peer.service(pending,bits[0]|bits[1],observed,false);
         require(peer.maskReads.at(0)==0 && peer.maskWrites.at(0)==0);
         require(peer.maskReads.at(1)==1 && peer.maskWrites.at(1)==1);
         require(pending.pending==bits[1] && pending.resolved==1);
@@ -132,7 +138,7 @@ int main() {
     // Missing identity must quarantine the selector, not dispatch an event.
     // Retry recovers a late identity and restores its original mask.
     FixtureIO io;State state;uint64_t events=0;
-    service(io,state,bits[0],events,false);
+    io.service(state,bits[0],events,false);
     require(!events && state.pending==bits[0] && state.timeouts==1);
     require(io.mask.at(0)==0x1234ffffU && io.bankAck==bits[0]);
 
@@ -140,16 +146,16 @@ int main() {
     const auto quarantinedReads=io.maskReads.at(0);
     const auto quarantinedWrites=io.maskWrites.at(0);
     io.identity=identities.at(2)|1U;
-    service(io,state,bits[2],events,false);
+    io.service(state,bits[2],events,false);
     require(events==(1ULL<<5) && state.pending==bits[0] && io.bankAck==bits[2]);
     require(io.maskReads.at(0)==quarantinedReads && io.maskWrites.at(0)==quarantinedWrites);
     require(io.mask.at(0)==0x1234ffffU);
     events=0;
-    service(io,state,0,events,true);
+    io.service(state,0,events,true);
     require(!events && state.pending==bits[0] && state.delayMS==2 && state.retries==1);
     io.identity=identities.at(0)|1U;
     const auto retryWrites=io.maskWrites.at(0);
-    service(io,state,0,events,true);
+    io.service(state,0,events,true);
     require(events==(1ULL<<3) && !state.pending && state.resolved==1);
     require(state.delayMS==1 && io.mask.at(0)==0x12340020U && io.acknowledgements==2);
     require(io.maskWrites.at(0)==retryWrites+1);

@@ -591,6 +591,8 @@ and runs the real surface inspector. A descriptor, mapper policy, manager or
 task change during the GGTT walk must invalidate the result; final readiness
 cannot replace the backing identity against which the PTEs were checked.
 Stable backing and a fresh inspection of a valid replacement remain admitted.
+The same native adapter verifies all 8,160 PTEs of a 3840×2160 tiled BGRA
+fixture with one BAR address lookup and rejects corruption in the last PTE.
 The fixture retains six mid-walk changes and four entry refusal classes with
 active normal/`NDEBUG` checks and ASan/UBSan. Native object storage and MMIO
 are modeled; this does not establish allocator lifetime or physical scanout.

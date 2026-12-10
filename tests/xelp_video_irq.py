@@ -378,6 +378,33 @@ int main(int argc,char **argv) {
   hw.stale.push_back(media==1?0x80210111U:0x80010111U);
   process(bridge);checkHits(expect(media));assert(xelpIRQState.unknown==1 && !xelpIRQState.pending);stop();
  }
+ // The fused-off VCS selector cannot be kept as a software retry obligation.
+ // Still drain a late live identity and release the full parent snapshot.
+ for(unsigned media:{1U,4U}) {
+  Hardware hw;start(hw,media);
+  const unsigned absent=media==1?1:0;
+  hw.bank=XELPVideoIRQ::bits[absent];
+  hw.stale.push_back(0x80020111U);
+  const auto mask=hw.mask[absent];
+  process(bridge);checkHits(expect(0x80000000U));
+  assert(!xelpIRQState.pending && !scheduled() && hw.mask[absent]==mask &&
+         !hw.bank && !hw.locked && !hw.latch && hw.clears==1 &&
+         "absent VCS must never retry");
+  stop();
+ }
+ // A quarantined source can reassert while masked. Retry must acquire the
+ // parent snapshot with its native mask restored so this edge is cleared
+ // with the recovered identity instead of being dispatched a second time.
+ for(unsigned slot:{0U,1U,2U}) {
+  Hardware hw;start(hw);const auto bit=XELPVideoIRQ::bits[slot];
+  hw.bank=bit;hw.delay[slot]=~0U;process(bridge);checkHits(0);
+  assert(xelpIRQState.pending==bit && !hw.bank);
+  hw.bank=bit;hw.delay[slot]=0;assert(!hw.pending());
+  fire();checkHits(expect(bit));
+  assert(!hw.bank && !hw.locked && !xelpIRQState.pending &&
+         "retry must clear the unmasked parent snapshot");
+  process(bridge);checkHits(0);stop();
+ }
  // All pending engines can fail together, then recover independently.
  {Hardware hw;start(hw);hw.bank=0x80000005U;for(auto &d:hw.delay)d=~0U;
   process(bridge);checkHits(0);assert(xelpIRQState.pending==0x80000005U && hw.reads<=303 && !hw.pending());
@@ -453,12 +480,18 @@ with tempfile.TemporaryDirectory() as directory:
         'lost_pending': ('s.pending|=bits[n];','s.pending|=0;'),
         'wrong_consumer': ('dispatch(actual,identity,events);','dispatch(n,identity,events);'),
         'absent_engine_consumer': ('if(actual>=0 && !(s.present&bits[actual]))actual=-1;', ''),
+        'absent_engine_quarantine': (' && (s.present&bits[n]))s.pending|=bits[n];', ')s.pending|=bits[n];'),
+        'retry_snapshot_before_restore': (
+            '    const auto snapshot=io.read(Bank);\n', ''),
         'missing_ack': ('io.write(Identity,Valid);++identities;','++identities;'),
         'unmasked_storm': ('io.write(masks[n],mask|0xffffU);','io.write(masks[n],mask);'),
     }
     for name,(old,new) in mutants.items():
         assert header.count(old)==1
-        (directory/'kern_xelp_video_irq.hpp').write_text(header.replace(old,new))
+        mutated = header.replace(old,new)
+        if name == 'retry_snapshot_before_restore':
+            mutated = mutated.replace('    if(retry) {', old + '    if(retry) {', 1)
+        (directory/'kern_xelp_video_irq.hpp').write_text(mutated)
         subprocess.run([compiler,*compile_flags,'-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
         result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True,check=False)
         assert result.returncode == -signal.SIGABRT and 'assert' in result.stderr.lower(),(name,result)

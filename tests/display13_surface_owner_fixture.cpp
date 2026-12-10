@@ -43,6 +43,8 @@ struct IOMemoryDescriptor : OSObject {
     uint64_t length {16384}, base {0x180000000ULL};
     unsigned physicalCalls {};
     uint32_t lastOptions {};
+    void (*change)(void *) {};
+    void *context {};
     IOMemoryDescriptor() : OSObject("IOMemoryDescriptor", 0x100) {}
     uint64_t getLength() const { return length; }
     uint64_t getPhysicalSegment(uint64_t off, uint64_t *span, uint32_t options) {
@@ -50,6 +52,10 @@ struct IOMemoryDescriptor : OSObject {
         ++physicalCalls;
         lastOptions = options;
         *span = length - off;
+        if (change) {
+            if (off == 0) *span = 4096;
+            if (off == 4096) change(context);
+        }
         return base + off;
     }
 };
@@ -59,12 +65,10 @@ using IOByteCount = uint64_t;
 struct IOMemoryMap {
     std::vector<uint64_t> words = std::vector<uint64_t>(0x1000000 / 8);
     uint64_t length {0x1000000};
-    unsigned addressReads {}, changeAt {};
-    void (*change)(void *) {};
-    void *context {};
+    unsigned addressReads {};
     uint64_t getLength() const { return length; }
     uintptr_t getVirtualAddress() {
-        if (++addressReads == changeAt && change) change(context);
+        ++addressReads;
         return reinterpret_cast<uintptr_t>(words.data());
     }
 };
@@ -417,9 +421,6 @@ struct Fixture {
         put(&nextManager, 0x88, uint32_t(0x20));
         for (unsigned i = 0; i < Bytes / 4096; ++i)
             bar.words[(0x800000 + (GPU >> 9)) / 8 + i] = (descriptor.base + i * 4096) | 0x99;
-        bar.context = this;
-        bar.changeAt = 2;
-        bar.change = [](void *context) { static_cast<Fixture *>(context)->mutate(); };
     }
     void mutate() {
         switch (change) {
@@ -1904,20 +1905,44 @@ int main() {
         TEST_REQUIRE(f.descriptor.physicalCalls == 1 && f.descriptor.lastOptions == 0x20);
         TEST_REQUIRE(!lastReason);
     }
+    // 3840x2160 BGRA uses 120 columns and 68 rows of native Y tiles.
+    // The last page still has to be checked when the BAR address is reused.
+    for (const bool corruptLastPage : {false, true}) {
+        Fixture f;
+        constexpr unsigned pages = 8160;
+        constexpr uint32_t bytes = pages * 4096;
+        f.descriptor.length = bytes;
+        put(f.surface, 4, uint32_t(120));
+        put(f.surface, 8, uint32_t(68));
+        put(f.surface, 0x28, bytes);
+        put(f.surface, 0x2C, uint32_t(15360));
+        put(&f.memory, 0x40, uint64_t(bytes));
+        const auto first = (0x800000 + (Fixture::GPU >> 9)) / 8;
+        for (unsigned i = 0; i < pages; ++i)
+            f.bar.words[first + i] = (f.descriptor.base + i * 4096ULL) | 0x99;
+        if (corruptLastPage) f.bar.words[first + pages - 1] = 0;
+        const auto result = f.inspect();
+        TEST_REQUIRE(result.status == (corruptLastPage ? SurfaceStatus::PTE : SurfaceStatus::Complete));
+        TEST_REQUIRE(result.verifiedPages == pages - unsigned(corruptLastPage));
+        if (corruptLastPage) TEST_REQUIRE(result.firstBadGPU == Fixture::GPU + bytes - 4096);
+        TEST_REQUIRE(f.bar.addressReads == 1 && f.descriptor.physicalCalls == 1);
+    }
     for (const auto change : {Change::Descriptor, Change::Options, Change::Manager,
              Change::Task, Change::Length, Change::Owner}) {
         Fixture f;
         f.change = change;
+        f.descriptor.context = &f;
+        f.descriptor.change = [](void *context) { static_cast<Fixture *>(context)->mutate(); };
         const auto result = f.inspect();
         TEST_REQUIRE(result.status == SurfaceStatus::StateChanged && result.verifiedPages == 4);
         TEST_REQUIRE(lastReason != 0);
         // The in-progress proof keeps its original descriptor. A replacement
         // cannot supply any addresses used by this inspection.
-        TEST_REQUIRE(f.descriptor.physicalCalls == 1 && !f.nextDescriptor.physicalCalls);
+        TEST_REQUIRE(f.descriptor.physicalCalls == 2 && !f.nextDescriptor.physicalCalls);
         if (change == Change::Descriptor || change == Change::Options ||
             change == Change::Manager || change == Change::Task) {
             f.change = Change::None;
-            f.bar.changeAt = 0;
+            f.descriptor.change = nullptr;
             // A fresh inspection may qualify the current valid binding; this
             // is not a persistent cross-call descriptor cache.
             TEST_REQUIRE(f.inspect().status == SurfaceStatus::Complete);

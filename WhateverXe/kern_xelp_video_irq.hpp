@@ -32,7 +32,7 @@ inline void dispatch(unsigned n,uint32_t identity,uint64_t &events) {
 // epoch. Requestor enable/disable changes counts, not these mask registers.
 // A timer retry temporarily restores the saved bits before selecting: it can
 // acquire a late identity even if masked engines do not populate the latch.
-template<class IO> void service(IO &io,State &s,uint32_t snapshot,uint64_t &events,bool retry) {
+template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry) {
     const auto old=s.pending;
     // Native class-enable is the only other mask writer and retires the
     // entire software epoch. Only the retry path opens a quarantined mask.
@@ -53,6 +53,9 @@ template<class IO> void service(IO &io,State &s,uint32_t snapshot,uint64_t &even
             io.write(masks[n],(retryMasks.at(n)&0xffff0000U)|s.saved[n]);
         }
     }
+    // Capture the locked bank after unmasking retry sources. A masked
+    // reassertion must be included in the same W1C that retires its identity.
+    const auto snapshot=io.read(Bank);
     uint32_t todo=(snapshot&Owned)|old,completed=0;
     if(!retry)todo&=~old; // The timer owns quarantined selectors.
     for(unsigned n=0;n<3;++n) {
@@ -86,7 +89,9 @@ template<class IO> void service(IO &io,State &s,uint32_t snapshot,uint64_t &even
             ++s.foreign;
             if(io.now()-start>=100000)break;
         }
-        if(!matched && !(completed&bits[n]))s.pending|=bits[n];
+        // A selector can still expose a late live peer on the shared latch.
+        // Keep a retry only where native engine enumeration admits an owner.
+        if(!matched && !(completed&bits[n]) && (s.present&bits[n]))s.pending|=bits[n];
     }
     // Reapply quarantine after peer handling, before the parent bank unlock.
     // A new obligation resolved by a peer needs no mask access. Otherwise

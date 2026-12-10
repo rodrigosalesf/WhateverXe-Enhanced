@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main, base/ci486, codex/ama-media-irq-mask-efficiency, codex/ama-media-lifecycle-efficiency, codex/ama-runtime-memory-power]
   push:
-    branches: [main, codex/tahoe-intel-development]
+    branches: [main, codex/tahoe-intel-development, codex/ama-4k-next-generation-codecs]
   workflow_dispatch:
 
 permissions:

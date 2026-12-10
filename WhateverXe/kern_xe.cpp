@@ -5502,7 +5502,7 @@ static void adlnPublishMemory(const char *name,unsigned pipe,void *data,unsigned
 
 struct Display13SurfaceIO {
 	IOMemoryMap *map;unsigned pipe;IOMemoryDescriptor *descriptor {};uint32_t options {};
-	OSObject *memoryManager {};uintptr_t task {};
+	OSObject *memoryManager {};uintptr_t task {},mmioBase {};
 	bool memoryReady(uintptr_t mapping,uintptr_t memory,uintptr_t owner,uint64_t bytes) {
 		auto m=reinterpret_cast<OSObject *>(mapping),s=reinterpret_cast<OSObject *>(memory);
 		uint64_t q[16] {1,0,m->getMetaClass()->getClassSize(),s->getMetaClass()->getClassSize()};
@@ -5526,13 +5526,19 @@ struct Display13SurfaceIO {
 		// proof. Keep this snapshot only for the current locked inspection.
 		if(descriptor && (descriptor!=currentDescriptor || options!=currentOptions ||
 		   memoryManager!=manager || task!=q[8]))return publish(4);
+		// The display-owner lock keeps the BAR mapping alive for this walk.
+		// Capture its address once; every PTE is still read from volatile MMIO.
+		if(!descriptor) {
+			mmioBase=map->getVirtualAddress();
+			if(!mmioBase)return publish(5);
+		}
 		descriptor=currentDescriptor;options=currentOptions;memoryManager=manager;task=q[8];return publish(0);
 	}
 
 	uint64_t physical(uintptr_t,uint64_t off,uint64_t &span) {
 		IOByteCount length=0;const auto p=descriptor->getPhysicalSegment(off,&length,options);span=length;return p;
 	}
-	uint64_t readPTE(uint32_t reg) {return *reinterpret_cast<volatile uint64_t *>(map->getVirtualAddress()+reg);}
+	uint64_t readPTE(uint32_t reg) {return *reinterpret_cast<volatile uint64_t *>(mmioBase+reg);}
 };
 
 // Caller holds the display-owner lock. Mapping is owned by PowerInit, not a
@@ -12290,7 +12296,7 @@ static void xelpIRQRetry(OSObject *,IOTimerEventSource *) {
  // Stop can close admission while this callout is acquiring forcewake.
  if(xelpIRQEnabled && xelpIRQState.pending) {
   auto io=xelpIRQIO(bridge);
-  XELPVideoIRQ::service(io,xelpIRQState,io.read(XELPVideoIRQ::Bank),events,true);
+  XELPVideoIRQ::service(io,xelpIRQState,events,true);
   xelpIRQArm();
  }
  IOSimpleLockUnlockEnableInterrupt(xelpIRQLock,prior);
@@ -12394,7 +12400,7 @@ static void xelpVideoIRQ(void *bridge,uint64_t *events) {
  // never be consumed by native's position-based VECS reader (or vice versa).
  const auto prior=IOSimpleLockLockDisableInterrupt(xelpIRQLock);
  if(xelpIRQEnabled && xelpIRQBridge==bridge) {
-  XELPVideoIRQ::service(io,xelpIRQState,io.read(XELPVideoIRQ::Bank),*events,false);
+  XELPVideoIRQ::service(io,xelpIRQState,*events,false);
   xelpIRQArm();
  }
  IOSimpleLockUnlockEnableInterrupt(xelpIRQLock,prior);
