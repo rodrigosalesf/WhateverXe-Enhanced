@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, enhanced-e5, e6/advanced-display-quality, codex/tahoe-intel-development, codex/advanced-media-acceleration, codex/ama-4k-next-generation-codecs]
+    branches: [main, enhanced-e5, e6/advanced-display-quality, codex/tahoe-intel-development, codex/advanced-media-acceleration, codex/ama-4k-next-generation-codecs, codex/ama-phase-v]
     tags: ['*']
   pull_request:
   workflow_dispatch:
@@ -77,7 +77,7 @@ jobs:
 
   build:
     name: Test and build
-    runs-on: ${{ (github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.ref == 'refs/heads/codex/ama-media-lifecycle-efficiency' || github.ref == 'refs/heads/codex/ama-runtime-memory-power' || github.ref == 'refs/heads/codex/ama-advanced-media-performance' || github.ref == 'refs/heads/codex/ama-4k-next-generation-codecs' || github.base_ref == 'codex/tahoe-intel-development' || github.base_ref == 'codex/ama-media-irq-mask-efficiency' || github.base_ref == 'codex/ama-media-lifecycle-efficiency' || github.base_ref == 'codex/ama-runtime-memory-power') && 'macos-26-intel' || 'macos-15-intel' }}
+    runs-on: ${{ (github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.ref == 'refs/heads/codex/ama-media-lifecycle-efficiency' || github.ref == 'refs/heads/codex/ama-runtime-memory-power' || github.ref == 'refs/heads/codex/ama-advanced-media-performance' || github.ref == 'refs/heads/codex/ama-4k-next-generation-codecs' || github.ref == 'refs/heads/codex/ama-phase-v' || github.base_ref == 'codex/tahoe-intel-development' || github.base_ref == 'codex/ama-media-irq-mask-efficiency' || github.base_ref == 'codex/ama-media-lifecycle-efficiency' || github.base_ref == 'codex/ama-runtime-memory-power') && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -96,7 +96,7 @@ jobs:
           path: build/dependencies/Lilu
           persist-credentials: false
       - name: Record and validate the Tahoe Intel build environment
-        if: runner.os == 'macOS' && (github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.ref == 'refs/heads/codex/ama-media-lifecycle-efficiency' || github.ref == 'refs/heads/codex/ama-runtime-memory-power' || github.ref == 'refs/heads/codex/ama-advanced-media-performance' || github.ref == 'refs/heads/codex/ama-4k-next-generation-codecs' || github.base_ref == 'codex/tahoe-intel-development' || github.base_ref == 'codex/ama-media-irq-mask-efficiency' || github.base_ref == 'codex/ama-media-lifecycle-efficiency' || github.base_ref == 'codex/ama-runtime-memory-power')
+        if: runner.os == 'macOS' && (github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.ref == 'refs/heads/codex/ama-media-lifecycle-efficiency' || github.ref == 'refs/heads/codex/ama-runtime-memory-power' || github.ref == 'refs/heads/codex/ama-advanced-media-performance' || github.ref == 'refs/heads/codex/ama-4k-next-generation-codecs' || github.ref == 'refs/heads/codex/ama-phase-v' || github.base_ref == 'codex/tahoe-intel-development' || github.base_ref == 'codex/ama-media-irq-mask-efficiency' || github.base_ref == 'codex/ama-media-lifecycle-efficiency' || github.base_ref == 'codex/ama-runtime-memory-power')
         shell: bash
         run: |
           set -euo pipefail
@@ -132,7 +132,7 @@ jobs:
           build/quality-venv/bin/ruff check --select F601,F602 tools tests
           build/quality-venv/bin/ruff check tools/plist_safe.py tests/plist_safe.py
           build/quality-venv/bin/ruff check tools/build.py tools/package.py tests/kext_build_symbols.py tests/kext_package.py
-          build/quality-venv/bin/ruff check tests/tgl_h264_surface_pitch.py tests/tgl_ccs0_forcewake_native.py tests/tgl_iosurface_install.py tests/adlp_video_route_install.py
+          build/quality-venv/bin/ruff check tests/tgl_h264_surface_pitch.py tests/tgl_ccs0_forcewake_native.py tests/tgl_iosurface_install.py tests/tgl_iosurface_abi_install.py tests/adlp_video_route_install.py
           build/quality-venv/bin/ruff check tests/xelp_video_irq.py tests/display13_power_release.py tests/display13_surface_owner.py tests/tgl_h264_pitch_install.py
           build/quality-venv/bin/python -O tests/kext_build_symbols.py
           build/quality-venv/bin/python -O tests/kext_package.py
@@ -207,6 +207,7 @@ jobs:
           --require xelp_video_irq_host
           --require xelp_video_irq_host_ndebug
           --require tgl_iosurface_install
+          --require tgl_iosurface_abi_install
           --require tgl_h264_pitch_install
           --require adlp_video_route_install
           --require e6_display_quality_ndebug

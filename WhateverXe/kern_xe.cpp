@@ -249,20 +249,58 @@ static bool tglInstallSonomaSurfaceABI(KernelPatcher &patcher,size_t index,mach_
  }
  ready=ready && (framebuffer || !memcmp(reinterpret_cast<void *>(address+0x812F6),matrix,sizeof(matrix)));
  if(!ready)return false;
- if(!framebuffer) {
-  tglSonomaMatrixZero=address+0x8130E;tglSonomaMatrixOne=address+0x81305;tglSonomaMatrixOther=address+0x81361;
-  uint8_t jump[15] {0xFF,0x25,0,0,0,0};
-  const auto target=reinterpret_cast<uintptr_t>((layout==XELPNative::SurfaceABI::Attachment6E) ? tglTahoeMatrixBridge : tglSonomaMatrixBridge);
-  memcpy(jump+6,&target,sizeof(target));jump[14]=0x90;
-  patcher.routeBlock(address+0x812F6,jump,sizeof(jump));
-  ready=patcher.getError()==KernelPatcher::Error::NoError && !memcmp(reinterpret_cast<void *>(address+0x812F6),jump,sizeof(jump));
+ uint8_t jump[sizeof(matrix)] {0xFF,0x25,0,0,0,0};
+ auto *const kext = framebuffer ? &kextIntelTGLFb : &kextIntelTGL;
+ auto write = [&](uint8_t *site, const uint8_t *before, const uint8_t *after, size_t length) {
+  KernelPatcher::LookupPatch patch {kext, before, after, length, 1};
+  patcher.applyLookupPatch(&patch, site, length + 1);
+  const bool applied = patcher.getError() == KernelPatcher::Error::NoError &&
+   memcmp(site, after, length) == 0;
   patcher.clearError();
+  return applied;
+ };
+
+ // Write the matrix route last. Its Other branch needs the corrected pixel
+ // format load, and the complete adapter must qualify before native start.
+ auto *const matrixSite = reinterpret_cast<uint8_t *>(address + 0x812F6);
+ unsigned attempted = 0;
+ while (ready && attempted < 2) {
+  const auto &site = sites[attempted++];
+  ready = write(reinterpret_cast<uint8_t *>(address + site.offset),
+   site.before, site.after, site.length);
  }
- for(unsigned i=0;ready && i<2;++i) {
-  auto site=reinterpret_cast<uint8_t *>(address+sites[i].offset);
-  KernelPatcher::LookupPatch patch {framebuffer?&kextIntelTGLFb:&kextIntelTGL,sites[i].before,sites[i].after,sites[i].length,1};
-  patcher.applyLookupPatch(&patch,site,sites[i].length+1);
-  ready=!memcmp(site,sites[i].after,sites[i].length);patcher.clearError();
+ const bool matrixAttempted = ready && !framebuffer;
+ if (matrixAttempted) {
+  tglSonomaMatrixZero=address+0x8130E;tglSonomaMatrixOne=address+0x81305;tglSonomaMatrixOther=address+0x81361;
+  const auto target = reinterpret_cast<uintptr_t>(
+   layout == XELPNative::SurfaceABI::Attachment6E ? tglTahoeMatrixBridge : tglSonomaMatrixBridge);
+  memcpy(jump + 6, &target, sizeof(target));
+  jump[14] = 0x90;
+  ready = write(matrixSite, matrix, jump, sizeof(matrix));
+ }
+ for (unsigned i = 0; ready && i < attempted; ++i)
+  ready = memcmp(reinterpret_cast<const void *>(address + sites[i].offset),
+   sites[i].after, sites[i].length) == 0;
+
+ if (!ready) {
+  // Lilu may report failure after changing bytes. Restore only an owned
+  // snapshot, and let the same exact donor guards admit a clean retry.
+  auto restore = [&](uint8_t *site, const uint8_t *before, const uint8_t *after, size_t length) {
+   for (unsigned attempt = 0; attempt < 2 && memcmp(site, before, length) != 0; ++attempt) {
+    uint8_t observed[sizeof(matrix)];
+    memcpy(observed, site, length);
+    for (size_t i = 0; i < length; ++i)
+     if (observed[i] != before[i] && observed[i] != after[i])
+      return;
+    write(site, observed, before, length);
+   }
+  };
+  if (matrixAttempted)
+   restore(matrixSite, matrix, jump, sizeof(matrix));
+  while (attempted > 0) {
+   const auto &site = sites[--attempted];
+   restore(reinterpret_cast<uint8_t *>(address + site.offset), site.before, site.after, site.length);
+  }
  }
  return ready;
 }

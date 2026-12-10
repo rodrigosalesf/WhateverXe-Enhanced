@@ -574,6 +574,15 @@ its own configured workflow actually executes.
 
 ## Maintaining test contracts
 
+`tgl_iosurface_abi_install` exercises the production IOSurface ABI installer
+with modeled Lilu writes in normal and `NDEBUG` builds. The accelerator's
+plane-count and pixel-format loads must be installed before the YCbCr matrix
+route. Both accelerator and framebuffer admission require joint readback. The
+test injects silent and reported partial writes, foreign bytes, failed
+restoration, stale readback, wrong donor windows and unsupported host layouts.
+Clean rollback permits a fresh attempt. The Sonoma and Tahoe bridge execution
+tests independently retain the native matrix and branch coverage.
+
 `xelp_video_irq_native` exercises a fresh VCS or VECS timeout while a peer
 has reached 100 ms backoff. Both retry backends must schedule the new
 obligation at 1 ms, including when a late peer completion is consumed by
