@@ -62,9 +62,17 @@ jobs:
           path = Path(sys.argv[1])
           source = path.read_text()
           settings = 'output.alwaysCopiesSampleData = false'
+          first = '    guard var sample = output.copyNextSampleBuffer(),'
           failure = '        throw ProbeFailure.firstSample'
-          assert source.count(settings) == source.count(failure) == 1
+          assert source.count(settings) == source.count(first) == source.count(failure) == 1
           source = source.replace(settings, 'output.alwaysCopiesSampleData = ProcessInfo.processInfo.environment["WEX_REFERENCE_COPY"] == "1"')
+          source = source.replace(first, r'''    let firstSample = output.copyNextSampleBuffer()
+              if let firstSample {
+                  print("FIRST samples=\(CMSampleBufferGetNumSamples(firstSample)) format=\(CMSampleBufferGetFormatDescription(firstSample) != nil)")
+              } else {
+                  print("FIRST absent")
+              }
+              guard var sample = firstSample,''')
           source = source.replace(failure, r'''        print("READER status=\(reader.status.rawValue) copies=\(output.alwaysCopiesSampleData)")
                   if let error = reader.error as NSError? {
                       print("READER domain=\(error.domain) code=\(error.code)")
