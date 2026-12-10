@@ -8,6 +8,7 @@ this does not establish electrical IRQ behavior or GPU waiter recovery.
 """
 import hashlib
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 donor = Path(sys.argv[1]).resolve()
 assert hashlib.sha256(donor.read_bytes()).hexdigest() in {
+    '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449',  # Graphics 0.4.6 Tahoe
     'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0',
     'b4893d74f6a52ba01bcf7c18b019445c61f39b754a7cfab62d9d97ff5b5338a0',
 }
@@ -364,14 +366,14 @@ with tempfile.TemporaryDirectory() as directory:
         (directory/'kern_xelp_video_irq.hpp').write_text(header.replace(old,new))
         subprocess.run(['clang++','-std=c++17','-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
         result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True)
-        assert result.returncode and 'Assertion failed:' in result.stderr,(name,result)
+        assert result.returncode == -signal.SIGABRT and 'assert' in result.stderr.lower(),(name,result)
         print('DETECTED',name)
     (directory/'kern_xelp_video_irq.hpp').write_text(header)
     assert code.count('if(events)xelpIRQDispatch(bridge,&events);')==1
     cpp.write_text(code.replace('if(events)xelpIRQDispatch(bridge,&events);','/* lost retry delivery */'))
     subprocess.run(['clang++','-std=c++17','-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
     result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True)
-    assert result.returncode and 'Assertion failed:' in result.stderr,result
+    assert result.returncode == -signal.SIGABRT and 'assert' in result.stderr.lower(),result
     print('DETECTED lost_retry_dispatch')
     # The attachment failure must preserve ownership of the delayed interrupt.
     old='thread_call_enter_delayed(xelpIRQCall,deadline);'
@@ -384,6 +386,7 @@ with tempfile.TemporaryDirectory() as directory:
     # Both backends must join active work without using the accelerator gate.
     # The check runs from stop after the callback has entered forcewake.
     for name,old,new,oracle in [
+        ('obsolete_forcewake','xelpIRQEnabled && xelpIRQState.pending ? xelpIRQBridge','xelpIRQEnabled ? xelpIRQBridge','!hw.wakeCalls'),
         ('native_gate_inversion','else xelpIRQLoop->runAction(xelpIRQCancelTimer,nullptr);','else (*reinterpret_cast<IOService **>(static_cast<uint8_t *>(bridge)+0x10))->getWorkLoop()->runAction(xelpIRQCancelTimer,nullptr);','native IOAccel gate inversion'),
         ('retry_after_stop','if(xelpIRQEnabled && xelpIRQState.pending) {','{','hw.reads==reads'),
         ('late_bank_after_stop','(master&2) && xelpIRQEnabled && xelpIRQBridge==bridge','master&2','got==expected'),
