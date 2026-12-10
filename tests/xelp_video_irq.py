@@ -8,6 +8,7 @@ this does not establish electrical IRQ behavior or GPU waiter recovery.
 """
 import hashlib
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 donor = Path(sys.argv[1]).resolve()
 assert hashlib.sha256(donor.read_bytes()).hexdigest() in {
+    '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449',  # Graphics 0.4.6 Tahoe
     'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0',
     'b4893d74f6a52ba01bcf7c18b019445c61f39b754a7cfab62d9d97ff5b5338a0',
 }
@@ -119,7 +121,7 @@ static void IOSimpleLockUnlockEnableInterrupt(IOSimpleLock *l,int){assert(l->hel
 struct Hardware {
  uint32_t bank=0,bank0=0,latch=0,mask[3]={0x5a5a0000,0xa5a50000,0x12340000};
  uint32_t intr[3]={0x111,0x111,0x111};
- unsigned delay[3]={},polls[3]={},reads=0,acks=0,clears=0,wake=0;
+ unsigned delay[3]={},polls[3]={},reads=0,acks=0,clears=0,wake=0,wakeCalls=0;
  unsigned selected=0,ns=0,tick=1000;bool locked=false,stopped=false;
  std::deque<uint32_t> stale;
  std::vector<unsigned> choices,order;
@@ -208,7 +210,7 @@ static void rcs(void *b,uint64_t *e,uint32_t p){bank0(0,b,e,p);}
 static void ccs(void *b,uint64_t *e,uint32_t p){bank0(1,b,e,p);}
 static void bcs(void *b,uint64_t *e,uint32_t p){bank0(2,b,e,p);}
 static void guc(void *b,uint64_t *e,uint32_t p){bank0(3,b,e,p);}
-static void wake(void *,bool on,unsigned domains){assert(domains==4);if(on){++active->wake;if(duringWake)duringWake();}else {assert(active->wake);--active->wake;}}
+static void wake(void *,bool on,unsigned domains){assert(domains==4);if(on){++active->wake;++active->wakeCalls;if(duringWake)duringWake();}else {assert(active->wake);--active->wake;}}
 static void jump(uint8_t *p,uintptr_t target){const uint8_t h[]={0xff,0x25,0,0,0,0};memcpy(p,h,6);memcpy(p+6,&target,8);}
 static constexpr uint64_t Bank0Events=(1ULL<<6)|(1ULL<<7)|(1ULL<<8)|(1ULL<<36);
 static uint64_t expect(unsigned mask){return (mask&1?((1ULL<<3)|(1ULL<<9)|(1ULL<<15)):0)|(mask&4?((1ULL<<4)|(1ULL<<10)|(1ULL<<16)):0)|(mask&0x80000000U?((1ULL<<5)|(1ULL<<11)|(1ULL<<17)):0);}
@@ -296,6 +298,17 @@ int main(int argc,char **argv) {
   Hardware hw;start(hw);hw.bank=0x80000005U;hw.stale.push_back(stale);process(bridge);
   checkHits(expect(0x80000005U));assert(xelpIRQState.foreign==1 && !xelpIRQState.pending && !hw.latch);stop();
  }
+ // An ordinary VECS IRQ can drain the late VCS identity before the timer.
+ // Its obsolete timer must clear the armed bit and leave ForceWake untouched.
+ {Hardware hw;start(hw);hw.bank=1;hw.delay[0]=~0U;process(bridge);checkHits(0);
+  assert(xelpIRQState.pending==1 && scheduled());
+  hw.bank=0x80000000U;hw.stale.push_back(0x80010111U);process(bridge);
+  checkHits(expect(0x80000001U));
+  assert(!xelpIRQState.pending && !(hw.mask[0]&0xffff) && scheduled());
+  const auto reads=hw.reads, clears=hw.clears;
+  fire();checkHits(0);
+  assert(!hw.wakeCalls && hw.reads==reads && hw.clears==clears && !xelpIRQArmed);
+  hw.bank=1;process(bridge);checkHits(0);assert(xelpIRQState.pending==1 && scheduled());stop();}
  // Four foreign identities bound the drain and become a visible obligation.
  {Hardware hw;start(hw);hw.bank=1;for(unsigned i=0;i<4;++i)hw.stale.push_back(0x80030001U);
   process(bridge);checkHits(0);assert(xelpIRQState.pending==1 && xelpIRQState.unknown==4 && hw.reads==4);
@@ -353,14 +366,14 @@ with tempfile.TemporaryDirectory() as directory:
         (directory/'kern_xelp_video_irq.hpp').write_text(header.replace(old,new))
         subprocess.run(['clang++','-std=c++17','-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
         result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True)
-        assert result.returncode and 'Assertion failed:' in result.stderr,(name,result)
+        assert result.returncode == -signal.SIGABRT and 'assert' in result.stderr.lower(),(name,result)
         print('DETECTED',name)
     (directory/'kern_xelp_video_irq.hpp').write_text(header)
     assert code.count('if(events)xelpIRQDispatch(bridge,&events);')==1
     cpp.write_text(code.replace('if(events)xelpIRQDispatch(bridge,&events);','/* lost retry delivery */'))
     subprocess.run(['clang++','-std=c++17','-I'+str(directory),str(cpp),'-o',str(directory/'mutant')],check=True)
     result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True)
-    assert result.returncode and 'Assertion failed:' in result.stderr,result
+    assert result.returncode == -signal.SIGABRT and 'assert' in result.stderr.lower(),result
     print('DETECTED lost_retry_dispatch')
     # The attachment failure must preserve ownership of the delayed interrupt.
     old='thread_call_enter_delayed(xelpIRQCall,deadline);'
@@ -373,8 +386,9 @@ with tempfile.TemporaryDirectory() as directory:
     # Both backends must join active work without using the accelerator gate.
     # The check runs from stop after the callback has entered forcewake.
     for name,old,new,oracle in [
+        ('obsolete_forcewake','xelpIRQEnabled && xelpIRQState.pending ? xelpIRQBridge','xelpIRQEnabled ? xelpIRQBridge','!hw.wakeCalls'),
         ('native_gate_inversion','else xelpIRQLoop->runAction(xelpIRQCancelTimer,nullptr);','else (*reinterpret_cast<IOService **>(static_cast<uint8_t *>(bridge)+0x10))->getWorkLoop()->runAction(xelpIRQCancelTimer,nullptr);','native IOAccel gate inversion'),
-        ('retry_after_stop','if(xelpIRQEnabled) {','{','hw.reads==reads'),
+        ('retry_after_stop','if(xelpIRQEnabled && xelpIRQState.pending) {','{','hw.reads==reads'),
         ('late_bank_after_stop','(master&2) && xelpIRQEnabled && xelpIRQBridge==bridge','master&2','got==expected'),
     ]:
         assert code.count(old)==1

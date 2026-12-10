@@ -2,7 +2,7 @@ name: Tahoe Intel graphics qualification
 
 on:
   push:
-    branches: [codex/tahoe-intel-development]
+    branches: [codex/tahoe-intel-development, codex/advanced-media-acceleration]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   graphics:
-    if: github.ref == 'refs/heads/codex/tahoe-intel-development'
+    if: github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration'
     runs-on: macos-26-intel
     timeout-minutes: 18
     steps:

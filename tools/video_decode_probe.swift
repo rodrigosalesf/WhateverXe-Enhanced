@@ -9,13 +9,45 @@ import Dispatch
 import Darwin
 #endif
 
-enum DecodeMode: String { case required, automatic }
+enum DecodeMode: String { case required, automatic, software }
+
+enum OutputFormat: String {
+    case native, nv12, p010
+
+    var bytesPerComponent: Int { self == .p010 ? 2 : 1 }
+
+    #if os(macOS)
+    var pixelFormat: OSType? {
+        switch self {
+        case .native: return nil
+        case .nv12: return kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        case .p010: return kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        }
+    }
+    #endif
+}
+
+func validPlane(width: Int, height: Int, stride: Int, expectedWidth: Int,
+                expectedHeight: Int, bytesPerPixel: Int) -> Bool {
+    width == expectedWidth && height == expectedHeight && stride >= expectedWidth * bytesPerPixel
+}
+
+func validMediaFile(_ url: URL) throws -> Bool {
+    let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+    guard values.isRegularFile == true, values.isSymbolicLink == false,
+          let size = values.fileSize else { return false }
+    return size > 0 && size <= 512 * 1024 * 1024
+}
 
 func qualified(_ mode: DecodeMode, submitted: Int, decoded: Int, errors: Int,
                before: Bool?, after: Bool?) -> Bool {
     guard submitted > 0, submitted == decoded, errors == 0,
           let first = before, let last = after, first == last else { return false }
-    return mode != .required || first
+    switch mode {
+    case .required: return first
+    case .automatic: return true
+    case .software: return !first
+    }
 }
 
 func selfTest() -> Bool {
@@ -23,6 +55,8 @@ func selfTest() -> Bool {
         (.required, 10, 10, 0, true, true, true),
         (.required, 10, 10, 0, false, false, false),
         (.automatic, 10, 10, 0, false, false, true),
+        (.software, 10, 10, 0, false, false, true),
+        (.software, 10, 10, 0, true, true, false),
         (.automatic, 10, 10, 0, true, false, false),
         (.automatic, 10, 10, 0, nil, true, false),
         (.required, 10, 9, 0, true, true, false),
@@ -33,7 +67,33 @@ func selfTest() -> Bool {
         guard qualified(mode, submitted: submitted, decoded: decoded, errors: errors,
                         before: before, after: after) == expected else { return false }
     }
-    print("PASS 8 host-only video qualification cases")
+    guard validPlane(width: 1920, height: 1080, stride: 8192,
+                     expectedWidth: 1920, expectedHeight: 1080, bytesPerPixel: 4),
+          validPlane(width: 961, height: 541, stride: 1922,
+                     expectedWidth: 961, expectedHeight: 541, bytesPerPixel: 2),
+          !validPlane(width: 1920, height: 1080, stride: 4096,
+                      expectedWidth: 1920, expectedHeight: 1080, bytesPerPixel: 4),
+          !validPlane(width: 960, height: 540, stride: 2048,
+                      expectedWidth: 961, expectedHeight: 541, bytesPerPixel: 2) else {
+        return false
+    }
+    do {
+        let files = FileManager.default
+        let directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: directory) }
+        let empty = directory.appendingPathComponent("empty")
+        let fixture = directory.appendingPathComponent("reference")
+        let symlink = directory.appendingPathComponent("link")
+        try Data().write(to: empty)
+        guard try !validMediaFile(empty), try !validMediaFile(directory) else { return false }
+        try Data([1]).write(to: fixture)
+        try files.createSymbolicLink(at: symlink, withDestinationURL: fixture)
+        guard try validMediaFile(fixture), try !validMediaFile(symlink) else { return false }
+    } catch {
+        return false
+    }
+    print("PASS host-only decoder selection, media file admission and plane geometry")
     return true
 }
 
@@ -41,20 +101,27 @@ struct Options {
     let path: String
     let mode: DecodeMode
     let frames: Int
+    let output: OutputFormat
     init?(_ args: [String]) {
-        guard args.count == 6, args[0] == "--file", !args[1].isEmpty,
+        guard (args.count == 6 || args.count == 8), args[0] == "--file", !args[1].isEmpty,
               args[2] == "--mode", let mode = DecodeMode(rawValue: args[3]),
               args[4] == "--frames", let frames = Int(args[5]),
               (1...600).contains(frames) else { return nil }
         self.path = args[1]
         self.mode = mode
         self.frames = frames
+        if args.count == 8 {
+            guard args[6] == "--output-format", let output = OutputFormat(rawValue: args[7]) else { return nil }
+            self.output = output
+        } else {
+            self.output = .native
+        }
     }
 }
 
 #if os(macOS)
 enum ProbeFailure: Error {
-    case input, reader, format, session, decode, drain
+    case file, tracks, reader, firstSample, format, session, decode, drain
 }
 
 final class Counts: @unchecked Sendable {
@@ -84,16 +151,46 @@ func hardware(_ session: VTDecompressionSession) -> Bool? {
     return number.boolValue
 }
 
-func decode(_ options: Options) throws -> Bool {
-    let attributes = try FileManager.default.attributesOfItem(atPath: options.path)
-    guard attributes[.type] as? FileAttributeType == .typeRegular,
-          let size = attributes[.size] as? NSNumber,
-          size.uint64Value > 0, size.uint64Value <= 512 * 1024 * 1024 else {
-        throw ProbeFailure.input
+func validOutput(_ buffer: CVImageBuffer, width: Int, height: Int, format: OutputFormat) -> Bool {
+    guard CVPixelBufferGetWidth(buffer) == width, CVPixelBufferGetHeight(buffer) == height else {
+        return false
     }
-    let asset = AVURLAsset(url: URL(fileURLWithPath: options.path))
+    guard let pixelFormat = format.pixelFormat else { return true }
+    guard CVPixelBufferGetPixelFormatType(buffer) == pixelFormat,
+          CVPixelBufferGetPlaneCount(buffer) == 2 else { return false }
+    for plane in 0..<2 {
+        let chroma = plane == 1
+        guard validPlane(width: CVPixelBufferGetWidthOfPlane(buffer, plane),
+                         height: CVPixelBufferGetHeightOfPlane(buffer, plane),
+                         stride: CVPixelBufferGetBytesPerRowOfPlane(buffer, plane),
+                         expectedWidth: chroma ? (width + 1) / 2 : width,
+                         expectedHeight: chroma ? (height + 1) / 2 : height,
+                         bytesPerPixel: format.bytesPerComponent * (chroma ? 2 : 1)) else { return false }
+    }
+    return true
+}
+
+func nextCompressedSample(_ output: AVAssetReaderTrackOutput) throws -> CMSampleBuffer? {
+    // Core Media can deliver an empty marker ahead of the first compressed
+    // sample. Keep that metadata out of the decoder and bound the search.
+    for _ in 0...16 {
+        guard let sample = output.copyNextSampleBuffer() else { return nil }
+        if CMSampleBufferGetNumSamples(sample) != 0 ||
+            CMSampleBufferGetFormatDescription(sample) != nil ||
+            CMSampleBufferGetDataBuffer(sample) != nil ||
+            CMSampleBufferGetImageBuffer(sample) != nil {
+            return sample
+        }
+    }
+    throw ProbeFailure.reader
+}
+
+func decode(_ options: Options) throws -> Bool {
+    let url = URL(fileURLWithPath: options.path)
+    guard (try? validMediaFile(url)) == true else { throw ProbeFailure.file }
+    let asset = AVURLAsset(url: url)
     let tracks = asset.tracks(withMediaType: .video)
-    guard tracks.count == 1 else { throw ProbeFailure.input }
+    guard tracks.count == 1 else { throw ProbeFailure.tracks }
     let reader = try AVAssetReader(asset: asset)
     // nil requests original compressed samples, not AVFoundation-decoded frames.
     let output = AVAssetReaderTrackOutput(track: tracks[0], outputSettings: nil)
@@ -102,9 +199,9 @@ func decode(_ options: Options) throws -> Bool {
     reader.add(output)
     guard reader.startReading() else { throw ProbeFailure.reader }
     defer { reader.cancelReading() }
-    guard var sample = output.copyNextSampleBuffer(),
+    guard var sample = try nextCompressedSample(output),
           let format = CMSampleBufferGetFormatDescription(sample) else {
-        throw ProbeFailure.input
+        throw ProbeFailure.firstSample
     }
     let codec = CMFormatDescriptionGetMediaSubType(format)
     let dimensions = CMVideoFormatDescriptionGetDimensions(format)
@@ -114,12 +211,15 @@ func decode(_ options: Options) throws -> Bool {
         throw ProbeFailure.format
     }
     let width = Int(dimensions.width), height = Int(dimensions.height)
-    let specification = [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder as String: true,
+    let specification = [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder as String: options.mode != .software,
         kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder as String: options.mode == .required]
+    let outputAttributes: CFDictionary? = options.output.pixelFormat.map {
+        [kCVPixelBufferPixelFormatTypeKey as String: $0] as CFDictionary
+    }
     var created: VTDecompressionSession?
     let createStatus = VTDecompressionSessionCreate(allocator: kCFAllocatorDefault,
         formatDescription: format, decoderSpecification: specification as CFDictionary,
-        imageBufferAttributes: nil, outputCallback: nil, decompressionSessionOut: &created)
+        imageBufferAttributes: outputAttributes, outputCallback: nil, decompressionSessionOut: &created)
     guard createStatus == 0, let session = created else {
         print("SESSION status=\(createStatus)")
         throw ProbeFailure.session
@@ -142,8 +242,7 @@ func decode(_ options: Options) throws -> Bool {
         let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample,
             flags: [], infoFlagsOut: &info) { result, flags, image, _, _ in
                 let valid = result == 0 && !flags.contains(.frameDropped) &&
-                    image.map { CVPixelBufferGetWidth($0) == width &&
-                                CVPixelBufferGetHeight($0) == height } == true
+                    image.map { validOutput($0, width: width, height: height, format: options.output) } == true
                 counts.record(valid: valid)
             }
         submitted += 1
@@ -154,7 +253,7 @@ func decode(_ options: Options) throws -> Bool {
         if submitted == 1 { firstHardware = hardware(session) }
         if counts.snapshot().errors != 0 { throw ProbeFailure.decode }
         if submitted == options.frames { break }
-        guard let next = output.copyNextSampleBuffer() else {
+        guard let next = try nextCompressedSample(output) else {
             guard reader.status == .completed else { throw ProbeFailure.reader }
             break
         }
@@ -173,7 +272,7 @@ func decode(_ options: Options) throws -> Bool {
         flag.map { $0 ? "hardware" : "software" } ?? "unknown"
     }
     let codecName = codec == kCMVideoCodecType_H264 ? "h264" : "hevc"
-    print("VIDEO codec=\(codecName) width=\(width) height=\(height) mode=\(options.mode.rawValue)")
+    print("VIDEO codec=\(codecName) width=\(width) height=\(height) mode=\(options.mode.rawValue) output=\(options.output.rawValue)")
     print("DECODE first=\(observation(firstHardware)) last=\(observation(finalHardware)) submitted=\(submitted) decoded=\(result.decoded) errors=\(result.errors)")
     print(String(format: "ELAPSED seconds=%.3f", elapsed))
     print(passed ? "PASS output-buffers-and-decoder-observed" : "FAIL incomplete-or-ambiguous-evidence")
@@ -184,7 +283,7 @@ func decode(_ options: Options) throws -> Bool {
 let args = Array(CommandLine.arguments.dropFirst())
 if args == ["--self-test"] { exit(selfTest() ? 0 : 1) }
 guard let options = Options(args) else {
-    print("Usage: video_decode_probe --file local-video --mode required|automatic --frames 1...600")
+    print("Usage: video_decode_probe --file local-video --mode required|automatic|software --frames 1...600 [--output-format native|nv12|p010]")
     exit(2)
 }
 #if os(macOS)
@@ -196,6 +295,10 @@ DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(90)) {
     _exit(124)
 }
 do { exit(try decode(options) ? 0 : 1) }
+catch let failure as ProbeFailure {
+    print("FAIL stage=\(failure)")
+    exit(1)
+}
 catch {
     // Do not export filenames, metadata or framework error descriptions.
     print("FAIL input-or-decoder-error")

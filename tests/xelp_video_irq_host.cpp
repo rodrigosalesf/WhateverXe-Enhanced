@@ -15,17 +15,18 @@ struct FixtureIO {
     std::array<uint32_t,3> mask {0x12340020U,0x56780040U,0x9abc0080U};
     uint32_t bankAck {};
     unsigned acknowledgements {};
+    std::array<unsigned,3> maskReads {}, maskWrites {};
     uint64_t clock {};
     uint64_t now() { clock+=100000;return clock; }
-    uint32_t loadRegister(uint32_t reg) const {
+    uint32_t loadRegister(uint32_t reg) {
         if(reg==Identity)return identity;
-        for(unsigned i=0;i<mask.size();++i)if(reg==masks[i])return mask.at(i);
+        for(unsigned i=0;i<mask.size();++i)if(reg==masks[i]){++maskReads.at(i);return mask.at(i);}
         std::abort();
     }
     // The production template expects a callable member named read.
     // This accessor returns one scalar, never a POSIX byte-buffer transfer.
     struct RegisterReader {
-        const FixtureIO &owner;
+        FixtureIO &owner;
         uint32_t operator()(uint32_t reg) const {return owner.loadRegister(reg);}
     };
     RegisterReader read{*this};
@@ -42,7 +43,7 @@ struct FixtureIO {
         if(reg==Selector){selected=value;return;}
         if(reg==Identity){require(value==Valid);identity=0;++acknowledgements;return;}
         if(reg==Bank){bankAck=value;return;}
-        for(unsigned i=0;i<mask.size();++i)if(reg==masks[i]){mask.at(i)=value;return;}
+        for(unsigned i=0;i<mask.size();++i)if(reg==masks[i]){++maskWrites.at(i);mask.at(i)=value;return;}
         std::abort();
     }
     // The template's fixed two-argument callback is adapted at the boundary.
@@ -78,12 +79,24 @@ int main() {
     service(io,state,bits[0],events,false);
     require(!events && state.pending==bits[0] && state.timeouts==1);
     require(io.mask.at(0)==0x1234ffffU && io.bankAck==bits[0]);
+
+    // A VECS completion does not need to touch the quarantined VCS mask.
+    const auto quarantinedReads=io.maskReads.at(0);
+    const auto quarantinedWrites=io.maskWrites.at(0);
+    io.identity=identities.at(2)|1U;
+    service(io,state,bits[2],events,false);
+    require(events==(1ULL<<5) && state.pending==bits[0] && io.bankAck==bits[2]);
+    require(io.maskReads.at(0)==quarantinedReads && io.maskWrites.at(0)==quarantinedWrites);
+    require(io.mask.at(0)==0x1234ffffU);
+    events=0;
     service(io,state,0,events,true);
     require(!events && state.pending==bits[0] && state.delayMS==2 && state.retries==1);
     io.identity=identities.at(0)|1U;
+    const auto retryWrites=io.maskWrites.at(0);
     service(io,state,0,events,true);
     require(events==(1ULL<<3) && !state.pending && state.resolved==1);
-    require(state.delayMS==1 && io.mask.at(0)==0x12340020U && io.acknowledgements==1);
+    require(state.delayMS==1 && io.mask.at(0)==0x12340020U && io.acknowledgements==2);
+    require(io.maskWrites.at(0)==retryWrites+1);
 
     // Retiring a pending software obligation resets the retry delay.
     state.pending=bits[0]|bits[2];state.delayMS=100;
