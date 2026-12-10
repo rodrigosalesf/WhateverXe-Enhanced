@@ -94,10 +94,12 @@ inline uint32_t northControl(const State &s,uint32_t value) {
 // Exact c004fc1a processDEInterrupt: DP-alt events occupy the second output
 // word, bits2*TC (long) / 2*TC+1 (short), not PCH legacy hotplug bits6+.
 inline uint32_t nativeDPAlt(uint32_t pending,uint32_t control) {
-    uint32_t r=0;for(unsigned tc=0;tc<4;++tc)if(pending&(1U<<(16+tc))) {
+    uint32_t r=0;
+    for(unsigned tc=0;tc<4;++tc)if(pending&(1U<<(16+tc))) {
         if(control&(2U<<(4*tc)))r|=1U<<(2*tc);
         if(control&(1U<<(4*tc)))r|=2U<<(2*tc);
-    }return r;
+    }
+    return r;
 }
 // Linux GEN11_DE_HPD: TC1..6 at bits16..21, TBT1..6 at bits0..5.
 // Apply the same connector exclusion to both PCH and north HPD banks.
@@ -574,7 +576,9 @@ template<class IO> Events collect(IO &io,State &s) {
         const auto raw=pending&PipeOwned,owned=status&PipeOwned;
         if(owned)io.write(PipeIIR(p),owned);
         e.pipe|=nativePipe(raw,p);
-        if(raw&1)++s.vblanks[p];if(raw&8)++s.flips[p];if(raw&0x80600000)++s.underruns[p];
+        if(raw&1)++s.vblanks[p];
+        if(raw&8)++s.flips[p];
+        if(raw&0x80600000)++s.underruns[p];
         for(unsigned dsb=0;dsb<3;++dsb)if(raw&(1U<<(13+dsb))) {
             const auto reg=DSBInterrupt(p,dsb),value=io.read(reg),errors=value&0xE;
             if(value==UINT32_MAX) {e.status=fail(io,s,Status::Readback);return e;}
