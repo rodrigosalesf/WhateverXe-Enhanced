@@ -69,6 +69,31 @@ jobs:
           shasum -a 256 "$RUNNER_TEMP/video_decode_copy_control.swift" > media-evidence/copy-control-sha256.txt
           xcrun swiftc -swift-version 5 "$RUNNER_TEMP/video_decode_copy_control.swift" -o "$RUNNER_TEMP/video_decode_copy_control"
           "$RUNNER_TEMP/video_decode_copy_control" --self-test
+          # Diagnose decoder-property admission independently of the exact candidate.
+          python3 - "$RUNNER_TEMP/video_decode_probe.swift" "$RUNNER_TEMP/video_decode_property_control.swift" <<'PY'
+          from pathlib import Path
+          import sys
+
+          source = Path(sys.argv[1]).read_text()
+          anchor = "    guard status == 0, let value = value,\n"
+          assert source.count(anchor) == 1
+          diagnostic = r'''    var supported: CFDictionary?
+              let supportedStatus = VTSessionCopySupportedPropertyDictionary(
+                  session, supportedPropertyDictionaryOut: &supported)
+              let key = kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder
+              let listed = supported.map {
+                  CFDictionaryContainsKey($0, Unmanaged.passUnretained(key).toOpaque())
+              }
+              let type = value.map { String(CFGetTypeID($0)) } ?? "absent"
+              let isBoolean = value.map { CFGetTypeID($0) == CFBooleanGetTypeID() } ?? false
+              let bridged = value.map { $0 is NSNumber } ?? false
+              print("PROPERTY status=\(status) type=\(type) boolean=\(isBoolean) bridged=\(bridged) supportedStatus=\(supportedStatus) listed=\(listed.map { String($0) } ?? "unknown")")
+          '''
+          Path(sys.argv[2]).write_text(source.replace(anchor, diagnostic + anchor))
+          PY
+          shasum -a 256 "$RUNNER_TEMP/video_decode_property_control.swift" > media-evidence/property-control-sha256.txt
+          xcrun swiftc -swift-version 5 "$RUNNER_TEMP/video_decode_property_control.swift" -o "$RUNNER_TEMP/video_decode_property_control"
+          "$RUNNER_TEMP/video_decode_property_control" --self-test
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: media-reference-inputs
@@ -113,6 +138,22 @@ jobs:
             --file "$RUNNER_TEMP/media-reference/h264-1080p30.mp4" \
             --mode software --frames 30 > media-evidence/h264-copy-control.txt 2>&1 || failed=1
           cat media-evidence/h264-copy-control.txt
+          # Observational controls: retain the exit status of every attempt.
+          # Hardware-required failure on the VM is evidence, not hardware qualification.
+          for codec in h264 hevc-main hevc-main10; do
+            format=nv12
+            if [[ "$codec" == hevc-main10 ]]; then format=p010; fi
+            for mode in software automatic required; do
+              control="property-$codec-$mode"
+              status=0
+              "$RUNNER_TEMP/video_decode_property_control" \
+                --file "$RUNNER_TEMP/media-reference/$codec-1080p30.mp4" \
+                --mode "$mode" --frames 30 --output-format "$format" \
+                > "media-evidence/$control.txt" 2>&1 || status=$?
+              printf 'CONTROL_EXIT=%s\n' "$status" >> "media-evidence/$control.txt"
+              cat "media-evidence/$control.txt"
+            done
+          done
           exit "$failed"
       - name: Upload VideoToolbox reference evidence
         if: always()
