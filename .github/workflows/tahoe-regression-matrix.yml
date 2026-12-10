@@ -99,6 +99,9 @@ jobs:
           mkdir -p regression-evidence
           xcrun swiftc -swift-version 5 -parse-as-library research/tahoe-regression-matrix/webkit.swift -o "$RUNNER_TEMP/webgl-reference" > regression-evidence/webgl-build.txt 2>&1 || { cat regression-evidence/webgl-build.txt; exit 1; }
           python3 research/tahoe-regression-matrix/run_webkit.py regression-evidence "$RUNNER_TEMP/webgl-reference"
+          if [[ "$GITHUB_REF" == refs/heads/research/advanced-media-acceleration ]]; then
+            python3 research/tahoe-regression-matrix/run_webkit.py regression-evidence/window "$RUNNER_TEMP/webgl-reference" --window
+          fi
       - name: Upload reference evidence
         if: always()
         uses: actions/upload-artifact@v7

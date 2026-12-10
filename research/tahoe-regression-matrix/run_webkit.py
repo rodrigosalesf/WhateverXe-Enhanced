@@ -9,7 +9,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 with http.server.ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
     thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
     try:
-        p=subprocess.run([str(binary),f"http://127.0.0.1:{server.server_port}/webgl.html"],capture_output=True,timeout=50)
+        p=subprocess.run([str(binary),f"http://127.0.0.1:{server.server_port}/webgl.html",*sys.argv[3:]],capture_output=True,timeout=50)
         (out/"webgl-stderr.txt").write_bytes(p.stderr)
         try:
             report=json.loads(p.stdout)

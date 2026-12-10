@@ -5,11 +5,24 @@ import WebKit
 struct Probe {
     @MainActor static func main() {
         _ = NSApplication.shared
-        var result: [String:Any] = ["status":"not_observed","context":"WKWebView graphics, not Safari"]
-        if CommandLine.arguments.count == 2, let url=URL(string:CommandLine.arguments[1]),url.host=="127.0.0.1" {
+        let args = Array(CommandLine.arguments.dropFirst())
+        let attached = args.count == 2 && args.last == "--window"
+        var result: [String:Any] = ["status":"not_observed","context":"WKWebView graphics, not Safari",
+                                   "window_attached": attached]
+        if args.count == 1 || attached, let url=URL(string:args[0]),url.host=="127.0.0.1" {
             let config=WKWebViewConfiguration()
             config.websiteDataStore = .nonPersistent()
             let view=WKWebView(frame:NSRect(x:0,y:0,width:640,height:480),configuration:config)
+            var window: NSWindow?
+            if attached {
+                let host = NSWindow(contentRect: view.frame, styleMask: [.titled],
+                                    backing: .buffered, defer: false)
+                host.contentView = view
+                host.orderFrontRegardless()
+                window = host
+                result["window_visible"] = host.isVisible
+            }
+            defer { window?.orderOut(nil) }
             view.load(URLRequest(url:url))
             let deadline=Date().addingTimeInterval(25)
             var pending=false
