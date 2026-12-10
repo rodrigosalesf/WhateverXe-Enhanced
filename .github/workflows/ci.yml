@@ -77,7 +77,7 @@ jobs:
 
   build:
     name: Test and build
-    runs-on: ${{ (github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.base_ref == 'codex/tahoe-intel-development') && 'macos-26-intel' || 'macos-15-intel' }}
+    runs-on: ${{ (github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.ref == 'refs/heads/codex/ama-media-lifecycle-efficiency' || github.base_ref == 'codex/tahoe-intel-development' || github.base_ref == 'codex/ama-media-irq-mask-efficiency') && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -96,7 +96,7 @@ jobs:
           path: build/dependencies/Lilu
           persist-credentials: false
       - name: Record and validate the Tahoe Intel build environment
-        if: runner.os == 'macOS' && (github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.base_ref == 'codex/tahoe-intel-development')
+        if: runner.os == 'macOS' && (github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.ref == 'refs/heads/codex/ama-media-lifecycle-efficiency' || github.base_ref == 'codex/tahoe-intel-development' || github.base_ref == 'codex/ama-media-irq-mask-efficiency')
         shell: bash
         run: |
           set -euo pipefail
@@ -132,7 +132,7 @@ jobs:
           build/quality-venv/bin/ruff check --select F601,F602 tools tests
           build/quality-venv/bin/ruff check tools/plist_safe.py tests/plist_safe.py
           build/quality-venv/bin/ruff check tools/build.py tools/package.py tests/kext_build_symbols.py tests/kext_package.py
-          build/quality-venv/bin/ruff check tests/tgl_h264_surface_pitch.py tests/tgl_ccs0_forcewake_native.py
+          build/quality-venv/bin/ruff check tests/tgl_h264_surface_pitch.py tests/tgl_ccs0_forcewake_native.py tests/tgl_iosurface_install.py tests/adlp_video_route_install.py
           build/quality-venv/bin/python -O tests/kext_build_symbols.py
           build/quality-venv/bin/python -O tests/kext_package.py
           for module in hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe install_preflight; do
@@ -183,6 +183,8 @@ jobs:
           build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require tgl_heap_depth_native --require tgl_blit_copy_native --require tgl_push_wait_native --only tgl_heap_depth_native --only tgl_blit_copy_native --only tgl_push_wait_native --output "$PWD/build/upstream087-replays"
           build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require tgl_ccs0_forcewake_native --only tgl_ccs0_forcewake_native --output "$PWD/build/ccs0-forcewake-replay"
           build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require xelp_video_irq_native --only xelp_video_irq_native --output "$PWD/build/media-irq-replay"
+          build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require tgl_iosurface_compression_native --only tgl_iosurface_compression_native --output "$PWD/build/media-surface-replay"
+          build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require adlp_video_route_native --only adlp_video_route_native --output "$PWD/build/media-routing-replay"
           va="$RUNNER_TEMP/AppleIntelTGLGraphicsVADriver-Tahoe"
           curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 120 --max-filesize 10000000 -o "$va" \
             'https://raw.githubusercontent.com/b00t0x/WhateverXe-Graphics/85767abfcebaa200b4fee22a1a198d08c9bdb1b0/payloads/Tahoe/Library/GPUBundles/AppleIntelTGLGraphicsVADriver.bundle/Contents/MacOS/AppleIntelTGLGraphicsVADriver'
@@ -202,6 +204,8 @@ jobs:
           --require pvs_gate_test
           --require xelp_video_irq_host
           --require xelp_video_irq_host_ndebug
+          --require tgl_iosurface_install
+          --require adlp_video_route_install
           --require e6_display_quality_ndebug
           --require xelp_flight_recorder_ndebug
           --require hdmi_audio_probe
@@ -313,7 +317,7 @@ jobs:
           python3 tools/package.py --build build/RELEASE --configuration RELEASE --tag "$RELEASE_TAG"
           cd build/dist
           shasum -a 256 *.zip > SHA256SUMS
-          if [[ "$GITHUB_REF" == refs/heads/codex/tahoe-intel-development || "$GITHUB_REF" == refs/heads/codex/advanced-media-acceleration || "$GITHUB_BASE_REF" == codex/tahoe-intel-development ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/codex/tahoe-intel-development || "$GITHUB_REF" == refs/heads/codex/advanced-media-acceleration || "$GITHUB_REF" == refs/heads/codex/ama-media-lifecycle-efficiency || "$GITHUB_BASE_REF" == codex/tahoe-intel-development || "$GITHUB_BASE_REF" == codex/ama-media-irq-mask-efficiency ]]; then
             git rev-parse HEAD > source-commit.txt
             cp ../DEBUG/build-manifest.json build-manifest-DEBUG.json
             cp ../RELEASE/build-manifest.json build-manifest-RELEASE.json
@@ -339,6 +343,10 @@ jobs:
             build/ccs0-forcewake-replay/results.json
             build/media-irq-replay/**/test.log
             build/media-irq-replay/results.json
+            build/media-surface-replay/**/test.log
+            build/media-surface-replay/results.json
+            build/media-routing-replay/**/test.log
+            build/media-routing-replay/results.json
             build/upstream087-h264-pitch/**/test.log
             build/upstream087-h264-pitch/results.json
             build/upstream087-heap-*/**/test.log

@@ -12216,10 +12216,13 @@ static void xelpVideoIRQ(void *bridge,uint64_t *events) {
   const auto bank=io.read(0x190018);
   if(bank) {for(auto read:xelpIRQBank0)read(bridge,events,bank);io.write(0x190018,bank);}
  }
+ // Bank0-only traffic has no shared video latch or retry state to service.
+ // Pending media obligations remain owned by the already armed timer.
+ if((master&2U)==0)return;
  // Replace the entire bank1 owner, including VECS: a late VCS identity must
  // never be consumed by native's position-based VECS reader (or vice versa).
  const auto prior=IOSimpleLockLockDisableInterrupt(xelpIRQLock);
- if((master&2) && xelpIRQEnabled && xelpIRQBridge==bridge) {
+ if(xelpIRQEnabled && xelpIRQBridge==bridge) {
   XELPVideoIRQ::service(io,xelpIRQState,io.read(XELPVideoIRQ::Bank),*events,false);
   xelpIRQArm();
  }
@@ -12417,6 +12420,7 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
             // and descriptors. Select that same engine for the startup context
             // and for each media client's ring before native FIFO allocation.
             bool videoRoutingReady = !mobilePrimaryVCS2;
+            bool videoRoutingRollbackFailed = false;
             if (mobilePrimaryVCS2 && urbReady && size > 0xBE8AC) {
                 const uint8_t testVCS0[] {0x41,0xF6,0x85,0,0x13,0,0,8};
                 const uint8_t testVCS2[] {0x41,0xF6,0x85,0,0x13,0,0,16};
@@ -12434,12 +12438,42 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
                         patcher.applyLookupPatch(&patch,site,length+1);
                         return patcher.getError()==KernelPatcher::Error::NoError && !memcmp(site,to,length);
                     };
-                    videoRoutingReady = replace(startup,testVCS0,testVCS2,sizeof(testVCS0)) &&
-                        replace(systemContext,context0,context2,sizeof(context0)) &&
-                        replace(mediaContext,context0,context2,sizeof(context0));
+                    const bool startupReady = replace(startup,testVCS0,testVCS2,sizeof(testVCS0));
+                    const bool systemReady = startupReady &&
+                        replace(systemContext,context0,context2,sizeof(context0));
+                    videoRoutingReady = systemReady &&
+                        replace(mediaContext,context0,context2,sizeof(context0)) &&
+                        !memcmp(startup,testVCS2,sizeof(testVCS2)) &&
+                        !memcmp(systemContext,context2,sizeof(context2)) &&
+                        !memcmp(mediaContext,context2,sizeof(context2));
+                    if (!videoRoutingReady) {
+                        // A failed write can leave only part of a context changed.
+                        // Restore attempted sites in reverse order, and never
+                        // overwrite bytes belonging to another patcher.
+                        auto restore = [&](uint8_t *site,const auto &original,const auto &replacement) {
+                            for (unsigned attempt=0;attempt<2 && memcmp(site,original,sizeof(original))!=0;++attempt) {
+                                uint8_t observed[sizeof(original)];
+                                memcpy(observed,site,sizeof(observed));
+                                for (size_t i=0;i<sizeof(observed);++i) {
+                                    if (observed[i]!=original[i] && observed[i]!=replacement[i])
+                                        return;
+                                }
+                                replace(site,observed,original,sizeof(observed));
+                            }
+                        };
+                        if (systemReady)
+                            restore(mediaContext,context0,context2);
+                        if (startupReady)
+                            restore(systemContext,context0,context2);
+                        restore(startup,testVCS0,testVCS2);
+                        videoRoutingRollbackFailed = memcmp(startup,testVCS0,sizeof(testVCS0))!=0 ||
+                            memcmp(systemContext,context0,sizeof(context0))!=0 ||
+                            memcmp(mediaContext,context0,sizeof(context0))!=0;
+                    }
                 }
             }
 			patcher.clearError();
+            IORegistryEntry::getRegistryRoot()->setProperty("TGLVideoRoutingRollbackFailed",videoRoutingRollbackFailed);
 			// r124: resolve_ccs places its state at cursor+4096-alignedSize,
 			// but asks the pool for only two DWORDs. After the 0x9B8-byte init
 			// batch this overruns the 4KiB buffer and truncates binding pointers.
@@ -12881,19 +12915,50 @@ bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 				!memcmp(reinterpret_cast<void *>(address+0x246C3),iosCCSNative,sizeof(iosCCSNative)) &&
 				!memcmp(reinterpret_cast<void *>(address+0x2B872),iosCCSSetNative,sizeof(iosCCSSetNative));
 			patcher.clearError();
+			bool iosCCSRollbackFailed=false;
 			if (iosCCSOK) {
+				bool setterAttempted=false;
 				patcher.routeBlock(address+0x246D9,iosCCSInitial,sizeof(iosCCSInitial));
 				iosCCSOK=patcher.getError()==KernelPatcher::Error::NoError &&
 					!memcmp(reinterpret_cast<void *>(address+0x246D9),iosCCSInitial,sizeof(iosCCSInitial));
 				patcher.clearError();
 				if (iosCCSOK) {
+					setterAttempted=true;
 					patcher.routeBlock(address+0x2B872,iosCCSSet,sizeof(iosCCSSet));
 					iosCCSOK=patcher.getError()==KernelPatcher::Error::NoError &&
+						!memcmp(reinterpret_cast<void *>(address+0x246D9),iosCCSInitial,sizeof(iosCCSInitial)) &&
 						!memcmp(reinterpret_cast<void *>(address+0x2B872),iosCCSSet,sizeof(iosCCSSet));
 					patcher.clearError();
 				}
+				if (!iosCCSOK) {
+					// A failed route may have copied a prefix. Restore only bytes
+					// owned by these two replacements; preserve any foreign change.
+					auto restore=[&](uintptr_t target,const uint8_t *original,
+						const uint8_t *replacement,size_t length) {
+						auto site=reinterpret_cast<uint8_t *>(target);
+						uint8_t observed[sizeof(iosCCSSet)] {};
+						if (length>sizeof(observed)) return;
+						for (unsigned attempt=0;attempt<2;++attempt) {
+							memcpy(observed,site,length);
+							if (memcmp(observed,original,length)==0) return;
+							for (size_t i=0;i<length;++i)
+								if (observed[i]!=original[i] && observed[i]!=replacement[i]) return;
+							KernelPatcher::LookupPatch patch {currentGraphics,observed,original,length,1};
+							patcher.applyLookupPatch(&patch,site,length+1);
+							patcher.clearError();
+						}
+					};
+					const auto initialNative=iosCCSNative+sizeof(iosCCSNative)-sizeof(iosCCSInitial);
+					if (setterAttempted) restore(address+0x2B872,
+						iosCCSSetNative,iosCCSSet,sizeof(iosCCSSet));
+					restore(address+0x246D9,initialNative,iosCCSInitial,sizeof(iosCCSInitial));
+					iosCCSRollbackFailed=memcmp(reinterpret_cast<void *>(address+0x246D9),
+						initialNative,sizeof(iosCCSInitial))!=0 ||
+						memcmp(reinterpret_cast<void *>(address+0x2B872),iosCCSSetNative,sizeof(iosCCSSetNative))!=0;
+				}
 			}
 			IORegistryEntry::getRegistryRoot()->setProperty("TGLIOSurfaceCCSPolicyReady",iosCCSOK);
+			IORegistryEntry::getRegistryRoot()->setProperty("TGLIOSurfaceCCSRollbackFailed",iosCCSRollbackFailed);
 			// r119: retain native RCS flush -> stamp order and all runtime address/
 			// notification fields. Gen12 flushes HDC before completion; Linux v6.12
 			// gen12_emit_fini_breadcrumb_rcs also requires DepthStall (1409600907).

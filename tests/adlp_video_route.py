@@ -14,6 +14,8 @@ original = Path(sys.argv[1]).read_bytes()
 assert hashlib.sha256(original).hexdigest() in {
     'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0',
     'b4893d74f6a52ba01bcf7c18b019445c61f39b754a7cfab62d9d97ff5b5338a0',
+    # Tahoe Graphics 0.4.6: same checked sites and complete native ring replay.
+    '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449',
 }
 source = (root / 'WhateverXe/kern_xe.cpp').read_text()
 patch_body = source[source.index('bool videoRoutingReady ='):source.index('patcher.clearError();',source.index('replace(mediaContext'))]
@@ -85,7 +87,9 @@ for key, body in {
 tmp = tempfile.TemporaryDirectory()
 directory = Path(tmp.name)
 (directory/'adapter.cpp').write_text(adapter)
-subprocess.run(['clang++','-arch','x86_64','-std=c++17','-dynamiclib','-I'+str(root/'WhateverXe'),
+arch = ['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']
+shared = ['-dynamiclib'] if sys.platform == 'darwin' else ['-shared', '-fPIC']
+subprocess.run(['clang++',*arch,'-std=c++17',*shared,'-I'+str(root/'WhateverXe'),
                 str(directory/'adapter.cpp'),'-o',str(directory/'adapter.dylib')],check=True)
 install = C.CDLL(str(directory/'adapter.dylib')).install
 install.argtypes = [C.c_size_t,C.c_size_t,C.c_bool,C.c_uint32,C.c_bool]

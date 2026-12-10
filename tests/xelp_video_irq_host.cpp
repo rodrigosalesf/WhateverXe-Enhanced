@@ -78,8 +78,9 @@ int main() {
     require(slot(Valid|(1U<<16)|(1U<<20))==-1);
     require(slot(Valid|(3U<<16))==-1);
 
-    // A fresh quarantine needs exactly one mask read. A subsequent retry
-    // must preserve the original low bits, including after a repeated timeout.
+    // A fresh quarantine and an unresolved retry each need one mask read.
+    // The serialized retry restores then requarantines from the same snapshot,
+    // preserving the original low bits, including after a repeated timeout.
     for(unsigned n=0;n<3;++n) {
         FixtureIO fresh;State pending;uint64_t observed=0;
         const auto original=fresh.mask.at(n);
@@ -88,12 +89,32 @@ int main() {
         require(pending.pending==bits[n] && pending.saved[n]==(original&0xffffU));
         require(fresh.mask.at(n)==(original|0xffffU) && fresh.bankAck==bits[n] && observed==0);
         service(fresh,pending,0,observed,true);
+        require(fresh.maskReads.at(n)==2 && fresh.maskWrites.at(n)==3);
         require(pending.saved[n]==(original&0xffffU) && pending.delayMS==2);
         require(fresh.mask.at(n)==(original|0xffffU));
         fresh.identity=identities.at(n)|1U;
         service(fresh,pending,0,observed,true);
+        require(fresh.maskReads.at(n)==3 && fresh.maskWrites.at(n)==4);
         require(pending.pending==0 && fresh.mask.at(n)==original);
         require(observed==(1ULL<<(3+n)) && pending.delayMS==1);
+    }
+    // A retry can also acquire a new obligation from the bank snapshot. Reuse
+    // only the old source's in-call snapshot; read and save the new mask once.
+    {
+        FixtureIO mixed;State pending;uint64_t observed=0;
+        const auto original=mixed.mask;
+        service(mixed,pending,bits[0],observed,false);
+        // Upper mask bits may differ between calls and must be sampled anew.
+        mixed.mask.at(0)=0x7654ffffU;
+        service(mixed,pending,bits[1],observed,true);
+        require(mixed.maskReads.at(0)==2 && mixed.maskWrites.at(0)==3);
+        require(mixed.maskReads.at(1)==1 && mixed.maskWrites.at(1)==1);
+        require(mixed.maskReads.at(2)==0 && mixed.maskWrites.at(2)==0);
+        require(pending.pending==(bits[0]|bits[1]) && observed==0);
+        require(pending.saved[0]==(original.at(0)&0xffffU));
+        require(pending.saved[1]==(original.at(1)&0xffffU));
+        require(mixed.mask.at(0)==0x7654ffffU && mixed.mask.at(1)==(original.at(1)|0xffffU));
+        require(mixed.bankAck==bits[1]);
     }
     // A late peer resolves a newly pending source before quarantine.
     // Only the remaining source needs its mask saved and programmed.

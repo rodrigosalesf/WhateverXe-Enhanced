@@ -112,9 +112,10 @@ static void thread_call_cancel_wait(thread_call_t c){
  c->scheduled=false;
 }
 struct IOSimpleLock {bool held=false;};
+static unsigned lockAcquisitions;
 static IOSimpleLock *IOSimpleLockAlloc(){static IOSimpleLock l;return failLock?nullptr:&l;}
 static void IOSimpleLockFree(IOSimpleLock *){}
-static int IOSimpleLockLockDisableInterrupt(IOSimpleLock *l){assert(l && !l->held);l->held=true;return 1;}
+static int IOSimpleLockLockDisableInterrupt(IOSimpleLock *l){assert(l && !l->held);l->held=true;++lockAcquisitions;return 1;}
 static void IOSimpleLockUnlockEnableInterrupt(IOSimpleLock *l,int){assert(l->held);l->held=false;}
 #define PANIC(...) throw std::runtime_error("panic")
 #define SYSLOG(...) ((void)0)
@@ -248,10 +249,16 @@ int main(int argc,char **argv) {
  auto stop=[&](){XE::wrapTGLHostIRQClassDisable(bridge);assert(!xelpIRQBridge && !scheduled() && refs[reinterpret_cast<OSObject *>(bridge)]==0);};
  for(unsigned mask:{0U,1U,4U,5U,0x80000000U,0x80000005U}) {
   Hardware hw;start(hw);hw.bank=mask;hw.bank0=0x2008011;
+  const auto locks=lockAcquisitions;
   process(bridge);checkHits(expect(mask)|Bank0Events);assert(!hw.locked && !hw.latch && hw.acks==hw.choices.size());
+  assert(lockAcquisitions==locks+(mask!=0));
   assert(hw.order==std::vector<unsigned>({0,1,2,3,4}));
   hw.bank=mask;process(bridge);checkHits(expect(mask));assert(!xelpIRQState.pending);stop();
  }
+ // An empty master snapshot never enters the media gate or touches bank1.
+ {Hardware hw;start(hw);const auto locks=lockAcquisitions;
+  process(bridge);checkHits(0);
+  assert(lockAcquisitions==locks && hw.reads==0 && hw.clears==0);stop();}
  // Delayed DATA_VALID retains the preexisting positive input.
  {Hardware hw;start(hw);hw.bank=4;hw.delay[1]=12;process(bridge);checkHits(expect(4));assert(hw.reads==13 && !xelpIRQState.pending);stop();}
  // Either engine times out: preserve the acquired peer, unlock the bank,
@@ -264,9 +271,9 @@ int main(int argc,char **argv) {
   assert(hw.mask[failed]==((failed==2?0x12340000U:failed==1?0xa5a50000U:0x5a5a0000U)|0xffff));
   assert(!hw.pending() && scheduled());
   // Unrelated render traffic cannot postpone an already armed retry.
-  const auto arms=armsCount();
+  const auto arms=armsCount(),locks=lockAcquisitions;
   for(unsigned i=0;i<100;++i){hw.bank0=0x2008011;process(bridge);checkHits(Bank0Events);}
-  assert(armsCount()==arms);
+  assert(armsCount()==arms && lockAcquisitions==locks);
   // A stuck producer reasserts but cannot storm the parent line.
   hw.bank|=XELPVideoIRQ::bits[failed];assert(!hw.pending());
   for(unsigned i=0;i<10;++i){auto before=hw.reads;fire();assert(hw.reads-before<=100 && hw.wake==0 && !hw.pending() && delay()<=100);checkHits(0);}
@@ -389,7 +396,8 @@ with tempfile.TemporaryDirectory() as directory:
         ('obsolete_forcewake','xelpIRQEnabled && xelpIRQState.pending ? xelpIRQBridge','xelpIRQEnabled ? xelpIRQBridge','!hw.wakeCalls'),
         ('native_gate_inversion','else xelpIRQLoop->runAction(xelpIRQCancelTimer,nullptr);','else (*reinterpret_cast<IOService **>(static_cast<uint8_t *>(bridge)+0x10))->getWorkLoop()->runAction(xelpIRQCancelTimer,nullptr);','native IOAccel gate inversion'),
         ('retry_after_stop','if(xelpIRQEnabled && xelpIRQState.pending) {','{','hw.reads==reads'),
-        ('late_bank_after_stop','(master&2) && xelpIRQEnabled && xelpIRQBridge==bridge','master&2','got==expected'),
+        ('late_bank_after_stop','xelpIRQEnabled && xelpIRQBridge==bridge','true','got==expected'),
+        ('unrelated_media_lock','if((master&2U)==0)return;','','lockAcquisitions==locks'),
     ]:
         assert code.count(old)==1
         cpp.write_text(code.replace(old,new))

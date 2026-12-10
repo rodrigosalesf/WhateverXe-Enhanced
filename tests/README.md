@@ -570,8 +570,38 @@ models delayed identity delivery by a peer before the scheduled retry, and
 requires that the stale callback skip ForceWake and allow future retry arming.
 The host fixture also requires a single mask read for a newly quarantined
 source, no mask access when a peer resolves it before quarantine, and exact
-mask restoration after repeated retry. These are modeled MMIO counts, not
+mask restoration after repeated retry. An unresolved retry reads each old
+source's mask once and reuses only that call's snapshot; a new obligation
+and changed upper mask bits between calls still require a fresh read. The
+native IRQ fixture also requires no media lock for an empty or bank0-only
+master snapshot, including bank0 traffic while media waits for its timer.
+Media and mixed snapshots retain the serialized latch path. These are modeled MMIO counts, not
 physical latency or power measurements.
+
+`tgl_iosurface_install` and `adlp_video_route_install` execute the production
+installation blocks with modeled Lilu writes and independent native byte
+expectations. Failed, ignored or partial writes must leave admission false
+and restore all attempted owned sites in reverse order. Restoration uses a
+checked byte snapshot, is bounded to two attempts per site and preserves
+foreign bytes. Final readback must cover every coupled site; incomplete
+restoration is reported separately from readiness. Both fixtures run with
+active checks under normal compilation and `NDEBUG`, with Clang ASan/UBSan
+by default. The IOSurface fixture also requires its missing-rollback,
+foreign-byte-overwrite and missing-joint-readback mutants to compile and
+fail with their specific semantic diagnostic in both modes; compilation
+or sanitizer failures do not qualify as detection. Their optional GCC/UBSan invocation is supplemental and does
+not replace the required CI runs.
+
+These installation checks complement `tgl_iosurface_compression_native`,
+which executes the native and replacement flag writers, and
+`adlp_video_route_native`, which follows physical fuses through the native
+startup/context/ring/scheduler consumers. The latter also admits the exact
+Tahoe Graphics 0.4.6 SHA-256 after matching the guarded sites and replaying
+all existing TGL/ADL-P engine cases. CI requires both native checks with its
+pinned Tahoe donor. Accelerator admission remains covered by
+`accelerator_resources`. None of these fixtures establishes concurrent
+kernel patcher serialization, native page protection, IOSurface allocator
+lifetime or physical media execution.
 
 `video_decode_probe --mode software` requires VideoToolbox to report software
 decoding throughout the observed session.

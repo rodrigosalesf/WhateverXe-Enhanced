@@ -37,10 +37,13 @@ template<class IO> void service(IO &io,State &s,uint32_t snapshot,uint64_t &even
     // Native class-enable is the only other mask writer and retires the
     // entire software epoch. Only the retry path opens a quarantined mask.
     const auto stillMasked=retry ? 0U : old;
+    uint32_t retryMasks[3] {};
     if(retry) {
         ++s.retries;
-        for(unsigned n=0;n<3;++n)if(old&bits[n])
-            io.write(masks[n],(io.read(masks[n])&0xffff0000U)|s.saved[n]);
+        for(unsigned n=0;n<3;++n)if((old&bits[n])!=0) {
+            retryMasks[n]=io.read(masks[n]);
+            io.write(masks[n],(retryMasks[n]&0xffff0000U)|s.saved[n]);
+        }
     }
     uint32_t todo=(snapshot&Owned)|old,completed=0;
     if(!retry)todo&=~old; // The timer owns quarantined selectors.
@@ -80,8 +83,10 @@ template<class IO> void service(IO &io,State &s,uint32_t snapshot,uint64_t &even
     // Reapply quarantine after peer handling, before the parent bank unlock.
     // A new obligation resolved by a peer needs no mask access. Otherwise
     // use the same read to save its original low bits and quarantine it.
+    // Old retry obligations reuse this call's restore snapshot: the serialized
+    // service has no intervening mask writer. Never retain it across calls.
     for(unsigned n=0;n<3;++n)if((s.pending&~stillMasked)&bits[n]) {
-        const auto mask=io.read(masks[n]);
+        const auto mask=retry && (old&bits[n])!=0 ? retryMasks[n] : io.read(masks[n]);
         if(!(old&bits[n]))s.saved[n]=mask&0xffffU;
         io.write(masks[n],mask|0xffffU);
     }
