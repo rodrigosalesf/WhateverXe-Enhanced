@@ -53,6 +53,21 @@ jobs:
             --max-time 60 --max-filesize 65536 \
             "https://raw.githubusercontent.com/rodrigosalesf/WhateverXe-Enhanced/$revision/tools/video_decode_probe.swift" \
             -o "$RUNNER_TEMP/video_decode_probe.swift"
+          # Preserve return codes and validation while exposing the enum case
+          # to the research runner for clear, locally generated inputs.
+          python3 - "$RUNNER_TEMP/video_decode_probe.swift" <<'PY'
+          import sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          source = path.read_text()
+          marker = '    print("FAIL input-or-decoder-error")'
+          assert source.count(marker) == 1
+          path.write_text(source.replace(marker, r'''    if let reason = error as? ProbeFailure {
+                  print("FAIL stage=\(reason)")
+              } else {
+                  print("FAIL domain=\((error as NSError).domain) code=\((error as NSError).code)")
+              }'''))
+          PY
           xcrun swiftc -swift-version 5 "$RUNNER_TEMP/video_decode_probe.swift" -o "$RUNNER_TEMP/video_decode_probe"
           "$RUNNER_TEMP/video_decode_probe" --self-test
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -91,6 +106,10 @@ jobs:
               done
             done
           done
+          "$RUNNER_TEMP/video_decode_probe" \
+            --file "$RUNNER_TEMP/media-reference/h264-1080p30.mp4" \
+            --mode software --frames 30 > media-evidence/h264-native-output-control.txt 2>&1 || failed=1
+          cat media-evidence/h264-native-output-control.txt
           exit "$failed"
       - name: Upload VideoToolbox reference evidence
         if: always()
