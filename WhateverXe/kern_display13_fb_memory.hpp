@@ -61,7 +61,7 @@ struct Readout {
 static_assert(sizeof(Status)==4 && offsetof(Readout,status)==4 &&
     offsetof(Readout,pool)==8 && sizeof(Readout)==72,"Readout version 1 wire layout");
 template<class T> inline T field(const void *object, size_t offset) {
-    T v; memcpy(static_cast<void *>(&v),static_cast<const uint8_t *>(object)+offset,sizeof(v));return v;
+    T v; memcpy(reinterpret_cast<unsigned char *>(&v),static_cast<const uint8_t *>(object)+offset,sizeof(v));return v;
 }
 // Read-only hard-IRQ identity lookup. Callers retain FBs and publish each
 // identity before its validated surface. No native map/GGTT traversal here.
