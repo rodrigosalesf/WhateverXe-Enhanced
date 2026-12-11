@@ -29,7 +29,18 @@ placed flags in response files, not on the printed command line. The gate now
 expands those actual response files, checks every invocation and records the
 expanded arguments plus response SHA-256. Replaying the ten real commands with
 their two response files passes; removing the findings option makes that replay
-fail. A subsequent full CI is still required.
+fail. The next [run 48714981421](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48714981421)
+again passed portable and Release jobs, but its Debug SDK/analyzer step remained
+in progress beyond the configured 30-minute job window; no terminal diagnosis
+was available. This is not an approved Debug result. The build now limits Xcode
+to two concurrent operations, prints analyzer progress and enforces a local
+600-second deadline per Xcode command, killing only that command's owned process
+group on expiry and failing with status 124. Production-source analysis similarly
+has a failing 300-second deadline per translation unit. A step deadline leaves
+time to upload failure logs. No analyzer checker or findings gate was disabled;
+the cause of the stalled run must be diagnosed from its eventual log.
+The bounded launcher was verified with normal completion and a timed-out parent
+plus child process. A subsequent full CI is still required.
 
 ## Historical Phase I qualification (unchanged evidence)
 

@@ -67,6 +67,7 @@ jobs:
       - name: Test native IOSurface pool and software contracts
         run: ctest --test-dir build/imb-${{ matrix.configuration }} --output-on-failure --output-junit results.xml
       - name: Build unsigned DriverKit extension, installer and entitled client
+        timeout-minutes: 18
         if: success() || failure()
         run: bash IntelMediaBridge/Tools/build_darwin.sh ${{ matrix.configuration }} build/darwin-${{ matrix.configuration }}
       - name: Analyze C++ production paths

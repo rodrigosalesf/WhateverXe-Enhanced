@@ -43,10 +43,11 @@ build_scheme() {
         # nest -Xanalyzer here. Ordinary compilation receives neither flag.
         analyzer_options=(
             'CLANG_ANALYZER_OUTPUT=plist'
-            'CLANG_ANALYZER_OTHER_FLAGS=$(inherited) -analyzer-werror'
+            'CLANG_ANALYZER_OTHER_FLAGS=$(inherited) -analyzer-werror -analyzer-display-progress'
         )
     fi
-    xcodebuild -project "$source_root/IntelMediaBridge.xcodeproj" \
+    python3 "$source_root/Tools/run_bounded.py" 600 \
+        xcodebuild -jobs 2 -project "$source_root/IntelMediaBridge.xcodeproj" \
         -scheme "$scheme" -configuration "$configuration" \
         -destination "generic/platform=macOS" \
         -derivedDataPath "$output_root/DerivedData" \

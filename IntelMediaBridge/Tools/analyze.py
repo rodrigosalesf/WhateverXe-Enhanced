@@ -3,9 +3,11 @@
 """Run Clang's path-sensitive analyzer against actual compile commands."""
 import argparse
 import json
+import os
 from pathlib import Path
 import shlex
 import shutil
+import signal
 import subprocess
 
 parser = argparse.ArgumentParser()
@@ -37,10 +39,35 @@ for entry in commands:
         else:
             flags.append(flag)
     report = output / (source.stem + ".plist")
-    command = [compiler, "--analyze", "-Xanalyzer", "-analyzer-werror", *flags, "-o", str(report)]
-    result = subprocess.run(command, cwd=entry["directory"], capture_output=True, text=True)
+    command = [compiler, "--analyze", "-Xanalyzer", "-analyzer-werror",
+               "-Xanalyzer", "-analyzer-display-progress", *flags, "-o", str(report)]
+    print(source.name, "analysis started (300s deadline)", flush=True)
+    process = subprocess.Popen(command, cwd=entry["directory"], stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True, start_new_session=True)
+    timed_out = False
+    try:
+        stdout, stderr = process.communicate(timeout=300)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        stdout, stderr = process.communicate()
+        stderr += "\nERROR: analysis exceeded 300s; result is NOT qualified\n"
+    except BaseException:
+        if process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.communicate()
+        raise
+    result = subprocess.CompletedProcess(command, 124 if timed_out else process.returncode,
+                                         stdout, stderr)
     (output / (source.stem + ".log")).write_text(result.stdout + result.stderr)
-    records.append({"file": str(source), "returncode": result.returncode})
+    records.append({"file": str(source), "returncode": result.returncode,
+                    "timed_out": timed_out, "deadline_seconds": 300})
     print(source.name, "passed" if result.returncode == 0 else "FAILED")
     if result.returncode:
         print(result.stdout + result.stderr, end="")
