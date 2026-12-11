@@ -1,5 +1,10 @@
 # Core implementation contracts and test boundaries
 
+Phase III extends the preserved Phase II contracts at
+`e979495e7f0eefa0e46faab20f51b49d68e349b0`. Historical fixture/oracle records below
+remain valid for their stated scope. Current preparation includes compressed
+VP9 headers and AV1 temporal video syntax; neither supplies decoded pixels.
+
 ## What the Core actually implements
 
 ### VP9 probabilities and picture preparation
@@ -41,7 +46,7 @@ indices. Its transaction contract is:
 
 | Operation | State effect |
 | --- | --- |
-| `prepare` | Produces one pending candidate and a monotonically increasing serial; committed references remain unchanged. Rejects a second pending frame or work after EOS. |
+| `prepare` / `prepareCompressed` | Produces one pending candidate and a monotonically increasing serial; committed references remain unchanged. The second entry also parses compressed-header updates. Rejects a second pending frame or work after EOS. |
 | `commitSyntax` | Accepts only the pending serial and advances syntax metadata. An analysis client may commit after preparation; a decoder client must wait for its real backend's successful completion and output validation. |
 | `cancel` | Discards the matching pending candidate without changing committed references. |
 | `flush` / `seek` | Discard references, pending preparation and EOS; advance the epoch. The backend must drain/cancel its own work separately. |
@@ -52,13 +57,28 @@ state, only copies reference metadata. Neither that helper nor `commitSyntax`
 owns decoded surfaces or constitutes a GPU completion fence. Serial numbers,
 epochs and display indices describe the syntax stream, not engine operations.
 
-The compressed probability header and tile entropy are left to the decoder.
-Preparation checks partition lengths, nonempty tiles, byte alignment and the
-zero arithmetic-coder marker; it does not interpret the remaining compressed
-symbols or prove that a frame is decodable. Deliberately damaged entropy can
-pass these structural checks. An iHD owner backend would still have to bind
-resources, apply the probability plan, submit decode work and collect actual
-completion/entropy state.
+The Phase II `prepare` entry preserves its structural contract: partition
+lengths, nonempty tiles, byte alignment and the arithmetic-coder marker. Phase III
+adds `prepareCompressed`, used by the production dext `PREPARE_VP9` handler. It
+also parses transform/reference modes and coefficient, skip, inter/intra, mode,
+partition and motion-vector probability updates with a bounded Boolean reader.
+The selected libvpx algorithm adaptations retain their notices and pinned
+provenance in [VP9-COMPRESSED-HEADERS.md](VP9-COMPRESSED-HEADERS.md).
+
+`applyVp9ProbabilityUpdates` applies the parsed record to an explicitly known
+2048-byte iHD-format context. Differential updates with an unknown/zero base
+reject; no prior entropy state is guessed. For a prepared key frame the service
+uses the existing iHD initializer, preserves signaled segmentation probabilities
+and applies the compressed updates. `VP9_HEADER_CONTEXT` exposes the result
+only for that pending transaction, labeled before tile decoding. Commit/cancel
+clears it; inter/show-existing cannot retrieve a stale key context.
+
+Persistent inter-context banks and post-tile entropy adaptation remain absent.
+`requiresEntropyFeedback` records when refresh requires actual tile feedback;
+syntax commit does not manufacture it. Tile entropy, reconstruction and pixels
+are still backend work. Even both parsed headers do not prove that a frame is
+decodable. An iHD owner backend must bind resources, execute probability state
+operations, submit decode and collect real completion/entropy state.
 
 `splitVp9Superframe` validates both index markers, each nonempty frame size,
 the sum against the actual packet, maximum eight frames and the one-to-four-byte
@@ -67,7 +87,7 @@ It does not validate payload syntax. A payload ending with a superframe marker
 must carry the valid index; otherwise it is malformed, consistent with libvpx's
 `vp9_parse_superframe_index` contract.
 
-### AV1 sequence state and reduced-still pictures
+### AV1 sequence, preserved still API and temporal video state
 
 `inspectAv1Obus` validates the low-overhead OBU envelope: forbidden/reserved
 header bits, extension reserved bits, length-limited LEB128, payload bounds and
@@ -83,9 +103,10 @@ The initial subset admits one operating point with idc zero and dimensions up
 to 8192. Monochrome, other profiles and multiple operating points are explicitly
 unsupported. `parseAv1DecodeSequence` preserves this admission contract and
 retains timing/model values, frame-ID lengths, tool flags and color parameters
-needed by future frame-header consumers, rather than just skipping those bits.
+used by the still and video frame-header consumers, rather than just skipping
+those bits.
 
-`prepareAv1StillFrame` now parses a self-contained low-overhead packet with
+The preserved Phase II `prepareAv1StillFrame` parses a self-contained low-overhead packet with
 `reduced_still_picture_header=1`, a sequence header, and either `OBU_FRAME` or a
 standalone `FRAME_HEADER` followed by contiguous `TILE_GROUP` OBUs. The complete
 uncompressed header is parsed for this explicitly admitted key-frame subset:
@@ -103,12 +124,28 @@ duplicate or reordered groups are rejected. Film-grain parsing validates point
 counts, strictly increasing point values, 4:2:0 chroma-point consistency, and
 retains AR coefficients and scaling parameters; it does not synthesize grain.
 
-General video/inter frame headers, temporal reference management, entropy/CDF
-updates, tile decoding and pixel output remain unimplemented. Non-reduced
-sequences are supported by the sequence API but explicitly rejected by the
-still-frame preparation API. Redundant headers and tile lists are unsupported;
-metadata and padding payloads remain opaque. An accepted still header and tile
-envelope are not an AV1 decoder or proof of a correct image.
+Phase III `Av1Frontend` shares those parsers and adds transactional Main 8/10-bit
+video preparation. It handles key/inter/intra-only/switch headers, eight syntax
+reference slots, explicit and short reference signaling, wrapping order hints,
+frame IDs and delta validation, show-existing admission, primary-reference
+parameter inheritance, film-grain reuse, sequence changes and dynamic dimensions.
+A new/changed sequence requires a shown key frame in the same packet. Flush/seek
+discard sequence and references, clear EOS and advance the epoch; serials remain
+monotonic. One complete frame or show-existing header is admitted per packet.
+
+CDF state is a dependency record: default or reference source, slot/serial,
+adaptation policy and context-update tile. `entropyStateAvailable` remains false.
+Neither default CDF bytes, decoded adaptive contexts, segment-ID maps, temporal
+motion fields nor pixel references are supplied. A valid syntax slot does not
+establish the existence of those decoded resources.
+
+The still-frame API continues to reject non-reduced sequences; callers use
+`Av1Frontend::prepare` for video. Nonidentity global motion, redundant headers,
+tile lists, multiple frames per packet, sequence-only setup, Annex B and multiple
+layers remain unsupported. Metadata/padding and tile entropy stay opaque.
+Full admission, lifecycle and independent fixture evidence are recorded in
+[AV1-VIDEO.md](AV1-VIDEO.md). Preparation and grain-parameter reuse perform no
+tile decoding, grain synthesis or pixel output.
 
 ### Bounds, ownership and native backend boundary
 
@@ -122,6 +159,16 @@ those spans are used.
 | Existing inspectors and superframe splitter | 64 MiB input; dimensions up to 8192; VP9 superframe index up to eight frames; AV1 up to 64 OBUs. |
 | `Vp9Frontend` | One complete frame per preparation, at most 32 MiB; dimensions up to 8192; at most 256 tiles; uncompressed-header byte count at most 255 for the iHD-compatible picture field. Split superframes first. |
 | AV1 still preparation | 64 MiB packet; 64 OBUs; dimensions up to 8192; at most 64 tile columns, 64 tile rows and 512 tiles total. |
+| `Av1Frontend` video preparation | 32 MiB packet; one complete frame/show-existing header; 64 OBUs; dimensions up to 8192; 64 tile columns/rows and 512 tiles total. |
+| Production dext sessions / KPI resource planning | VP9/AV1 maximum 3840×2160; 32 MiB/frame, 64 MiB/client and 128 MiB/process for transported frame bytes. |
+
+DarwinMediaKPI owns those real CPU frame allocations and their client/process
+reservations. After preparation, the service invokes selected iHD Gen12 scratch
+sizing: eleven VP9 resources or AV1 segment-ID/temporal-MV sizes. Plans are bound
+to session, epoch and transaction; show-existing needs no new scratch.
+`RESOURCE_PLAN` is advisory metadata, not allocated storage. See
+[DARWIN-MEDIA-KPI.md](DARWIN-MEDIA-KPI.md) for ABI selectors 14–17, lifetime and
+the explicit unavailable owner services.
 
 The separate macOS HAL class `NativeVp9Decoder` uses public VideoToolbox. It
 does not consume the iHD probability buffers/plan and does not implement MOS,
@@ -240,6 +287,26 @@ that rejects a packet missing its initial tile group. The unmodified test
 passed; the mutant was not incorporated. This demonstrates that the negative
 test detects the specific continuity rule, not just fixture framing success.
 
+## Phase III additional independent evidence
+
+The compressed-header suite compares all context bytes with separately compiled
+pinned libvpx observations for nine real frames: the existing key fixture and
+four-frame P0/P2 sequences. The P2 oracle includes actual reference-decoder
+adaptation between frames; those bytes are fixture inputs, not product entropy
+feedback. Additional independently encoded header cases and the exhaustive
+differential-remapping digest cover branches not exercised by those sequences.
+The detailed provenance and mutation check are in
+[VP9-COMPRESSED-HEADERS.md](VP9-COMPRESSED-HEADERS.md).
+
+The AV1 video suite adds independently traced and libdav1d-decoded key/inter
+packets, 8/10-bit tiles, IDs, short references, order-hint wrap, show-existing
+and grain reuse. Grammar-only state cases are identified separately from valid
+encoded fixtures. The HAL AV1 suite exercises full transport, preparation,
+resource-plan query and syntax lifecycle through production dispatch. The KPI
+suite checks real CPU allocation/accounting, concurrent quotas, source-oracle
+sizing and existing Surface consumers. None substitutes a simulated completion
+for an absent GPU backend.
+
 ## Test scope and omissions
 
 The existing Core tests retain 8/10-bit prefix/sequence admission, reference
@@ -248,14 +315,20 @@ unsupported-format coverage. The additional VP9 and AV1 suites execute the
 production preparation paths described above. Successful syntax commits in
 these tests model an analysis stream, never a GPU completion.
 
-All **seven portable CTest suites** passed locally with GCC 14.2 and ASan/UBSan
+Historically, the Phase II **seven portable CTest suites** passed locally with GCC 14.2 and ASan/UBSan
 (`detect_leaks=0` because of the executor's ptrace limitation). This is local
 software evidence. Phase II macOS compilation, native tests, Clang analysis and
 Debug/Release CI48719104317 subsequently passed at c0dbc2c33b16, including
 8 native/software suites per configuration. See QUALITY.md for exact gates and
-remaining runtime limits; the historical
-Phase I CI remains separate. See [PROGRESS.md](PROGRESS.md) for revision-specific
-status.
+remaining runtime limits; the historical Phase I CI remains separate.
+
+Phase III has **eleven portable CTest suites passing locally with ASan/UBSan**
+and `detect_leaks=0`; leak-check success is not claimed. Its macOS Debug/Release
+compilation, native suites and analysis remain pending at this update. The
+previously verified Phase II head is `e979495e7f0eefa0e46faab20f51b49d68e349b0`
+with [CI48720067578](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48720067578).
+That CI does not qualify the new Phase III sources. See
+[PROGRESS.md](PROGRESS.md) for revision-specific status.
 
 These tests do not execute compressed-frame decoding, hardware commands,
 IOSurface coherency, GPU faults, DriverKit installation, WindowServer behavior,

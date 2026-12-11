@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Bitstream.hpp"
+#include "Vp9CompressedHeader.hpp"
 
 namespace imb::core {
 
@@ -85,6 +86,7 @@ struct Vp9Picture {
     Vp9Segmentation segmentation{};
     Vp9SegmentParameters segments[8]{};
     Vp9ProbabilityPlan probabilityPlan{};
+    Vp9CompressedHeader entropy{};
     Vp9Reference references[3]{};
     Vp9Tile tiles[256]{};
     ByteView compressedHeader{};
@@ -112,12 +114,17 @@ struct Vp9Picture {
 
 // One serial owner, no heap allocation. Complete uncompressed-header syntax,
 // partition bounds, segment/picture derivation and tile envelopes are parsed.
-// The compressed header and tile entropy remain for the decoder: prepare()==ok
-// must NEVER be described as successful decoding or valid decoded content.
+// prepare() preserves the structural-only Phase II contract; prepareCompressed()
+// additionally validates compressed probability syntax. Tile entropy remains
+// for the decoder. Neither success establishes decoding or valid pixel content.
 // ByteView fields borrow the packet, which the caller must retain while used.
 class Vp9Frontend final {
 public:
     Result prepare(ByteView packet, Vp9Picture& output) noexcept;
+    // Same transaction semantics, additionally parses the complete compressed
+    // probability header. Failures leave output and pending/committed state
+    // unchanged. Show-existing has no compressed header (entropy.parsed=false).
+    Result prepareCompressed(ByteView packet, Vp9Picture& output) noexcept;
     // Advances syntax references and persistent header state only. An analysis
     // client may do this after syntax preparation; a decoder client must wait
     // for its real backend's successful completion before advancing this state.
@@ -135,6 +142,8 @@ public:
     uint64_t displayFrames() const noexcept { return state_.displayFrames; }
 
 private:
+    Result prepareImpl(ByteView packet, Vp9Picture& output,
+                       bool compressedHeader) noexcept;
     struct State {
         Vp9ReferenceState references{};
         Vp9LoopFilter loopFilter{};

@@ -4,6 +4,12 @@
 CoreVideo/IOSurface buffer ownership. It does not map resources into the GPU,
 claim Intel tiling compatibility or prove zero-copy decoding.
 
+Phase III preserves the Phase II surface pool, retention and read-lock behavior.
+The portable layout/extent implementation now consumes
+[DarwinMediaKPI](DARWIN-MEDIA-KPI.md) checked arithmetic and the original
+`LinearImageInfo` metadata validator. No surface allocator is replaced, and no
+GmmLib GPU allocation/import implementation is introduced.
+
 ## Portable API
 
 Include `IntelMediaSurface/Surface.hpp`; namespace `imb::surface`, C++17.
@@ -24,6 +30,15 @@ Include `IntelMediaSurface/Surface.hpp`; namespace `imb::surface`, C++17.
 
 No exceptions, heap allocation or platform SDK calls occur in the portable
 layout/checksum functions.
+
+`validateLayout` passes independently observed pitch, plane offsets, storage
+extents and allocation size to `kpi::validateLinearImage`; it retains Surface's
+format and plane-geometry checks. The KPI validator rejects overflow, overlap,
+insufficient storage and invalid component alignment. `OwnerGpu` requests return
+`OwnerUnavailable`; describing CPU-visible ranges, including those of a locked
+native surface, supplies no GPU address, tiling, CCS state or DMA permission.
+`checkedAdd`, `checkedMultiply` and `checkedAlign` leave their output unchanged
+on failure. Surface's existing `makeLinearLayout` still clears failed output.
 
 ## Native macOS API
 
@@ -85,6 +100,12 @@ The decoder limits outstanding frame leases to eight / 256 MiB across session
 reopens. Independent retains and internal VideoToolbox memory are outside that
 lease budget. No new owner-level GPU mapping or fence is exposed.
 
+The new KPI frame budgets cover the service's transported compressed CPU bytes
+(64 MiB/client, 128 MiB/process), not this native pool or the decoder's output
+leases. The selected VP9/AV1 scratch-size plans describe additional future owner
+resources; returning those sizes allocates neither CPU surface storage nor GPU
+memory. These categories are not an observed total GPU allocation.
+
 ## Validation boundaries
 
 `Tests/surface_tests.cpp` uses standard CRC-32C vectors, independently specified
@@ -97,6 +118,13 @@ Apple runtime and cannot be established by the Linux portable tests.
 None of these tests decode a compressed frame or certify GPU access. Native
 allocation success establishes only allocation and lifetime behavior on the
 machine where that test ran.
+
+Phase III's KPI suite also exercises these production Surface functions and
+the linear metadata contract. All eleven portable suites pass locally with
+ASan/UBSan (`detect_leaks=0`, so no leak-check qualification). Phase III macOS
+builds, native surface reruns and analysis remain pending; the retained Phase II
+native results qualify only their recorded revision. No Acer execution is
+claimed. See [QUALITY.md](QUALITY.md).
 
 Primary API references:
 

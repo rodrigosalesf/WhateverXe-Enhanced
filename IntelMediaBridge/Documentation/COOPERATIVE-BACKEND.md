@@ -1,13 +1,49 @@
-# Phase II cooperative owner analysis
+# Cooperative owner analysis — Phase II baseline and Phase III result
 
-Source baseline: `ae26bc1aee3c27436d23c180840dbe2ce68c1e46`. Implementation is
-isolated on `codex/intel-media-bridge-cooperative-backend`.
+Historical Phase II source baseline:
+`ae26bc1aee3c27436d23c180840dbe2ce68c1e46`, developed on
+`codex/intel-media-bridge-cooperative-backend`. Phase III derives from its verified
+tip `e979495e7f0eefa0e46faab20f51b49d68e349b0` on
+`codex/intel-media-bridge-darwin-kpi`. The historical owner audit below is retained;
+new source studies and production contracts are identified separately.
 
-## Selected public route
+## Phase III owner result and architecture decision
+
+The new [DarwinMediaKPI](DARWIN-MEDIA-KPI.md) is consumed by real HAL frame
+allocation, quota accounting, picture resource preparation and Surface
+validation. It adapts selected portable MOS/Gmm semantics and Gen12 scratch-size
+algorithms. `KPI_STATUS` reports contract version 1, the execution domain, CPU
+memory kind and an owner capability mask of zero. No owner endpoint has been
+connected; custom `hardware-open` remains `backend_unavailable`.
+
+The additional [VCN source study](VCN-REFERENCE-STUDY.md) found an AMD-specific
+native video-owner interface plus private decoder/driver integration. Its
+resource and session architecture informs separation of codec logic from the
+owner; it does not establish an equivalent Intel VDBox interface. Security
+weakening and privileged generic interfaces from reference experiments are not
+adopted. The [FreeBSD/LinuxKPI study](LINUX-DARWIN-COMPATIBILITY.md) likewise
+retains the requirement for a real native owner underneath compatibility code.
+
+| Architecture | Phase III decision | Remaining prerequisite |
+| --- | --- | --- |
+| A: dext + DarwinMediaKPI + authorized backend | Implement the reusable CPU foundation and consume it in production now | Owner-issued context/resources, VM binding, validated submission, completion, coherency, bounded wait and reset/power lifecycle |
+| B: A + cooperative WhateverXe component | Preserve the owner-delegation principle; no speculative companion added | A demonstrated, scoped owner service rather than inferred compatibility from symbols, IRQ routes or SDK headers |
+| C: A + compatible VideoToolbox/MediaExtension decoder | Document public discovery, buffer-manager and sandbox contracts; no decoder registration | A functioning decoder and proven service access in the extension sandbox, followed by application-specific validation |
+
+The detailed comparison is in [AMD-INTEL-COMPARISON.md](AMD-INTEL-COMPARISON.md)
+and [NATIVE-INTEGRATION.md](NATIVE-INTEGRATION.md). Eleven portable suites passed
+locally under ASan/UBSan (`detect_leaks=0`); Phase III macOS compilation/analysis
+and Acer execution remain pending. CPU test results establish none of the owner
+prerequisites above.
+
+## Preserved conditional public route
 
 `ClientPipeline.cpp` connects to the actual authorized DriverKit service,
 opens a prepare-only VP9 session, transfers one complete compressed frame in
-bounded chunks and obtains parsed picture metadata. `NativeVp9Decoder.cpp`
+bounded chunks and obtains parsed picture metadata. Phase III upgrades this
+service's VP9 preparation to compressed probability headers and adds separate
+`prepare-av1` video transactions using the same transport. These preparation
+commands remain CPU operations with zero decoded frames. `NativeVp9Decoder.cpp`
 then submits an immutable copy through public CoreMedia/VideoToolbox APIs.
 There is no in-process replacement for the dext in the product CLI.
 
@@ -39,8 +75,9 @@ has monotonic identity, expected PTS and exactly one successful callback. Drop,
 missing output, duplicate/mismatched callback, invalid layout or changed target
 closes the native session, because native references may already have changed.
 Syntax references commit only after successful native completion in this path.
-A separate prepare-only CLI commits **syntax metadata** without decoding; its
-responses explicitly record zero decoded frames.
+The prepare-only VP9/AV1 CLI commits **syntax metadata** without decoding; its
+responses explicitly record zero decoded frames. AV1 also queries its selected
+scratch plan before commit; that plan contains no allocation, mapping or fence.
 
 The first-frame command requires a visible P0 key frame and exact dimensions.
 The native library also supports serial visible P0 references/show-existing,
@@ -62,6 +99,7 @@ is no new reset, forcewake, IRQ, fence-forging or cancellation implementation.
 | Original coupled VDEnc | WEX `9092eb48...`, `kern_xe.cpp` tglVDEncEnd/installTGLVDEnc and `kern_tgl_vdenc.hpp` convert a marked AVC range already allocated/relocated by its owner, then delegate finalization | Sound owner-delegation principle, but no VP9 pipeline or external resource/session API to reuse |
 | AppleIntelTGLCompat | Owner-bound display compatibility exports; no media VM, allocate/submit/fence contract | No speculative media complement added |
 | Public NativeVideoToolbox | Documented hardware-required session, GPU selection and completed image callback | Implemented, conditional on actual native VP9 support; cannot supply custom iHD submission |
+| Selective DarwinMediaKPI adaptation | Real CPU buffer/quota lifetimes, checked linear metadata and selected Gen12 resource-size algorithms are consumed by HAL/Surface | Implemented portable subset; no owner capability enabled and no MOS GPU callback replaced with success |
 | Full iHD MOS port | Gen12 callbacks require real context, resource binding, submit, wait/signal and status resources | Still blocked on authorized Darwin owner ABI; no success-returning stubs |
 
 The original Graphics revision `85767abf...` documents paired AVC shader/reference/
@@ -69,7 +107,7 @@ status handling and an incomplete Gen12 VPHAL path rejected before allocation.
 Its packaging license does not grant rights to its Apple/Intel binary payloads;
 none are imported.
 
-## Lote 6 reuse audit
+## Historical Phase II Lote 6 reuse audit
 
 Inspected CI788 `523b3fa...`, CI798 `c67b87b...`, CI810 `c508fa3...`,
 CI813 `8b885de...`, CI818 `34dc7ff...`, CI820 `53aa1ed...` and available branch

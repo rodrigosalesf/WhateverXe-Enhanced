@@ -35,7 +35,7 @@ specification-based code.
 | --- | --- | --- | --- |
 | VP9 8/10-bit dequantization tables | `vp9/common/vp9_quant_common.c`: `dc_qlookup`, `ac_qlookup`, `dc_qlookup_10`, `ac_qlookup_10` | `Sources/IntelMediaCore/Vp9QuantTables.inc` | WebM BSD-3-Clause and additional patent grant |
 
-Only these four arrays are imported. Their values and original WebM notice are
+Phase II imports these four arrays; Phase III also adapts the selected Boolean reader and compressed probability-header algorithms described below. Their values and original WebM notice are
 retained; the array-bound spelling `QINDEX_RANGE` becomes its constant value
 `256`. The full libvpx decoder and its binaries are not linked. Intel and WebM
 do not endorse this project.
@@ -46,6 +46,38 @@ The distribution must include these complete notices:
 - [WebM BSD license](Dependencies/licenses/media_libvpx.LICENSE)
 - [WebM additional patent grant](Dependencies/licenses/media_libvpx.PATENTS)
 - [WebM authors](Dependencies/licenses/media_libvpx.AUTHORS)
+
+## Phase III selected-source adaptations
+
+`Sources/DarwinMediaKPI/MediaResources.cpp` adapts only the eleven non-scalable
+4:2:0 cases of `MhwVdboxHcpInterfaceG12::GetVp9BufferSize` and the AV1
+`segmentIdBuf`/`mvTemporalBuf` cases of `MhwVdboxAvpInterfaceG12::GetAv1BufferSize`
+at the pinned Intel media-driver revision. Intel's full MIT notice and both
+copyright ranges are retained. Bounds/checked arithmetic replace unchecked
+resource-size assumptions. No GPU command emitter or allocation is imported.
+
+`Sources/IntelMediaCore/Vp9CompressedHeader.cpp` adapts selected algorithms from
+pinned libvpx `vpx_dsp/bitreader.{h,c}`, `vp9/decoder/vp9_dsubexp.c` and
+`vp9/decoder/vp9_decodeframe.c`: Boolean-coded reads, terminated-subexponential
+updates, inverse probability mapping and compressed-header update traversal.
+The implementation uses bounded C++17 state and the existing iHD context layout.
+No tile decoder, software fallback or full libvpx library is linked.
+WebM copyright/BSD notice is retained in the source.
+
+For these libvpx adaptations and the existing quantization-table import,
+distribution includes the exact upstream
+[libvpx patent grant](Dependencies/licenses/libvpx.PATENTS) and
+[libvpx authors](Dependencies/licenses/libvpx.AUTHORS) in addition to the unchanged
+[BSD license](Dependencies/licenses/media_libvpx.LICENSE).
+The earlier `media_libvpx.PATENTS/AUTHORS` originate from iHD's bundled notices
+and remain attached to the iHD imports; that older patent document names VP8
+and is not substituted for upstream libvpx's grant.
+
+The Gmm/MOS linear descriptor adapter is original project code based on reviewed
+pitch/plane semantics. GmmLib itself remains reference-only. AMD VCN,
+RyzenStatus, FreeBSD DRM/LinuxKPI, itlwm, VoodooI2C, MacKernelSDK, Lilu and XNU
+are reference-only with individual licenses recorded in the dependency lock;
+no code from these projects is imported into IntelMediaBridge.
 
 ## Reference-only projects
 
@@ -76,3 +108,9 @@ independent encoder toolchain. `Tests/Fixtures/vp9-key-p0.vp9` is a generated
 1080p `testsrc2` pattern encoded with libvpx-vp9; its generator command, hashes
 and independently software-decoded reference checksum are recorded in the
 adjacent JSON. These inputs and checksums carry no hardware-decode claim.
+
+Phase III adds independently encoded generated-image video fixtures and before/after
+VP9 probability bytes captured from the pinned libvpx reference implementation.
+Their source/method/hash records are in [VP9 compressed headers](Documentation/VP9-COMPRESSED-HEADERS.md)
+and [AV1 video](Documentation/AV1-VIDEO.md). These are software test data, not
+GPU output or redistributed decoder binaries.

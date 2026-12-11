@@ -308,6 +308,15 @@ void Vp9Frontend::planProbabilityUpdates(Vp9Picture& picture, State& next) noexc
 }
 
 Result Vp9Frontend::prepare(ByteView packet, Vp9Picture& output) noexcept {
+    return prepareImpl(packet, output, false);
+}
+
+Result Vp9Frontend::prepareCompressed(ByteView packet, Vp9Picture& output) noexcept {
+    return prepareImpl(packet, output, true);
+}
+
+Result Vp9Frontend::prepareImpl(ByteView packet, Vp9Picture& output,
+                              bool compressedHeader) noexcept {
     if (pending() || eos_) return Result::invalid_argument;
     if (packet.data == nullptr) return Result::invalid_argument;
     if (packet.size > kMaximumPacketBytes) return Result::limit_exceeded;
@@ -390,6 +399,10 @@ Result Vp9Frontend::prepare(ByteView packet, Vp9Picture& output) noexcept {
         if (!bits.good()) return Result::truncated;
         const auto tileStatus = parseTiles(packet, bits, picture);
         if (tileStatus != Result::ok) return tileStatus;
+        if (compressedHeader) {
+            const auto entropyStatus = parseVp9CompressedHeader(picture, picture.entropy);
+            if (entropyStatus != Result::ok) return entropyStatus;
+        }
         deriveSegments(picture);
         // Gen12 AddHcpVp9PicStateCmd programs this only for an inter picture.
         picture.usePreviousFrameMvs = !frame.keyFrame && !frame.intraOnly && !frame.errorResilient &&

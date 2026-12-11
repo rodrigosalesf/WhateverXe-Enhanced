@@ -1,27 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include <IntelMediaSurface/Surface.hpp>
+#include <DarwinMediaKPI/MediaResources.hpp>
 
 #include <limits>
 
 namespace imb::surface {
 namespace {
-bool add(std::uint64_t a, std::uint64_t b, std::uint64_t &result) noexcept {
-    if (b > std::numeric_limits<std::uint64_t>::max() - a) return false;
-    result = a + b;
-    return true;
-}
-bool multiply(std::uint64_t a, std::uint64_t b, std::uint64_t &result) noexcept {
-    if (a != 0 && b > std::numeric_limits<std::uint64_t>::max() / a) return false;
-    result = a * b;
-    return true;
-}
 bool validAlignment(std::uint32_t value) noexcept {
     return value != 0 && value <= 4096 && (value & (value - 1)) == 0;
-}
-bool align(std::uint64_t value, std::uint32_t alignment, std::uint64_t &result) noexcept {
-    if (!add(value, alignment - 1, result)) return false;
-    result &= ~(std::uint64_t(alignment) - 1);
-    return true;
 }
 unsigned bytesPerComponent(PixelFormat format) noexcept {
     switch (format) {
@@ -73,16 +59,16 @@ Error makeLinearLayout(PixelFormat format, std::uint32_t width, std::uint32_t he
     candidate.planes[1].rowBytes = std::uint64_t(candidate.planes[1].width) * 2 * componentBytes;
     // An odd luma width still requires a complete final UV pair.
     const auto minimumStride = candidate.planes[1].rowBytes;
-    if (!align(minimumStride, strideAlignment, candidate.planes[0].bytesPerRow))
+    if (!kpi::checkedAlign(minimumStride, strideAlignment, candidate.planes[0].bytesPerRow))
         return Error::ArithmeticOverflow;
     candidate.planes[1].bytesPerRow = candidate.planes[0].bytesPerRow;
     for (auto &plane : candidate.planes)
-        if (!multiply(plane.bytesPerRow, plane.height, plane.storageBytes))
+        if (!kpi::checkedMultiply(plane.bytesPerRow, plane.height, plane.storageBytes))
             return Error::ArithmeticOverflow;
-    if (!align(candidate.planes[0].storageBytes, planeAlignment, candidate.planes[1].offset) ||
-        !add(candidate.planes[1].offset, candidate.planes[1].storageBytes,
+    if (!kpi::checkedAlign(candidate.planes[0].storageBytes, planeAlignment, candidate.planes[1].offset) ||
+        !kpi::checkedAdd(candidate.planes[1].offset, candidate.planes[1].storageBytes,
              candidate.allocationBytes) ||
-        !align(candidate.allocationBytes, planeAlignment, candidate.allocationBytes))
+        !kpi::checkedAlign(candidate.allocationBytes, planeAlignment, candidate.allocationBytes))
         return Error::ArithmeticOverflow;
     const auto error = validateLayout(candidate);
     if (error != Error::None) return error;
@@ -95,23 +81,24 @@ Error validateLayout(const Layout &layout) noexcept {
     if (!componentBytes) return Error::UnsupportedFormat;
     if (!validDimensions(layout.width, layout.height) || !layout.allocationBytes)
         return Error::InvalidLayout;
-    std::uint64_t previousEnd = 0;
+    kpi::LinearImageInfo image{};
+    image.format = layout.format == PixelFormat::NV12 ? kpi::ImageFormat::NV12 : kpi::ImageFormat::P010;
+    image.width = layout.width; image.height = layout.height;
+    image.allocationBytes = layout.allocationBytes;
     for (std::size_t index = 0; index < layout.planes.size(); ++index) {
         const auto &plane = layout.planes[index];
         const auto width = index == 0 ? layout.width : (layout.width + 1) / 2;
         const auto height = index == 0 ? layout.height : (layout.height + 1) / 2;
         const auto rowBytes = std::uint64_t(width) * componentBytes * (index + 1);
-        if (plane.width != width || plane.height != height || plane.rowBytes != rowBytes ||
-            plane.bytesPerRow < rowBytes || plane.bytesPerRow % componentBytes != 0 ||
-            plane.offset % componentBytes != 0 || plane.offset < previousEnd)
+        if (plane.width != width || plane.height != height || plane.rowBytes != rowBytes)
             return Error::InvalidLayout;
-        std::uint64_t required = 0, end = 0;
-        if (!multiply(plane.bytesPerRow, plane.height, required) ||
-            !add(plane.offset, plane.storageBytes, end)) return Error::ArithmeticOverflow;
-        if (plane.storageBytes < required || end > layout.allocationBytes)
-            return Error::InvalidLayout;
-        previousEnd = end;
+        image.pitch[index] = plane.bytesPerRow;
+        image.offset[index] = plane.offset;
+        image.storage[index] = plane.storageBytes;
     }
+    const auto status = kpi::validateLinearImage(image);
+    if (status == kpi::Error::Overflow) return Error::ArithmeticOverflow;
+    if (status != kpi::Error::None) return Error::InvalidLayout;
     return Error::None;
 }
 
@@ -130,8 +117,8 @@ Error activeRowCRC32C(const Layout &layout,
             view.bytesPerRow < plane.rowBytes ||
             view.bytesPerRow % bytesPerComponent(layout.format) != 0)
             return Error::InvalidLayout;
-        if (!multiply(view.bytesPerRow, view.height - 1, span) ||
-            !add(span, plane.rowBytes, span)) return Error::ArithmeticOverflow;
+        if (!kpi::checkedMultiply(view.bytesPerRow, view.height - 1, span) ||
+            !kpi::checkedAdd(span, plane.rowBytes, span)) return Error::ArithmeticOverflow;
         if (span > view.accessibleBytes || span > std::numeric_limits<std::size_t>::max())
             return Error::InvalidLayout;
     }

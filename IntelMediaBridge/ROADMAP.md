@@ -1,69 +1,124 @@
 # Roadmap
 
-## Phase II delivered in source
+## Phase III / 0.3.0 delivered in source
 
-- Continue from production `ae26bc1aee3c`, with all existing components retained.
-- Complete VP9 P0/P2 uncompressed picture preparation, persistent syntax
-  references/segmentation/filter state, tile envelopes and transactional lifecycle.
-- Port iHD probability-update decisions and normative 8/10-bit dequantization tables.
-- Transfer full frames to the dext with explicit memory quotas and epoch/transaction checks.
-- Add a macOS NativeVideoToolbox backend using the existing GPU owner's public
-  decoder path, requiring hardware and target registry binding with real callbacks.
-- Keep the dext functional in the product path: signed client preparation must
-  succeed before the native decoder is called. The decoder also validates its
-  immutable input snapshot independently.
-- Retain/export native completed NV12 surfaces with layout and lifetime validation.
-- Prepare AV1 Main reduced-still 8/10-bit picture headers and tile groups, with
-  complete signaled film-grain parameters; no synthesis or video decoder claim.
-- Ship a reproducible independent VP9 reference and truthful SDK_ONLY manifests.
+Continue from verified Phase II `e979495e7f0e` on the isolated
+`codex/intel-media-bridge-darwin-kpi` branch. Preserve its DriverKit project,
+host/client, Core/HAL/Surface, transactional transport, native reference backend
+and validation tools.
 
-## SDK/software qualification — completed
+- Implement DarwinMediaKPI CPU allocations, quota rollback/lifetime, checked
+  arithmetic, execution-domain/memory-kind contracts and explicit owner absence;
+  integrate it into production HAL transport and Surface validation.
+- Port selected Gen12 iHD sizing: eleven VP9 scratch requirements and AV1
+  segment-ID/temporal-MV requirements; export actual prepared transaction plans.
+- Validate VP9 compressed probability syntax for P0/P2; apply updates to known
+  key contexts before tiles, with independent libvpx comparison and no fabricated
+  inter entropy feedback.
+- Extend AV1 reduced-still into a bounded video frontend with key/inter metadata,
+  IDs/order hints, references, inherited parameters/grain, tiles, sequence and
+  resolution transitions, CDF dependency planning and transaction lifecycle.
+- Add ABI-1 preparation/KPI/resource/context interfaces and the signed client's
+  AV1 preparation/KPI query, retaining the dext's product role.
+- Complete AMD VCN/Intel comparison, selective Linux/FreeBSD/Darwin mapping,
+  MOS/Gmm inventory and public MediaExtension/signing investigation.
+
+All 11 portable suites passed locally with ASan/UBSan; the provenance audit
+passed with 21 pins, six imported destinations and seven hashed notices. New
+macOS DEBUG/RELEASE compilation, native execution and analysis are pending at
+this record. No physical milestone is complete. Version 0.3.0 remains SDK_ONLY.
+
+## Immediate qualification gate
+
+Run the complete dedicated workflow for the exact published Phase III SHA.
+Retain DEBUG/RELEASE x86_64 CMake and Xcode products, all configured native/software
+suites, analyzer finding gates, license audit, logs, manifests and SHA-256.
+Observe actual analyzer invocations instead of extrapolating the Phase II count.
+A failed or timed-out gate remains failed. Separate runner allocation/admission
+checks from activated dext, native decoding and Acer physical results.
+
+## Custom iHD owner gate — still blocked
+
+The selected architecture is the reusable CPU portion of A: dext + DarwinMediaKPI
++ an eventual authorized owner backend. A WhateverXe cooperative component (B)
+requires a demonstrated owner contract before implementation. The eight missing
+obligations are context, resource import, GPU VM, bounded codec submission,
+completion fence, coherency, bounded wait and reset/power integration.
+
+Resolve that concrete service with owner validation and lifecycle guarantees.
+`TGLVDEnc::convert` is a delegation precedent within an already-owned operation;
+VDEnc/IRQ/surface compatibility hooks do not export the required VP9/AV1 ABI.
+Do not substitute another PCI owner, privileged generic endpoints, raw commands,
+protected-resource bypasses or successful dummy callbacks.
+
+Independent portable work can continue while that gate remains blocked:
+complete VP9 persistent context-bank handling with correct frame-parallel versus
+entropy-feedback semantics; implement AV1 nonidentity global-motion parsing and
+reviewed default-CDF initialization. Actual tile adaptation, pixel references
+and reference resources require a real decoder. A size/CDF source plan alone
+cannot advertise executable decode.
+
+## First physical VP9 milestone
+
+With authorized signing/activation and a connected owner executor, prioritize
+one correct visible P0/NV12 8-bit key frame on 8086:46A3. Correlate submission,
+operation-specific completion, target accelerator identity, engine evidence and
+correct independently compared pixels. Then qualify inter/show-existing,
+hidden/reference frames, flush/seek/EOS, format changes, bounded asynchronous
+work, cancellation/reset and safe surface lifetime. Advance to P2/P010 only
+with corresponding evidence.
+
+NativeVideoToolbox remains a parallel diagnostic/control track. Verify whether
+the target's existing stack exposes native VP9, then qualify its own output and
+limitations separately. It cannot enable a missing native decoder or provide
+evidence that iHD/DarwinMediaKPI executed. Do not recast it as the new accelerator.
+
+## AV1 execution gate
+
+Retain the newly implemented temporal syntax and parameter reuse. Complete the
+explicitly unsupported syntax and CDF storage/adaptation before claiming a
+complete video frontend. Pixel reconstruction and grain synthesis remain absent.
+The pinned Gen12 Full-Feature/Free-Kernel initialization dependency must be
+resolved for the selected execution implementation; a no-grain input alone does
+not eliminate its kernel requirement. No proprietary kernel import is authorized
+by this roadmap. Physical Main 8/10-bit validation follows a qualified owner path.
+
+## Application integration and distribution
+
+MediaExtension (C) becomes a consumer of a real executor. First demonstrate its
+permitted transport inside the signed sandbox and negotiate the framework's
+output pool with the owner. Only then implement decoder factory/session
+registration and test actual opted-in applications. No fictitious codec entry,
+recursive NativeVideoToolbox wrapper, new experimental player or automatic
+browser compatibility claim is a milestone.
+
+Use genuine Apple-issued identities, provisioning and entitlements for the
+existing host/deactivation lifecycle. Follow the reproducible signing and removal
+process without automatic installation or protection changes. Final distribution
+qualification is distinct from unsigned SDK packaging.
+
+## Performance and release gates
+
+After a correct physical path exists, qualify sustained 1080p, 4K30 and 4K60;
+measure CPU use, energy, latency/drops, buffer reuse, any actual zero-copy path
+and sessions of at least ten minutes. Validate recovery and the Acer's existing
+H.264/HEVC, graphics, display, sleep/wake and power behavior. Retain exact source,
+artifacts and observation provenance. None of these targets is currently claimed.
+
+## Historical Phase II completion — 2026-12-11
+
+Phase II preserved infrastructure, completed uncompressed VP9 preparation and
+syntax state, ported iHD probability decisions/WebM quantization tables, added
+full-frame quota-controlled transport and conditional NativeVideoToolbox P0
+NV12 export, and prepared AV1 Main reduced-still/film-grain syntax.
 
 Implementation `c0dbc2c33b1691694d008208da68bfc5a503d57c` passed
 [CI48719104317](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48719104317):
-portable sanitizers/analysis, Debug/Release macOS Intel builds, 7 portable and
-8 native/software suites, 21 gated Xcode analyzer invocations, standalone
-production analysis and license audit. Packages remain unsigned SDK_ONLY.
-No physical milestone is marked complete by these checks.
-
-## Gate 1: qualify the conditional native VP9 route
-
-Obtain Apple-issued provisioning and signing. Activation and physical execution require the target machine; do not
-install automatically. Verify whether its existing native stack actually exposes
-VP9 P0 hardware decoding. A refusal leaves this route unavailable and must not
-select a software decoder or another GPU.
-
-Correlate a real native operation/callback/target binding and its exported NV12
-content with the independent decoder. Record engine evidence separately. A
-hardware-selection property alone does not meet physical qualification.
-
-## Gate 2: complete continuous native VP9 operation
-
-After a correct physical first frame, validate visible inter frames and
-show-existing references, then implement/qualify hidden-frame and superframe
-semantics, resolution reconfiguration, bounded asynchronous scheduling and
-owner-mediated error recovery. Progress through continuous 1080p, 4K30 and
-4K60, then native P2/P010. Current dimensions are bounds, not throughput proof.
-
-## Gate 3: custom iHD/MOS owner integration — still blocked
-
-NativeVideoToolbox does not accept our iHD HCP/MHW commands or probability
-buffers. A WhateverXe complement requires an actual reviewed owner interface
-for contexts, allocation/import, VM, validated codec submit, fences, coherency,
-reset and power. VDEnc/IRQ/surface compatibility hooks do not export that ABI.
-Do not add placeholders, generic privileged endpoints or a second PCI owner.
-
-## Gate 4: AV1 video and physical execution
-
-Extend the completed reduced-still header path to inter frame headers,
-reference IDs/order hints, CDF state and film-grain reuse. Resolve the pinned
-Gen12 Full-Feature/Free-Kernel dependencies before importing any kernel code.
-Physical AV1 follows a qualified VP9 owner route; parameter parsing is not decode.
-
-## Release gate
-
-Retain DEBUG/RELEASE, native/portable tests, sanitizers, static analysis,
-license audit, manifests and hashes for each exact source. Qualify authorized
-installation/removal, engine/output correctness, ten-minute stability and
-existing graphics/H.264/HEVC behavior on the Acer. Until then packages remain
-unsigned SDK_ONLY, and no production accelerator release is claimed.
+seven portable and eight native/software suites per configuration, 21 gated
+Xcode analyzer invocations, ten standalone Darwin production units, license
+audit and DEBUG/RELEASE SDK_ONLY packages. The later verified Phase II head
+`e979495e7f0e` passed
+[CI48720067578](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48720067578).
+Those historical results do not qualify the changed Phase III source or any
+physical milestone. [QUALITY.md](Documentation/QUALITY.md) preserves the full
+history, failures and corrected diagnostics.

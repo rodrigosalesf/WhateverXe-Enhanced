@@ -56,6 +56,7 @@ int inspect(const char* path, bool prepare = false) {
     uint32_t observed_depth = 0, observed_profile = 0;
     uint64_t tiles = 0;
     imb::core::Vp9Frontend frontend;
+    imb::core::Av1Frontend av1Frontend;
     std::vector<uint8_t> storage;
     for (;;) {
         std::array<uint8_t, 12> frame_header{};
@@ -76,7 +77,7 @@ int inspect(const char* path, bool prepare = false) {
             for (uint8_t i = 0; i < frames.count; ++i) {
                 if (prepare) {
                     imb::core::Vp9Picture picture{};
-                    result = frontend.prepare(frames.frames[i], picture);
+                    result = frontend.prepareCompressed(frames.frames[i], picture);
                     if (result != imb::core::Result::ok) return failure(imb::core::resultName(result), packets);
                     if (picture.frame.width > 3840 || picture.frame.height > 2160)
                         return failure("target_dimensions_exceeded", packets);
@@ -98,8 +99,8 @@ int inspect(const char* path, bool prepare = false) {
             }
         } else {
             if (prepare) {
-                imb::core::Av1StillFrame frame{};
-                const auto result = imb::core::prepareAv1StillFrame(packet, frame);
+                imb::core::Av1Picture frame{};
+                auto result = av1Frontend.prepare(packet, frame);
                 if (result != imb::core::Result::ok) return failure(imb::core::resultName(result), packets);
                 if (frame.picture.width > 3840 || frame.picture.height > 2160)
                     return failure("target_dimensions_exceeded", packets);
@@ -107,6 +108,8 @@ int inspect(const char* path, bool prepare = false) {
                 observed_profile = frame.sequence.info.profile;
                 tiles += frame.tileCount;
                 ++inspected;
+                result = av1Frontend.commitSyntax(frame.serial);
+                if (result != imb::core::Result::ok) return failure(imb::core::resultName(result), packets);
             } else {
             imb::core::Av1ObuList list{};
             auto result = imb::core::inspectAv1Obus(packet, list);
@@ -124,10 +127,10 @@ int inspect(const char* path, bool prepare = false) {
     if (!packets) return failure("empty_ivf");
     const auto declared = le32(header.data() + 24);
     if (declared && declared != packets) return failure("ivf_frame_count_mismatch", packets);
-    if (prepare && vp9 && frontend.endOfStream() != imb::core::Result::ok)
+    if (prepare && (vp9 ? frontend.endOfStream() : av1Frontend.endOfStream()) != imb::core::Result::ok)
         return failure("frontend_eos_failed");
     std::cout << "{\"status\":\"" << (prepare ? "prepared_syntax" : "inspected")
-              << "\",\"scope\":\"" << (prepare ? "picture_state_and_tile_envelopes" : "framing_and_header_inspection_only")
+              << "\",\"scope\":\"" << (prepare ? "picture_state_probability_syntax_and_tile_envelopes" : "framing_and_header_inspection_only")
               << "\",\"codec\":\""
               << (vp9 ? "vp9" : "av1") << "\",\"container_width\":" << width
               << ",\"container_height\":" << height << ",\"packets\":" << packets
@@ -237,7 +240,7 @@ int main(int argc, char** argv) {
         if (argc == 6 && std::strcmp(argv[1], "require-hardware") == 0 && number(argv[3], depth) &&
             number(argv[4], width) && number(argv[5], height)) return requireHardware(argv[2], depth, width, height);
         std::cerr << "Usage:\n  intelmedia-bench capabilities\n  intelmedia-bench inspect input.ivf\n"
-                     "  intelmedia-bench prepare input.ivf (VP9 or AV1 reduced-still syntax; no decoding)\n"
+                     "  intelmedia-bench prepare input.ivf (VP9 compressed header or AV1 video syntax; no decoding)\n"
                      "  intelmedia-bench compare nv12|p010 width height reference.raw candidate.raw\n"
                      "  intelmedia-bench require-hardware vp9|av1 8|10 width height\n";
         return 2;

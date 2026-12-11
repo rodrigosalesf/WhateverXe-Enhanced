@@ -3,21 +3,14 @@
 #include <IntelMediaCore/Bitstream.hpp>
 #include <IntelMediaCore/Vp9Probability.hpp>
 #include <IntelMediaCore/Vp9Decode.hpp>
-#include <atomic>
+#include <IntelMediaCore/Av1Decode.hpp>
+#include <DarwinMediaKPI/MediaResources.hpp>
 #include <new>
 #include <string.h>
 
 namespace imb::hal {
 namespace {
-std::atomic<uint32_t> processFrameBytes{0};
-bool reserveFrameBytes(uint32_t bytes) noexcept {
-    uint32_t used = processFrameBytes.load(std::memory_order_relaxed);
-    while (bytes <= IMB_PROCESS_FRAME_BUDGET - used) {
-        if (processFrameBytes.compare_exchange_weak(used, used + bytes,
-                std::memory_order_relaxed, std::memory_order_relaxed)) return true;
-    }
-    return false;
-}
+kpi::ByteBudget processFrameBudget{IMB_PROCESS_FRAME_BUDGET};
 template<class T> T readRecord(const void* bytes) noexcept {
     T record{};
     memcpy(&record, bytes, sizeof(record));
@@ -61,12 +54,16 @@ void Service::reset() noexcept {
 void Service::releaseFrame(Session& session) noexcept {
     if (session.prepared && session.frontend)
         (void)session.frontend->cancel(session.syntax_serial);
-    if (session.frame) {
-        delete[] session.frame;
-        retained_bytes_ -= session.frame_bytes;
-        processFrameBytes.fetch_sub(session.frame_bytes, std::memory_order_relaxed);
-    }
-    session.frame = nullptr;
+    if (session.prepared && session.av1_frontend)
+        (void)session.av1_frontend->cancel(session.syntax_serial);
+    session.frame.reset();
+    memset(session.scratch_bytes, 0, sizeof(session.scratch_bytes));
+    session.scratch_total = 0;
+    session.prepared_width = 0;
+    session.prepared_height = 0;
+    memset(session.header_context, 0, sizeof(session.header_context));
+    session.header_context_ready = false;
+    session.context_needs_feedback = false;
     session.frame_bytes = 0;
     session.written_bytes = 0;
     session.transaction = 0;
@@ -76,6 +73,7 @@ void Service::releaseFrame(Session& session) noexcept {
 void Service::clearSession(Session& session) noexcept {
     releaseFrame(session);
     delete session.frontend;
+    delete session.av1_frontend;
     session = {};
 }
 Service::Session* Service::find(uint64_t id) noexcept {
@@ -92,10 +90,14 @@ size_t Service::inputSize(uint32_t selector) noexcept {
         case IMB_SELECTOR_INSPECT:
         case IMB_SELECTOR_DECODE: return sizeof(IMBPacketRequest);
         case IMB_SELECTOR_VP9_PROBABILITIES: return sizeof(IMBProbabilityRequest);
-        case IMB_SELECTOR_FRONTEND_CAPS: return sizeof(IMBQueryRequest);
+        case IMB_SELECTOR_FRONTEND_CAPS:
+        case IMB_SELECTOR_KPI_STATUS: return sizeof(IMBQueryRequest);
         case IMB_SELECTOR_BEGIN_FRAME: return sizeof(IMBBeginFrameRequest);
         case IMB_SELECTOR_APPEND_FRAME: return sizeof(IMBFrameChunkRequest);
         case IMB_SELECTOR_PREPARE_VP9:
+        case IMB_SELECTOR_PREPARE_AV1:
+        case IMB_SELECTOR_RESOURCE_PLAN:
+        case IMB_SELECTOR_VP9_HEADER_CONTEXT:
         case IMB_SELECTOR_COMMIT_SYNTAX:
         case IMB_SELECTOR_CANCEL_FRAME:
         case IMB_SELECTOR_END_STREAM: return sizeof(IMBFrameRequest);
@@ -113,6 +115,10 @@ size_t Service::outputSize(uint32_t selector) noexcept {
         case IMB_SELECTOR_VP9_PROBABILITIES: return sizeof(IMBProbabilityResponse);
         case IMB_SELECTOR_FRONTEND_CAPS: return sizeof(IMBFrontendCapsResponse);
         case IMB_SELECTOR_PREPARE_VP9: return sizeof(IMBVp9PreparedResponse);
+        case IMB_SELECTOR_PREPARE_AV1: return sizeof(IMBAv1PreparedResponse);
+        case IMB_SELECTOR_KPI_STATUS: return sizeof(IMBKpiStatusResponse);
+        case IMB_SELECTOR_RESOURCE_PLAN: return sizeof(IMBResourcePlanResponse);
+        case IMB_SELECTOR_VP9_HEADER_CONTEXT: return sizeof(IMBPreparedProbabilityResponse);
         case IMB_SELECTOR_BEGIN_FRAME:
         case IMB_SELECTOR_APPEND_FRAME:
         case IMB_SELECTOR_COMMIT_SYNTAX:
@@ -146,10 +152,12 @@ bool Service::dispatch(uint32_t selector, const void* input, size_t input_size,
     switch (selector) {
         case IMB_SELECTOR_QUERY: {
             IMBQueryResponse response{};
-            response.backend_state = IMB_BACKEND_UNAVAILABLE;
+            const auto owner = kpi::cooperativeOwnerStatus();
+            response.backend_state = owner.error == kpi::Error::None ?
+                IMB_BACKEND_AVAILABLE_UNQUALIFIED : IMB_BACKEND_UNAVAILABLE;
             response.blocker = IMB_BLOCKER_NO_COOPERATIVE_GPU_OWNER;
-            response.target_vendor_id = 0x8086;
-            response.target_device_id = 0x46A3;
+            response.target_vendor_id = owner.vendor;
+            response.target_device_id = owner.device;
             response.hardware_codec_mask = 0;
             response.inspection_codec_mask = (1u << IMB_CODEC_VP9) | (1u << IMB_CODEC_AV1);
             response.max_width = 3840;
@@ -168,18 +176,24 @@ bool Service::dispatch(uint32_t selector, const void* input, size_t input_size,
                  request.mode != IMB_MODE_PREPARE_ONLY))
                 status = IMB_STATUS_INVALID_ARGUMENT;
             else if (!validProfile(request)) status = IMB_STATUS_UNSUPPORTED_CODEC;
-            else if (request.mode == IMB_MODE_HARDWARE_REQUIRED) status = IMB_STATUS_BACKEND_UNAVAILABLE;
-            else if (request.mode == IMB_MODE_PREPARE_ONLY && request.codec != IMB_CODEC_VP9)
-                status = IMB_STATUS_UNSUPPORTED_CODEC;
+            else if (request.mode == IMB_MODE_HARDWARE_REQUIRED) {
+                const auto owner = kpi::requireOwner(kpi::RequiredOwnerCapabilities);
+                status = owner == kpi::Error::None ? IMB_STATUS_BACKEND_PARTIAL : IMB_STATUS_BACKEND_UNAVAILABLE;
+            }
             else {
                 Session* available = nullptr;
                 for (auto& session : sessions_) if (!session.id) { available = &session; break; }
                 if (!available || !namespace_ || !next_id_) status = IMB_STATUS_RESOURCE_LIMIT;
                 else {
                     *available = {};
-                    if (request.mode == IMB_MODE_PREPARE_ONLY) {
+                    if (request.mode == IMB_MODE_PREPARE_ONLY && request.codec == IMB_CODEC_VP9) {
                         available->frontend = new (std::nothrow) core::Vp9Frontend;
                         if (!available->frontend)
+                            return respond(response, header, IMB_STATUS_RESOURCE_LIMIT, output, output_size);
+                    }
+                    if (request.mode == IMB_MODE_PREPARE_ONLY && request.codec == IMB_CODEC_AV1) {
+                        available->av1_frontend = new (std::nothrow) core::Av1Frontend;
+                        if (!available->av1_frontend)
                             return respond(response, header, IMB_STATUS_RESOURCE_LIMIT, output, output_size);
                     }
                     available->id = (static_cast<uint64_t>(namespace_) << 32) | next_id_++;
@@ -210,6 +224,7 @@ bool Service::dispatch(uint32_t selector, const void* input, size_t input_size,
                 } else {
                     releaseFrame(*session);
                     if (session->frontend) status = convert(session->frontend->flush());
+                    if (session->av1_frontend) status = convert(session->av1_frontend->flush());
                     if (status != IMB_STATUS_OK) {
                         clearSession(*session);
                         return respond(response, header, status, output, output_size);
@@ -307,12 +322,25 @@ bool Service::dispatchFrontend(uint32_t selector, const void* input, const IMBHe
                                void* output, size_t* output_size) noexcept {
     if (selector == IMB_SELECTOR_FRONTEND_CAPS) {
         IMBFrontendCapsResponse response{};
-        response.revision = 1;
-        response.codec_mask = 1u << IMB_CODEC_VP9;
+        response.revision = 2;
+        response.codec_mask = (1u << IMB_CODEC_VP9) | (1u << IMB_CODEC_AV1);
         response.max_frame_bytes = IMB_MAX_FRAME_BYTES;
         response.client_frame_budget = IMB_CLIENT_FRAME_BUDGET;
         response.process_frame_budget = IMB_PROCESS_FRAME_BUDGET;
         response.chunk_bytes = IMB_INLINE_BYTES;
+        return respond(response, header, IMB_STATUS_OK, output, output_size);
+    }
+    if (selector == IMB_SELECTOR_KPI_STATUS) {
+        const auto owner = kpi::cooperativeOwnerStatus();
+        IMBKpiStatusResponse response{};
+        response.contract_version = owner.version;
+        response.execution_domain = static_cast<uint32_t>(kpi::executionDomain());
+        response.available_owner_capabilities = owner.available;
+        response.missing_owner_capabilities = owner.missing;
+        response.target_vendor_id = owner.vendor;
+        response.target_device_id = owner.device;
+        response.frame_memory_kind = static_cast<uint32_t>(kpi::CpuBuffer::memoryKind());
+        response.owner_error = static_cast<uint32_t>(owner.error);
         return respond(response, header, IMB_STATUS_OK, output, output_size);
     }
     // All transaction records share the session/epoch prefix, but have
@@ -322,7 +350,7 @@ bool Service::dispatchFrontend(uint32_t selector, const void* input, const IMBHe
     Session* session = find(prefix.session);
     IMBStatus status = !session ? IMB_STATUS_SESSION_NOT_FOUND :
         (prefix.epoch != session->epoch || session->mode != IMB_MODE_PREPARE_ONLY ||
-         !session->frontend) ? IMB_STATUS_WRONG_STATE : IMB_STATUS_OK;
+         (!session->frontend && !session->av1_frontend)) ? IMB_STATUS_WRONG_STATE : IMB_STATUS_OK;
     IMBFrameResponse response{};
     if (status == IMB_STATUS_OK) response.epoch = session->epoch;
     if (selector == IMB_SELECTOR_BEGIN_FRAME) {
@@ -332,23 +360,15 @@ bool Service::dispatchFrontend(uint32_t selector, const void* input, const IMBHe
             status = IMB_STATUS_INVALID_ARGUMENT;
         if (status == IMB_STATUS_OK && (session->ended || session->frame))
             status = IMB_STATUS_WRONG_STATE;
-        if (status == IMB_STATUS_OK && (!next_transaction_ ||
-            request.frame_bytes > IMB_CLIENT_FRAME_BUDGET - retained_bytes_))
+        if (status == IMB_STATUS_OK && !next_transaction_)
             status = IMB_STATUS_RESOURCE_LIMIT;
         if (status == IMB_STATUS_OK) {
-            if (!reserveFrameBytes(request.frame_bytes)) status = IMB_STATUS_RESOURCE_LIMIT;
+            const auto allocation = session->frame.allocate(request.frame_bytes, frame_budget_, processFrameBudget);
+            if (allocation != kpi::Error::None) status = IMB_STATUS_RESOURCE_LIMIT;
             else {
-                auto* bytes = new (std::nothrow) uint8_t[request.frame_bytes];
-                if (!bytes) {
-                    processFrameBytes.fetch_sub(request.frame_bytes, std::memory_order_relaxed);
-                    status = IMB_STATUS_RESOURCE_LIMIT;
-                } else {
-                    session->frame = bytes;
-                    session->frame_bytes = request.frame_bytes;
-                    session->transaction = next_transaction_++;
-                    retained_bytes_ += request.frame_bytes;
-                    response.transaction = session->transaction;
-                }
+                session->frame_bytes = request.frame_bytes;
+                session->transaction = next_transaction_++;
+                response.transaction = session->transaction;
             }
         }
         return respond(response, header, status, output, output_size);
@@ -357,7 +377,8 @@ bool Service::dispatchFrontend(uint32_t selector, const void* input, const IMBHe
     if (status == IMB_STATUS_OK && selector == IMB_SELECTOR_END_STREAM) {
         if (request.transaction || session->frame || session->ended) status = IMB_STATUS_WRONG_STATE;
         else {
-            status = convert(session->frontend->endOfStream());
+            status = convert(session->frontend ? session->frontend->endOfStream() :
+                                                  session->av1_frontend->endOfStream());
             if (status == IMB_STATUS_OK) session->ended = true;
         }
         return respond(response, header, status, output, output_size);
@@ -371,11 +392,11 @@ bool Service::dispatchFrontend(uint32_t selector, const void* input, const IMBHe
     }
     if (selector == IMB_SELECTOR_PREPARE_VP9) {
         IMBVp9PreparedResponse prepared{};
-        if (status == IMB_STATUS_OK && (session->prepared ||
+        if (status == IMB_STATUS_OK && (!session->frontend || session->prepared ||
             session->written_bytes != session->frame_bytes)) status = IMB_STATUS_WRONG_STATE;
         if (status == IMB_STATUS_OK) {
             core::Vp9Picture picture{};
-            status = convert(session->frontend->prepare({session->frame, session->frame_bytes}, picture));
+            status = convert(session->frontend->prepareCompressed({session->frame.data(), session->frame_bytes}, picture));
             if (status == IMB_STATUS_OK) {
                 const auto& info = picture.frame;
                 if (info.profile != session->profile || info.bitDepth != session->bit_depth ||
@@ -383,6 +404,39 @@ bool Service::dispatchFrontend(uint32_t selector, const void* input, const IMBHe
                     (void)session->frontend->cancel(picture.serial);
                     status = IMB_STATUS_INVALID_ARGUMENT;
                 } else {
+                    kpi::Vp9ScratchPlan resources{};
+                    if (!info.showExisting && kpi::planVp9Scratch(info.width, info.height, info.bitDepth, resources) != kpi::Error::None) {
+                        (void)session->frontend->cancel(picture.serial);
+                        releaseFrame(*session);
+                        return respond(prepared, header, IMB_STATUS_RESOURCE_LIMIT, output, output_size);
+                    }
+                    static_assert(kpi::Vp9ScratchCount == IMB_SCRATCH_RESOURCE_COUNT, "scratch ABI");
+                    memcpy(session->scratch_bytes, resources.bytes, sizeof(resources.bytes));
+                    session->scratch_total = resources.totalBytes;
+                    session->prepared_width = info.width;
+                    session->prepared_height = info.height;
+                    // A key frame has a known reset context. Inter reference
+                    // banks are not maintained here. Nonparallel refresh also
+                    // needs tile entropy feedback; never reuse stale context bytes.
+                    if (info.keyFrame && picture.entropy.parsed) {
+                        memcpy(session->header_context + core::kVp9SegmentationProbabilityOffset,
+                               picture.segmentation.treeProbabilities, 7);
+                        memcpy(session->header_context + core::kVp9SegmentationProbabilityOffset + 7,
+                               picture.segmentation.predictionProbabilities, 3);
+                        auto context = core::initializeVp9Probabilities(session->header_context,
+                            sizeof(session->header_context), true);
+                        if (context == core::Result::ok)
+                            context = core::applyVp9ProbabilityUpdates(picture.entropy,
+                                {session->header_context, sizeof(session->header_context)},
+                                session->header_context, sizeof(session->header_context));
+                        if (context != core::Result::ok) {
+                            (void)session->frontend->cancel(picture.serial);
+                            releaseFrame(*session);
+                            return respond(prepared, header, convert(context), output, output_size);
+                        }
+                        session->header_context_ready = true;
+                        session->context_needs_feedback = picture.entropy.requiresEntropyFeedback;
+                    }
                     session->prepared = true;
                     session->syntax_serial = picture.serial;
                     prepared.epoch = session->epoch;
@@ -411,6 +465,91 @@ bool Service::dispatchFrontend(uint32_t selector, const void* input, const IMBHe
         }
         return respond(prepared, header, status, output, output_size);
     }
+    if (selector == IMB_SELECTOR_VP9_HEADER_CONTEXT) {
+        IMBPreparedProbabilityResponse context{};
+        if (status == IMB_STATUS_OK && (!session->frontend || !session->prepared))
+            status = IMB_STATUS_WRONG_STATE;
+        if (status == IMB_STATUS_OK && !session->header_context_ready)
+            status = IMB_STATUS_MISSING_REFERENCE;
+        if (status == IMB_STATUS_OK) {
+            context.epoch = session->epoch;
+            context.transaction = session->transaction;
+            context.syntax_serial = session->syntax_serial;
+            context.context_bytes = IMB_PROBABILITY_BYTES;
+            context.flags = IMB_CONTEXT_BEFORE_TILE_DECODE |
+                (session->context_needs_feedback ? IMB_CONTEXT_REQUIRES_ENTROPY_FEEDBACK : 0u);
+            memcpy(context.bytes, session->header_context, sizeof(context.bytes));
+        }
+        return respond(context, header, status, output, output_size);
+    }
+    if (selector == IMB_SELECTOR_RESOURCE_PLAN) {
+        IMBResourcePlanResponse plan{};
+        if (status == IMB_STATUS_OK && !session->prepared) status = IMB_STATUS_WRONG_STATE;
+        if (status == IMB_STATUS_OK) {
+            plan.epoch = session->epoch;
+            plan.transaction = session->transaction;
+            plan.syntax_serial = session->syntax_serial;
+            plan.codec = session->codec;
+            plan.bit_depth = session->bit_depth;
+            plan.width = session->prepared_width;
+            plan.height = session->prepared_height;
+            memcpy(plan.scratch_bytes, session->scratch_bytes, sizeof(plan.scratch_bytes));
+            plan.selected_scratch_total = session->scratch_total;
+        }
+        return respond(plan, header, status, output, output_size);
+    }
+    if (selector == IMB_SELECTOR_PREPARE_AV1) {
+        IMBAv1PreparedResponse prepared{};
+        if (status == IMB_STATUS_OK && (!session->av1_frontend || session->prepared ||
+            session->written_bytes != session->frame_bytes)) status = IMB_STATUS_WRONG_STATE;
+        if (status == IMB_STATUS_OK) {
+            core::Av1Picture picture{};
+            status = convert(session->av1_frontend->prepare({session->frame.data(), session->frame_bytes}, picture));
+            if (status == IMB_STATUS_OK) {
+                const auto& info = picture.sequence.info;
+                const auto& image = picture.picture;
+                kpi::Av1TemporalPlan resources{};
+                if (info.profile != session->profile || info.bitDepth != session->bit_depth ||
+                    image.upscaledWidth > session->width || image.height > session->height) {
+                    (void)session->av1_frontend->cancel(picture.serial);
+                    status = IMB_STATUS_INVALID_ARGUMENT;
+                } else if (!picture.showExisting && kpi::planAv1Temporal(image.width, image.height,
+                        picture.sequence.use128x128Superblock, resources) != kpi::Error::None) {
+                    (void)session->av1_frontend->cancel(picture.serial);
+                    status = IMB_STATUS_RESOURCE_LIMIT;
+                } else {
+                    session->scratch_bytes[static_cast<size_t>(kpi::ScratchKind::SegmentIds)] = resources.segmentIdBytes;
+                    session->scratch_bytes[static_cast<size_t>(kpi::ScratchKind::CurrentMotionVectors)] = resources.motionVectorBytes;
+                    session->scratch_total = resources.segmentIdBytes + resources.motionVectorBytes;
+                    session->prepared_width = image.width;
+                    session->prepared_height = image.height;
+                    session->prepared = true;
+                    session->syntax_serial = picture.serial;
+                    prepared.epoch = session->epoch;
+                    prepared.transaction = session->transaction;
+                    prepared.syntax_serial = picture.serial;
+                    prepared.profile = info.profile;
+                    prepared.bit_depth = info.bitDepth;
+                    prepared.width = image.width;
+                    prepared.height = image.height;
+                    prepared.render_width = image.renderWidth;
+                    prepared.render_height = image.renderHeight;
+                    prepared.flags = (picture.frameType == 0 ? IMB_PICTURE_KEY_FRAME : 0u) |
+                        (picture.frameType == 2 ? IMB_PICTURE_INTRA_ONLY : 0u) |
+                        (picture.showFrame ? IMB_PICTURE_SHOW_FRAME : 0u) |
+                        (picture.showExisting ? IMB_PICTURE_SHOW_EXISTING : 0u) |
+                        (info.fullRange ? IMB_PICTURE_FULL_RANGE : 0u);
+                    prepared.tile_count = picture.tileCount;
+                    prepared.frame_type = picture.frameType;
+                    prepared.refresh_frame_flags = picture.refreshFrameFlags;
+                    prepared.order_hint = picture.orderHint;
+                    prepared.cdf_source = static_cast<uint32_t>(picture.cdf.source);
+                }
+            }
+            if (status != IMB_STATUS_OK) releaseFrame(*session);
+        }
+        return respond(prepared, header, status, output, output_size);
+    }
     if (status == IMB_STATUS_OK && selector == IMB_SELECTOR_APPEND_FRAME) {
         const auto chunk = readRecord<IMBFrameChunkRequest>(input);
         if (session->prepared || !chunk.byte_count || chunk.byte_count > IMB_INLINE_BYTES ||
@@ -418,14 +557,18 @@ bool Service::dispatchFrontend(uint32_t selector, const void* input, const IMBHe
             chunk.byte_count > session->frame_bytes - session->written_bytes)
             status = IMB_STATUS_INVALID_ARGUMENT;
         else {
-            memcpy(session->frame + session->written_bytes, chunk.bytes, chunk.byte_count);
-            session->written_bytes += chunk.byte_count;
-            response.accepted_bytes = session->written_bytes;
+            if (session->frame.write(session->written_bytes, chunk.bytes, chunk.byte_count) != kpi::Error::None)
+                status = IMB_STATUS_INVALID_ARGUMENT;
+            else {
+                session->written_bytes += chunk.byte_count;
+                response.accepted_bytes = session->written_bytes;
+            }
         }
     } else if (status == IMB_STATUS_OK && selector == IMB_SELECTOR_COMMIT_SYNTAX) {
         if (!session->prepared) status = IMB_STATUS_WRONG_STATE;
         else {
-            status = convert(session->frontend->commitSyntax(session->syntax_serial));
+            status = convert(session->frontend ? session->frontend->commitSyntax(session->syntax_serial) :
+                                                  session->av1_frontend->commitSyntax(session->syntax_serial));
             if (status == IMB_STATUS_OK) {
                 session->prepared = false; // committed, so release must not cancel
                 releaseFrame(*session);

@@ -49,7 +49,11 @@ int main() {
     Service owner(100), stranger(101);
     const auto session = open(owner);
     const auto caps = call<IMBQueryRequest, IMBFrontendCapsResponse>(owner, IMB_SELECTOR_FRONTEND_CAPS, {});
-    CHECK(caps.reply.status == IMB_STATUS_OK && caps.revision == 1);
+    CHECK(caps.reply.status == IMB_STATUS_OK && caps.revision == 2);
+    CHECK(caps.codec_mask == ((1u << IMB_CODEC_VP9) | (1u << IMB_CODEC_AV1)));
+    const auto kpi = call<IMBQueryRequest, IMBKpiStatusResponse>(owner, IMB_SELECTOR_KPI_STATUS, {});
+    CHECK(kpi.reply.status == IMB_STATUS_OK && kpi.contract_version == 1);
+    CHECK(kpi.available_owner_capabilities == 0 && kpi.missing_owner_capabilities == 255);
     auto started = begin(owner, session, static_cast<uint32_t>(frame.size()));
     CHECK(started.reply.status == IMB_STATUS_OK && started.transaction);
     auto tx = transaction(session, started.transaction);
@@ -75,9 +79,19 @@ int main() {
     CHECK(picture.tile_count == 4 && picture.uncompressed_header_bytes == 18 && picture.compressed_header_bytes == 400);
     CHECK(picture.profile == 0 && picture.bit_depth == 8 && picture.refresh_frame_flags == 255);
     CHECK((picture.flags & (IMB_PICTURE_KEY_FRAME | IMB_PICTURE_SHOW_FRAME)) == 5);
+    const auto resources = call<IMBFrameRequest, IMBResourcePlanResponse>(owner, IMB_SELECTOR_RESOURCE_PLAN, tx);
+    CHECK(resources.reply.status == IMB_STATUS_OK && resources.syntax_serial == picture.syntax_serial);
+    CHECK(resources.codec == IMB_CODEC_VP9 && resources.width == 1920);
+    CHECK(resources.scratch_bytes[8] == 32640 && resources.scratch_bytes[6] == 293760);
+    CHECK(resources.selected_scratch_total == 736256);
+    const auto context = call<IMBFrameRequest, IMBPreparedProbabilityResponse>(owner, IMB_SELECTOR_VP9_HEADER_CONTEXT, tx);
+    CHECK(context.reply.status == IMB_STATUS_OK && context.syntax_serial == picture.syntax_serial);
+    CHECK(context.context_bytes == 2048 && (context.flags & IMB_CONTEXT_BEFORE_TILE_DECODE));
+    for (size_t i = 2010; i != 2020; ++i) CHECK(context.bytes[i] == 255);
     CHECK((call<IMBFrameRequest, IMBVp9PreparedResponse>(owner, IMB_SELECTOR_PREPARE_VP9, tx).reply.status == IMB_STATUS_WRONG_STATE));
     CHECK((call<IMBFrameRequest, IMBFrameResponse>(owner, IMB_SELECTOR_COMMIT_SYNTAX, tx).reply.status == IMB_STATUS_OK));
     CHECK((call<IMBFrameRequest, IMBFrameResponse>(owner, IMB_SELECTOR_COMMIT_SYNTAX, tx).reply.status == IMB_STATUS_WRONG_STATE));
+    CHECK((call<IMBFrameRequest, IMBResourcePlanResponse>(owner, IMB_SELECTOR_RESOURCE_PLAN, tx).reply.status == IMB_STATUS_WRONG_STATE));
     // show_existing_frame uses syntax references established above, not a GPU surface.
     started = begin(owner, session, 1); tx = transaction(session, started.transaction);
     chunk = {}; chunk.session = session.session; chunk.epoch = session.epoch;
@@ -86,6 +100,10 @@ int main() {
     picture = call<IMBFrameRequest, IMBVp9PreparedResponse>(owner, IMB_SELECTOR_PREPARE_VP9, tx);
     CHECK(picture.reply.status == IMB_STATUS_OK && (picture.flags & IMB_PICTURE_SHOW_EXISTING));
     CHECK(picture.tile_count == 0);
+    const auto unavailableContext = call<IMBFrameRequest, IMBPreparedProbabilityResponse>(owner, IMB_SELECTOR_VP9_HEADER_CONTEXT, tx);
+    CHECK(unavailableContext.reply.status == IMB_STATUS_MISSING_REFERENCE);
+    CHECK(unavailableContext.context_bytes == 0 && unavailableContext.syntax_serial == 0);
+    for (const auto byte : unavailableContext.bytes) CHECK(byte == 0);
     CHECK((call<IMBFrameRequest, IMBFrameResponse>(owner, IMB_SELECTOR_CANCEL_FRAME, tx).reply.status == IMB_STATUS_OK));
     const auto eos = transaction(session, 0);
     CHECK((call<IMBFrameRequest, IMBFrameResponse>(owner, IMB_SELECTOR_END_STREAM, eos).reply.status == IMB_STATUS_OK));

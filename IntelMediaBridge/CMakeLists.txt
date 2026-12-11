@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(IntelMediaBridge VERSION 0.2.0 LANGUAGES CXX)
+project(IntelMediaBridge VERSION 0.3.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED YES)
 set(CMAKE_CXX_EXTENSIONS NO)
@@ -25,17 +25,24 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   endif()
 endif()
 
+add_library(DarwinMediaKPI STATIC
+  Sources/DarwinMediaKPI/Runtime.cpp
+  Sources/DarwinMediaKPI/MediaResources.cpp)
+target_include_directories(DarwinMediaKPI PUBLIC Sources)
+
 add_library(IntelMediaCore STATIC
   Sources/IntelMediaCore/Bitstream.cpp
   Sources/IntelMediaCore/Vp9Decode.cpp
+  Sources/IntelMediaCore/Vp9CompressedHeader.cpp
   Sources/IntelMediaCore/Av1Decode.cpp
   Sources/IntelMediaCore/Vp9Probability.cpp)
 target_include_directories(IntelMediaCore PUBLIC Sources)
 add_library(IntelMediaHAL STATIC Sources/IntelMediaHAL/Service.cpp)
 target_include_directories(IntelMediaHAL PUBLIC Sources/IntelMediaHAL/include)
-target_link_libraries(IntelMediaHAL PUBLIC IntelMediaCore)
+target_link_libraries(IntelMediaHAL PUBLIC IntelMediaCore DarwinMediaKPI)
 add_library(IntelMediaSurface STATIC Sources/IntelMediaSurface/Surface.cpp)
 target_include_directories(IntelMediaSurface PUBLIC Sources/IntelMediaSurface/include)
+target_link_libraries(IntelMediaSurface PUBLIC DarwinMediaKPI)
 if(APPLE)
   target_sources(IntelMediaSurface PRIVATE Sources/IntelMediaSurface/SurfaceDarwin.cpp)
   target_link_libraries(IntelMediaSurface PUBLIC
@@ -51,7 +58,7 @@ target_link_libraries(intelmedia-bench PRIVATE IntelMediaHAL IntelMediaSurface)
 
 if(IMB_BUILD_TESTS)
   enable_testing()
-  foreach(component core hal surface vp9_decode av1_decode hal_stream)
+  foreach(component core hal surface vp9_decode av1_decode hal_stream kpi vp9_compressed av1_video hal_av1)
     add_executable(${component}_tests Tests/${component}_tests.cpp)
     target_link_libraries(${component}_tests PRIVATE IntelMediaHAL IntelMediaSurface)
     target_compile_definitions(${component}_tests PRIVATE IMB_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests/Fixtures")
@@ -61,6 +68,8 @@ if(IMB_BUILD_TESTS)
     add_test(NAME ${component}_contracts COMMAND ${component}_tests)
     set_tests_properties(${component}_contracts PROPERTIES TIMEOUT 60)
   endforeach()
+  find_package(Threads REQUIRED)
+  target_link_libraries(kpi_tests PRIVATE Threads::Threads)
   if(APPLE)
     add_executable(native_vp9_tests Tests/native_vp9_tests.cpp)
     target_link_libraries(native_vp9_tests PRIVATE IntelMediaHAL)
@@ -73,12 +82,15 @@ if(IMB_BUILD_TESTS)
   set_tests_properties(bench_contracts PROPERTIES TIMEOUT 60)
 endif()
 
-install(TARGETS IntelMediaCore IntelMediaHAL IntelMediaSurface intelmedia-bench
+install(TARGETS DarwinMediaKPI IntelMediaCore IntelMediaHAL IntelMediaSurface intelmedia-bench
   ARCHIVE DESTINATION lib RUNTIME DESTINATION bin)
 install(DIRECTORY Sources/IntelMediaHAL/include/ Sources/IntelMediaSurface/include/
   DESTINATION include FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
 install(FILES Sources/IntelMediaCore/Bitstream.hpp Sources/IntelMediaCore/Vp9Probability.hpp
-  Sources/IntelMediaCore/Vp9Decode.hpp Sources/IntelMediaCore/Av1Decode.hpp
+  Sources/IntelMediaCore/Vp9Decode.hpp Sources/IntelMediaCore/Vp9CompressedHeader.hpp Sources/IntelMediaCore/Av1Decode.hpp
   DESTINATION include/IntelMediaCore)
 install(FILES LICENSE THIRD_PARTY_NOTICES.md DESTINATION share/IntelMediaBridge)
 install(DIRECTORY Dependencies/licenses DESTINATION share/IntelMediaBridge)
+
+install(FILES Sources/DarwinMediaKPI/Runtime.hpp Sources/DarwinMediaKPI/MediaResources.hpp
+  DESTINATION include/DarwinMediaKPI)

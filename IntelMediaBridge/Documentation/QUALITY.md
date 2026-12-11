@@ -1,6 +1,92 @@
 # Software quality and build qualification
 
-## Phase II — implementation qualified in CI
+## Phase III — 0.3.0 portable results; macOS qualification pending
+
+Recorded 2026-12-11 for the Phase III working revision on
+`codex/intel-media-bridge-darwin-kpi`, derived from verified Phase II head
+`e979495e7f0eefa0e46faab20f51b49d68e349b0`. The baseline's successful
+[CI 48720067578](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48720067578)
+is continuity evidence, not a result for the changed Phase III source. Each
+published build must retain its own source SHA and workflow identity.
+
+**Observed locally:** all 11 portable CTest suites passed under GCC 14.2,
+C++17 strict warnings, ASan and UBSan. LeakSanitizer was disabled with
+`ASAN_OPTIONS=detect_leaks=0` because of the executor's ptrace limitation. No
+successful leak-detection or sustained-memory result is inferred. The aggregate
+log is produced by CTest at `build/imb-phase3/Testing/Temporary/LastTest.log`.
+The full suite was rerun after the integration corrections and again passed
+11/11. The actual portable CLI also prepared four-frame streams for VP9 P0,
+VP9 P2, AV1 8-bit and AV1 10-bit, retaining `decoded_frames=0` and false hardware
+qualification in its reports. This exercises software preparation, not decoding.
+
+The license/source audit also passed: 21 pinned references, six distinct
+compiled imported destination files and seven hashed notices. Multiple selected
+upstream algorithms can contribute to one destination; the destination count is
+not a count of complete linked libraries. Exact revisions, original/destination
+hashes and modifications are in `Dependencies/lock.json`. The exact upstream
+libvpx patent/authors notices are now retained separately from iHD's older
+bundled notices. This audit is mechanical provenance validation, not patent or
+Apple distribution certification.
+
+| Gate | Phase III state at this record | Evidence boundary |
+| --- | --- | --- |
+| Portable production build and 11 CTests | Passed locally with ASan/UBSan | Linux CPU implementation only; no Apple runtime or GPU |
+| Pinned import/notice audit | Passed, 21 references / 6 destinations / 7 notices | Source identity and retained license notices |
+| macOS Intel DEBUG/RELEASE CMake products | Pending for the new revision | Prior Phase II builds cannot qualify changed source |
+| Native/software CTests | Twelve suites per macOS configuration are configured; execution pending | A configured test inventory is not a passing run |
+| Xcode dext/host/client build | Pending for the new revision | Three additional production C++ units are registered in the dext/client targets; registration is not compilation |
+| Gated Xcode and independent Darwin analysis | Pending | Actual invocation/unit counts must come from the new logs; no count is inferred from project configuration |
+| SDK_ONLY package, manifests and SHA-256 | Existing reproducible process retained; new artifacts pending | No signing/activation permission is created by packaging |
+| Activated dext/native decoder/Acer execution | Not performed | No physical acceleration or runtime compatibility claim |
+
+### New and strengthened software contracts
+
+The seven earlier suites remain enabled. Four added suites and strengthened
+HAL/CLI consumers validate the new production behavior:
+
+| Suite / path | Verified contract | Boundary |
+| --- | --- | --- |
+| `kpi_contracts` | Real allocation and two-budget rollback; move/destruction; eight concurrent clients; checked arithmetic/linear geometry; selected Gen12 resource sizes against an independently compiled original iHD oracle | CPU capacity accounting is not DMA coherency; scratch sizes do not allocate resources |
+| `vp9_compressed_contracts` | Actual `prepareCompressed`, transactional update application and before/after context bytes from independent pinned libvpx; nine real frames, all reference modes, MV updates and exhaustive remapping | Post-tile entropy, motion compensation and pixels are not decoded by Core |
+| `av1_video_contracts` | Actual video frontend, key/inter reference history, IDs/order hints, short references, grain reuse, CDF source plan, tiles, reconfiguration and failure rollback | CDF tables/feedback and pixel references remain absent; unsupported syntax rejects |
+| `hal_av1_contracts` | Existing bounded transport through production `Service::dispatch`, AV1 preparation, source-based scratch plan, commit/cancel, EOS and flush | In-process dispatcher execution does not replace DriverKit authorization/IPC |
+| `hal_stream_contracts` and CLI preparation | Real complete VP9 fixture reaches compressed preparation and transaction-bound key probability/resource work; old quotas, isolation and negative owner admission preserved | CPU key context is labeled before tiles; NativeVideoToolbox remains a separate conditional backend |
+
+The original iHD `GetVp9BufferSize` arithmetic was separately compiled unchanged
+with minimal host wrappers for independent sizing expectations. VP9 probability
+oracles preserve the original libvpx decoder operations and observe named fields
+before/after its compressed-header processing. A temporary MV-layout mutation
+compiled but failed the real inter-frame comparison. AV1 fixtures were generated
+by libaom, independently traced by FFmpeg and decoded by libdav1d, including the
+film-grain reuse regression. These reference decodes establish fixture validity;
+they are not product fallback decoders or evidence of Intel execution. Detailed
+provenance is in [MOS-GMMLIB-INTEGRATION.md](MOS-GMMLIB-INTEGRATION.md),
+[VP9-COMPRESSED-HEADERS.md](VP9-COMPRESSED-HEADERS.md) and
+[AV1-VIDEO.md](AV1-VIDEO.md).
+
+### Retained gates and unavailable conclusions
+
+The dedicated workflow retains DEBUG/RELEASE x86_64 builds, ASan/UBSan, native
+surface/admission tests, strict analyzer finding gates, source/license audit,
+manifest/hash generation and always-uploaded failure logs. CTests retain their
+60-second limits. Portable and Darwin jobs retain 15/30-minute limits; bounded
+Xcode and standalone analyzer command deadlines remain failing gates, not
+successful skips. No criterion is weakened to qualify new code.
+
+No current macOS analyzer result, dext activation, successful authorized IPC,
+new hardware codec, decoded output, zero-copy, target CPU/energy reduction or
+H.264/HEVC/display/sleep regression result follows from these local tests.
+`NativeVideoToolbox` is preserved for future comparison; its properties and
+callbacks cannot qualify the custom iHD path. The absent owner service and
+AV1 CDF/kernel dependencies remain explicit in [LIMITATIONS.md](LIMITATIONS.md).
+
+## Historical qualification records
+
+The following Phase II and Phase I results belong only to their named revisions.
+They are retained so that source/build failures, corrections and capability
+boundaries remain auditable. They do not establish Phase III macOS success.
+
+## Historical Phase II — implementation qualified in CI
 
 Implementation commit **`c0dbc2c33b1691694d008208da68bfc5a503d57c`** passed
 [CI 48719104317](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48719104317)

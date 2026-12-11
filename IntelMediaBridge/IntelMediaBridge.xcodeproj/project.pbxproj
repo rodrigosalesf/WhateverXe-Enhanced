@@ -5,6 +5,48 @@
 	};
 	"objectVersion" = 56;
 	"objects" = {
+		"68718E63B1CC336F0F7C7ABE" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.cpp.cpp";
+			"path" = "Sources/DarwinMediaKPI/Runtime.cpp";
+			"sourceTree" = "<group>";
+		};
+		"14F7B280D16FD86A155CFF8B" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "68718E63B1CC336F0F7C7ABE";
+		};
+		"2634B91E6652EC4C5E01526B" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "68718E63B1CC336F0F7C7ABE";
+		};
+		"5DB04AC1DA026B4046A5AFAC" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.cpp.cpp";
+			"path" = "Sources/DarwinMediaKPI/MediaResources.cpp";
+			"sourceTree" = "<group>";
+		};
+		"940448D16D82BE162944977A" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "5DB04AC1DA026B4046A5AFAC";
+		};
+		"97042172F858604EB86A6E0A" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "5DB04AC1DA026B4046A5AFAC";
+		};
+		"B4E9F7EBC01E4B61EA70C1BF" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.cpp.cpp";
+			"path" = "Sources/IntelMediaCore/Vp9CompressedHeader.cpp";
+			"sourceTree" = "<group>";
+		};
+		"FCE7AF39F2CC606CA714D214" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "B4E9F7EBC01E4B61EA70C1BF";
+		};
+		"4914A0CC6CB462CC5EAF7E3A" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "B4E9F7EBC01E4B61EA70C1BF";
+		};
 		"5D36466CE74BBF2E692B742B" = {
 			"isa" = "PBXFileReference";
 			"lastKnownFileType" = "sourcecode.cpp.cpp";
@@ -366,6 +408,9 @@
 			"isa" = "PBXSourcesBuildPhase";
 			"buildActionMask" = 2147483647;
 			"files" = (
+				"14F7B280D16FD86A155CFF8B",
+				"940448D16D82BE162944977A",
+				"FCE7AF39F2CC606CA714D214",
 				"610F58B5DE4643F680918796",
 				"4324BB70EC80AEAD0A6B9FD5",
 				"EE56903B75BFDEE0488BD4FB",
@@ -412,6 +457,7 @@
 				"GCC_OPTIMIZATION_LEVEL" = "0";
 				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
 				"GCC_PREPROCESSOR_DEFINITIONS" = (
+					"IMB_DRIVERKIT=1",
 					"$(inherited)",
 					"DEBUG=1",
 				);
@@ -433,6 +479,7 @@
 				"GCC_OPTIMIZATION_LEVEL" = "3";
 				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
 				"GCC_PREPROCESSOR_DEFINITIONS" = (
+					"IMB_DRIVERKIT=1",
 					"$(inherited)",
 					"NDEBUG=1",
 				);
@@ -601,6 +648,9 @@
 			"isa" = "PBXSourcesBuildPhase";
 			"buildActionMask" = 2147483647;
 			"files" = (
+				"2634B91E6652EC4C5E01526B",
+				"97042172F858604EB86A6E0A",
+				"4914A0CC6CB462CC5EAF7E3A",
 				"083F0809704AAD0A873288A6",
 				"1E4A5A200257A915792AF7C9",
 				"180F6B09C9A23924BA054C9B",
@@ -712,6 +762,9 @@
 		"29E482BF45846524F707E0B8" = {
 			"isa" = "PBXGroup";
 			"children" = (
+				"68718E63B1CC336F0F7C7ABE",
+				"5DB04AC1DA026B4046A5AFAC",
+				"B4E9F7EBC01E4B61EA70C1BF",
 				"2531EE4DA88387435ECA4A05",
 				"6951F02DE6672DA5465478E4",
 				"8545A7244A0E8F17F2488824",

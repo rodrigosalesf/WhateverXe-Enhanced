@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.3.0
+
+Add DarwinMediaKPI as a production dependency of HAL frame storage and Surface
+validation: owned CPU resources, client/process quota accounting, failure
+rollback, checked arithmetic and explicit user-space/DriverKit/memory contracts.
+Port selected Gen12 iHD VP9 and AV1 scratch sizing; expose transaction-bound
+resource plans and concrete missing GPU-owner capabilities.
+
+Extend VP9 P0/P2 preparation through compressed probability headers and apply
+updates to known key contexts before tile decoding. Extend AV1 Main 8/10-bit
+reduced-still into bounded video preparation with temporal metadata, reference
+IDs/order hints, inherited parameters/film grain, tiles, sequence changes,
+CDF dependency plans and lifecycle. Add ABI-1 selectors and signed-client AV1
+preparation/KPI diagnostics while preserving existing interfaces and the separate
+NativeVideoToolbox reference backend.
+
+Add independent probability/resource oracles and focused regressions. Preserve
+all earlier suites, strict sanitizer/analysis gates, notices and SDK_ONLY
+packaging. Document AMD VCN/Intel differences, selective Linux/FreeBSD/Darwin
+compatibility, MOS/Gmm boundaries, public MediaExtension and legitimate signing.
+The architecture draws on FreeBSD DRM/LinuxKPI and the studied AMD projects
+without importing their private integration or protection-changing mechanisms.
+
+No authorized custom iHD GPU-owner backend, decoded pixels, physical Acer
+validation or new system codec registration is included. AV1 global-motion
+extensions, CDF contents/adaptation and pixel/grain execution remain incomplete;
+VP9 inter entropy contexts are not exported. Eleven portable suites and the
+source/license audit passed locally; new macOS qualification is recorded
+separately in `Documentation/QUALITY.md`. Packages remain unsigned SDK_ONLY.
+
 ## 0.2.0
 
 Complete bounded VP9 uncompressed-picture preparation and transactional syntax
