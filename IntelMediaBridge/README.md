@@ -35,8 +35,10 @@ ctest --test-dir build/imb --output-on-failure
 python3 IntelMediaBridge/Tools/check_licenses.py
 ```
 
-On macOS Intel, CMake additionally builds and exercises the native surface pool
-and IOKit client. DriverKit uses its separate SDK and Xcode project:
+On macOS Intel, CMake additionally compiles the native surface pool and IOKit
+transport. Native tests exercise surface allocation and lifetime; a successful
+connection to an activated dext remains untested. DriverKit uses its separate
+SDK and Xcode project:
 
 ```sh
 bash IntelMediaBridge/Tools/build_darwin.sh Debug build/darwin-Debug
@@ -47,6 +49,9 @@ The checked-in CI selects Xcode 26.3 on `macos-26-intel`, builds x86_64, runs
 native surface tests, analyzes code, checks imported licenses and publishes
 DEBUG/RELEASE `SDK_ONLY` packages with source SHAs, manifests and checksums.
 SDK compilation and tests do not establish installation or physical decoding.
+The [quality report](Documentation/QUALITY.md) records successful Debug/Release
+builds and 4/4 native test suites per configuration at the pinned CI revision,
+including the exact SDKs, analysis results and untested runtime boundaries.
 
 ## Validation tools
 
@@ -87,6 +92,7 @@ not merged wholesale. IntelMediaBridge is not a stable-kext dependency.
 - [Codec capabilities and evidence](Documentation/CAPABILITIES.md)
 - [Technical limitations](Documentation/LIMITATIONS.md)
 - [Implementation and validation status](Documentation/PROGRESS.md)
+- [Software quality and exact CI evidence](Documentation/QUALITY.md)
 - [Existing WhateverXe/AMA source map](Documentation/EXISTING-MEDIA.md)
 - [Pinned Intel sources and licenses](Documentation/INTEL-SOURCE-MAP.md)
 - [Core contracts](Documentation/CORE-CONTRACTS.md) and [surface contracts](Documentation/SURFACES.md)

@@ -36,8 +36,10 @@ ctest --test-dir build/imb --output-on-failure
 python3 IntelMediaBridge/Tools/check_licenses.py
 ```
 
-No macOS Intel, CMake também compila e testa o pool nativo e o cliente IOKit.
-A dext usa SDK DriverKit e projeto Xcode separados:
+No macOS Intel, CMake também compila o pool nativo e o transporte IOKit.
+Os testes nativos exercitam alocação e ciclo de vida das superfícies; a conexão
+bem-sucedida com uma dext ativada ainda não foi testada. A dext usa SDK DriverKit
+e projeto Xcode separados:
 
 ```sh
 bash IntelMediaBridge/Tools/build_darwin.sh Debug build/darwin-Debug
@@ -48,6 +50,9 @@ O CI fixa Xcode 26.3 em `macos-26-intel`, gera x86_64, executa testes nativos de
 superfícies, análise de código e auditoria dos imports, e publica pacotes
 DEBUG/RELEASE `SDK_ONLY`, com SHAs, manifestos e checksums.
 Compilação e testes no runner não demonstram instalação nem decode no Acer.
+O [relatório de qualidade](Documentation/QUALITY.md) registra os builds
+Debug/Release aprovados e 4/4 suítes nativas por configuração na revisão de CI
+identificada, com os SDKs exatos, análises e limites de execução ainda não testados.
 
 ## Ferramentas de validação
 
@@ -88,6 +93,7 @@ IntelMediaBridge não é dependência da kext estável.
 - [Capacidades por codec e evidências](Documentation/CAPABILITIES.md)
 - [Limitações técnicas](Documentation/LIMITATIONS.md)
 - [Estado de implementação e validação](Documentation/PROGRESS.md)
+- [Qualidade de software e evidências exatas de CI](Documentation/QUALITY.md)
 - [Acervo WhateverXe/AMA](Documentation/EXISTING-MEDIA.md)
 - [Fontes Intel e licenças fixadas](Documentation/INTEL-SOURCE-MAP.md)
 - [Contratos do Core](Documentation/CORE-CONTRACTS.md) e [superfícies](Documentation/SURFACES.md)

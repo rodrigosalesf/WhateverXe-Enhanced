@@ -37,11 +37,13 @@ shutil.copytree(sdk, stage / "sdk-only", symlinks=True)
 for document in ("README.md", "README.pt-BR.md", "ROADMAP.md", "CHANGELOG.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
     shutil.copy2(source / document, stage / document)
 shutil.copytree(source / "Documentation", stage / "Documentation")
-shutil.copy2(source / "Dependencies/lock.json", stage / "dependency-lock.json")
+shutil.copytree(source / "Dependencies", stage / "Dependencies")
+shutil.copytree(source / "Packaging", stage / "Packaging")
 shutil.copytree(source / "Benchmarks", stage / "Benchmarks")
 manifest = {
     "schema": 1, "product": "IntelMediaBridge", "version": "0.1.0",
     "source_commit": commit, "configuration": args.configuration, "architecture": "x86_64",
+    "source_url": f"https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/{commit}/IntelMediaBridge",
     "classification": "compiled-components-no-hardware-backend",
     "driverkit_signed": False, "installed": False, "physically_validated": False,
     "hardware_backend": "unavailable", "reason": "no_cooperative_gpu_owner",
