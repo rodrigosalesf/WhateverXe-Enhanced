@@ -38,6 +38,14 @@ that cannot register these identifiers must change all three identifiers and
 the matching entitlement/registry references consistently before provisioning.
 Apple decides approval; the project cannot grant entitlement access.
 
+Alternatively, the included `Tools/sign_products.py` accepts the existing
+`sdk-only` products and three actual profiles, checks their identities and
+complete bundle hashes, and signs copies with a local Apple keychain identity.
+Use `--preflight-only` first; the concrete command and required materials are in
+[SIGNING-DISTRIBUTION.md](SIGNING-DISTRIBUTION.md). It never activates the dext
+or notarizes automatically. A successful signing result remains
+`signed-not-activated-not-notarized` until those distinct steps are verified.
+
 Host and driver must share the valid team identity. Copy the signed host to
 `/Applications`, open it and select **Activate signed extension**. The host
 checks signatures, identifiers, team, relevant entitlement and profile presence;
@@ -66,7 +74,7 @@ returns `backend_unavailable`, exit 3. Missing service or authorization produces
 a transport error, exit 5; this is distinct from a loaded but unavailable
 backend. CPU inspection has its own explicit mode and never returns frames.
 
-## Phase II preparation and first-frame command
+## VP9 preparation and native reference command
 
 After legitimate activation and signing, the client can transfer complete raw
 VP9 frames (not IVF containers):
@@ -90,7 +98,7 @@ Generate an independent reference with
 decoder only offline; it is not part of the product decode path. Pixels alone do
 not prove physical engine execution.
 
-## Phase III KPI and AV1 preparation
+## KPI and AV1 preparation
 
 With the same legitimately activated dext and signed client, the additive
 commands query the production KPI contract and prepare AV1 frame packets:

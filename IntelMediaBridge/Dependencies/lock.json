@@ -300,6 +300,24 @@
       "license": "APSL-2.0 and BSD per-file notices",
       "role": "reference-only",
       "linked": false
+    },
+    {
+      "name": "WTLIntelGfx",
+      "repository": "https://github.com/watchthelight-labs/WTLIntelGfx",
+      "version": "reference-observed-2026-12-11",
+      "commit": "137618a55b8ae067b44596a7fe759c25b5f1a99b",
+      "license": "Per-file BSD-2-Clause, MIT, PolyForm Noncommercial 1.0.0 and LGPL-3.0; see THIRD_PARTY_NOTICES.md",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "IrisXe macOS driver",
+      "repository": "https://github.com/zep245/IrisXe-macos-driver",
+      "version": "reference-observed-2026-12-11",
+      "commit": "f17db822daaf4a055417e2e32a4c8c7b15f70fb6",
+      "license": "PolyForm Noncommercial 1.0.0 and per-file third-party notices; reference only",
+      "role": "reference-only",
+      "linked": false
     }
   ],
   "license_file_sha256": {

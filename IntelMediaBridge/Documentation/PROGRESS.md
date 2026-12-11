@@ -1,6 +1,40 @@
 # Implementation and evidence status
 
-## Phase III — 0.3.0 SDK and software qualification
+## Current delivery — 0.3.1
+
+Continues exactly from `fd15841929b1c58ce0e355a778531ea2f4e81b3f`, isolated on
+`codex/intel-media-bridge-owner-integration`. The baseline
+[CI 48725540689](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48725540689)
+was verified successful at `246aea1691907cfdbc72553f5fcdc58663d7d94e`; the next
+baseline commit changes only the roadmap. Historical results below remain tied
+to their own sources.
+
+| Roadmap delivery | Current result |
+| --- | --- |
+| Connect WhateverXe + IntelMediaBridge to the GPU owner | Still blocked for media execution. The native diagnostic now consumes WhateverXe's existing physical-identity report on the actual accelerator's PCI ancestor, including donor policy 9A49; this does not create a context or execute an owner-managed media operation. |
+| Decode a real iHD VP9 P0/NV12 frame | Not achieved. No owner context/import/bind/submit/retire interface, activated dext or physical Acer result is available. |
+| Expand codecs, performance and applications | Held behind the first-frame prerequisite; no unrelated AV1/CDF/player work added. |
+
+Concrete changes are the identity correction, post-operation identity recheck,
+proper 0.3.1/build-4 bundle versions and legitimate local provisioning/signing
+of the existing products. The signer checks the complete bundle inventory and
+profiles, signs inside out and records success only after signature/hash checks.
+No certificate, profile, signed artifact, activation or notarization is fabricated.
+
+WTLIntelGfx, IrisXe, i915/LinuxKPI, original TGLVDEnc and AMD VCN were traced to
+their actual owners. WTL/IrisXe require their own i915/GEM/GT; AMD exposes an
+AMD-specific video interface; TGLVDEnc adapts an already-owned AVC operation.
+None supplies the missing AppleIntel cooperative service. The eight obligations
+and concrete unblock requirement are in [COOPERATIVE-BACKEND.md](COOPERATIVE-BACKEND.md).
+
+All existing tests remain. New tests cover the real CF property parser and
+signing preflight/orchestration with modeled Apple signing commands. Local
+portable CTest passed 12/12 with GCC/ASan/UBSan (`detect_leaks=0`); native tests
+and build artifacts require their own exact-revision CI. Neither test category
+qualifies activation or physical decoding. See [QUALITY.md](QUALITY.md) and
+[SIGNING-DISTRIBUTION.md](SIGNING-DISTRIBUTION.md).
+
+## Historical Phase III — 0.3.0 SDK and software qualification
 
 Phase III continues exactly from
 `e979495e7f0eefa0e46faab20f51b49d68e349b0` on

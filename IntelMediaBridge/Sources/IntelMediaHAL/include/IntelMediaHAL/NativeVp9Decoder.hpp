@@ -31,8 +31,12 @@ const char *nativeVp9ErrorName(NativeVp9Error error) noexcept;
 struct NativeVp9Device {
     std::uint64_t gpuRegistryID = 0;
     std::uint64_t pciRegistryID = 0;
+    // Selected target identity, supported by the registry properties below.
+    // Neither registry observation nor a WhateverXe property is attestation.
     std::uint32_t vendorID = 0;
     std::uint32_t deviceID = 0;
+    std::uint32_t registryDeviceID = 0; // device-id may select a donor policy.
+    std::uint32_t whateverXeIdentity = 0; // N97PhysicalIdentity, or zero if absent.
 };
 
 struct NativeVp9Completion {

@@ -16,7 +16,15 @@
 
 ## Immediate work
 
-Study WTLIntelGfx and IrisXe alongside AMD VCN to compare portability and ownership models, rather than porting another full i915. Use their documented architecture and source references to assess the missing owner services: media context, validated resource import, GPU address space, codec-specific submission, completion, coherency, safe retirement and reset/power. WTLIntelGfx's independent ownership is not evidence of coexistence with AppleIntelTGL. A WhateverXe complement is conditional on a demonstrated, authorized owner contract, not a generic privileged interface. Keep changes isolated from main and the stable kext/EFI.
+The current owner review is recorded in [COOPERATIVE-BACKEND](Documentation/COOPERATIVE-BACKEND.md).
+WTL/IrisXe require their own i915 owner; no AppleIntel media submission contract
+was demonstrated. Version 0.3.1 corrects native target identity and makes the
+existing products ready for legitimate local signing when credentials exist.
+These corrections do not complete the first deliverable. The next prerequisite
+is the exact native owner's context/import/bind/submit/retire contract; do not
+add a discovery-only broker or expand codec preparation to mask its absence.
+
+Use the reviewed WTLIntelGfx, IrisXe and AMD source paths to assess the missing owner services: media context, validated resource import, GPU address space, codec-specific submission, completion, coherency, safe retirement and reset/power. WTLIntelGfx's independent ownership is not evidence of coexistence with AppleIntelTGL. A WhateverXe complement is conditional on a demonstrated, authorized owner contract, not a generic privileged interface. Keep changes isolated from main and the stable kext/EFI.
 
 Complete VP9 persistent context banks and entropy-feedback semantics only as needed by the selected route; AV1 global motion/default CDF and Gen12 Full-Feature/Free-Kernel dependencies are remaining codec work, not substitutes for the owner integration. Reuse the existing parser, transport, surfaces, KPI, comparator and test infrastructure. Signing/provisioning can proceed independently with genuine Apple authorization.
 

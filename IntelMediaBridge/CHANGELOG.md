@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.1
+
+Correct native reference target discovery when WhateverXe publishes a donor
+policy device ID. Validate its existing PCI identity report on the same nearest
+PCI ancestor and recheck the complete observation before and after native
+decoding. Export policy/report provenance separately without claiming physical
+attestation or enabling any iHD owner capability.
+
+Fix all three bundles' stale 0.1.0/build-1 Info.plists. Use the configured
+0.3.1/build-4 values, verify expanded versions, and record complete bundle file
+hashes. Add local provisioning preflight and signing of the existing products
+using real Apple certificates/profiles; preserve manual host activation/removal
+and separate notarization. Include the signing tool in generated packages.
+
+Keep existing software gates and add focused identity/signing regressions.
+Record the WTLIntelGfx/IrisXe ownership and per-component license boundaries in
+the existing cooperative documentation. The iHD GPU executor remains blocked
+on an AppleIntel media context/import/bind/submit/retire contract. No physical
+frame, new GPU-owner service, AV1 expansion or stable-kext/EFI change is included.
+
 ## 0.3.0
 
 Add DarwinMediaKPI as a production dependency of HAL frame storage and Surface

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(IntelMediaBridge VERSION 0.3.0 LANGUAGES CXX)
+project(IntelMediaBridge VERSION 0.3.1 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED YES)
 set(CMAKE_CXX_EXTENSIONS NO)
@@ -80,6 +80,9 @@ if(IMB_BUILD_TESTS)
   add_test(NAME bench_contracts COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/bench_tests.py $<TARGET_FILE:intelmedia-bench>)
   set_tests_properties(bench_contracts PROPERTIES TIMEOUT 60)
+  add_test(NAME signing_contracts COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/Tests/signing_tests.py)
+  set_tests_properties(signing_contracts PROPERTIES TIMEOUT 60)
 endif()
 
 install(TARGETS DarwinMediaKPI IntelMediaCore IntelMediaHAL IntelMediaSurface intelmedia-bench

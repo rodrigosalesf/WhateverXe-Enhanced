@@ -109,8 +109,11 @@ done
 
 python3 - "$source_root" "$output_root" "$configuration" <<'PY'
 from pathlib import Path
-import datetime,hashlib,json,plistlib,subprocess,sys
+import datetime,hashlib,json,plistlib,re,subprocess,sys
 source,out,configuration=Path(sys.argv[1]),Path(sys.argv[2]),sys.argv[3]
+settings=(source/'Packaging/Common.xcconfig').read_text()
+version_settings={key:re.search(r'^'+key+r'\s*=\s*(\S+)\s*$',settings,re.M).group(1)
+                  for key in ('MARKETING_VERSION','CURRENT_PROJECT_VERSION')}
 host=out/'sdk-only/IntelMediaBridgeHost.app'
 driver=host/'Contents/Library/SystemExtensions/org.whateverxe.IntelMediaBridge.driver.dext'
 client=out/'sdk-only/IntelMediaBridgeClient.app'
@@ -124,12 +127,21 @@ for bundle,identifier in [(host,'org.whateverxe.IntelMediaBridge'),(driver,'org.
     with info.open('rb') as stream: data=plistlib.load(stream)
     if data['CFBundleIdentifier'] != identifier:
         raise SystemExit(f'Unexpected bundle identifier in {bundle}')
+    if (data['CFBundleShortVersionString'] != version_settings['MARKETING_VERSION'] or
+        data['CFBundleVersion'] != version_settings['CURRENT_PROJECT_VERSION']):
+        raise SystemExit(f'Bundle version did not follow Common.xcconfig in {bundle}')
     executable=executable_root/data['CFBundleExecutable']
     architectures=subprocess.check_output(['lipo','-archs',str(executable)],text=True).strip().split()
     if architectures != ['x86_64']:
         raise SystemExit(f'Unexpected architecture in {executable}: {architectures}')
+    if any(path.is_symlink() for path in bundle.rglob('*')):
+        raise SystemExit(f'Unexpected symlink in product bundle: {bundle}')
+    bundle_hashes={path.relative_to(bundle).as_posix():hashlib.sha256(path.read_bytes()).hexdigest()
+                   for path in sorted(bundle.rglob('*')) if path.is_file()}
     records.append({'bundle':str(bundle.relative_to(out)), 'executable':str(executable.relative_to(out)),
                     'bundle_identifier':identifier,'architectures':architectures,
+                    'version':data['CFBundleShortVersionString'],'build_version':data['CFBundleVersion'],
+                    'files_sha256':bundle_hashes,
                     'sha256':hashlib.sha256(executable.read_bytes()).hexdigest()})
 try:
     commit=subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip()

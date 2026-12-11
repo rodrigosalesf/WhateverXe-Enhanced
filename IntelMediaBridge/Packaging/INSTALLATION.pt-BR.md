@@ -57,9 +57,52 @@ não concedem essa autorização. O projeto não inclui certificados, Team ID ou
 perfis de provisionamento. Uma assinatura ad hoc não satisfaz o fluxo de
 ativação do host.
 
+O proprietário precisa disponibilizar, no Mac de assinatura: **Team ID**, os
+três **App IDs explícitos**, os **entitlements aprovados pela Apple**, uma
+identidade **Apple Development** ou **Developer ID Application** com a chave
+privada no Keychain, e **três perfis correspondentes**. Desenvolvimento exige
+que o UDID de provisionamento do alvo conste em todos os perfis. Distribuição
+direta exige notarização. Não envie chaves privadas, senhas ou os perfis
+completos para issues ou logs públicos.
+
+Além da configuração em Xcode, há um caminho reproduzível para assinar cópias
+dos produtos já compilados. Exemplo para Developer ID:
+
+```sh
+python3 IntelMediaBridge/Tools/sign_products.py \
+  --sdk /tmp/imb-release/sdk-only \
+  --team YOURTEAMID --identity CERTIFICATE_SHA1 \
+  --mode developer-id \
+  --host-profile /private/path/host.provisionprofile \
+  --driver-profile /private/path/driver.provisionprofile \
+  --client-profile /private/path/client.provisionprofile \
+  --preflight-only
+```
+
+Obtenha o SHA-1 da identidade local com `security find-identity -v -p codesigning`.
+Depois de o preflight passar, substitua `--preflight-only` por
+`--output /tmp/imb-signed`, escolhendo um diretório novo. O script verifica o
+inventário completo e hashes dos bundles, IDs, versões, arquitetura, equipe,
+certificado autorizado, validade e entitlements dos perfis. Assina dext,
+cliente e host nessa ordem e verifica as assinaturas; os artefatos SDK originais
+permanecem intactos. Para desenvolvimento, use `--mode development` e
+`--device-id` com o UDID do alvo registrado. Esse identificador não aparece no
+relatório.
+
+No pacote extraído, o caminho é `Tools/sign_products.py`; não é necessário
+clonar o repositório. O manifesto `signing-manifest.json` só aparece após
+assinaturas e checksums concluídos, com estado
+`signed-not-activated-not-notarized`. A checagem do perfil é diagnóstica;
+o macOS continua responsável pela validação definitiva de autorização e DER.
+O script não ativa nem notariza a extensão. Consulte
+[o procedimento de assinatura](../Documentation/SIGNING-DISTRIBUTION.md)
+para os passos de distribuição e validação final.
+
 Se a equipe usar outro prefixo de bundle, altere de maneira consistente os
 targets, `BundleIdentifiers.h`, `Protocol.h`, `Client.entitlements` e os App IDs
-registrados. Não configure associação PCI: a personalidade permanece em
+registrados, incluindo as verificações de identificadores em `build_darwin.sh`
+e `sign_products.py`. Recompile a revisão alterada; não renomeie bundles já
+compilados. Não configure associação PCI: a personalidade permanece em
 `IOUserResources` e não solicita transporte PCI.
 
 O host verifica assinatura, identidade da equipe, identificador da extensão,
@@ -71,8 +114,8 @@ ou o caminho aplicável da Mac App Store.
 ## Ativar e verificar o serviço
 
 1. Compile e assine o host, sua dext incorporada e o cliente com os perfis
-   autorizados. O script de CI desabilita assinatura de propósito; use as
-   configurações de assinatura dos targets em Xcode para esta etapa.
+   autorizados, pelo Xcode ou por `sign_products.py`. O script de CI produz
+   os bundles unsigned que essa ferramenta usa como entrada.
 2. Copie o host assinado para `/Applications` e abra-o.
 3. Use **Activate signed extension**. Se o macOS solicitar, conceda a autorização
    pela interface normal de Ajustes do Sistema.

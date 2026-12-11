@@ -24,10 +24,16 @@ sdk = args.darwin.resolve() / "sdk-only"
 sdk_manifest = json.loads((sdk / "build-manifest.json").read_text())
 if sdk_manifest["source_commit"] != commit or sdk_manifest["configuration"] != args.configuration:
     raise SystemExit("SDK artifacts belong to another source/configuration")
+versions = {product.get("version") for product in sdk_manifest.get("products", [])}
+build_versions = {product.get("build_version") for product in sdk_manifest.get("products", [])}
+if len(versions) != 1 or None in versions or len(build_versions) != 1 or None in build_versions:
+    raise SystemExit("SDK product versions must be verified and consistent before packaging")
+version = versions.pop()
+build_version = build_versions.pop()
 build = args.build.resolve()
 output = args.output.resolve()
 output.mkdir(parents=True, exist_ok=True)
-name = f"IntelMediaBridge-0.3.0-{commit[:12]}-{args.configuration.upper()}-SDK_ONLY"
+name = f"IntelMediaBridge-{version}-{commit[:12]}-{args.configuration.upper()}-SDK_ONLY"
 stage = output / name
 if stage.exists():
     raise SystemExit("Refusing to overwrite a previously staged package")
@@ -43,12 +49,14 @@ shutil.copytree(source / "Benchmarks", stage / "Benchmarks")
 shutil.copytree(source / "Tests/Fixtures", stage / "Tests/Fixtures")
 (stage / "Tools").mkdir()
 shutil.copy2(source / "Tools/make_vp9_reference.py", stage / "Tools/make_vp9_reference.py")
+shutil.copy2(source / "Tools/sign_products.py", stage / "Tools/sign_products.py")
 manifest = {
-    "schema": 1, "product": "IntelMediaBridge", "version": "0.3.0",
+    "schema": 1, "product": "IntelMediaBridge", "version": version, "build_version": build_version,
     "source_commit": commit, "configuration": args.configuration, "architecture": "x86_64",
     "source_url": f"https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/{commit}/IntelMediaBridge",
     "classification": "compiled-darwin-kpi-codec-preparation-no-ihd-owner-backend",
     "driverkit_signed": False, "installed": False, "physically_validated": False,
+    "signing_preparation_tool": "Tools/sign_products.py",
     "hardware_backend": "NativeVideoToolbox-conditional-runtime-support",
     "ihd_submission_backend": "unavailable-no-owner-context-resource-submit-contract",
     "native_backend_qualified": False,

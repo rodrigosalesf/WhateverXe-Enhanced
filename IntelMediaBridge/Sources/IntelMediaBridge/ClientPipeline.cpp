@@ -220,14 +220,19 @@ int runMediaPipeline(int argc, const char* argv[]) {
                 return 4;
             }
             const auto& done = frame.completion();
+            const auto target = decoder.device();
             std::printf("{\"status\":\"native_frame_completed\",\"backend\":\"NativeVideoToolbox\","
                 "\"dext_transaction\":%llu,\"operation_id\":%llu,\"frame_id\":%llu,\"gpu_registry_id\":%llu,"
+                "\"pci_registry_id\":%llu,\"registry_device_id\":%u,\"whateverxe_reported_identity\":%u,"
+                "\"identity_source\":\"%s\",\"hardware_identity_attested\":false,"
                 "\"width\":%u,\"height\":%u,\"callback_status\":%d,\"callback_flags\":%u,\"crc32c\":%u,"
                 "\"hardware_selected\":%s,\"software_fallback\":false,\"ihd_submission\":false,"
                 "\"physical_engine_observed\":false,\"independent_output_compared\":false,"
                 "\"hardware_execution_proven\":false}\n",
                 static_cast<unsigned long long>(picture.transaction), static_cast<unsigned long long>(done.operationID),
                 static_cast<unsigned long long>(done.frameID), static_cast<unsigned long long>(done.gpuRegistryID),
+                static_cast<unsigned long long>(target.pciRegistryID), target.registryDeviceID, target.whateverXeIdentity,
+                target.whateverXeIdentity ? "WhateverXe.N97PhysicalIdentity" : "IORegistry.device-id",
                 picture.width, picture.height, static_cast<int>(done.callbackStatus), done.callbackFlags, crc,
                 done.hardwareSelected ? "true" : "false");
         } else {
