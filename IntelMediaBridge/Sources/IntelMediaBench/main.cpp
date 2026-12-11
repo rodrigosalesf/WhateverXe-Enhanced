@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Product validation client. This executable contains no software video decoder.
 #include <IntelMediaCore/Bitstream.hpp>
+#include <IntelMediaCore/Vp9Decode.hpp>
+#include <IntelMediaCore/Av1Decode.hpp>
 #include <IntelMediaHAL/Service.hpp>
 #include <IntelMediaSurface/Surface.hpp>
 #if defined(__APPLE__)
@@ -36,7 +38,7 @@ bool read(std::ifstream& stream, void* target, size_t count) {
     stream.read(static_cast<char*>(target), static_cast<std::streamsize>(count));
     return static_cast<size_t>(stream.gcount()) == count;
 }
-int inspect(const char* path) {
+int inspect(const char* path, bool prepare = false) {
     std::ifstream stream(path, std::ios::binary);
     if (!stream) return failure("file_open_failed");
     std::array<uint8_t, 32> header{};
@@ -52,6 +54,8 @@ int inspect(const char* path) {
         return failure("invalid_ivf_dimensions_or_timebase");
     uint64_t packets = 0, inspected = 0, missing_references = 0, payload_bytes = 0;
     uint32_t observed_depth = 0, observed_profile = 0;
+    uint64_t tiles = 0;
+    imb::core::Vp9Frontend frontend;
     std::vector<uint8_t> storage;
     for (;;) {
         std::array<uint8_t, 12> frame_header{};
@@ -70,6 +74,20 @@ int inspect(const char* path) {
             auto result = imb::core::splitVp9Superframe(packet, frames);
             if (result != imb::core::Result::ok) return failure(imb::core::resultName(result), packets);
             for (uint8_t i = 0; i < frames.count; ++i) {
+                if (prepare) {
+                    imb::core::Vp9Picture picture{};
+                    result = frontend.prepare(frames.frames[i], picture);
+                    if (result != imb::core::Result::ok) return failure(imb::core::resultName(result), packets);
+                    if (picture.frame.width > 3840 || picture.frame.height > 2160)
+                        return failure("target_dimensions_exceeded", packets);
+                    observed_depth = picture.frame.bitDepth;
+                    observed_profile = picture.frame.profile;
+                    tiles += picture.tileCount;
+                    ++inspected;
+                    result = frontend.commitSyntax(picture.serial);
+                    if (result != imb::core::Result::ok) return failure(imb::core::resultName(result), packets);
+                    continue; // Syntax references are explicitly distinct from decoded references.
+                }
                 imb::core::Vp9FrameInfo info{};
                 const imb::core::Vp9ReferenceState references{};
                 result = imb::core::inspectVp9(frames.frames[i], references, info);
@@ -79,6 +97,17 @@ int inspect(const char* path) {
                 // No decoded surface exists. Never commit reference state here.
             }
         } else {
+            if (prepare) {
+                imb::core::Av1StillFrame frame{};
+                const auto result = imb::core::prepareAv1StillFrame(packet, frame);
+                if (result != imb::core::Result::ok) return failure(imb::core::resultName(result), packets);
+                if (frame.picture.width > 3840 || frame.picture.height > 2160)
+                    return failure("target_dimensions_exceeded", packets);
+                observed_depth = frame.sequence.info.bitDepth;
+                observed_profile = frame.sequence.info.profile;
+                tiles += frame.tileCount;
+                ++inspected;
+            } else {
             imb::core::Av1ObuList list{};
             auto result = imb::core::inspectAv1Obus(packet, list);
             if (result != imb::core::Result::ok) return failure(imb::core::resultName(result), packets);
@@ -88,18 +117,24 @@ int inspect(const char* path) {
                 if (result != imb::core::Result::ok) return failure(imb::core::resultName(result), packets);
                 observed_depth = sequence.bitDepth; observed_profile = sequence.profile; ++inspected;
             }
+            }
         }
         ++packets;
     }
     if (!packets) return failure("empty_ivf");
     const auto declared = le32(header.data() + 24);
     if (declared && declared != packets) return failure("ivf_frame_count_mismatch", packets);
-    std::cout << "{\"status\":\"inspected\",\"scope\":\"framing_and_header_inspection_only\",\"codec\":\""
+    if (prepare && vp9 && frontend.endOfStream() != imb::core::Result::ok)
+        return failure("frontend_eos_failed");
+    std::cout << "{\"status\":\"" << (prepare ? "prepared_syntax" : "inspected")
+              << "\",\"scope\":\"" << (prepare ? "picture_state_and_tile_envelopes" : "framing_and_header_inspection_only")
+              << "\",\"codec\":\""
               << (vp9 ? "vp9" : "av1") << "\",\"container_width\":" << width
               << ",\"container_height\":" << height << ",\"packets\":" << packets
               << ",\"payload_bytes\":" << payload_bytes << ",\"inspected_headers\":" << inspected
               << ",\"unresolved_reference_headers\":" << missing_references
               << ",\"observed_profile\":" << observed_profile << ",\"observed_bit_depth\":" << observed_depth
+              << ",\"prepared_tiles\":" << tiles
               << ",\"full_bitstream_validated\":false,\"decoded_frames\":0,\"hardware_validated\":false}\n";
     return 0;
 }
@@ -195,12 +230,14 @@ int main(int argc, char** argv) {
     try {
         if (argc == 2 && std::strcmp(argv[1], "capabilities") == 0) return capabilities();
         if (argc == 3 && std::strcmp(argv[1], "inspect") == 0) return inspect(argv[2]);
+        if (argc == 3 && std::strcmp(argv[1], "prepare") == 0) return inspect(argv[2], true);
         uint32_t width = 0, height = 0, depth = 0;
         if (argc == 7 && std::strcmp(argv[1], "compare") == 0 && number(argv[3], width) && number(argv[4], height))
             return compare(argv[2], width, height, argv[5], argv[6]);
         if (argc == 6 && std::strcmp(argv[1], "require-hardware") == 0 && number(argv[3], depth) &&
             number(argv[4], width) && number(argv[5], height)) return requireHardware(argv[2], depth, width, height);
         std::cerr << "Usage:\n  intelmedia-bench capabilities\n  intelmedia-bench inspect input.ivf\n"
+                     "  intelmedia-bench prepare input.ivf (VP9 or AV1 reduced-still syntax; no decoding)\n"
                      "  intelmedia-bench compare nv12|p010 width height reference.raw candidate.raw\n"
                      "  intelmedia-bench require-hardware vp9|av1 8|10 width height\n";
         return 2;

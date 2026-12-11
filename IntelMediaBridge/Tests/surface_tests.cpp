@@ -116,6 +116,43 @@ static void checksums() {
 }
 
 #if defined(__APPLE__)
+static void retainNativeOutput() {
+    // Ownership/layout tests only: these are CPU allocations, not evidence of
+    // a decode completion. The decoder must establish completion separately.
+    surface::PixelBuffer held;
+    CHECK(surface::PixelBuffer::retainCompleted(nullptr, surface::PixelFormat::NV12, held) ==
+          surface::Error::InvalidArgument);
+    for (const auto format : {kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                              kCVPixelFormatType_420YpCbCr8BiPlanarFullRange}) {
+        auto attributes = CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
+            &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        auto iosurface = CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
+            &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CHECK(attributes && iosurface);
+        CFDictionarySetValue(attributes, kCVPixelBufferIOSurfacePropertiesKey, iosurface);
+        CVPixelBufferRef buffer = nullptr;
+        CHECK(CVPixelBufferCreate(kCFAllocatorDefault, 32, 24, format, attributes, &buffer) ==
+              kCVReturnSuccess);
+        CFRelease(iosurface);
+        CFRelease(attributes);
+        CHECK(buffer);
+        CHECK(surface::PixelBuffer::retainCompleted(buffer, surface::PixelFormat::P010, held) ==
+              surface::Error::InvalidLayout);
+        CHECK(!held);
+        CHECK(surface::PixelBuffer::retainCompleted(buffer, surface::PixelFormat::NV12, held) ==
+              surface::Error::None);
+        CHECK(surface::PixelBuffer::retainCompleted(buffer, surface::PixelFormat::NV12, held) ==
+              surface::Error::InvalidState);
+        CVPixelBufferRelease(buffer);
+        CHECK(held.layout().width == 32 && held.layout().height == 24);
+        surface::ReadLock lock;
+        CHECK(lock.lock(held) == surface::Error::None);
+        held.reset();
+        CHECK(lock.planes()[0].data && lock.planes()[1].data);
+        lock.unlock();
+    }
+}
+
 static void nativePool() {
     for (const auto width : {1920U, 3840U}) {
         for (auto format : {surface::PixelFormat::NV12, surface::PixelFormat::P010}) {
@@ -187,6 +224,7 @@ int main() {
     geometry();
     checksums();
 #if defined(__APPLE__)
+    retainNativeOutput();
     nativePool();
 #endif
     std::puts("PASS: surface geometry, overflow rejection and active-row checksums; no decode performed");

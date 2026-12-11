@@ -61,8 +61,10 @@ decoder, renderer or read lock owns an outstanding access. This layer does not
 create GPU fences; a real backend must establish completion before exposing a
 buffer for reading or reuse.
 
-There is no global IOSurface ID lookup. The API works only with pixel buffers
-allocated by its own pool. The native IOSurface fields and CoreVideo plane
+There is no global IOSurface ID lookup. The API accepts its own pool buffers and, through
+`PixelBuffer::retainCompleted`, an existing callback-owned native pixel buffer.
+That method validates and retains a buffer; its name does not manufacture or
+independently prove completion. The calling backend must first establish it. The native IOSurface fields and CoreVideo plane
 fields must agree, or admission fails. Plane offsets are measured from the
 actual read-locked IOSurface base and plane addresses, using the public
 `IOSurfaceGetBaseAddress` and `IOSurfaceGetBaseAddressOfPlane` APIs. The mapping
@@ -70,6 +72,18 @@ must agree with CoreVideo's plane pointers, remain within the reported native
 allocation, and pass checked extent/overlap validation. Offsets are never
 inferred from width, pitch or an unavailable offset getter. Every early return
 releases the read lock.
+
+## Native completed output
+
+`NativeVp9Decoder` calls `retainCompleted` only after successful synchronous
+VideoToolbox callback validation. NV12 video/full range is accepted for native
+outputs; pools keep their existing format contract. CPU access uses the same
+read-lock and checked plane mapping as pool allocations. Copy-free GPU import
+and zero-copy are not inferred from retaining a CVPixelBuffer.
+
+The decoder limits outstanding frame leases to eight / 256 MiB across session
+reopens. Independent retains and internal VideoToolbox memory are outside that
+lease budget. No new owner-level GPU mapping or fence is exposed.
 
 ## Validation boundaries
 

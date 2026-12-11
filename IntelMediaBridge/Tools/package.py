@@ -27,7 +27,7 @@ if sdk_manifest["source_commit"] != commit or sdk_manifest["configuration"] != a
 build = args.build.resolve()
 output = args.output.resolve()
 output.mkdir(parents=True, exist_ok=True)
-name = f"IntelMediaBridge-0.1.0-{commit[:12]}-{args.configuration.upper()}-SDK_ONLY"
+name = f"IntelMediaBridge-0.2.0-{commit[:12]}-{args.configuration.upper()}-SDK_ONLY"
 stage = output / name
 if stage.exists():
     raise SystemExit("Refusing to overwrite a previously staged package")
@@ -40,13 +40,19 @@ shutil.copytree(source / "Documentation", stage / "Documentation")
 shutil.copytree(source / "Dependencies", stage / "Dependencies")
 shutil.copytree(source / "Packaging", stage / "Packaging")
 shutil.copytree(source / "Benchmarks", stage / "Benchmarks")
+shutil.copytree(source / "Tests/Fixtures", stage / "Tests/Fixtures")
+(stage / "Tools").mkdir()
+shutil.copy2(source / "Tools/make_vp9_reference.py", stage / "Tools/make_vp9_reference.py")
 manifest = {
-    "schema": 1, "product": "IntelMediaBridge", "version": "0.1.0",
+    "schema": 1, "product": "IntelMediaBridge", "version": "0.2.0",
     "source_commit": commit, "configuration": args.configuration, "architecture": "x86_64",
     "source_url": f"https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/{commit}/IntelMediaBridge",
-    "classification": "compiled-components-no-hardware-backend",
+    "classification": "compiled-native-cooperative-path-not-physically-qualified",
     "driverkit_signed": False, "installed": False, "physically_validated": False,
-    "hardware_backend": "unavailable", "reason": "no_cooperative_gpu_owner",
+    "hardware_backend": "NativeVideoToolbox-conditional-runtime-support",
+    "ihd_submission_backend": "unavailable-no-owner-context-resource-submit-contract",
+    "native_backend_qualified": False,
+    "reason": "requires-authorized-dext-target-gpu-and-native-vp9-decoder",
     "measured_fps": None, "measured_latency": None, "measured_power": None,
     "observed_decoded_frames": None, "software_fallback": False,
     "sdk_build": sdk_manifest,

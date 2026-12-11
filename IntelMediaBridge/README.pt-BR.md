@@ -4,26 +4,27 @@ Componentes de mídia Intel para uma integração DriverKit independente no
 **macOS Tahoe Intel, x86_64**, especializada inicialmente na **Xe-LP Alder Lake-P,
 PCI 8086:46A3**.
 
-**Estado atual: componentes de software implementados; backend de decodificação
-por hardware bloqueado. Esta versão não habilita aceleração VP9 ou AV1.**
-O projeto DriverKit executa inspeção limitada de mídia, geração de contextos de
-probabilidades do iHD e gerenciamento isolado de sessões. Falta a conexão
-cooperativa com o proprietário da GPU. Requisições de hardware obrigatório
-falham explicitamente; o produto não contém decoder software nem fallback para CPU.
+**Estado atual: preparação de imagens VP9 e backend NativeVideoToolbox condicional
+implementados; nenhuma decodificação física VP9/AV1 qualificada.** O cliente
+autorizado transfere frames completos à dext, prepara seu estado e pode solicitar
+explicitamente um decoder nativo obrigatório em hardware, vinculado ao alvo.
+Esse caminho usa o decoder do sistema e não acrescenta VP9 se ele recusar o codec.
+A submissão própria iHD/MOS continua bloqueada. Não há fallback para CPU. Veja a
+[análise cooperativa](Documentation/COOPERATIVE-BACKEND.md).
 
 ## Componentes implementados
 
 | Componente | Comportamento implementado | Limite |
 | --- | --- | --- |
-| IntelMediaCore | Inicialização e reset parcial de probabilidades VP9 portados do iHD; inspeção de superframes/prefixos VP9; inspeção de OBUs/sequências AV1 | Não é parser completo nem decoder; não submete comandos |
-| IntelMediaHAL | ABI 1, validação exata de registros, sessões/quotas por cliente, handles com geração, epochs de flush, erros explícitos e transporte IOKit com RAII | Recusa sessões de hardware sem adaptador do proprietário da GPU |
-| IntelMediaBridge.dext | Serviço DriverKit sem associação PCI, mensagens limitadas, isolamento por conexão, encerramento seguro e projeto Xcode x86_64 | Não abre o dispositivo PCI e não declara execução dos motores de mídia |
-| IntelMediaSurface | Layouts lineares NV12/P010; pool CoreVideo/IOSurface, limite de memória, retenção e locks com RAII, CRC32C de linhas ativas | IOSurface não comprova tiling Intel, mapeamento GPU ou zero-copy |
-| IntelMediaBench | Inspeção estrutural IVF, comparação exata de frames e tentativa explícita de hardware obrigatório | Não é reprodutor, decoder software nem medição física de desempenho |
+| IntelMediaCore | Preparação de cabeçalhos não comprimidos, referências, segmentos e tiles VP9 P0/P2; planos iHD; cabeçalhos e tiles AV1 Main reduced-still | Não decodifica entropia nem vídeo AV1 temporal |
+| IntelMediaHAL | ABI 1 ampliada sem quebrar registros antigos; transporte de frames, preparação transacional e executor NativeVideoToolbox P0 no macOS | Hardware-open da dext continua recusando submissão iHD; caminho nativo exige suporte real |
+| IntelMediaBridge.dext | Serviço sem associação PCI; frames de 32 MiB por blocos de 2 KiB; quotas de 64 MiB/cliente e 128 MiB/processo | Não abre o dispositivo PCI e não declara execução dos motores de mídia |
+| IntelMediaSurface | Layouts lineares NV12/P010; pool CoreVideo/IOSurface, limite de memória, retenção validada de buffers nativos concluídos, locks RAII e CRC32C | IOSurface não comprova tiling Intel, mapeamento GPU ou zero-copy |
+| IntelMediaBench | Inspeção/preparação IVF, comparação exata de frames e gerador de referência software independente | Não é reprodutor, decoder software nem medição física de desempenho |
 | Host/cliente | Ativação/remoção por SystemExtensions e CLI com acesso restrito ao serviço | Exige assinatura e perfis legítimos da Apple; pacotes unsigned do CI não ativam |
 
-IntelMediaExtension permanece **sem registro**: ainda não existe decoder VP9/AV1
-para expor e não foi comprovado acesso ao serviço a partir de seu sandbox.
+IntelMediaExtension permanece **sem registro**. O backend consome um decoder
+existente do sistema; não registra um codec novo nem declara integração em browsers.
 
 ## Compilação e testes
 
@@ -36,7 +37,8 @@ ctest --test-dir build/imb --output-on-failure
 python3 IntelMediaBridge/Tools/check_licenses.py
 ```
 
-No macOS Intel, CMake também compila o pool nativo e o transporte IOKit.
+No macOS Intel, CMake também compila o pool, o transporte IOKit e o backend
+NativeVideoToolbox condicional.
 Os testes nativos exercitam alocação e ciclo de vida das superfícies; a conexão
 bem-sucedida com uma dext ativada ainda não foi testada. A dext usa SDK DriverKit
 e projeto Xcode separados:
@@ -51,14 +53,15 @@ superfícies, análise de código e auditoria dos imports, e publica pacotes
 DEBUG/RELEASE `SDK_ONLY`, com SHAs, manifestos e checksums.
 Compilação e testes no runner não demonstram instalação nem decode no Acer.
 O [relatório de qualidade](Documentation/QUALITY.md) registra os builds
-Debug/Release aprovados e 4/4 suítes nativas por configuração na revisão de CI
-identificada, com os SDKs exatos, análises e limites de execução ainda não testados.
+Debug/Release em suas revisões exatas, com SDKs, análises e limites de execução.
+A Fase II acrescenta suítes de preparação VP9/AV1 e transporte por blocos.
 
 ## Ferramentas de validação
 
 ```sh
 build/imb/intelmedia-bench capabilities
 build/imb/intelmedia-bench inspect amostra.ivf
+build/imb/intelmedia-bench prepare amostra.ivf
 build/imb/intelmedia-bench require-hardware vp9 10 3840 2160
 build/imb/intelmedia-bench compare p010 3840 2160 referencia.raw candidato.raw
 ```
@@ -71,7 +74,9 @@ sem padding; não identifica o motor que os produziu.
 
 O aplicativo `IntelMediaBridgeClient.app`, assinado separadamente, pode portar
 o entitlement restrito de cliente. Seu executável `intelmediabridgectl` oferece
-`probe`, `hardware-open`, `inspect` e `vp9-probabilities`.
+`probe`, `hardware-open`, `inspect`, `vp9-probabilities`, `prepare-vp9` com estado
+e `decode-vp9` explícito para o primeiro key frame P0 visível. Somente `decode-vp9`
+solicita o backend público nativo, após preparação bem-sucedida na dext real.
 Consulte [instalação e remoção](Documentation/INSTALLATION.md).
 
 ## Escopo do equipamento e da integração
@@ -89,6 +94,7 @@ IntelMediaBridge não é dependência da kext estável.
 
 ## Documentação
 
+- [Alternativas cooperativas e backend nativo](Documentation/COOPERATIVE-BACKEND.md)
 - [Arquitetura e contrato ausente](Documentation/ARCHITECTURE.md)
 - [Capacidades por codec e evidências](Documentation/CAPABILITIES.md)
 - [Limitações técnicas](Documentation/LIMITATIONS.md)

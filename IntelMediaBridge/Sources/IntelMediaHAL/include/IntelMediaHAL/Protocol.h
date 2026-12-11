@@ -11,6 +11,9 @@
 #define IMB_INLINE_BYTES 2048u
 #define IMB_PROBABILITY_BYTES 2048u
 #define IMB_MAX_RESPONSE_BYTES 4096u
+#define IMB_MAX_FRAME_BYTES (32u * 1024u * 1024u)
+#define IMB_CLIENT_FRAME_BUDGET (64u * 1024u * 1024u)
+#define IMB_PROCESS_FRAME_BUDGET (128u * 1024u * 1024u)
 
 typedef enum IMBSelector {
     IMB_SELECTOR_QUERY = 0,
@@ -20,7 +23,15 @@ typedef enum IMBSelector {
     IMB_SELECTOR_FLUSH = 4,
     IMB_SELECTOR_DECODE = 5,
     IMB_SELECTOR_VP9_PROBABILITIES = 6,
-    IMB_SELECTOR_COUNT = 7
+    /* Additive ABI-1 operations. Existing selectors and record sizes are unchanged. */
+    IMB_SELECTOR_BEGIN_FRAME = 7,
+    IMB_SELECTOR_APPEND_FRAME = 8,
+    IMB_SELECTOR_PREPARE_VP9 = 9,
+    IMB_SELECTOR_COMMIT_SYNTAX = 10,
+    IMB_SELECTOR_CANCEL_FRAME = 11,
+    IMB_SELECTOR_END_STREAM = 12,
+    IMB_SELECTOR_FRONTEND_CAPS = 13,
+    IMB_SELECTOR_COUNT = 14
 } IMBSelector;
 typedef enum IMBStatus {
     IMB_STATUS_OK = 0,
@@ -50,7 +61,9 @@ typedef enum IMBCodec {
 typedef enum IMBMode {
     /* Explicit CPU inspection. Never produces decoded frames. */
     IMB_MODE_INSPECT_ONLY = 1,
-    IMB_MODE_HARDWARE_REQUIRED = 2
+    IMB_MODE_HARDWARE_REQUIRED = 2,
+    /* Stateful CPU picture preparation. No GPU resource or decode completion. */
+    IMB_MODE_PREPARE_ONLY = 3
 } IMBMode;
 typedef enum IMBBackendState {
     IMB_BACKEND_UNAVAILABLE = 0, IMB_BACKEND_PARTIAL = 1,
@@ -138,6 +151,68 @@ typedef struct IMBProbabilityResponse {
     IMBReply reply;
     uint8_t bytes[IMB_PROBABILITY_BYTES];
 } IMBProbabilityResponse;
+typedef struct IMBFrontendCapsResponse {
+    IMBReply reply;
+    uint32_t revision;
+    uint32_t codec_mask;
+    uint32_t max_frame_bytes;
+    uint32_t client_frame_budget;
+    uint32_t process_frame_budget;
+    uint32_t chunk_bytes;
+} IMBFrontendCapsResponse;
+typedef struct IMBBeginFrameRequest {
+    IMBHeader header;
+    uint64_t session;
+    uint64_t epoch;
+    uint32_t frame_bytes;
+    uint32_t reserved;
+} IMBBeginFrameRequest;
+typedef struct IMBFrameRequest {
+    IMBHeader header;
+    uint64_t session;
+    uint64_t epoch;
+    uint64_t transaction;
+} IMBFrameRequest;
+typedef struct IMBFrameChunkRequest {
+    IMBHeader header;
+    uint64_t session;
+    uint64_t epoch;
+    uint64_t transaction;
+    uint32_t offset;
+    uint32_t byte_count;
+    uint8_t bytes[IMB_INLINE_BYTES];
+} IMBFrameChunkRequest;
+typedef struct IMBFrameResponse {
+    IMBReply reply;
+    uint64_t epoch;
+    uint64_t transaction;
+    uint32_t accepted_bytes;
+    uint32_t reserved;
+} IMBFrameResponse;
+#define IMB_PICTURE_KEY_FRAME 1u
+#define IMB_PICTURE_INTRA_ONLY 2u
+#define IMB_PICTURE_SHOW_FRAME 4u
+#define IMB_PICTURE_SHOW_EXISTING 8u
+#define IMB_PICTURE_FULL_RANGE 16u
+typedef struct IMBVp9PreparedResponse {
+    IMBReply reply;
+    uint64_t epoch;
+    uint64_t transaction;
+    uint64_t syntax_serial;
+    uint32_t profile;
+    uint32_t bit_depth;
+    uint32_t width;
+    uint32_t height;
+    uint32_t render_width;
+    uint32_t render_height;
+    uint32_t flags;
+    uint32_t tile_count;
+    uint32_t uncompressed_header_bytes;
+    uint32_t compressed_header_bytes;
+    uint32_t refresh_frame_flags;
+    uint32_t color_space;
+    /* This reply contains parsed syntax, never a fence or a decoded surface. */
+} IMBVp9PreparedResponse;
 #ifdef __cplusplus
 static_assert(sizeof(IMBHeader) == 16, "ABI header");
 static_assert(sizeof(IMBReply) == 24, "ABI reply");
@@ -146,5 +221,11 @@ static_assert(sizeof(IMBOpenRequest) == 48, "ABI open");
 static_assert(sizeof(IMBPacketRequest) == 2088, "ABI packet");
 static_assert(sizeof(IMBInspectResponse) == 56, "ABI inspect");
 static_assert(sizeof(IMBProbabilityResponse) == 2072, "ABI probabilities");
+static_assert(sizeof(IMBFrontendCapsResponse) == 48, "ABI frontend capabilities");
+static_assert(sizeof(IMBBeginFrameRequest) == 40, "ABI begin frame");
+static_assert(sizeof(IMBFrameRequest) == 40, "ABI frame transaction");
+static_assert(sizeof(IMBFrameChunkRequest) == 2096, "ABI frame chunk");
+static_assert(sizeof(IMBFrameResponse) == 48, "ABI frame response");
+static_assert(sizeof(IMBVp9PreparedResponse) == 96, "ABI prepared syntax");
 #endif
 #endif

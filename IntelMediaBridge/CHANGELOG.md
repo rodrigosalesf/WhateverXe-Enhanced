@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0
+
+Complete bounded VP9 uncompressed-picture preparation and transactional syntax
+state; port iHD probability-update decisions and WebM quantization tables. Add
+full-frame DriverKit transfer with per-connection/process quotas, a conditional
+public NativeVideoToolbox P0 backend, completed native NV12 retention/export,
+and a first-frame authorized client path. Prepare AV1 Main reduced-still 8/10-bit
+headers, tiles and film-grain parameters. Ship independent software reference
+provenance and preserve unsigned SDK_ONLY classification.
+
+No physical VP9/AV1 or sustained 4K result is qualified. Native support is
+conditional on the installed OS decoder; custom iHD submission remains blocked.
+
+
 ## 0.1.0
 
 Initial implemented media components on the isolated production-development

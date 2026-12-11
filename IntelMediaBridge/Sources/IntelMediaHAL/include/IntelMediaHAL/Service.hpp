@@ -3,6 +3,7 @@
 #include <IntelMediaHAL/Protocol.h>
 #include <stddef.h>
 
+namespace imb::core { class Vp9Frontend; }
 namespace imb::hal {
 // One instance per authorized user-client connection. The caller serializes
 // dispatch and reset on its DriverKit queue. Never share an instance across clients.
@@ -30,11 +31,25 @@ private:
         uint32_t width{};
         uint32_t height{};
         uint32_t mode{};
+        core::Vp9Frontend* frontend{};
+        uint8_t* frame{};
+        uint64_t transaction{};
+        uint64_t syntax_serial{};
+        uint32_t frame_bytes{};
+        uint32_t written_bytes{};
+        bool prepared{};
+        bool ended{};
     };
     Session sessions_[IMB_MAX_SESSIONS]{};
     uint32_t namespace_{};
     uint32_t next_id_{1};
+    uint64_t next_transaction_{1};
+    uint32_t retained_bytes_{};
     Session* find(uint64_t id) noexcept;
+    void releaseFrame(Session& session) noexcept;
+    void clearSession(Session& session) noexcept;
+    bool dispatchFrontend(uint32_t selector, const void* input, const IMBHeader& header,
+                          void* output, size_t* output_size) noexcept;
 };
 const char* statusName(uint32_t status) noexcept;
 }

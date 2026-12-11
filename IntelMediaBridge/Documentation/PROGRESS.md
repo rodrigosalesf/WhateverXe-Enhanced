@@ -1,70 +1,41 @@
 # Implementation and evidence status
 
-Source baseline: `835547e1ed352aefc2eb24a508c1a39a77d8d8ea`.
-Development branch: `codex/intel-media-bridge-production`.
-This is an incomplete accelerator; **no physical VP9/AV1 decode is qualified**.
+Phase II starts exactly at `ae26bc1aee3c27436d23c180840dbe2ce68c1e46`.
+The production branch was checked before editing and had no later commit.
+Its [CI 48711111495](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48711111495)
+completed successfully. Work is isolated on
+`codex/intel-media-bridge-cooperative-backend`; main, the production branch,
+WhateverXe, AppleIntelTGLCompat and EFI are unchanged.
 
-Recorded software qualification:
-[`9131df091f7b7fa1529b9d3840683e988faf1e43`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/commit/9131df091f7b7fa1529b9d3840683e988faf1e43),
-[CI run 48710157995](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48710157995),
-all three jobs successful. Native Debug and Release each passed 4/4 CTest suites.
-See [quality report](QUALITY.md) for job IDs, toolchain, failed-build history,
-scope and omissions. This qualification belongs to that exact revision; later
-commits require their own workflow results.
+**No physical VP9/AV1 frame has been observed on the Acer.** Phase II implements
+a conditional public native backend; it does not provide a new iHD GPU backend
+or add VP9 support to a native decoder that does not already expose it.
 
-| Work | Implemented | Compiled | CI validation | Physical validation | Classification |
-| --- | --- | --- | --- | --- | --- |
-| iHD VP9 probability init/partial reset | Yes | Linux and macOS x86_64 | Portable sanitizer job and native Debug/Release tests passed at the recorded revision | No | Implemented and software-validated component |
-| VP9 prefix/superframe, AV1 OBU/sequence inspectors | Yes, bounded scope | Linux and macOS x86_64 | Core contracts passed; not full codec decoding | No | Partially implemented codec front-end |
-| HAL ABI/session/flush/errors | Yes | Linux and macOS x86_64 | Production in-process dispatch contracts passed; end-to-end dext transport untested | No | Implemented CPU service; hardware admission unavailable |
-| Linear NV12/P010 layouts and comparator | Yes | Linux and macOS x86_64 | Geometry, checksum and CLI negative controls passed | No | Implemented and software-validated |
-| CoreVideo/IOSurface pool | Yes | macOS x86_64 Debug/Release | Actual native allocation/lifetime tests passed at 1080p/4K, NV12/P010, on the runner | No Acer test | Implemented and native-runtime tested; no GPU mapping/decode |
-| DriverKit extension, host and authorized client | Yes | Unsigned x86_64 Debug/Release with Xcode 26.3 / DriverKit 25.2 | SDK builds passed; Debug Xcode analyzer passed; activation and client-to-dext runtime not executed | Not installed | Compiled partial media service; hardware backend absent |
-| Cooperative owner backend | No | Not applicable | Cannot be supplied by unit tests | No | Blocked: missing owner interface |
-| VP9/AV1 hardware decode | No | No hardware decoder build | Not validated | No | Blocked and not implemented |
-| MediaExtension decoder | No | Not applicable | Not applicable | No | Not implemented; no dummy registration |
-| Async GPU queue, fences, recovery | No | Not applicable | Not applicable | No | Depends on owner backend |
-| VEBox/SFC/HDR/zero-copy | No | Not applicable | Not applicable | No | Deferred |
+| Work | Implemented | Software verification | Physical status |
+| --- | --- | --- | --- |
+| VP9 P0/P2 picture preparation | Complete uncompressed header, segmentation, quantization, filter parameters, tiles, reference syntax, resolution changes, show-existing, transactional commit/cancel, flush/seek/EOS | GCC C++17, ASan/UBSan, independent libvpx/FFmpeg fixtures and iHD probability-plan oracle passed locally | No entropy decoding or GPU output by this front-end |
+| iHD portable state | DetermineInternalBufferUpdate decision port; preserved probability initializer; four normative WebM dequantization tables | Original iHD method compiled independently for ten state transitions; source hashes/notices audited | GPU probability writes/save/restore and entropy feedback remain absent |
+| DriverKit frame transport | Additive ABI-1 selectors; 32 MiB frames in 2 KiB chunks; 64 MiB/client and 128 MiB/process limits; isolated transactions and syntax state | Actual Service::dispatch tested with 76 KiB VP9, replay/stale/cross-client rejection, quotas, cancel, flush and EOS | Activated dext transport not executed |
+| NativeVideoToolbox VP9 P0 backend | Required hardware selection, observed registry identity 8086:46A3, required accelerator ID, synchronous native callback, retained completed NV12 IOSurface, bounded export leases | macOS SDK compilation/CI pending for this source revision; local Linux cannot execute Apple frameworks | Conditional native decoder support; no target execution |
+| Product client path | Authorized dext prepare -> native backend -> actual callback -> syntax commit -> locked raw NV12 export | Integrated source; macOS build/CI pending | First visible key frame command not run on Acer |
+| AV1 Main 8/10-bit portable work | Full retained sequence state; complete reduced-still picture header, tile groups, segmentation/filter/restoration and film-grain parameters | Six real libaom streams, FFmpeg header traces, malformed/truncated inputs and ASan/UBSan passed locally | Video/inter references, entropy decode and grain synthesis absent |
+| Independent VP9 reference | Shipped 1080p encoded test pattern, reproducible software reference helper and fixed NV12 SHA/CRC | FFmpeg native software decoder produced 3,110,400 bytes with recorded SHA and CRC32C | Reference only, never reported as product or hardware output |
+| Native surfaces | Existing pools preserved; retain/validate an externally completed native buffer through public CoreVideo/IOSurface APIs | Native tests extended; macOS CI pending | No generic GPU import, private mapping or zero-copy claim |
+| Signing/install | Existing authorized host/client lifecycle retained; build version raised to 2 | Unsigned SDK_ONLY packaging remains explicit | Apple certificates/profiles absent; not installed |
+| Custom iHD/MOS cooperative owner | Alternatives and missing operations traced in native code and Lote 6 | See cooperative analysis | Blocked: no authorized owner context/resource/submit/fence ABI found |
 
-Build and validation observations are in the exact workflow run and downloaded
-`BUILD-MANIFEST.json`, `sdk-only/build-manifest.json`, test XML, analyzer results
-and SHA256SUMS. A successful SDK build is not an installed or functional GPU
-backend. Do not replace `No` physical validation with a green CI status.
+The complete local CMake build and all **7 portable CTest suites** passed with
+GCC 14.2 and ASan/UBSan (`detect_leaks=0`, executor ptrace limitation). Clang and
+Apple SDKs are absent locally. Native compilation, native allocation tests,
+Clang analysis and separate Debug/Release artifacts must be attributed to an
+actual subsequent CI run, not inferred from these portable results.
 
-The successful native runs used Xcode build `17C529`, macOS SDK 26.2 and
-DriverKit SDK 25.2 on `macos-26-intel`. The generated driver, host and client
-were unsigned. SDK compilation does not grant entitlements or verify the
-user-reported Acer OS build `25G342`.
+The public native backend is a useful owner-managed execution route, with a
+strict first-frame admission path. It preserves native resource allocation,
+scheduling, cache management and reference ownership. Hidden frames and native
+configuration changes reject explicitly. The synchronous native call has no
+application-enforced deadline; it is not an asynchronous recovery scheduler.
 
-## Software verification performed during development
-
-The local CMake Debug build and its Core, HAL, Surface and CLI contract suites
-passed on Linux. They execute production code. Native Apple APIs were not
-executed in that local run. Original iHD routines were separately compiled as
-an oracle for probability-buffer byte equivalence. Real encoded black-image
-fixtures came from independent libvpx/libaom encoders; they validate inspection
-logic, not acceleration. See [Core contracts](CORE-CONTRACTS.md).
-
-Independent review found and corrected AV1 OBU padding and reference geometry
-handling before final qualification. Sanitizer coverage is reported separately
-from native SDK execution; local LeakSanitizer cannot run under this executor's
-ptrace environment. CI sanitizer execution has its own recorded result.
-
-Initial CI run `48709898369` failed native compilation on a nonexistent
-IOSurface plane-offset getter. Revision `9131df0...` replaced it with checked,
-read-locked public IOSurface base/plane addresses. The corrected native path
-then compiled and passed its runtime tests in both configurations. No test was
-weakened or omitted to convert that failure into a success.
-
-The portable CI analyzer and license checks passed. Debug also passed production
-C++ and Xcode analysis. Native logs still contain nonfatal duplicate-Core-archive
-and legacy-header-map diagnostics, plus unused-analyzer-flag warnings from the
-ordinary compilation phases of the Xcode analysis build. The actual analyzer
-invocations were verified separately; no warning-free claim is made.
-
-## Unobserved metrics
-
-FPS, frame loss, latency p50/p95/p99, CPU reduction, engine activity, watts,
-temperature, sustained memory behavior, copies per decoded frame and ten-minute
-4K60 stability remain **unmeasured**, not zero. H.264/HEVC and graphics have no
-new physical regression result; their source paths were not changed.
+No FPS, 4K30/4K60 stability, energy, thermals, WindowServer regression, physical
+engine activity or target H.264/HEVC regression result has been measured.
+Historical Phase I CI evidence remains in [QUALITY.md](QUALITY.md).

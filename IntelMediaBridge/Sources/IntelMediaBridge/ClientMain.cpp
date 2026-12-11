@@ -8,6 +8,7 @@
 #include <fstream>
 #include <limits>
 #include <string_view>
+#include "ClientPipeline.hpp"
 
 namespace {
 template <class T> T request(uint64_t id) {
@@ -73,6 +74,8 @@ void usage() {
         "intelmediabridgectl hardware-open <vp9|av1> <8|10> <width> <height>\n"
         "intelmediabridgectl inspect <vp9|av1> <8|10> <width> <height> <packet-file>\n"
         "intelmediabridgectl vp9-probabilities <key|inter> <output-file>\n"
+        "intelmediabridgectl prepare-vp9 <8|10> <max-width> <max-height> <frame.vp9>...\n"
+        "intelmediabridgectl decode-vp9 <width> <height> <visible-key-frame.vp9> <new-output.nv12>\n"
         "Exit: 0 completed query/inspection, 2 usage, 3 no GPU backend, 4 ABI error, 5 transport error.\n"
         "Inspection is CPU header parsing; it never produces decoded frames.\n", stderr);
 }
@@ -81,6 +84,7 @@ void usage() {
 int main(int argc, const char* argv[]) {
     if (argc < 2) { usage(); return 2; }
     const std::string_view operation(argv[1]);
+    if (operation == "prepare-vp9" || operation == "decode-vp9") return runMediaPipeline(argc, argv);
     if (operation != "probe" && operation != "hardware-open" &&
         operation != "inspect" && operation != "vp9-probabilities") {
         usage(); return 2;

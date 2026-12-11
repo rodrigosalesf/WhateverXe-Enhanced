@@ -42,8 +42,7 @@ build_scheme() {
         # Apply the analyzer-specific option only to the analyze invocation.
         analyzer_options=(
             'CLANG_ANALYZER_OUTPUT=plist'
-            'OTHER_CFLAGS=$(inherited) -Xanalyzer -analyzer-werror'
-            'OTHER_CPLUSPLUSFLAGS=$(inherited) -Xanalyzer -analyzer-werror'
+            'CLANG_ANALYZER_OTHER_FLAGS=$(inherited) -Xanalyzer -analyzer-werror'
         )
     fi
     xcodebuild -project "$source_root/IntelMediaBridge.xcodeproj" \
@@ -53,6 +52,19 @@ build_scheme() {
         ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO \
         CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
         "${analyzer_options[@]}" "$action" 2>&1 | tee "$output_root/logs/$scheme-$action.log"
+    if [[ "$action" == analyze ]]; then
+        # Require observed analyzer invocations with the findings gate; a build
+        # which silently ignores an analyzer-specific setting must fail here.
+        python3 - "$output_root/logs/$scheme-$action.log" <<'PY'
+from pathlib import Path
+import sys
+lines=Path(sys.argv[1]).read_text().splitlines()
+invocations=[line for line in lines if ' --analyze ' in line]
+if not invocations or any('-analyzer-werror' not in line for line in invocations):
+    raise SystemExit('Static analyzer invocations/findings gate not observed')
+print('Observed gated analyzer invocations:',len(invocations))
+PY
+    fi
 }
 
 build_scheme IntelMediaBridgeHost build
@@ -101,7 +113,8 @@ except subprocess.CalledProcessError:
     dirty=None
 manifest={'schema':1,'configuration':configuration,'source_commit':commit,'source_tree_dirty':dirty,
     'built_at_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
-    'qualification':'sdk-only-not-installed-no-cooperative-gpu-backend',
+    'qualification':'sdk-only-not-installed-native-cooperative-path-unqualified',
+    'ihd_submission_backend':'unavailable','native_backend':'NativeVideoToolbox-conditional-runtime-support',
     'code_signing':'disabled','physically_validated':False,'decoded_frames_observed':None,
     'macos_deployment_target':'26.0','driverkit_deployment_target':'25.0',
     'xcode':(out/'logs/xcode-version.txt').read_text().strip(),

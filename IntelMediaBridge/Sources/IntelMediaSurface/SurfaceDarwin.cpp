@@ -59,16 +59,22 @@ struct ScopedReadLock {
     }
 };
 
-Error inspect(CVPixelBufferRef buffer, PixelFormat format, Layout &output) noexcept {
+Error inspect(CVPixelBufferRef buffer, PixelFormat format, Layout &output,
+              bool allowFullRange = false) noexcept {
     output = {};
-    if (!buffer || CVPixelBufferGetPixelFormatType(buffer) != nativeFormat(format) ||
+    if (!buffer) return Error::InvalidArgument;
+    const auto actualFormat = CVPixelBufferGetPixelFormatType(buffer);
+    const bool acceptedFormat = actualFormat == nativeFormat(format) ||
+        (allowFullRange && format == PixelFormat::NV12 &&
+         actualFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange);
+    if (!acceptedFormat ||
         CVPixelBufferGetPlaneCount(buffer) != 2) return Error::InvalidLayout;
     const auto width = CVPixelBufferGetWidth(buffer);
     const auto height = CVPixelBufferGetHeight(buffer);
     if (!width || !height || width > MaxWidth || height > MaxHeight) return Error::InvalidLayout;
     const auto surface = CVPixelBufferGetIOSurface(buffer);
     if (!surface || IOSurfaceGetPlaneCount(surface) != 2 ||
-        IOSurfaceGetPixelFormat(surface) != nativeFormat(format) ||
+        IOSurfaceGetPixelFormat(surface) != actualFormat ||
         IOSurfaceGetWidth(surface) != width || IOSurfaceGetHeight(surface) != height)
         return Error::SurfaceUnavailable;
     Layout candidate {};
@@ -169,6 +175,22 @@ void PixelBuffer::reset() noexcept {
     if (buffer_) CVPixelBufferRelease(buffer_);
     buffer_ = nullptr;
     layout_ = {};
+}
+
+Error PixelBuffer::retainCompleted(CVPixelBufferRef buffer, PixelFormat format,
+                                   PixelBuffer &output) noexcept {
+    if (output) return Error::InvalidState;
+    if (!buffer) return Error::InvalidArgument;
+    const auto retained = CVPixelBufferRetain(buffer);
+    Layout layout {};
+    const auto result = inspect(retained, format, layout, true);
+    if (result != Error::None) {
+        CVPixelBufferRelease(retained);
+        return result;
+    }
+    output.buffer_ = retained;
+    output.layout_ = layout;
+    return Error::None;
 }
 
 PixelBufferPool::PixelBufferPool(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}

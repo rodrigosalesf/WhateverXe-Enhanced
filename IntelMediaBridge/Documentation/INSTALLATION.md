@@ -42,8 +42,8 @@ Host and driver must share the valid team identity. Copy the signed host to
 `/Applications`, open it and select **Activate signed extension**. The host
 checks signatures, identifiers, team, relevant entitlement and profile presence;
 macOS performs the authoritative entitlement/provisioning validation. Follow
-the normal System Settings authorization if macOS requests it. Installation
-does not enable VP9/AV1 decode in this revision.
+the normal System Settings authorization if macOS requests it. Installation alone does not add VP9/AV1 capability. The conditional native
+executor requires VP9 hardware support already exposed by the native stack.
 
 No installation step requires changing EFI, replacing WhateverXe, disabling
 SIP, bypassing AMFI, changing boot arguments or altering system security policy.
@@ -65,6 +65,30 @@ A completed query is not hardware availability. `hardware-open` currently
 returns `backend_unavailable`, exit 3. Missing service or authorization produces
 a transport error, exit 5; this is distinct from a loaded but unavailable
 backend. CPU inspection has its own explicit mode and never returns frames.
+
+## Phase II preparation and first-frame command
+
+After legitimate activation and signing, the client can transfer complete raw
+VP9 frames (not IVF containers):
+
+```sh
+IntelMediaBridgeClient.app/Contents/MacOS/intelmediabridgectl prepare-vp9 8 1920 1080 frame.vp9
+IntelMediaBridgeClient.app/Contents/MacOS/intelmediabridgectl decode-vp9 1920 1080 frame.vp9 new-output.nv12
+```
+
+`prepare-vp9` accepts a sequence of raw frames and commits syntax only. The
+`decode-vp9` command accepts one visible P0 key frame, requires exact dimensions,
+prepares it in the real dext, then explicitly requests NativeVideoToolbox hardware
+on the observed target GPU. It fails if unavailable; it never invokes a software
+fallback. Output is created exclusively and never overwrites an existing file.
+A failed write can leave a partial file, reported as failure. No successful
+end-to-end target execution has yet been recorded.
+
+Generate an independent reference with
+`python3 Tools/make_vp9_reference.py --help`, then compare using the existing
+`intelmedia-bench compare nv12` command. The reference helper invokes a software
+decoder only offline; it is not part of the product decode path. Pixels alone do
+not prove physical engine execution.
 
 ## Remove
 

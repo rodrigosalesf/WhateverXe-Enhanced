@@ -100,6 +100,12 @@ public:
     PixelBuffer &operator=(PixelBuffer &&other) noexcept;
     PixelBuffer(const PixelBuffer &) = delete;
     PixelBuffer &operator=(const PixelBuffer &) = delete;
+    // Retain a buffer returned by a completed native decoder operation. The
+    // caller establishes completion; this checks IOSurface storage/layout and
+    // ownership only. It does not import a surface into a GPU or issue a fence.
+    // NV12 accepts native video/full-range variants. Output must be empty.
+    static Error retainCompleted(CVPixelBufferRef buffer, PixelFormat format,
+                                 PixelBuffer &output) noexcept;
     void reset() noexcept;
     CVPixelBufferRef native() const noexcept { return buffer_; }
     const Layout &layout() const noexcept { return layout_; }

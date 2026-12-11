@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(IntelMediaBridge VERSION 0.1.0 LANGUAGES CXX)
+project(IntelMediaBridge VERSION 0.2.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED YES)
 set(CMAKE_CXX_EXTENSIONS NO)
@@ -27,6 +27,8 @@ endif()
 
 add_library(IntelMediaCore STATIC
   Sources/IntelMediaCore/Bitstream.cpp
+  Sources/IntelMediaCore/Vp9Decode.cpp
+  Sources/IntelMediaCore/Av1Decode.cpp
   Sources/IntelMediaCore/Vp9Probability.cpp)
 target_include_directories(IntelMediaCore PUBLIC Sources)
 add_library(IntelMediaHAL STATIC Sources/IntelMediaHAL/Service.cpp)
@@ -39,7 +41,9 @@ if(APPLE)
   target_link_libraries(IntelMediaSurface PUBLIC
     "-framework CoreFoundation" "-framework CoreVideo" "-framework IOSurface")
   target_sources(IntelMediaHAL PRIVATE Sources/IntelMediaHAL/DarwinClient.cpp)
-  target_link_libraries(IntelMediaHAL PUBLIC "-framework IOKit" "-framework CoreFoundation")
+  target_sources(IntelMediaHAL PRIVATE Sources/IntelMediaHAL/NativeVp9Decoder.cpp)
+  target_link_libraries(IntelMediaHAL PUBLIC IntelMediaSurface
+    "-framework IOKit" "-framework CoreFoundation" "-framework VideoToolbox" "-framework CoreMedia")
 endif()
 
 add_executable(intelmedia-bench Sources/IntelMediaBench/main.cpp)
@@ -47,15 +51,22 @@ target_link_libraries(intelmedia-bench PRIVATE IntelMediaHAL IntelMediaSurface)
 
 if(IMB_BUILD_TESTS)
   enable_testing()
-  foreach(component core hal surface)
+  foreach(component core hal surface vp9_decode av1_decode hal_stream)
     add_executable(${component}_tests Tests/${component}_tests.cpp)
-    target_link_libraries(${component}_tests PRIVATE IntelMediaCore IntelMediaHAL IntelMediaSurface)
+    target_link_libraries(${component}_tests PRIVATE IntelMediaHAL IntelMediaSurface)
+    target_compile_definitions(${component}_tests PRIVATE IMB_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Tests/Fixtures")
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
       target_compile_options(${component}_tests PRIVATE -UNDEBUG)
     endif()
     add_test(NAME ${component}_contracts COMMAND ${component}_tests)
     set_tests_properties(${component}_contracts PROPERTIES TIMEOUT 60)
   endforeach()
+  if(APPLE)
+    add_executable(native_vp9_tests Tests/native_vp9_tests.cpp)
+    target_link_libraries(native_vp9_tests PRIVATE IntelMediaHAL)
+    add_test(NAME native_vp9_contracts COMMAND native_vp9_tests)
+    set_tests_properties(native_vp9_contracts PROPERTIES TIMEOUT 60)
+  endif()
   find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
   add_test(NAME bench_contracts COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/Tests/bench_tests.py $<TARGET_FILE:intelmedia-bench>)
@@ -67,6 +78,7 @@ install(TARGETS IntelMediaCore IntelMediaHAL IntelMediaSurface intelmedia-bench
 install(DIRECTORY Sources/IntelMediaHAL/include/ Sources/IntelMediaSurface/include/
   DESTINATION include FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
 install(FILES Sources/IntelMediaCore/Bitstream.hpp Sources/IntelMediaCore/Vp9Probability.hpp
+  Sources/IntelMediaCore/Vp9Decode.hpp Sources/IntelMediaCore/Av1Decode.hpp
   DESTINATION include/IntelMediaCore)
 install(FILES LICENSE THIRD_PARTY_NOTICES.md DESTINATION share/IntelMediaBridge)
 install(DIRECTORY Dependencies/licenses DESTINATION share/IntelMediaBridge)

@@ -34,6 +34,16 @@
           "source_sha256": "b52cbfbb02046e830795aae5102e06fefd93ed114ae557df1b901d63883d02b8",
           "modifications": "Selected algorithms ported to allocation-free C++17 functions; remove MOS/class dependencies; validate destination/length before any write; consolidate identical loops; preserve byte layout and upstream segmentation/partial-update semantics.",
           "destination_sha256": "b80b7c66ca2603817141625e7d2880a9ce6fee807846461e4969dd0300f3aa62"
+        },
+        {
+          "source": "media_driver/agnostic/common/codec/hal/codechal_decode_vp9.cpp",
+          "symbols": [
+            "CodechalDecodeVp9::DetermineInternalBufferUpdate"
+          ],
+          "destination": "Sources/IntelMediaCore/Vp9Decode.cpp",
+          "source_sha256": "b52cbfbb02046e830795aae5102e06fefd93ed114ae557df1b901d63883d02b8",
+          "destination_sha256": "90d204ad7917f535a4170a3a64323a2985980a90429ba374fa1bc81b258dbb7a",
+          "modifications": "Selected probability-update decision ported to Vp9Frontend::planProbabilityUpdates. Replaces MOS resources and class state with bounded transactional CPU metadata; no buffer mutation, GPU save/restore, entropy feedback, command generation or completion is simulated. The surrounding complete uncompressed-header parser and segment derivation are original specification-based code."
         }
       ],
       "notice_files": [
@@ -130,8 +140,28 @@
       "version": "main-observed-2026-12-11",
       "commit": "ae5ba64a703f7170b9f285615216de434ddaad48",
       "license": "BSD-3-Clause AND LicenseRef-WebM-Patent-Grant",
-      "role": "reference-only",
-      "linked": false
+      "role": "selected-source-import",
+      "linked": true,
+      "imports": [
+        {
+          "source": "vp9/common/vp9_quant_common.c",
+          "symbols": [
+            "dc_qlookup",
+            "ac_qlookup",
+            "dc_qlookup_10",
+            "ac_qlookup_10"
+          ],
+          "destination": "Sources/IntelMediaCore/Vp9QuantTables.inc",
+          "source_sha256": "da0d83da3036bd6d064030aa381583dbe21b1af7585fc09a72e37190b5be050a",
+          "destination_sha256": "1d9e065ef07f0fe9105e1e8c6b78b3360b3df05ea19816482dacefe0bebc0dfb",
+          "modifications": "Extract only the four normative 8/10-bit dequantization arrays, retain original WebM copyright/license/patent notice; replace QINDEX_RANGE with its constant 256. No codec-library binary or software decoder is linked."
+        }
+      ],
+      "notice_files": [
+        "Dependencies/licenses/media_libvpx.LICENSE",
+        "Dependencies/licenses/media_libvpx.PATENTS",
+        "Dependencies/licenses/media_libvpx.AUTHORS"
+      ]
     },
     {
       "name": "AOM AV1 specification",

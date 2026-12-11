@@ -1,0 +1,26 @@
+{
+  "kind": "synthetic-test-pattern-encoder-output",
+  "source": "FFmpeg lavfi testsrc2",
+  "codec": "libvpx-vp9",
+  "dimensions": [
+    1920,
+    1080
+  ],
+  "frames": 1,
+  "command": "ffmpeg -f lavfi -i 'testsrc2=s=1920x1080:r=30' -frames:v 1 -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -threads 1 -tile-columns 2 -f ivf vp9-1080-pattern.ivf",
+  "raw_extraction": "IVF first frame payload: bytes [44,44+little_endian_uint32(bytes[32:36]))",
+  "raw_bytes": 76123,
+  "raw_sha256": "499343e20533c54b5959295f2f3efff54c890dc700415b67cff24cd40a7f9011",
+  "ivf_sha256": "a422143ba88e2c3900f5018874c978a0e28875689c3d881bf26ff50c2978d7fa",
+  "ffmpeg_version": "ffmpeg version 7.1.6-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers",
+  "purpose": "VP9 front-end and transport tests only. Encoder output is not hardware decoder output.",
+  "independent_software_reference": {
+    "command": "ffmpeg -i vp9-1080-pattern.ivf -frames:v 1 -pix_fmt nv12 -f rawvideo vp9-key-p0-reference.nv12",
+    "decoder": "FFmpeg native VP9 software decoder",
+    "format": "tightly packed NV12, Y followed by interleaved UV",
+    "bytes": 3110400,
+    "sha256": "5e6aaeb1fe532a4fa0f55d9e048d672cfc6562ed17a3c579b512560a56e18e91",
+    "crc32c": "11bf5599",
+    "hardware_output": false
+  }
+}

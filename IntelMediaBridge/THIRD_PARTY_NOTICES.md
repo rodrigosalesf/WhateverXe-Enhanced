@@ -3,7 +3,7 @@
 IntelMediaBridge's default product license is BSD-3-Clause. The original
 IntelMediaCore inspectors and Core test code carry MIT notices; their full MIT
 license is in [IntelMediaCore-MIT.txt](Dependencies/licenses/IntelMediaCore-MIT.txt).
-The adapted Intel probability algorithms and imported Intel/WebM tables retain
+The adapted Intel probability algorithms, update planner and imported Intel/WebM tables retain
 their MIT/BSD-3-Clause and patent notices described below. Individual file
 notices control. The surrounding WhateverXe repository retains its existing
 licenses. See [`Dependencies/lock.json`](Dependencies/lock.json) for
@@ -18,11 +18,27 @@ exact commits, paths, hashes, import status and modifications.
 | --- | --- | --- | --- |
 | VP9 probability tables | `media_common/agnostic/common/codec/shared/codec_def_vp9_probs.h` | `Sources/IntelMediaCore/Vp9ProbabilityTables.inc` | Intel MIT and WebM BSD-3-Clause; WebM patent grant retained |
 | Probability buffer initialization | `media_driver/agnostic/common/codec/hal/codechal_decode_vp9.cpp`, `CodechalDecodeVp9::ContextBufferInit`, `CtxBufDiffInit` | `Sources/IntelMediaCore/Vp9Probability.cpp` | Intel MIT; table-origin WebM notices also retained |
+| Probability update decisions | Same upstream `.cpp`, `CodechalDecodeVp9::DetermineInternalBufferUpdate` | `Sources/IntelMediaCore/Vp9Decode.cpp`, `Vp9Frontend::planProbabilityUpdates` | Intel MIT; full Intel notice retained in the destination |
 
-The table file is unchanged. The two routines are adapted to bounded,
+The probability table file is unchanged. The two initialization routines are adapted to bounded,
 allocation-free C++17, with no MOS, device or class dependency. Buffer layout
-and segmentation/partial-reset semantics are preserved. Intel and WebM do not
-endorse this project.
+and segmentation/partial-reset semantics are preserved. The update planner
+replaces the original driver state with transactional CPU metadata and preserves
+the full/partial reset, deferred reset, segment-copy and inter-probability
+save/restore decisions. It does not execute those operations on GPU buffers.
+The surrounding uncompressed-header parser and segment derivation are original
+specification-based code.
+
+**WebM libvpx**, commit `ae5ba64a703f7170b9f285615216de434ddaad48`:
+
+| Component | Upstream path/symbols | Local path | Terms |
+| --- | --- | --- | --- |
+| VP9 8/10-bit dequantization tables | `vp9/common/vp9_quant_common.c`: `dc_qlookup`, `ac_qlookup`, `dc_qlookup_10`, `ac_qlookup_10` | `Sources/IntelMediaCore/Vp9QuantTables.inc` | WebM BSD-3-Clause and additional patent grant |
+
+Only these four arrays are imported. Their values and original WebM notice are
+retained; the array-bound spelling `QINDEX_RANGE` becomes its constant value
+`256`. The full libvpx decoder and its binaries are not linked. Intel and WebM
+do not endorse this project.
 
 The distribution must include these complete notices:
 
@@ -54,3 +70,9 @@ generated solid-black image. They were produced with an independently installed
 FFmpeg 7.1.6 using libvpx/libaom. No third-party video content or codec-library
 binary is redistributed. Regeneration commands and the complete generated IVF
 hashes are documented in [CORE-CONTRACTS.md](Documentation/CORE-CONTRACTS.md).
+
+`Tests/vp9_decode_tests.cpp` also embeds complete small VP9 frames from the same
+independent encoder toolchain. `Tests/Fixtures/vp9-key-p0.vp9` is a generated
+1080p `testsrc2` pattern encoded with libvpx-vp9; its generator command, hashes
+and independently software-decoded reference checksum are recorded in the
+adjacent JSON. These inputs and checksums carry no hardware-decode claim.

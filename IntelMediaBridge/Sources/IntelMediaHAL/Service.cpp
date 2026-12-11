@@ -2,10 +2,22 @@
 #include <IntelMediaHAL/Service.hpp>
 #include <IntelMediaCore/Bitstream.hpp>
 #include <IntelMediaCore/Vp9Probability.hpp>
+#include <IntelMediaCore/Vp9Decode.hpp>
+#include <atomic>
+#include <new>
 #include <string.h>
 
 namespace imb::hal {
 namespace {
+std::atomic<uint32_t> processFrameBytes{0};
+bool reserveFrameBytes(uint32_t bytes) noexcept {
+    uint32_t used = processFrameBytes.load(std::memory_order_relaxed);
+    while (bytes <= IMB_PROCESS_FRAME_BUDGET - used) {
+        if (processFrameBytes.compare_exchange_weak(used, used + bytes,
+                std::memory_order_relaxed, std::memory_order_relaxed)) return true;
+    }
+    return false;
+}
 template<class T> T readRecord(const void* bytes) noexcept {
     T record{};
     memcpy(&record, bytes, sizeof(record));
@@ -43,8 +55,28 @@ bool validProfile(const IMBOpenRequest& request) noexcept {
 Service::Service(uint32_t client_namespace) noexcept : namespace_(client_namespace) {}
 Service::~Service() noexcept { reset(); }
 void Service::reset() noexcept {
-    for (auto& session : sessions_) session = {};
+    for (auto& session : sessions_) clearSession(session);
     // Never reset next_id_: an old handle must not refer to a new session.
+}
+void Service::releaseFrame(Session& session) noexcept {
+    if (session.prepared && session.frontend)
+        (void)session.frontend->cancel(session.syntax_serial);
+    if (session.frame) {
+        delete[] session.frame;
+        retained_bytes_ -= session.frame_bytes;
+        processFrameBytes.fetch_sub(session.frame_bytes, std::memory_order_relaxed);
+    }
+    session.frame = nullptr;
+    session.frame_bytes = 0;
+    session.written_bytes = 0;
+    session.transaction = 0;
+    session.syntax_serial = 0;
+    session.prepared = false;
+}
+void Service::clearSession(Session& session) noexcept {
+    releaseFrame(session);
+    delete session.frontend;
+    session = {};
 }
 Service::Session* Service::find(uint64_t id) noexcept {
     if (id == 0 || static_cast<uint32_t>(id >> 32) != namespace_) return nullptr;
@@ -60,6 +92,13 @@ size_t Service::inputSize(uint32_t selector) noexcept {
         case IMB_SELECTOR_INSPECT:
         case IMB_SELECTOR_DECODE: return sizeof(IMBPacketRequest);
         case IMB_SELECTOR_VP9_PROBABILITIES: return sizeof(IMBProbabilityRequest);
+        case IMB_SELECTOR_FRONTEND_CAPS: return sizeof(IMBQueryRequest);
+        case IMB_SELECTOR_BEGIN_FRAME: return sizeof(IMBBeginFrameRequest);
+        case IMB_SELECTOR_APPEND_FRAME: return sizeof(IMBFrameChunkRequest);
+        case IMB_SELECTOR_PREPARE_VP9:
+        case IMB_SELECTOR_COMMIT_SYNTAX:
+        case IMB_SELECTOR_CANCEL_FRAME:
+        case IMB_SELECTOR_END_STREAM: return sizeof(IMBFrameRequest);
         default: return 0;
     }
 }
@@ -72,6 +111,13 @@ size_t Service::outputSize(uint32_t selector) noexcept {
         case IMB_SELECTOR_DECODE: return sizeof(IMBSessionResponse);
         case IMB_SELECTOR_INSPECT: return sizeof(IMBInspectResponse);
         case IMB_SELECTOR_VP9_PROBABILITIES: return sizeof(IMBProbabilityResponse);
+        case IMB_SELECTOR_FRONTEND_CAPS: return sizeof(IMBFrontendCapsResponse);
+        case IMB_SELECTOR_PREPARE_VP9: return sizeof(IMBVp9PreparedResponse);
+        case IMB_SELECTOR_BEGIN_FRAME:
+        case IMB_SELECTOR_APPEND_FRAME:
+        case IMB_SELECTOR_COMMIT_SYNTAX:
+        case IMB_SELECTOR_CANCEL_FRAME:
+        case IMB_SELECTOR_END_STREAM: return sizeof(IMBFrameResponse);
         default: return 0;
     }
 }
@@ -95,6 +141,8 @@ bool Service::dispatch(uint32_t selector, const void* input, size_t input_size,
         *output_size = response_size;
         return true;
     }
+    if (selector >= IMB_SELECTOR_BEGIN_FRAME)
+        return dispatchFrontend(selector, input, header, output, output_size);
     switch (selector) {
         case IMB_SELECTOR_QUERY: {
             IMBQueryResponse response{};
@@ -116,16 +164,24 @@ bool Service::dispatch(uint32_t selector, const void* input, size_t input_size,
             IMBStatus status = IMB_STATUS_OK;
             if (request.reserved[0] || request.reserved[1] || !request.width || !request.height ||
                 request.width > 3840 || request.height > 2160 ||
-                (request.mode != IMB_MODE_INSPECT_ONLY && request.mode != IMB_MODE_HARDWARE_REQUIRED))
+                (request.mode != IMB_MODE_INSPECT_ONLY && request.mode != IMB_MODE_HARDWARE_REQUIRED &&
+                 request.mode != IMB_MODE_PREPARE_ONLY))
                 status = IMB_STATUS_INVALID_ARGUMENT;
             else if (!validProfile(request)) status = IMB_STATUS_UNSUPPORTED_CODEC;
             else if (request.mode == IMB_MODE_HARDWARE_REQUIRED) status = IMB_STATUS_BACKEND_UNAVAILABLE;
+            else if (request.mode == IMB_MODE_PREPARE_ONLY && request.codec != IMB_CODEC_VP9)
+                status = IMB_STATUS_UNSUPPORTED_CODEC;
             else {
                 Session* available = nullptr;
                 for (auto& session : sessions_) if (!session.id) { available = &session; break; }
                 if (!available || !namespace_ || !next_id_) status = IMB_STATUS_RESOURCE_LIMIT;
                 else {
                     *available = {};
+                    if (request.mode == IMB_MODE_PREPARE_ONLY) {
+                        available->frontend = new (std::nothrow) core::Vp9Frontend;
+                        if (!available->frontend)
+                            return respond(response, header, IMB_STATUS_RESOURCE_LIMIT, output, output_size);
+                    }
                     available->id = (static_cast<uint64_t>(namespace_) << 32) | next_id_++;
                     available->epoch = 1;
                     available->codec = request.codec;
@@ -147,11 +203,21 @@ bool Service::dispatch(uint32_t selector, const void* input, size_t input_size,
             auto* session = find(request.session);
             IMBStatus status = session ? IMB_STATUS_OK : IMB_STATUS_SESSION_NOT_FOUND;
             if (session) {
-                if (selector == IMB_SELECTOR_CLOSE_SESSION) *session = {};
+                if (selector == IMB_SELECTOR_CLOSE_SESSION) clearSession(*session);
                 else if (session->epoch == UINT64_MAX) {
-                    *session = {};
+                    clearSession(*session);
                     status = IMB_STATUS_RESOURCE_LIMIT;
-                } else { response.epoch = ++session->epoch; session->inspected = 0; }
+                } else {
+                    releaseFrame(*session);
+                    if (session->frontend) status = convert(session->frontend->flush());
+                    if (status != IMB_STATUS_OK) {
+                        clearSession(*session);
+                        return respond(response, header, status, output, output_size);
+                    }
+                    response.epoch = ++session->epoch;
+                    session->inspected = 0;
+                    session->ended = false;
+                }
             }
             return respond(response, header, status, output, output_size);
         }
@@ -237,6 +303,140 @@ bool Service::dispatch(uint32_t selector, const void* input, size_t input_size,
         default: return false;
     }
 }
+bool Service::dispatchFrontend(uint32_t selector, const void* input, const IMBHeader& header,
+                               void* output, size_t* output_size) noexcept {
+    if (selector == IMB_SELECTOR_FRONTEND_CAPS) {
+        IMBFrontendCapsResponse response{};
+        response.revision = 1;
+        response.codec_mask = 1u << IMB_CODEC_VP9;
+        response.max_frame_bytes = IMB_MAX_FRAME_BYTES;
+        response.client_frame_budget = IMB_CLIENT_FRAME_BUDGET;
+        response.process_frame_budget = IMB_PROCESS_FRAME_BUDGET;
+        response.chunk_bytes = IMB_INLINE_BYTES;
+        return respond(response, header, IMB_STATUS_OK, output, output_size);
+    }
+    // All transaction records share the session/epoch prefix, but have
+    // different tails. Copy only that common prefix before checking state.
+    struct Prefix { IMBHeader header; uint64_t session; uint64_t epoch; };
+    const auto prefix = readRecord<Prefix>(input);
+    Session* session = find(prefix.session);
+    IMBStatus status = !session ? IMB_STATUS_SESSION_NOT_FOUND :
+        (prefix.epoch != session->epoch || session->mode != IMB_MODE_PREPARE_ONLY ||
+         !session->frontend) ? IMB_STATUS_WRONG_STATE : IMB_STATUS_OK;
+    IMBFrameResponse response{};
+    if (status == IMB_STATUS_OK) response.epoch = session->epoch;
+    if (selector == IMB_SELECTOR_BEGIN_FRAME) {
+        const auto request = readRecord<IMBBeginFrameRequest>(input);
+        if (status == IMB_STATUS_OK && (request.reserved || !request.frame_bytes ||
+                                      request.frame_bytes > IMB_MAX_FRAME_BYTES))
+            status = IMB_STATUS_INVALID_ARGUMENT;
+        if (status == IMB_STATUS_OK && (session->ended || session->frame))
+            status = IMB_STATUS_WRONG_STATE;
+        if (status == IMB_STATUS_OK && (!next_transaction_ ||
+            request.frame_bytes > IMB_CLIENT_FRAME_BUDGET - retained_bytes_))
+            status = IMB_STATUS_RESOURCE_LIMIT;
+        if (status == IMB_STATUS_OK) {
+            if (!reserveFrameBytes(request.frame_bytes)) status = IMB_STATUS_RESOURCE_LIMIT;
+            else {
+                auto* bytes = new (std::nothrow) uint8_t[request.frame_bytes];
+                if (!bytes) {
+                    processFrameBytes.fetch_sub(request.frame_bytes, std::memory_order_relaxed);
+                    status = IMB_STATUS_RESOURCE_LIMIT;
+                } else {
+                    session->frame = bytes;
+                    session->frame_bytes = request.frame_bytes;
+                    session->transaction = next_transaction_++;
+                    retained_bytes_ += request.frame_bytes;
+                    response.transaction = session->transaction;
+                }
+            }
+        }
+        return respond(response, header, status, output, output_size);
+    }
+    const auto request = readRecord<IMBFrameRequest>(input);
+    if (status == IMB_STATUS_OK && selector == IMB_SELECTOR_END_STREAM) {
+        if (request.transaction || session->frame || session->ended) status = IMB_STATUS_WRONG_STATE;
+        else {
+            status = convert(session->frontend->endOfStream());
+            if (status == IMB_STATUS_OK) session->ended = true;
+        }
+        return respond(response, header, status, output, output_size);
+    }
+    if (status == IMB_STATUS_OK && (!session->frame || !request.transaction ||
+                                  session->transaction != request.transaction))
+        status = IMB_STATUS_WRONG_STATE;
+    if (status == IMB_STATUS_OK) {
+        response.transaction = session->transaction;
+        response.accepted_bytes = session->written_bytes;
+    }
+    if (selector == IMB_SELECTOR_PREPARE_VP9) {
+        IMBVp9PreparedResponse prepared{};
+        if (status == IMB_STATUS_OK && (session->prepared ||
+            session->written_bytes != session->frame_bytes)) status = IMB_STATUS_WRONG_STATE;
+        if (status == IMB_STATUS_OK) {
+            core::Vp9Picture picture{};
+            status = convert(session->frontend->prepare({session->frame, session->frame_bytes}, picture));
+            if (status == IMB_STATUS_OK) {
+                const auto& info = picture.frame;
+                if (info.profile != session->profile || info.bitDepth != session->bit_depth ||
+                    info.width > session->width || info.height > session->height) {
+                    (void)session->frontend->cancel(picture.serial);
+                    status = IMB_STATUS_INVALID_ARGUMENT;
+                } else {
+                    session->prepared = true;
+                    session->syntax_serial = picture.serial;
+                    prepared.epoch = session->epoch;
+                    prepared.transaction = session->transaction;
+                    prepared.syntax_serial = picture.serial;
+                    prepared.profile = info.profile;
+                    prepared.bit_depth = info.bitDepth;
+                    prepared.width = info.width;
+                    prepared.height = info.height;
+                    prepared.render_width = info.renderWidth;
+                    prepared.render_height = info.renderHeight;
+                    prepared.flags = (info.keyFrame ? IMB_PICTURE_KEY_FRAME : 0u) |
+                        (info.intraOnly ? IMB_PICTURE_INTRA_ONLY : 0u) |
+                        (info.showFrame ? IMB_PICTURE_SHOW_FRAME : 0u) |
+                        (info.showExisting ? IMB_PICTURE_SHOW_EXISTING : 0u) |
+                        (info.fullRange ? IMB_PICTURE_FULL_RANGE : 0u);
+                    prepared.tile_count = picture.tileCount;
+                    prepared.uncompressed_header_bytes = picture.uncompressedHeaderBytes;
+                    prepared.compressed_header_bytes = picture.firstPartitionBytes;
+                    prepared.refresh_frame_flags = info.refreshFrameFlags;
+                    prepared.color_space = picture.colorSpace;
+                }
+            }
+            // Invalid input does not poison syntax state or retain its storage.
+            if (status != IMB_STATUS_OK) releaseFrame(*session);
+        }
+        return respond(prepared, header, status, output, output_size);
+    }
+    if (status == IMB_STATUS_OK && selector == IMB_SELECTOR_APPEND_FRAME) {
+        const auto chunk = readRecord<IMBFrameChunkRequest>(input);
+        if (session->prepared || !chunk.byte_count || chunk.byte_count > IMB_INLINE_BYTES ||
+            chunk.offset != session->written_bytes ||
+            chunk.byte_count > session->frame_bytes - session->written_bytes)
+            status = IMB_STATUS_INVALID_ARGUMENT;
+        else {
+            memcpy(session->frame + session->written_bytes, chunk.bytes, chunk.byte_count);
+            session->written_bytes += chunk.byte_count;
+            response.accepted_bytes = session->written_bytes;
+        }
+    } else if (status == IMB_STATUS_OK && selector == IMB_SELECTOR_COMMIT_SYNTAX) {
+        if (!session->prepared) status = IMB_STATUS_WRONG_STATE;
+        else {
+            status = convert(session->frontend->commitSyntax(session->syntax_serial));
+            if (status == IMB_STATUS_OK) {
+                session->prepared = false; // committed, so release must not cancel
+                releaseFrame(*session);
+            }
+        }
+    } else if (status == IMB_STATUS_OK && selector == IMB_SELECTOR_CANCEL_FRAME) {
+        releaseFrame(*session);
+    }
+    return respond(response, header, status, output, output_size);
+}
+
 const char* statusName(uint32_t status) noexcept {
     switch (status) {
         case IMB_STATUS_OK: return "ok";

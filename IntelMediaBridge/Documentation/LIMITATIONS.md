@@ -1,57 +1,57 @@
 # Technical limitations
 
-## Blocking hardware decode
+## Hardware and owner integration
 
-1. **GPU owner interface:** no documented cooperative Apple Intel interface was
-   identified for allocating GPU objects, creating contexts, submitting iHD
-   codec work and receiving real completion while the Apple graphics driver
-   retains ownership. PCIDriverKit's exclusive PCI open is not an alternative.
-2. **Codec front-end:** iHD consumes VA picture/slice/tile parameters. The
-   implemented inspectors do not supply complete VP9/AV1 picture state,
-   compressed-header handling, tile submission or decoded-frame references.
-3. **MOS/Gmm integration:** linear NV12/P010 layouts and an IOSurface pool do
-   not implement GmmLib resource descriptors, Intel tiling/compression, GPU VM
-   binding, cache-domain ownership or the Darwin equivalents of DRM operations.
-4. **AV1 Gen12:** the pinned Intel feature matrix and SKU selection distinguish
-   Full-Feature from Free-Kernel AV1 support. Film-grain processing has a
-   separate kernel path. No closed kernel payload is imported or redistributed.
-5. **Provisioning:** Apple-issued DriverKit and client profiles, signing
-   identities and any distribution/notarization requirements are not present
-   in this workspace. Entitlement plist files do not grant those permissions.
-6. **Physical execution:** this cloud environment is not the Acer. There is no
-   observed GPU engine activity, output frame, decode throughput, power,
-   temperature, WindowServer stability or suspend/resume result for this product.
+The implemented **NativeVideoToolbox** backend calls public OS decoding APIs
+with hardware required and target accelerator binding. It does not add VP9
+support to a native decoder which lacks it. The first-frame product path needs
+an activated, authorized dext, the target GPU identity and native VP9 support.
+None of those runtime conditions has been observed on the Acer in this work.
+No physical frame, engine execution, throughput or power result is claimed.
 
-See [architecture sources](ARCHITECTURE.md), [Intel source map](INTEL-SOURCE-MAP.md)
-and Apple's [entitlement documentation](https://developer.apple.com/documentation/driverkit/requesting-entitlements-for-driverkit-development).
+Custom iHD/MOS submission remains blocked. No compatible owner API was found
+for private media contexts, GPU VM/import, HCP batches, protected resource
+lifecycle, fences, coherency and reset/power. The public native backend does not
+consume the ported iHD probability buffers or accept arbitrary commands. See
+[alternatives and concrete source audit](COOPERATIVE-BACKEND.md).
 
-## Deliberate implementation boundaries
+NativeVideoToolbox currently admits visible VP9 P0 8-bit frames, requires a key
+frame on first use, rejects hidden frames/configuration changes and uses one
+synchronous operation. It has no hard timeout or asynchronous recovery scheduler.
+Output leases are bounded; internal native decoder allocations and independent
+third-party CVPixelBuffer retains are outside that accounting. Full-range NV12
+is validated separately from video-range. No generic GPU import or zero-copy
+claim follows from retaining an IOSurface returned by the decoder.
 
-The DriverKit service is a **partial media service**, not a completed accelerator.
-Its real CPU work is separately identified. Session creation in inspection mode
-does not change hardware availability. The ABI has distinct status codes for
-future submission, completion and synchronization failures, but those hardware
-stages are not implemented and cannot be said to have passed any test.
+## Codec preparation
 
-`commitVp9References` is a bounded metadata operation intended for use after a
-validated backend completion. Production inspection never invokes it. No
-surface is allocated as a fake decoded reference. AV1 frame header/ref/tile and
-film-grain state are not implemented. The service does not accept oversized
-packets by truncating them.
+VP9 prepares complete uncompressed headers, persistent syntax references,
+segmentation/filter/quantization state and tile envelopes for P0/P2. Compressed
+header probabilities and tile entropy are left to a real decoder. Parsed syntax
+and `commitSyntax` do not prove that a frame is decodable or that references
+contain pixels. The native backend maintains its own state and commits only
+after real successful callback/output validation.
 
-The CoreVideo pool enforces per-pool retained IOSurface bytes and allocation
-thresholds. It does not count all CoreVideo bookkeeping, establish GPU residency
-or prove global process RSS bounds. Native tests exercise memory lifetimes;
-they do not emulate GPU completions. The pool has one serialized owner.
+AV1 prepares Main reduced-still 8/10-bit headers and tile groups. General temporal
+video/inter references, CDF lifecycle, entropy decoding and film-grain synthesis
+remain unimplemented. The pinned iHD TGLx Full/Free build matrix and Gen12 grain
+kernel stages still prevent treating this as an all-open-source drop-in AV1
+GPU decoder. No closed kernel, shader or firmware payload is redistributed.
 
-No asynchronous decode queue, GPU timeout/recovery mechanism or zero-copy path
-is claimed. Inventing such a queue without a valid owner-issued completion
-source would leave the central lifecycle contract unresolved.
+## Signing and runtime qualification
 
-## Preserved integration
+Unsigned SDK_ONLY packages cannot activate. Required Apple-authorized Team/App
+IDs, provisioning profiles and signing certificates are not available in this
+workspace. Entitlement source files do not grant permissions. The existing host
+uses normal SystemExtensions activation/deactivation; no protection changes or
+automatic installation are performed. See [installation](INSTALLATION.md).
 
-Changes are scoped to `IntelMediaBridge/` and its dedicated CI workflow. Existing
-kexts, EFI files, native H.264/HEVC paths, display/audio code and stable branches
-are outside the change. This establishes source isolation, not a new physical
-regression result. No driver hook, PCI ownership change, generic privileged
-memory access, firmware upload or protection bypass was introduced.
+Local Linux software tests cannot establish macOS framework behavior. Native CI
+allocation tests establish only the runner's allocations/lifetimes, not GPU
+submission. Native backend tests intentionally do not execute an automatic decode.
+The target's reported OS build `25G342`, installed kext revision, engine progress,
+WindowServer behavior, H.264/HEVC regressions, sleep/wake, energy and thermals are
+not observed. No 1080p continuity, 4K30, 4K60 or ten-minute stability is qualified.
+
+Changes remain confined to IntelMediaBridge and its dedicated CI workflow.
+No existing WhateverXe/Compat/EFI source or native graphics/media path is modified.

@@ -1,0 +1,96 @@
+# Phase II cooperative owner analysis
+
+Source baseline: `ae26bc1aee3c27436d23c180840dbe2ce68c1e46`. Implementation is
+isolated on `codex/intel-media-bridge-cooperative-backend`.
+
+## Selected public route
+
+`ClientPipeline.cpp` connects to the actual authorized DriverKit service,
+opens a prepare-only VP9 session, transfers one complete compressed frame in
+bounded chunks and obtains parsed picture metadata. `NativeVp9Decoder.cpp`
+then submits an immutable copy through public CoreMedia/VideoToolbox APIs.
+There is no in-process replacement for the dext in the product CLI.
+
+The backend is explicitly named **NativeVideoToolbox**. It is a consumer of the
+existing OS decoder, not an iHD/MOS implementation and not a newly registered
+VideoToolbox codec. It cannot enable VP9 if the installed native stack refuses it.
+This is a conditional cooperative route with real API calls, not physical proof.
+
+The native backend observes an `IOGraphicsAccelerator2` service whose PCI ancestor
+publishes vendor/device `8086:46A3` and display class. Registry properties are an
+observed OS identity, not an independent raw-fuse/physical-device attestation.
+It requests the accelerator's registry ID (not the PCI parent's ID), requires
+hardware decoding and checks `UsingHardwareAcceleratedVideoDecoder` plus
+`UsingGPURegistryID` before and after the operation. Missing/ambiguous identity,
+unavailable property or another GPU rejects explicitly.
+
+VP9 configuration uses the published vpcC FullBox payload. Native allocation,
+GPU mapping, scheduling, cache handling, decoder references and power stay with
+the native owner. The bridge does not submit its linear pool as a pretend GPU
+allocation. A real successful callback supplies the retained CVPixelBuffer.
+Its NV12 format/range, dimensions, two planes, IOSurface storage, offsets and
+lifetime are validated with the existing Surface implementation. The client
+locks it for raw active-row export and records CRC32C. Copies exist in this
+path; zero-copy is not claimed.
+
+Flags are zero in `VTDecompressionSessionDecodeFrame`: Apple's documented
+synchronous contract completes the callback before return. One pending operation
+has monotonic identity, expected PTS and exactly one successful callback. Drop,
+missing output, duplicate/mismatched callback, invalid layout or changed target
+closes the native session, because native references may already have changed.
+Syntax references commit only after successful native completion in this path.
+A separate prepare-only CLI commits **syntax metadata** without decoding; its
+responses explicitly record zero decoded frames.
+
+The first-frame command requires a visible P0 key frame and exact dimensions.
+The native library also supports serial visible P0 references/show-existing,
+but these have no physical qualification. Hidden frames and configuration
+changes reject. Flush drains native work; seek recreates the native session;
+EOS drains and rejects new decode until reset. No hard timeout is imposed on a
+synchronous OS decoder call; a stalled native driver can block that call. There
+is no new reset, forcewake, IRQ, fence-forging or cancellation implementation.
+
+## Alternatives investigated
+
+| Alternative | Evidence | Decision / missing dependency |
+| --- | --- | --- |
+| Independent PCIDriverKit owner | Apple `IOPCIDevice::Open` grants exclusive access; existing graphics owner must retain shared PCI resources | Rejected: violates cooperative ownership |
+| Raw command/memory/register user client | Would expose privileged implementation without owner validation, VM binding and lifecycle | Rejected; no such interface added |
+| Existing WEX GT/VCS/VECS routes | `kern_xelp_gt_resources.hpp` admits native resources from fuse masks; native route selects existing schedulers | Reuse ownership constraints only; no external context/import/submit API |
+| WEX IRQ/retry | `xelpVideoIRQ`, `xelpIRQRetry`, `XELPVideoIRQ::service` deliver identities to existing native consumers | IRQ counts are not a newly submitted operation's completion |
+| Surface ABI/pitch receipts | `kern_host.cpp`, `tglInstallSonomaSurfaceABI`, pitch installer/receipt adapt accepted donor consumers | Not a surface import ABI; receipt is installation state, not a GPU fence |
+| Original coupled VDEnc | WEX `9092eb48...`, `kern_xe.cpp` tglVDEncEnd/installTGLVDEnc and `kern_tgl_vdenc.hpp` convert a marked AVC range already allocated/relocated by its owner, then delegate finalization | Sound owner-delegation principle, but no VP9 pipeline or external resource/session API to reuse |
+| AppleIntelTGLCompat | Owner-bound display compatibility exports; no media VM, allocate/submit/fence contract | No speculative media complement added |
+| Public NativeVideoToolbox | Documented hardware-required session, GPU selection and completed image callback | Implemented, conditional on actual native VP9 support; cannot supply custom iHD submission |
+| Full iHD MOS port | Gen12 callbacks require real context, resource binding, submit, wait/signal and status resources | Still blocked on authorized Darwin owner ABI; no success-returning stubs |
+
+The original Graphics revision `85767abf...` documents paired AVC shader/reference/
+status handling and an incomplete Gen12 VPHAL path rejected before allocation.
+Its packaging license does not grant rights to its Apple/Intel binary payloads;
+none are imported.
+
+## Lote 6 reuse audit
+
+Inspected CI788 `523b3fa...`, CI798 `c67b87b...`, CI810 `c508fa3...`,
+CI813 `8b885de...`, CI818 `34dc7ff...`, CI820 `53aa1ed...` and available branch
+heads. No later media owner submission implementation was found in the inspected
+refs. The production branch remained `ae26bc1...` before work began.
+
+788→798 develops IRQ masks and bounded resource/power observations;
+798→810 improves ownership/lifecycle rollback of pitch adaptation;
+810→813 preserves unmask/snapshot order, deadlines and retries per present engine;
+813→818 checks the IOSurface ABI transaction and adds planar playback;
+818→820 adds hardware-required VideoToolbox client work. These revisions preserve
+native ownership but do not export custom iHD submission. No wholesale branch
+merge or stable kext change was made. Their CI success is historical software
+evidence, not a new IntelMediaBridge hardware result.
+
+## Primary contracts
+
+- [Hardware-required decoder selection](https://developer.apple.com/documentation/videotoolbox/kvtvideodecoderspecification_requirehardwareacceleratedvideodecoder)
+- [Required decoder GPU ID](https://developer.apple.com/documentation/videotoolbox/kvtvideodecoderspecification_requireddecodergpuregistryid)
+- [Observed decoder GPU ID](https://developer.apple.com/documentation/videotoolbox/kvtdecompressionpropertykey_usinggpuregistryid)
+- [Synchronous decode/callback contract](https://developer.apple.com/documentation/videotoolbox/vtdecompressionsessiondecodeframe(_:samplebuffer:flags:framerefcon:infoflagsout:))
+- [VP9 ISO BMFF configuration](https://www.webmproject.org/vp9/mp4/)
+- [Original WEX owner adapter](https://github.com/b00t0x/WhateverXe/tree/9092eb48c4865df1136d5f472339ae5c8c735e5c)
+- [Original Graphics source record](https://github.com/b00t0x/WhateverXe-Graphics/blob/85767abfcebaa200b4fee22a1a198d08c9bdb1b0/docs/SOURCES.md)

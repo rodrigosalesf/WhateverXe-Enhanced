@@ -1,5 +1,22 @@
 # Software quality and build qualification
 
+## Phase II — qualification in progress
+
+The source adds VP9 picture preparation, AV1 reduced-still preparation, complete
+frame transport and a conditional NativeVideoToolbox executor. Seven portable
+CTest suites passed locally with GCC 14 ASan/UBSan (`detect_leaks=0` because this
+executor uses ptrace). The native code, DriverKit targets and analyzer-setting
+corrections still require a CI result for the new commit. No native decoder
+output, installation or physical acceleration is claimed.
+
+The added suites cover production VP9/AV1 state and the real bounded HAL
+dispatcher. Native decoder tests only probe actual registry state and exercise
+invalid input/lifecycle; they do not fabricate a successful decoder callback.
+A real 1080p VP9 fixture has an independently decoded FFmpeg software reference,
+which is expressly not IntelMediaBridge hardware output.
+
+## Historical Phase I qualification (unchanged evidence)
+
 **The software components compile and their recorded CI checks pass. The
 hardware-acceleration product remains incomplete: no cooperative GPU backend,
 physical VP9/AV1 decode, installed extension or end-to-end client-to-dext

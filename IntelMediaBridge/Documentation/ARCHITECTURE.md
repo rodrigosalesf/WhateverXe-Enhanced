@@ -1,75 +1,90 @@
 # Architecture and the GPU owner boundary
 
-## Observed contract
+## Two distinct backend contracts
 
-Intel iHD is a VA-API user-mode media driver. Its codec HAL invokes MOS for GPU
-contexts, resources, synchronization and submission. The Linux implementation
-provides that contract through DRM/i915 or the appropriate Linux kernel GPU
-driver. GmmLib describes GPU resource layouts; it does not replace ownership,
-page-table binding, scheduling, power or completion. See the exact source
-paths and revisions in [INTEL-SOURCE-MAP.md](INTEL-SOURCE-MAP.md).
+Phase II implements a **conditional NativeVideoToolbox consumer** and retains the
+missing custom iHD/MOS backend as an explicit blocker. NativeVideoToolbox asks the
+existing macOS media stack to decode a complete VP9 sample. It does not import
+our iHD probability plan into Apple's decoder and cannot enable an unsupported
+codec. No physical decode has been qualified. See
+[the evaluated alternatives](COOPERATIVE-BACKEND.md).
 
-Apple documents that [`IOPCIDevice::Open`](https://developer.apple.com/documentation/pcidriverkit/iopcidevice/open)
-grants **exclusive** access. The official
-[WWDC20 PCI presentation](https://developer.apple.com/videos/play/wwdc2020/10210/)
-requires a single resource manager for shared PCI resources. DriverKit memory
-descriptors, interrupt sources and PCI apertures are not documented interfaces
-for importing an Apple Intel graphics context or submitting a VDBOX batch to
-the existing Apple scheduler.
+The executable path is:
 
-The examined public APIs and repository implementations did not provide such
-a cooperative owner contract. This is an observed missing interface, not a
-claim that no proprietary or future implementation could ever exist.
+1. The signed client connects to the non-PCI `IOUserResources` DriverKit service.
+   Each connection has its own bounded `Service` and session namespace.
+2. A prepare-only VP9 session receives a complete frame through contiguous 2 KiB
+   chunks: 32 MiB/frame, 64 MiB/client and 128 MiB/process in-flight quotas.
+   Exact sizes, version, reserved fields, handles, epochs and transaction IDs
+   are checked. No caller pointers or executable command buffers cross this ABI.
+3. `Vp9Frontend` prepares candidate picture, reference, segmentation, probability
+   update and tile-envelope state. Only explicit syntax commit advances metadata;
+   that commit is never represented as GPU completion.
+4. For the explicit `decode-vp9` command, the client calls `NativeVp9Decoder` on
+   macOS. It requires the target accelerator's observed IORegistry identity,
+   `RequireHardwareAcceleratedVideoDecoder` and `RequiredDecoderGPURegistryID`.
+   Actual decoder properties must confirm the requested GPU and hardware mode.
+5. CoreMedia owns an immutable copy; that same snapshot is parsed independently
+   and passed to VideoToolbox. Synchronous callback completion validates status,
+   timestamps, dimensions, range and the actual IOSurface-backed pixel buffer.
+6. The completed native output is retained through `IntelMediaSurface`, read
+   under the CoreVideo lock, and exported with active-row CRC32C. No global
+   IOSurface-ID lookup, fake GPU mapping, fabricated callback or software decoder
+   is used. Physical engine evidence and independent output comparison remain
+   separate qualification gates.
 
-## Implemented data path
+The dext is functional in this path: it receives full frames and prepares their
+state. It does not own the native GPU context, execute VideoToolbox, or attest
+that a client actually submitted its result. The native executor's separate
+parser closes the input snapshot boundary; it is not a privilege boundary around
+VideoToolbox. DriverKit authorization remains enforced by the OS.
 
-The signed client connects to a non-PCI `IOUserResources` DriverKit service.
-DriverKit performs its entitlement checks. Each connection receives a distinct
-`Service`, namespace and bounded session table. Exact ABI record sizes, version,
-reserved fields, profiles and geometry are validated before work. Requests are
-serialized on the user client's default queue. Stop invalidates sessions;
-close/reset never reuses a handle. Failure to allocate a response invalidates
-sessions so an invisible successful open cannot leak resources.
+## Resource and lifecycle limits
 
-The service actually computes iHD VP9 probability contexts and performs Core
-inspection. These are CPU operations with explicit names and counters.
-An inspection session produces no decoded surface. `hardware-required` session
-creation returns `backend_unavailable`, with no session handle and no fallback.
+The native decoder initially supports serial visible VP9 P0 8-bit frames at a
+fixed size/range/colorspace, with `show_existing_frame` handled by the native
+stack after checked reference admission. The CLI first-frame operation accepts
+only one visible key frame. Hidden frames are rejected; format changes require
+reopening. `flush` drains, `seek` recreates the session, and EOS drains then closes
+admission. A native failure cancels the candidate and invalidates that session.
+No hard timeout, asynchronous cancellation or owner reset API is implemented.
 
-The interface carries no kernel pointers, GPU addresses, BAR offsets, arbitrary
-register operations or executable GPU command buffers. In-band packets are
-limited to 2048 bytes. This bound supports header inspection; it is **not** the
-eventual 4K bitstream transport. The portable IVF tool permits bounded packets
-up to 32 MiB without routing them through the dext.
+Eight exported `NativeVp9Frame` leases / 256 MiB are allowed per decoder object,
+including across reopen. This is not a total GPU-memory cap: native decoder
+internals and independent CVPixelBuffer/ReadLock retains are outside the count.
+The CLI exports serially. Callers serialize each decoder and preserve buffer
+lifetime until consumers finish. No zero-copy or sustained-memory claim is made.
 
-## Contracts still needed from the existing GPU owner
+## Custom iHD submission remains blocked
 
-| Contract | Required behavior before a first hardware frame |
+Intel iHD invokes MOS for GPU contexts, resources, synchronization and submission.
+GmmLib describes layouts; it does not provide VM binding, scheduling, power or
+completion. See exact source revisions in [INTEL-SOURCE-MAP.md](INTEL-SOURCE-MAP.md).
+
+Apple documents that
+[`IOPCIDevice::Open`](https://developer.apple.com/documentation/pcidriverkit/iopcidevice/open)
+grants exclusive access. A second independent PCI owner is not compatible with
+preserving the existing graphics owner. The inspected WhateverXe hooks convert
+already-owned AVC work or service existing IRQ/recovery paths; they do not
+export the following missing cooperative contracts:
+
+| Contract | Required behavior for our own iHD workload |
 | --- | --- |
-| Physical identity and engine admission | Observe device/fuses and actual VDBOX availability; preserve the owner's graphics and media clients |
-| Context/VM lifecycle | Create media contexts and mappings through the same owning driver; isolate address spaces and balance references |
-| Resource allocation/import | Allocate/import codec surfaces with the owner's tiling, compression, offsets and coherency rules; IOSurface ownership alone is insufficient |
-| Validated submission | Bind resources and construct codec-specific batches internally; submit through the owner's scheduler, with no raw user command interface |
-| Completion and fences | Produce unambiguous operation IDs, terminal statuses and owner-issued fences; wait or cancel without recycling live resources |
-| Cache/domain transitions | Make outputs coherent for CPU/renderer consumers after completion, not merely after enqueue |
-| Fault and power lifecycle | Recover within the owner's reset domain and suspend/resume rules; no independent forcewake/reset controls |
-| Independent evidence | Correlate real engine observations, submissions, fence retirement and independently validated output frames |
+| Context/VM and admission | Owner-issued media context, physical engine availability and isolated mappings |
+| Resource import | Owner-approved tiling, compression, offsets, allocation and coherency |
+| Submission | Internally validated codec-specific batches through the original scheduler |
+| Completion | Per-operation terminal status and owner-issued fence, distinct from IRQ counts |
+| Recovery and power | Cancellation/reset/suspend within the owner's existing lifecycle |
+| Physical qualification | Correlated submission, engine observation, completion and correct output |
 
-Existing WhateverXe IRQ, recovery, native context and IOSurface adaptations do
-not collectively export this interface. Extending the kext requires a separate,
-narrow owner-integrated implementation and validation of the actual producer/
-consumer ABI and lifetime. No such implementation was added speculatively.
+No speculative companion kext, privileged memory/register interface, alternate
+PCI ownership or protection bypass was added. The old dext `hardware-open` and
+`require-hardware` path still returns `backend_unavailable` for custom submission.
 
-## Framework separation
+## Framework separation and application scope
 
-IntelMediaCore and the bounded HAL dispatcher compile for both macOS and
-DriverKit. IntelMediaSurface and DarwinClient compile for macOS, where
-CoreVideo, IOSurface and IOKit are available. They are not linked into the
-DriverKit binary as macOS frameworks. The host uses SystemExtensions solely
-for lifecycle requests.
-
-MediaExtension requires application opt-in and runs its decoders in a sandbox.
-Its supplied pixel buffer manager and access restrictions must be respected.
-No decoder registration or browser compatibility is claimed. See
-[MEVideoDecoder](https://developer.apple.com/documentation/mediaextension/mevideodecoder)
-and [custom formats and decoders](https://developer.apple.com/documentation/mediaextension/supporting-custom-media-formats-and-decoders).
+Core and bounded HAL service compile for macOS and DriverKit. NativeVideoToolbox,
+SurfaceDarwin and DarwinClient compile only for macOS and link public frameworks;
+they are not linked into the DriverKit target. The host uses SystemExtensions
+for legitimate activation/deactivation. Native output does not register a new
+system decoder or integrate browsers/MediaExtension.

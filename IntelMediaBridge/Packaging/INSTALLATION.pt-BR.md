@@ -3,10 +3,11 @@
 ## Estado dos artefatos
 
 Os artefatos `sdk-only` contêm componentes compilados para desenvolvimento. O
-serviço implementa validação de entradas, sessões isoladas, inspeção limitada de
-cabeçalhos e inicialização do contexto de probabilidades VP9 proveniente do iHD.
-O backend cooperativo do proprietário da GPU está indisponível. Instalar a dext
-não habilita decodificação física de VP9 ou AV1.
+serviço implementa sessões isoladas, transporte de frames completos, preparação
+transacional VP9 e contextos de probabilidade provenientes do iHD. O cliente
+inclui o executor NativeVideoToolbox condicional, que exige suporte VP9 hardware
+já exposto pelo sistema. A submissão própria iHD continua bloqueada; instalar a
+dext não acrescenta esse suporte ao proprietário da GPU.
 
 O nome exibido do produto é **IntelMediaBridge**. O bundle da extensão chama-se
 `org.whateverxe.IntelMediaBridge.driver.dext`, porque o System Extensions exige
@@ -110,6 +111,28 @@ A última operação solicita ao serviço o contexto de 2048 bytes derivado da
 implementação iHD e grava o resultado. Os dez bytes de probabilidades de
 segmentação são enviados explicitamente como `255`, sentinela do codec para
 valores não especificados. Não há submissão de comandos GPU nessa operação.
+
+## Preparação completa e primeiro frame
+
+Com os componentes legitimamente assinados e ativados, a sintaxe é:
+
+```sh
+intelmediabridgectl prepare-vp9 8 1920 1080 frame.vp9
+intelmediabridgectl decode-vp9 1920 1080 frame.vp9 saida-nova.nv12
+```
+
+Os arquivos são frames VP9 brutos, não contêineres IVF. `prepare-vp9` aceita
+vários frames e avança somente os metadados de sintaxe. `decode-vp9` exige um
+key frame P0 visível com dimensões exatas, prepara-o na dext e solicita o decoder
+nativo obrigatório em hardware, vinculado ao alvo observado no IORegistry.
+A falta de suporte gera erro, sem fallback. O arquivo de saída deve ser novo;
+um erro de gravação pode deixar arquivo parcial, sempre acompanhado de falha.
+
+A fixture 1080p e `Tools/make_vp9_reference.py` acompanham o pacote. O helper
+produz referência independente via FFmpeg software para `intelmedia-bench compare`;
+não é usado pelo produto como substituto de hardware. Esta revisão não tem
+execução ponta a ponta, assinatura, instalação ou primeiro frame físico
+qualificados. O fluxo deve ser validado no alvo antes de qualquer alegação.
 
 ## Remover
 

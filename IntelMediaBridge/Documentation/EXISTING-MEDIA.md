@@ -1,10 +1,17 @@
 # Existing media implementation and reuse boundaries
 
-Audit date: 2026-12-11. The development base is the explicitly requested
+Audit date: 2026-12-11. The historical Phase I source base is
 `835547e1ed352aefc2eb24a508c1a39a77d8d8ea`, on `research/intel-media-bridge`.
 Its parent is main `bd1e78084d614b59dabb66390b267b23c779ebd0`. The base contains
 the architectural specification, but does **not** contain the later Lote 6
 branch series. No Lote 6 branch was silently merged into this development base.
+
+Phase II continues from the verified production tip
+`ae26bc1aee3c27436d23c180840dbe2ce68c1e46`, isolated on
+`codex/intel-media-bridge-cooperative-backend`. The historical audit below remains
+applicable to custom iHD submission. Phase II additionally implements a public
+native-decoder route, described separately below; no physical VP9 result is
+inferred from that implementation or the earlier CIs.
 
 ## Revisions inspected
 
@@ -71,6 +78,43 @@ context is rejected before allocation, while native codec-scaler selection and
 documented higher-level conversion paths retain their own behavior. Thus that
 packaged stack cannot be assumed to provide a generic VEBox/SFC backend either.
 
+## Phase II: conditional public native-decoder route
+
+`Sources/IntelMediaHAL/NativeVp9Decoder.cpp` now implements an explicitly named
+**NativeVideoToolbox** backend. It uses the documented
+[hardware-required decoder specification](https://developer.apple.com/documentation/videotoolbox/kvtvideodecoderspecification_requirehardwareacceleratedvideodecoder)
+and [required decoder GPU registry ID](https://developer.apple.com/documentation/videotoolbox/kvtvideodecoderspecification_requireddecodergpuregistryid),
+then checks the selected hardware/GPU properties and the actual decoded-image
+callback. The existing owner retains resource allocation, GPU mappings,
+scheduling, codec references, coherency and power management. A completed native
+CVPixelBuffer is retained and validated by IntelMediaSurface; the bridge does
+not pass an independently allocated linear IOSurface off as an owner-bound GPU
+resource.
+
+The product path in `ClientPipeline.cpp` requires the authorized DriverKit
+service to prepare a complete VP9 packet through bounded transport before native
+submission. The native backend snapshots and validates its own submitted bytes.
+The dext remains a functional session/validation component; it does not execute
+VideoToolbox or receive a custom iHD GPU context. Native decoder use is reported
+under its own backend identity, without relabeling it as iHD execution or claiming
+that the ported Intel probability planner drove the hardware.
+
+This route is conditional on the installed native stack admitting VP9 Profile 0
+hardware decode for the selected target. It cannot add a codec that the owner
+does not expose. Missing support, GPU-binding information, matching output or
+completion fails explicitly. The current native implementation accepts serial
+visible P0 frames; hidden frames and configuration changes reject. Registry
+properties and VideoToolbox selection identify the observed OS route, not an
+independent physical-engine measurement. First-frame pixel comparison, Acer
+runtime qualification and sustained throughput remain separate requirements.
+
+The custom iHD/MOS route remains blocked: the inspected WEX/Compat/VDEnc paths
+still supply no authorized context/import/submit/fence interface for a new media
+client. Consequently no speculative WhateverXe complement was added. The full
+alternative-by-alternative assessment and primary API contracts are in
+[COOPERATIVE-BACKEND.md](COOPERATIVE-BACKEND.md); exact compilation, CI and
+physical status belong to [PROGRESS.md](PROGRESS.md).
+
 ## Concrete reuse decisions
 
 - Preserve the existing kext and original player without modification. Importing
@@ -82,8 +126,8 @@ packaged stack cannot be assumed to provide a generic VEBox/SFC backend either.
   APIs. Its active-row layout checks apply the same fundamental stride and
   lifetime requirements as the player, but its C++ implementation is new source.
 - The player's future adapter must consume actual completed backend surfaces.
-  It must not create a separate VideoToolbox session and label that session as
-  IntelMediaBridge/iHD execution.
+  The Phase II library names its actual native path `NativeVideoToolbox`; clients
+  must not label that session as iHD execution. No player was added or modified.
 - A complementary WhateverXe backend still requires a reviewed, bounded,
   owner-authorized media interface. None was found in the inspected revisions.
   No raw register, arbitrary memory or private-command passthrough was added.

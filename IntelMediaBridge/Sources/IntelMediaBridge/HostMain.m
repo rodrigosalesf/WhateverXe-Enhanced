@@ -77,7 +77,7 @@ static BOOL HasProvisioningProfile(NSURL *bundleURL) {
 
     NSTextField *description = [NSTextField wrappingLabelWithString:
         @"The DriverKit service validates media requests and manages isolated sessions. "
-         "The cooperative GPU backend is unavailable. Installing this extension does not enable VP9 or AV1 hardware decoding."];
+         "Native VP9 decoding requires hardware support already provided by macOS and separate validation. Installing this extension alone does not add VP9 or AV1 support."];
     description.frame = NSMakeRect(24, 174, 600, 85);
     [self.window.contentView addSubview:description];
 
@@ -179,7 +179,7 @@ static BOOL HasProvisioningProfile(NSURL *bundleURL) {
 
 - (void)requestNeedsUserApproval:(OSSystemExtensionRequest *)request {
     (void)request;
-    self.status.stringValue = @"Approve IntelMediaBridge in System Settings if you intend to install these development components. Hardware decoding remains unavailable.";
+    self.status.stringValue = @"Approve IntelMediaBridge in System Settings if you intend to install these development components. Hardware decoding has not been qualified on the target.";
 }
 
 - (OSSystemExtensionReplacementAction)request:(OSSystemExtensionRequest *)request
@@ -201,7 +201,7 @@ static BOOL HasProvisioningProfile(NSURL *bundleURL) {
     (void)request;
     self.status.stringValue = result == OSSystemExtensionRequestWillCompleteAfterReboot
         ? @"The request will complete after restart. No decoding capability has been qualified."
-        : @"The system extension request completed. This confirms lifecycle management only; the GPU backend remains unavailable.";
+        : @"The system extension request completed. This confirms lifecycle management only; native codec support and hardware execution require separate validation.";
     self.pending = nil;
     [self setRequestPending:NO];
 }
