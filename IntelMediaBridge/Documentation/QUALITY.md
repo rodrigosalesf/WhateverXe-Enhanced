@@ -64,6 +64,26 @@ provenance is in [MOS-GMMLIB-INTEGRATION.md](MOS-GMMLIB-INTEGRATION.md),
 [VP9-COMPRESSED-HEADERS.md](VP9-COMPRESSED-HEADERS.md) and
 [AV1-VIDEO.md](AV1-VIDEO.md).
 
+### First Phase III CI attempt and correction
+
+Implementation `b8e3fe7b7893afed97571f04caf5b2437586cd0d` ran in
+[CI 48723942362](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48723942362).
+All 11 portable tests and all 12 native/software tests in both macOS
+configurations passed. Both Xcode configurations compiled the driver, host and
+client; Release completed packaging. The run nevertheless **failed**: Clang's
+portable analyzer and Xcode Debug analyzer reported a potentially negative
+left-shift operand in the VP9 Boolean-reader refill, at line 93 of that revision.
+Passing unit tests or a Release package do not override the analyzer failure.
+
+The corrected refill enforces its input count/range explicitly and uses a
+bounded unsigned byte cursor. Truncation tests now allocate each prefix at its
+exact length so ASan checks the real allocation boundary. The correction passed
+the same independent context oracles locally and remains subject to unchanged
+analyzer gates. Failed-run diagnostics
+remain preserved; only a later successful run at its own exact SHA can qualify
+the corrected implementation. No warning suppression or deadline relaxation is
+used to resolve this finding.
+
 ### Retained gates and unavailable conclusions
 
 The dedicated workflow retains DEBUG/RELEASE x86_64 builds, ASan/UBSan, native

@@ -49,6 +49,7 @@ public:
     unsigned read(unsigned probability) noexcept {
         if (failed_) return 0;
         if (count_ < 0) fill();
+        if (failed_) return 0;
         const unsigned split = (range_ * probability + (256U - probability)) >> 8;
         const uint64_t boundary = static_cast<uint64_t>(split) << 56;
         unsigned bit = 0;
@@ -79,20 +80,35 @@ public:
     uint32_t bytesFetched() const noexcept { return static_cast<uint32_t>(position_); }
 private:
     void fill() noexcept {
-        int shift = 48 - count_;
-        const size_t available = input_.size - position_;
-        const int availableBits = available > 8 ? 72 : static_cast<int>(available * 8);
-        const int bitsOver = shift + 8 - availableBits;
-        int finalShift = 0;
-        if (bitsOver >= 0) {
-            count_ += kEndSentinel;
-            finalShift = bitsOver;
+        // Initial count is -8; normalization can request a refill only with
+        // -7..-1. Check that invariant before negation or cursor arithmetic.
+        // An invalid internal state fails closed, never reaching a shift/load.
+        if (count_ < -8 || count_ >= 0 || position_ > input_.size ||
+            (input_.size != 0 && input_.data == nullptr)) {
+            failed_ = true;
+            return;
         }
-        if (bitsOver < 0 || available != 0) {
-            while (shift >= finalShift) {
-                value_ |= static_cast<uint64_t>(input_.data[position_++]) << shift;
-                count_ += 8;
-                shift -= 8;
+        unsigned bitOffset = 48U + static_cast<unsigned>(-count_); // 49..56.
+        const size_t available = input_.size - position_;
+        const size_t capacity = bitOffset / 8U + 1U; // At most eight actual bytes.
+        size_t remaining = available < capacity ? available : capacity;
+        // Equivalent to upstream bits_left <= shift + CHAR_BIT, without
+        // signed subtraction/multiplication. Sentinel lookahead is unchanged.
+        if (available <= capacity) count_ += kEndSentinel;
+        while (remaining != 0) {
+            if (bitOffset > 56U || position_ >= input_.size) {
+                failed_ = true;
+                return;
+            }
+            value_ |= static_cast<uint64_t>(input_.data[position_++]) << bitOffset;
+            count_ += 8;
+            --remaining;
+            if (remaining != 0) {
+                if (bitOffset < 8U) {
+                    failed_ = true;
+                    return;
+                }
+                bitOffset -= 8U;
             }
         }
     }

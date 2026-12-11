@@ -180,28 +180,28 @@
           "source": "vpx_dsp/bitreader.h",
           "destination": "Sources/IntelMediaCore/Vp9CompressedHeader.cpp",
           "source_sha256": "3473a2156222b8b789cf8aff174533536586ec0ac7201b69b57694456541c91f",
-          "destination_sha256": "72f9ec732e1c2b293978814f0649232dd004fe9863763347941fce54122e0c83",
+          "destination_sha256": "a8c583ad9f075e760617c823cfee5f57d2dfd3d6d76a51e33cb2623d25d362c8",
           "modifications": "Selected Boolean reader, terminated-subexponential/inverse-probability mapping and compressed-header update algorithms adapted to bounded allocation-free C++17. Fixed-width bytewise refill without decryption/OS dependencies; capture differential/absolute updates in existing iHD 2048-byte layout; separate transactional application to an explicitly known CPU context. No tile decoding, post-tile entropy feedback, GPU buffers or submission."
         },
         {
           "source": "vpx_dsp/bitreader.c",
           "destination": "Sources/IntelMediaCore/Vp9CompressedHeader.cpp",
           "source_sha256": "2e89f06a6ab348948e52953a5386724824ca6e5eabdb7837e13e30667565a868",
-          "destination_sha256": "72f9ec732e1c2b293978814f0649232dd004fe9863763347941fce54122e0c83",
+          "destination_sha256": "a8c583ad9f075e760617c823cfee5f57d2dfd3d6d76a51e33cb2623d25d362c8",
           "modifications": "Selected Boolean reader, terminated-subexponential/inverse-probability mapping and compressed-header update algorithms adapted to bounded allocation-free C++17. Fixed-width bytewise refill without decryption/OS dependencies; capture differential/absolute updates in existing iHD 2048-byte layout; separate transactional application to an explicitly known CPU context. No tile decoding, post-tile entropy feedback, GPU buffers or submission."
         },
         {
           "source": "vp9/decoder/vp9_dsubexp.c",
           "destination": "Sources/IntelMediaCore/Vp9CompressedHeader.cpp",
           "source_sha256": "da858e014dbea6c19e046577d96ecdbe8f1ec54710b7778b3fe951f484f38ee1",
-          "destination_sha256": "72f9ec732e1c2b293978814f0649232dd004fe9863763347941fce54122e0c83",
+          "destination_sha256": "a8c583ad9f075e760617c823cfee5f57d2dfd3d6d76a51e33cb2623d25d362c8",
           "modifications": "Selected Boolean reader, terminated-subexponential/inverse-probability mapping and compressed-header update algorithms adapted to bounded allocation-free C++17. Fixed-width bytewise refill without decryption/OS dependencies; capture differential/absolute updates in existing iHD 2048-byte layout; separate transactional application to an explicitly known CPU context. No tile decoding, post-tile entropy feedback, GPU buffers or submission."
         },
         {
           "source": "vp9/decoder/vp9_decodeframe.c",
           "destination": "Sources/IntelMediaCore/Vp9CompressedHeader.cpp",
           "source_sha256": "796aac2d4515aa4647dbd5aa59f370d5c6d7a7295eda26803ae74a0475333fd2",
-          "destination_sha256": "72f9ec732e1c2b293978814f0649232dd004fe9863763347941fce54122e0c83",
+          "destination_sha256": "a8c583ad9f075e760617c823cfee5f57d2dfd3d6d76a51e33cb2623d25d362c8",
           "modifications": "Selected Boolean reader, terminated-subexponential/inverse-probability mapping and compressed-header update algorithms adapted to bounded allocation-free C++17. Fixed-width bytewise refill without decryption/OS dependencies; capture differential/absolute updates in existing iHD 2048-byte layout; separate transactional application to an explicitly known CPU context. No tile decoding, post-tile entropy feedback, GPU buffers or submission."
         }
       ],

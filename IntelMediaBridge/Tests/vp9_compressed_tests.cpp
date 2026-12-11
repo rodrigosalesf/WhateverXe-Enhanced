@@ -11,6 +11,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -85,8 +86,12 @@ void realKeyAndFailureTransactions() {
     // output publication on error. Coder padding need not consume the full span.
     unsigned rejected = 0;
     for (size_t length = 0; length < saved.compressedHeader.size; ++length) {
+        // Exact-size backing storage lets ASan check refill loads at the real
+        // allocation boundary, including the 0..8-byte initial reservoir cases.
+        auto bounded = std::make_unique<uint8_t[]>(length);
+        if (length != 0) std::memcpy(bounded.get(), saved.compressedHeader.data, length);
         Vp9Picture prefix = saved;
-        prefix.compressedHeader.size = length;
+        prefix.compressedHeader = {bounded.get(), length};
         Vp9CompressedHeader parsed = saved.entropy;
         const auto status = parseVp9CompressedHeader(prefix, parsed);
         if (status != Result::ok) {
