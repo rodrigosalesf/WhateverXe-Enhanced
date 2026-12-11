@@ -31,7 +31,11 @@ typedef enum IMBSelector {
     IMB_SELECTOR_CANCEL_FRAME = 11,
     IMB_SELECTOR_END_STREAM = 12,
     IMB_SELECTOR_FRONTEND_CAPS = 13,
-    IMB_SELECTOR_COUNT = 14
+    IMB_SELECTOR_KPI_STATUS = 14,
+    IMB_SELECTOR_RESOURCE_PLAN = 15,
+    IMB_SELECTOR_PREPARE_AV1 = 16,
+    IMB_SELECTOR_VP9_HEADER_CONTEXT = 17,
+    IMB_SELECTOR_COUNT = 18
 } IMBSelector;
 typedef enum IMBStatus {
     IMB_STATUS_OK = 0,
@@ -213,6 +217,62 @@ typedef struct IMBVp9PreparedResponse {
     uint32_t color_space;
     /* This reply contains parsed syntax, never a fence or a decoded surface. */
 } IMBVp9PreparedResponse;
+typedef struct IMBKpiStatusResponse {
+    IMBReply reply;
+    uint32_t contract_version;
+    uint32_t execution_domain;
+    uint32_t available_owner_capabilities;
+    uint32_t missing_owner_capabilities;
+    uint32_t target_vendor_id;
+    uint32_t target_device_id;
+    uint32_t frame_memory_kind;
+    uint32_t owner_error;
+} IMBKpiStatusResponse;
+#define IMB_SCRATCH_RESOURCE_COUNT 11u
+typedef struct IMBResourcePlanResponse {
+    IMBReply reply;
+    uint64_t epoch;
+    uint64_t transaction;
+    uint64_t syntax_serial;
+    uint32_t codec;
+    uint32_t bit_depth;
+    uint32_t width;
+    uint32_t height;
+    uint64_t scratch_bytes[IMB_SCRATCH_RESOURCE_COUNT];
+    uint64_t selected_scratch_total;
+    /* Advisory selected iHD scratch sizes. No allocation or GPU mapping. */
+} IMBResourcePlanResponse;
+typedef struct IMBAv1PreparedResponse {
+    IMBReply reply;
+    uint64_t epoch;
+    uint64_t transaction;
+    uint64_t syntax_serial;
+    uint32_t profile;
+    uint32_t bit_depth;
+    uint32_t width;
+    uint32_t height;
+    uint32_t render_width;
+    uint32_t render_height;
+    uint32_t flags;
+    uint32_t tile_count;
+    uint32_t frame_type;
+    uint32_t refresh_frame_flags;
+    uint32_t order_hint;
+    uint32_t cdf_source;
+    /* Syntax/CDF dependencies only; never a decoded frame or entropy feedback. */
+} IMBAv1PreparedResponse;
+#define IMB_CONTEXT_BEFORE_TILE_DECODE 1u
+#define IMB_CONTEXT_REQUIRES_ENTROPY_FEEDBACK 2u
+typedef struct IMBPreparedProbabilityResponse {
+    IMBReply reply;
+    uint64_t epoch;
+    uint64_t transaction;
+    uint64_t syntax_serial;
+    uint32_t context_bytes;
+    uint32_t flags;
+    uint8_t bytes[IMB_PROBABILITY_BYTES];
+    /* Known key-frame context after compressed header, before tile decoding. */
+} IMBPreparedProbabilityResponse;
 #ifdef __cplusplus
 static_assert(sizeof(IMBHeader) == 16, "ABI header");
 static_assert(sizeof(IMBReply) == 24, "ABI reply");
@@ -227,5 +287,9 @@ static_assert(sizeof(IMBFrameRequest) == 40, "ABI frame transaction");
 static_assert(sizeof(IMBFrameChunkRequest) == 2096, "ABI frame chunk");
 static_assert(sizeof(IMBFrameResponse) == 48, "ABI frame response");
 static_assert(sizeof(IMBVp9PreparedResponse) == 96, "ABI prepared syntax");
+static_assert(sizeof(IMBKpiStatusResponse) == 56, "ABI KPI status");
+static_assert(sizeof(IMBResourcePlanResponse) == 160, "ABI resource plan");
+static_assert(sizeof(IMBAv1PreparedResponse) == 96, "ABI AV1 syntax");
+static_assert(sizeof(IMBPreparedProbabilityResponse) == 2104, "ABI prepared probability context");
 #endif
 #endif

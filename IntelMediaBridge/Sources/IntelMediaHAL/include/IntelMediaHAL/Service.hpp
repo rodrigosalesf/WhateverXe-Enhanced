@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #pragma once
 #include <IntelMediaHAL/Protocol.h>
+#include <DarwinMediaKPI/Runtime.hpp>
 #include <stddef.h>
 
-namespace imb::core { class Vp9Frontend; }
+namespace imb::core { class Vp9Frontend; class Av1Frontend; }
 namespace imb::hal {
 // One instance per authorized user-client connection. The caller serializes
 // dispatch and reset on its DriverKit queue. Never share an instance across clients.
@@ -32,7 +33,15 @@ private:
         uint32_t height{};
         uint32_t mode{};
         core::Vp9Frontend* frontend{};
-        uint8_t* frame{};
+        core::Av1Frontend* av1_frontend{};
+        kpi::CpuBuffer frame;
+        uint64_t scratch_bytes[11]{};
+        uint64_t scratch_total{};
+        uint32_t prepared_width{};
+        uint32_t prepared_height{};
+        uint8_t header_context[IMB_PROBABILITY_BYTES]{};
+        bool header_context_ready{};
+        bool context_needs_feedback{};
         uint64_t transaction{};
         uint64_t syntax_serial{};
         uint32_t frame_bytes{};
@@ -40,11 +49,12 @@ private:
         bool prepared{};
         bool ended{};
     };
+    // Declared before sessions so it outlives every session's CPU reservation.
+    kpi::ByteBudget frame_budget_{IMB_CLIENT_FRAME_BUDGET};
     Session sessions_[IMB_MAX_SESSIONS]{};
     uint32_t namespace_{};
     uint32_t next_id_{1};
     uint64_t next_transaction_{1};
-    uint32_t retained_bytes_{};
     Session* find(uint64_t id) noexcept;
     void releaseFrame(Session& session) noexcept;
     void clearSession(Session& session) noexcept;

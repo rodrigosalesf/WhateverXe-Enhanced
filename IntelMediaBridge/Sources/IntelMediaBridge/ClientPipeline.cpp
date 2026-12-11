@@ -68,8 +68,9 @@ bool packetFile(const char* path, std::unique_ptr<uint8_t[]>& bytes, uint32_t& s
     input.read(reinterpret_cast<char*>(bytes.get()), size);
     return input.gcount() == size && input.peek() == std::char_traits<char>::eof() && !input.bad();
 }
+template<class Output>
 uint32_t prepare(Session& session, const uint8_t* bytes, uint32_t count,
-                 IMBVp9PreparedResponse& output) {
+                 uint32_t selector, Output& output) {
     IMBBeginFrameRequest begin{};
     begin.session = session.id; begin.epoch = session.epoch; begin.frame_bytes = count;
     IMBFrameResponse opened{};
@@ -94,7 +95,7 @@ uint32_t prepare(Session& session, const uint8_t* bytes, uint32_t count,
     IMBFrameRequest request{};
     request.session = session.id; request.epoch = session.epoch;
     request.transaction = opened.transaction;
-    status = call(session.client, IMB_SELECTOR_PREPARE_VP9, request, output, session.requestID);
+    status = call(session.client, selector, request, output, session.requestID);
     if (status == IMB_STATUS_OK && (output.transaction != opened.transaction || output.epoch != session.epoch))
         return IMB_STATUS_WRONG_STATE;
     return status;
@@ -138,11 +139,13 @@ int nativeFailure(const imb::hal::NativeVp9Result& result) {
 
 int runMediaPipeline(int argc, const char* argv[]) {
     const bool decode = std::strcmp(argv[1], "decode-vp9") == 0;
+    const bool av1 = std::strcmp(argv[1], "prepare-av1") == 0;
     uint32_t depth = 8, width = 0, height = 0;
     if ((decode && (argc != 6 || !number(argv[2], width) || !number(argv[3], height))) ||
         (!decode && (argc < 6 || !number(argv[2], depth) || !number(argv[3], width) || !number(argv[4], height))) ||
         (depth != 8 && depth != 10) || !width || !height || width > 3840 || height > 2160) {
-        std::fputs("prepare-vp9 <8|10> <max-width> <max-height> <frame.vp9>...\n"
+        std::fputs("prepare-av1 <8|10> <max-width> <max-height> <frame.obu>...\n"
+                   "prepare-vp9 <8|10> <max-width> <max-height> <frame.vp9>...\n"
                    "decode-vp9 <width> <height> <visible-key-frame.vp9> <new-output.nv12>\n", stderr);
         return 2;
     }
@@ -154,7 +157,8 @@ int runMediaPipeline(int argc, const char* argv[]) {
         return 5;
     }
     IMBOpenRequest open{};
-    open.codec = IMB_CODEC_VP9; open.profile = depth == 10 ? 2u : 0u;
+    open.codec = av1 ? IMB_CODEC_AV1 : IMB_CODEC_VP9;
+    open.profile = !av1 && depth == 10 ? 2u : 0u;
     open.bit_depth = depth; open.width = width; open.height = height; open.mode = IMB_MODE_PREPARE_ONLY;
     IMBOpenResponse opened{};
     auto status = call(session.client, IMB_SELECTOR_OPEN_SESSION, open, opened, session.requestID);
@@ -165,11 +169,34 @@ int runMediaPipeline(int argc, const char* argv[]) {
         std::unique_ptr<uint8_t[]> packet;
         uint32_t bytes = 0;
         if (!packetFile(argv[index], packet, bytes)) {
-            std::fputs("Expected a complete raw VP9 frame of 1–33554432 bytes.\n", stderr);
+            std::fputs("Expected one complete VP9 frame or AV1 low-overhead frame packet of 1–33554432 bytes.\n", stderr);
             return 2;
         }
+        if (av1) {
+            IMBAv1PreparedResponse picture{};
+            status = prepare(session, packet.get(), bytes, IMB_SELECTOR_PREPARE_AV1, picture);
+            if (status != IMB_STATUS_OK) return failed(status);
+            IMBFrameRequest request{};
+            request.session = session.id; request.epoch = session.epoch; request.transaction = picture.transaction;
+            IMBResourcePlanResponse resources{};
+            status = call(session.client, IMB_SELECTOR_RESOURCE_PLAN, request, resources, session.requestID);
+            if (status != IMB_STATUS_OK) return failed(status);
+            if (resources.transaction != picture.transaction || resources.epoch != session.epoch ||
+                resources.syntax_serial != picture.syntax_serial || resources.codec != IMB_CODEC_AV1)
+                return failed(IMB_STATUS_WRONG_STATE);
+            status = session.finish(IMB_SELECTOR_COMMIT_SYNTAX, picture.transaction);
+            if (status != IMB_STATUS_OK) return failed(status);
+            std::printf("{\"status\":\"prepared_syntax\",\"codec\":\"av1\",\"transaction\":%llu,"
+                "\"width\":%u,\"height\":%u,\"tiles\":%u,\"frame_type\":%u,\"order_hint\":%u,"
+                "\"cdf_source\":%u,\"entropy_state_available\":false,\"selected_scratch_bytes\":%llu,"
+                "\"gpu_resources_allocated\":false,\"decoded_frames\":0,\"hardware_execution_proven\":false}\n",
+                static_cast<unsigned long long>(picture.transaction), picture.width, picture.height,
+                picture.tile_count, picture.frame_type, picture.order_hint, picture.cdf_source,
+                static_cast<unsigned long long>(resources.selected_scratch_total));
+            continue;
+        }
         IMBVp9PreparedResponse picture{};
-        status = prepare(session, packet.get(), bytes, picture);
+        status = prepare(session, packet.get(), bytes, IMB_SELECTOR_PREPARE_VP9, picture);
         if (status != IMB_STATUS_OK) return failed(status);
         if (decode) {
             if (!(picture.flags & IMB_PICTURE_KEY_FRAME) || !(picture.flags & IMB_PICTURE_SHOW_FRAME))

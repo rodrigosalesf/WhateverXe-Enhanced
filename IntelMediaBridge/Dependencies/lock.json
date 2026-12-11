@@ -42,8 +42,28 @@
           ],
           "destination": "Sources/IntelMediaCore/Vp9Decode.cpp",
           "source_sha256": "b52cbfbb02046e830795aae5102e06fefd93ed114ae557df1b901d63883d02b8",
-          "destination_sha256": "90d204ad7917f535a4170a3a64323a2985980a90429ba374fa1bc81b258dbb7a",
+          "destination_sha256": "462b509394b4f75f1c0b85199fc710f8216be63b8e5833b6b1723d388e6fe6f8",
           "modifications": "Selected probability-update decision ported to Vp9Frontend::planProbabilityUpdates. Replaces MOS resources and class state with bounded transactional CPU metadata; no buffer mutation, GPU save/restore, entropy feedback, command generation or completion is simulated. The surrounding complete uncompressed-header parser and segment derivation are original specification-based code."
+        },
+        {
+          "source": "media_driver/agnostic/gen12/hw/vdbox/mhw_vdbox_hcp_g12_X.cpp",
+          "symbols": [
+            "MhwVdboxHcpInterfaceG12::GetVp9BufferSize"
+          ],
+          "destination": "Sources/DarwinMediaKPI/MediaResources.cpp",
+          "source_sha256": "f01abf450f535e643f8afab67af2cf216adecb239d2d4d30d9bd3c507e272915",
+          "destination_sha256": "c02e45260be7b96fe345b8cceb5ee66bf07c39a52c3ecb1d0cf0df91a2b4690a",
+          "modifications": "Selected eleven non-scalable 4:2:0 scratch-size cases; accept 8/10 bit and <=3840x2160; pixel dimensions converted to 64x64 superblocks; checked 64-bit byte accounting; no GPU allocation or command construction."
+        },
+        {
+          "source": "media_driver/agnostic/gen12/hw/vdbox/mhw_vdbox_avp_g12_X.cpp",
+          "symbols": [
+            "MhwVdboxAvpInterfaceG12::GetAv1BufferSize"
+          ],
+          "destination": "Sources/DarwinMediaKPI/MediaResources.cpp",
+          "source_sha256": "ff56674db406304094d638302d4dc3168ef733d4ae3505f78138746ee4967f75",
+          "destination_sha256": "c02e45260be7b96fe345b8cceb5ee66bf07c39a52c3ecb1d0cf0df91a2b4690a",
+          "modifications": "Selected segmentIdBuf and mvTemporalBuf cases for 64/128 superblocks; checked 64-bit accounting and target bounds. Not a complete AV1 resource plan or GPU allocation."
         }
       ],
       "notice_files": [
@@ -155,12 +175,40 @@
           "source_sha256": "da0d83da3036bd6d064030aa381583dbe21b1af7585fc09a72e37190b5be050a",
           "destination_sha256": "1d9e065ef07f0fe9105e1e8c6b78b3360b3df05ea19816482dacefe0bebc0dfb",
           "modifications": "Extract only the four normative 8/10-bit dequantization arrays, retain original WebM copyright/license/patent notice; replace QINDEX_RANGE with its constant 256. No codec-library binary or software decoder is linked."
+        },
+        {
+          "source": "vpx_dsp/bitreader.h",
+          "destination": "Sources/IntelMediaCore/Vp9CompressedHeader.cpp",
+          "source_sha256": "3473a2156222b8b789cf8aff174533536586ec0ac7201b69b57694456541c91f",
+          "destination_sha256": "a8c583ad9f075e760617c823cfee5f57d2dfd3d6d76a51e33cb2623d25d362c8",
+          "modifications": "Selected Boolean reader, terminated-subexponential/inverse-probability mapping and compressed-header update algorithms adapted to bounded allocation-free C++17. Fixed-width bytewise refill without decryption/OS dependencies; capture differential/absolute updates in existing iHD 2048-byte layout; separate transactional application to an explicitly known CPU context. No tile decoding, post-tile entropy feedback, GPU buffers or submission."
+        },
+        {
+          "source": "vpx_dsp/bitreader.c",
+          "destination": "Sources/IntelMediaCore/Vp9CompressedHeader.cpp",
+          "source_sha256": "2e89f06a6ab348948e52953a5386724824ca6e5eabdb7837e13e30667565a868",
+          "destination_sha256": "a8c583ad9f075e760617c823cfee5f57d2dfd3d6d76a51e33cb2623d25d362c8",
+          "modifications": "Selected Boolean reader, terminated-subexponential/inverse-probability mapping and compressed-header update algorithms adapted to bounded allocation-free C++17. Fixed-width bytewise refill without decryption/OS dependencies; capture differential/absolute updates in existing iHD 2048-byte layout; separate transactional application to an explicitly known CPU context. No tile decoding, post-tile entropy feedback, GPU buffers or submission."
+        },
+        {
+          "source": "vp9/decoder/vp9_dsubexp.c",
+          "destination": "Sources/IntelMediaCore/Vp9CompressedHeader.cpp",
+          "source_sha256": "da858e014dbea6c19e046577d96ecdbe8f1ec54710b7778b3fe951f484f38ee1",
+          "destination_sha256": "a8c583ad9f075e760617c823cfee5f57d2dfd3d6d76a51e33cb2623d25d362c8",
+          "modifications": "Selected Boolean reader, terminated-subexponential/inverse-probability mapping and compressed-header update algorithms adapted to bounded allocation-free C++17. Fixed-width bytewise refill without decryption/OS dependencies; capture differential/absolute updates in existing iHD 2048-byte layout; separate transactional application to an explicitly known CPU context. No tile decoding, post-tile entropy feedback, GPU buffers or submission."
+        },
+        {
+          "source": "vp9/decoder/vp9_decodeframe.c",
+          "destination": "Sources/IntelMediaCore/Vp9CompressedHeader.cpp",
+          "source_sha256": "796aac2d4515aa4647dbd5aa59f370d5c6d7a7295eda26803ae74a0475333fd2",
+          "destination_sha256": "a8c583ad9f075e760617c823cfee5f57d2dfd3d6d76a51e33cb2623d25d362c8",
+          "modifications": "Selected Boolean reader, terminated-subexponential/inverse-probability mapping and compressed-header update algorithms adapted to bounded allocation-free C++17. Fixed-width bytewise refill without decryption/OS dependencies; capture differential/absolute updates in existing iHD 2048-byte layout; separate transactional application to an explicitly known CPU context. No tile decoding, post-tile entropy feedback, GPU buffers or submission."
         }
       ],
       "notice_files": [
         "Dependencies/licenses/media_libvpx.LICENSE",
-        "Dependencies/licenses/media_libvpx.PATENTS",
-        "Dependencies/licenses/media_libvpx.AUTHORS"
+        "Dependencies/licenses/libvpx.PATENTS",
+        "Dependencies/licenses/libvpx.AUTHORS"
       ]
     },
     {
@@ -171,6 +219,87 @@
       "license": "Specification reference only; no text/code imported",
       "role": "reference-only",
       "linked": false
+    },
+    {
+      "name": "VCN Video Decoders",
+      "repository": "https://github.com/wh0ami7/vcn-video-decoders",
+      "version": "reference-observed-2026-12-11",
+      "commit": "79432116c978fef783aa1676dfb81d0acff68d82",
+      "license": "MIT; AMD/Mesa table retains MIT notice",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "RyzenStatus Utils",
+      "repository": "https://github.com/DrogaBox/ryzenstatus-utils",
+      "version": "reference-observed-2026-12-11",
+      "commit": "b6cf1b3a355971c3f5191cdd20a99e009b409be3",
+      "license": "GPL-3.0-or-later root; GPU/ MIT with NOTICE and per-file licenses",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "FreeBSD DRM-KMOD",
+      "repository": "https://github.com/freebsd/drm-kmod",
+      "version": "reference-observed-2026-12-11",
+      "commit": "5012c9fb3e2f693f9036a6c0b75c3602b21e9e63",
+      "license": "Per-file Linux DRM GPL/MIT and BSD LinuxKPI notices",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "FreeBSD LinuxKPI",
+      "repository": "https://github.com/freebsd/freebsd-src",
+      "version": "reference-observed-2026-12-11",
+      "commit": "279add6eaef30a613941d14f72c88748fe52752f",
+      "license": "Per-file BSD-2-Clause and other FreeBSD notices",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "itlwm",
+      "repository": "https://github.com/OpenIntelWireless/itlwm",
+      "version": "reference-observed-2026-12-11",
+      "commit": "53c51c2cdd6e4b69beb91f310d74c53422b0f8bd",
+      "license": "GPL-2.0-or-later and per-file BSD notices",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "VoodooI2C",
+      "repository": "https://github.com/VoodooI2C/VoodooI2C",
+      "version": "reference-observed-2026-12-11",
+      "commit": "1b660b65a9d82965c07df7be49c9ab468fb666b9",
+      "license": "GPL-3.0 and per-file notices",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "MacKernelSDK",
+      "repository": "https://github.com/acidanthera/MacKernelSDK",
+      "version": "reference-observed-2026-12-11",
+      "commit": "3f750085caa17ec3a7880f11c11bf4f48cd6a164",
+      "license": "APSL-2.0 and per-file notices",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "Lilu",
+      "repository": "https://github.com/acidanthera/Lilu",
+      "version": "reference-observed-2026-12-11",
+      "commit": "05001c3997eb2d7f342ebf006068702732710e37",
+      "license": "BSD-3-Clause and bundled notices",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "XNU",
+      "repository": "https://github.com/apple-oss-distributions/xnu",
+      "version": "reference-observed-2026-12-11",
+      "commit": "f6217f891ac0bb64f3d375211650a4c1ff8ca1ea",
+      "license": "APSL-2.0 and BSD per-file notices",
+      "role": "reference-only",
+      "linked": false
     }
   ],
   "license_file_sha256": {
@@ -178,6 +307,14 @@
     "Dependencies/licenses/iHD-LICENSE.md": "74979d5aaee78b8da82e3aafd415a216b6131dfff6d95d6930927c8a4e3bded3",
     "Dependencies/licenses/media_libvpx.AUTHORS": "4ddba5f071c288576903bce26a38e3430c2e94cc26f5ab4fd22ce43c98fae64b",
     "Dependencies/licenses/media_libvpx.LICENSE": "8267348d5af1262c11d1a08de2f5afc77457755f1ac658627dd9acf71011d615",
-    "Dependencies/licenses/media_libvpx.PATENTS": "25dcdbdbd18cb4d15ac41e5af15891ff2f218358625cbc14a7fd0e236e781e44"
+    "Dependencies/licenses/media_libvpx.PATENTS": "25dcdbdbd18cb4d15ac41e5af15891ff2f218358625cbc14a7fd0e236e781e44",
+    "Dependencies/licenses/libvpx.PATENTS": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c",
+    "Dependencies/licenses/libvpx.AUTHORS": "8a98b560e5314713550e6d3ba2d8acf3ef54dfc870fc448bef08a7c57648a0bd"
+  },
+  "phase3_baseline": {
+    "branch": "codex/intel-media-bridge-cooperative-backend",
+    "commit": "e979495e7f0eefa0e46faab20f51b49d68e349b0",
+    "verified_ci": 48720067578,
+    "later_branch_commits_found": false
   }
 }

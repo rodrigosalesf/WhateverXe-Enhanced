@@ -194,11 +194,35 @@ void readQuantization(Reader& bits, const Av1DecodeSequence& sequence,
     }
 }
 
-void readSegmentation(Reader& bits, Av1StillPicture& frame) noexcept {
+void readSegmentation(Reader& bits, Av1StillPicture& frame,
+                      const Av1StillPicture* previous = nullptr,
+                      Av1Picture* video = nullptr) noexcept {
     frame.segmentationEnabled = bits.flag();
+    bool updateData = true;
     if (frame.segmentationEnabled) {
-        // KEY_FRAME has PRIMARY_REF_NONE: all data updates are explicit and no
-        // map/data flags or previous reference segmentation can be inherited.
+        bool updateMap = true;
+        bool temporalUpdate = false;
+        if (previous != nullptr) {
+            updateMap = bits.flag();
+            if (updateMap) temporalUpdate = bits.flag();
+            updateData = bits.flag();
+        }
+        if (video != nullptr) {
+            video->segmentationUpdateMap = updateMap;
+            video->segmentationTemporalUpdate = temporalUpdate;
+            video->segmentationUpdateData = updateData;
+        }
+        if (!updateData && previous != nullptr) {
+            for (uint8_t segment = 0; segment < 8; ++segment) {
+                frame.segmentFeatureMask[segment] = previous->segmentFeatureMask[segment];
+                for (uint8_t feature = 0; feature < 8; ++feature)
+                    frame.segmentFeature[segment][feature] = previous->segmentFeature[segment][feature];
+            }
+        }
+        // A missing primary reference implies explicit new data, as in the
+        // original reduced-still path. Reference inheritance never invents a
+        // segment-ID map: a real decoder must provide that separate resource.
+        if (updateData)
         for (uint8_t segment = 0; segment < 8; ++segment) {
             for (uint8_t feature = 0; feature < 8; ++feature) {
                 if (!bits.flag()) continue;
@@ -208,10 +232,12 @@ void readSegmentation(Reader& bits, Av1StillPicture& frame) noexcept {
                 const int32_t value = feature < 5 ? bits.signedValue(width + 1) :
                                                    static_cast<int32_t>(bits.get(width));
                 frame.segmentFeature[segment][feature] = static_cast<int16_t>(clamp(value, -limit, limit));
-                frame.lastActiveSegment = segment;
-                if (feature >= 5) frame.segmentIdPreSkip = true;
             }
         }
+    }
+    for (uint8_t segment = 0; segment < 8; ++segment) {
+        if (frame.segmentFeatureMask[segment] != 0) frame.lastActiveSegment = segment;
+        if ((frame.segmentFeatureMask[segment] & 0xe0U) != 0) frame.segmentIdPreSkip = true;
     }
     if (frame.baseQIndex != 0) frame.deltaQPresent = bits.flag();
     if (frame.deltaQPresent) {
@@ -235,7 +261,7 @@ void readSegmentation(Reader& bits, Av1StillPicture& frame) noexcept {
 }
 
 void readFilters(Reader& bits, const Av1DecodeSequence& sequence,
-                  Av1StillPicture& frame) noexcept {
+                  Av1StillPicture& frame, bool readReducedTx = true) noexcept {
     if (!frame.codedLossless && !frame.allowIntraBlockCopy) {
         frame.loopFilterLevel[0] = bits.byte(6);
         frame.loopFilterLevel[1] = bits.byte(6);
@@ -282,7 +308,7 @@ void readFilters(Reader& bits, const Av1DecodeSequence& sequence,
         }
     }
     frame.txMode = frame.codedLossless ? 0 : (bits.flag() ? 2 : 1);
-    frame.reducedTxSet = bits.flag();
+    if (readReducedTx) frame.reducedTxSet = bits.flag();
 }
 
 Result readGrainPoints(Reader& bits, uint8_t maximum, uint8_t& count,
@@ -299,11 +325,7 @@ Result readGrainPoints(Reader& bits, uint8_t maximum, uint8_t& count,
     return Result::ok;
 }
 
-Result readStillGrain(Reader& bits, Av1FilmGrain& grain) noexcept {
-    grain.apply = bits.flag();
-    if (!grain.apply) return bits.good() ? Result::ok : Result::truncated;
-    grain.seed = static_cast<uint16_t>(bits.get(16));
-    // Still KEY_FRAME implies update_grain=1, so no reference can supply data.
+Result readGrainData(Reader& bits, Av1FilmGrain& grain) noexcept {
     Result status = readGrainPoints(bits, 14, grain.yCount, grain.yValue, grain.yScaling);
     if (status != Result::ok) return status;
     grain.chromaScalingFromLuma = bits.flag();
@@ -344,6 +366,14 @@ Result readStillGrain(Reader& bits, Av1FilmGrain& grain) noexcept {
     return bits.good() ? Result::ok : Result::truncated;
 }
 
+Result readStillGrain(Reader& bits, Av1FilmGrain& grain) noexcept {
+    grain.apply = bits.flag();
+    if (!grain.apply) return bits.good() ? Result::ok : Result::truncated;
+    grain.seed = static_cast<uint16_t>(bits.get(16));
+    // Still KEY_FRAME implies update_grain=1, so no reference can supply data.
+    return readGrainData(bits, grain);
+}
+
 Result readStillHeader(ByteView payload, const Av1DecodeSequence& sequence,
                        bool frameObu, Av1StillPicture& output, size_t& bytes) noexcept {
     const Result input = checkInput(payload);
@@ -376,6 +406,8 @@ Result readStillHeader(ByteView payload, const Av1DecodeSequence& sequence,
     if (status != Result::ok) return status;
     readQuantization(bits, sequence, frame);
     readSegmentation(bits, frame);
+    if (!bits.good()) return Result::truncated;
+    if (frame.codedLossless && frame.deltaQPresent) return Result::malformed;
     readFilters(bits, sequence, frame);
     if (!bits.good()) return Result::truncated;
     if (sequence.info.filmGrainPresent) {
@@ -583,4 +615,487 @@ Result prepareAv1StillFrame(ByteView packet, Av1StillFrame& output) noexcept {
     output = frame;
     return Result::ok;
 }
+
+namespace {
+bool sameSequence(const Av1DecodeSequence& a, const Av1DecodeSequence& b) noexcept {
+#define AV1_SAME(field) if (a.field != b.field) return false
+    AV1_SAME(info.maxWidth); AV1_SAME(info.maxHeight); AV1_SAME(info.profile);
+    AV1_SAME(info.bitDepth); AV1_SAME(info.orderHintBits); AV1_SAME(info.reducedStillPictureHeader);
+    AV1_SAME(info.stillPicture); AV1_SAME(info.filmGrainPresent); AV1_SAME(info.fullRange);
+    AV1_SAME(displayTick); AV1_SAME(timeScale); AV1_SAME(ticksPerPictureMinus1);
+    AV1_SAME(decodingTick); AV1_SAME(decoderBufferDelay); AV1_SAME(encoderBufferDelay);
+    AV1_SAME(widthBits); AV1_SAME(heightBits); AV1_SAME(level); AV1_SAME(tier);
+    AV1_SAME(bufferDelayBits); AV1_SAME(bufferRemovalTimeBits); AV1_SAME(presentationTimeBits);
+    AV1_SAME(initialDisplayDelay); AV1_SAME(deltaFrameIdBits); AV1_SAME(frameIdBits);
+    AV1_SAME(forceScreenContentTools); AV1_SAME(forceIntegerMv); AV1_SAME(colorPrimaries);
+    AV1_SAME(transferCharacteristics); AV1_SAME(matrixCoefficients); AV1_SAME(chromaSamplePosition);
+    AV1_SAME(timingPresent); AV1_SAME(equalPictureInterval); AV1_SAME(decoderModelPresent);
+    AV1_SAME(decoderModelForOperatingPoint); AV1_SAME(lowDelayMode); AV1_SAME(frameIdsPresent);
+    AV1_SAME(use128x128Superblock); AV1_SAME(enableFilterIntra); AV1_SAME(enableIntraEdgeFilter);
+    AV1_SAME(enableInterIntraCompound); AV1_SAME(enableMaskedCompound); AV1_SAME(enableWarpedMotion);
+    AV1_SAME(enableDualFilter); AV1_SAME(enableOrderHint); AV1_SAME(enableJointCompound);
+    AV1_SAME(enableReferenceFrameMvs); AV1_SAME(enableSuperres); AV1_SAME(enableCdef);
+    AV1_SAME(enableRestoration); AV1_SAME(separateUvDeltaQ);
+#undef AV1_SAME
+    return true;
+}
+
+int32_t relativeHint(uint32_t a, uint32_t b, uint8_t bits) noexcept {
+    if (bits == 0) return 0;
+    const uint32_t difference = a - b;
+    const uint32_t sign = 1U << (bits - 1);
+    return static_cast<int32_t>(difference & (sign - 1)) - static_cast<int32_t>(difference & sign);
+}
+
+// The order-hint search deliberately includes all eight slots as prescribed by
+// the spec. Validity is checked for every selected reference afterwards.
+Result shortReferences(Reader& bits, const Av1Reference* refs, Av1Picture& frame) noexcept {
+    const uint8_t last = bits.byte(3);
+    const uint8_t golden = bits.byte(3);
+    if (!bits.good()) return Result::truncated;
+    int32_t hints[8]{};
+    bool used[8]{};
+    int indices[7]{-1, -1, -1, -1, -1, -1, -1};
+    indices[0] = last;
+    indices[3] = golden;
+    used[last] = used[golden] = true;
+    for (uint8_t i = 0; i < 8; ++i)
+        hints[i] = relativeHint(refs[i].orderHint, frame.orderHint, frame.sequence.info.orderHintBits);
+    if (hints[last] >= 0 || hints[golden] >= 0) return Result::malformed;
+    const auto choose = [&](bool backward, bool latest) noexcept -> int {
+        int found = -1;
+        for (int i = 0; i < 8; ++i) {
+            if (used[i] || (hints[i] >= 0) != backward) continue;
+            if (found < 0 || (latest ? hints[i] >= hints[found] : hints[i] < hints[found])) found = i;
+        }
+        if (found >= 0) used[found] = true;
+        return found;
+    };
+    indices[6] = choose(true, true);
+    indices[4] = choose(true, false);
+    indices[5] = choose(true, false);
+    constexpr uint8_t forwardOrder[]{1, 2, 4, 5, 6};
+    for (const uint8_t index : forwardOrder)
+        if (indices[index] < 0) indices[index] = choose(false, true);
+    int earliest = 0;
+    for (int i = 1; i < 8; ++i)
+        if (hints[i] < hints[earliest]) earliest = i;
+    for (uint8_t i = 0; i < 7; ++i)
+        frame.referenceIndices[i] = static_cast<uint8_t>(indices[i] < 0 ? earliest : indices[i]);
+    return Result::ok;
+}
+
+void superresSize(Reader& bits, const Av1DecodeSequence& sequence,
+                   Av1StillPicture& frame) noexcept {
+    if (sequence.enableSuperres && bits.flag())
+        frame.superresDenominator = static_cast<uint8_t>(bits.get(3) + 9);
+    frame.width = (frame.upscaledWidth * 8U + frame.superresDenominator / 2U) / frame.superresDenominator;
+}
+
+void explicitSize(Reader& bits, const Av1DecodeSequence& sequence,
+                   bool overrideSize, Av1StillPicture& frame) noexcept {
+    frame.upscaledWidth = overrideSize ? bits.get(sequence.widthBits) + 1 : sequence.info.maxWidth;
+    frame.height = overrideSize ? bits.get(sequence.heightBits) + 1 : sequence.info.maxHeight;
+    superresSize(bits, sequence, frame);
+    if (bits.flag()) {
+        frame.renderWidth = bits.get(16) + 1;
+        frame.renderHeight = bits.get(16) + 1;
+    } else {
+        frame.renderWidth = frame.upscaledWidth;
+        frame.renderHeight = frame.height;
+    }
+}
+
+void readSkipMode(Reader& bits, const Av1Reference* refs, Av1Picture& frame) noexcept {
+    if (!frame.referenceSelect || !frame.sequence.enableOrderHint) return;
+    int forward = -1, backward = -1, second = -1;
+    const uint8_t width = frame.sequence.info.orderHintBits;
+    const auto hint = [&](int i) noexcept { return refs[frame.referenceIndices[i]].orderHint; };
+    for (int i = 0; i < 7; ++i) {
+        const int32_t distance = relativeHint(hint(i), frame.orderHint, width);
+        if (distance < 0 && (forward < 0 || relativeHint(hint(i), hint(forward), width) > 0)) forward = i;
+        if (distance > 0 && (backward < 0 || relativeHint(hint(i), hint(backward), width) < 0)) backward = i;
+    }
+    if (forward < 0) return;
+    if (backward >= 0) second = backward;
+    else {
+        for (int i = 0; i < 7; ++i)
+            if (relativeHint(hint(i), hint(forward), width) < 0 &&
+                (second < 0 || relativeHint(hint(i), hint(second), width) > 0)) second = i;
+    }
+    if (second >= 0) {
+        frame.skipModeReferences[0] = static_cast<uint8_t>(1 + (forward < second ? forward : second));
+        frame.skipModeReferences[1] = static_cast<uint8_t>(1 + (forward > second ? forward : second));
+        frame.skipModePresent = bits.flag();
+    }
+}
+
+Result videoGrain(Reader& bits, const Av1Reference* refs, Av1Picture& frame) noexcept {
+    if (!frame.sequence.info.filmGrainPresent || (!frame.showFrame && !frame.showableFrame))
+        return Result::ok;
+    auto& grain = frame.picture.grain;
+    grain.apply = bits.flag();
+    if (!grain.apply) return bits.good() ? Result::ok : Result::truncated;
+    grain.seed = static_cast<uint16_t>(bits.get(16));
+    const bool update = frame.frameType != 1 || bits.flag();
+    if (!bits.good()) return Result::truncated;
+    if (update) return readGrainData(bits, grain);
+    frame.grainReference = bits.byte(3);
+    if (!bits.good()) return Result::truncated;
+    bool selectedReference = false;
+    for (const auto index : frame.referenceIndices)
+        if (index == frame.grainReference) selectedReference = true;
+    if (!selectedReference) return Result::malformed;
+    const auto& reference = refs[frame.grainReference];
+    if (!reference.valid) return Result::missing_reference;
+    const uint16_t seed = grain.seed;
+    grain = reference.picture.grain;
+    // load_grain_params reuses parameter data, not the current apply_grain bit.
+    // A reference with no grain is legal and supplies zero-initialized data.
+    grain.apply = true;
+    grain.seed = seed;
+    frame.grainReused = true;
+    return Result::ok;
+}
+
+Result videoHeader(ByteView payload, bool frameObu, Av1Reference* refs,
+                    uint32_t previousFrameId, bool havePreviousFrameId,
+                    Av1Picture& frame, size_t& headerBytes) noexcept {
+    Result status = checkInput(payload);
+    if (status != Result::ok) return status;
+    const auto& sequence = frame.sequence;
+    auto& picture = frame.picture;
+    if (sequence.info.reducedStillPictureHeader) {
+        status = readStillHeader(payload, sequence, frameObu, picture, headerBytes);
+        if (status != Result::ok) return status;
+        frame.showFrame = true;
+        frame.errorResilient = true;
+        frame.forceIntegerMv = true;
+        frame.refreshFrameFlags = 0xff;
+        frame.disableFrameEndUpdateCdf = true;
+        frame.segmentationUpdateMap = picture.segmentationEnabled;
+        frame.segmentationUpdateData = picture.segmentationEnabled;
+        frame.cdf.adaptDuringTiles = !picture.disableCdfUpdate;
+        frame.cdf.contextUpdateTile = picture.tiles.contextUpdateTile;
+        return Result::ok;
+    }
+    Reader bits(payload);
+    frame.showExisting = bits.flag();
+    if (frame.showExisting) {
+        if (frameObu) return Result::malformed; // AV1 6.8.2 forbids this combination.
+        frame.showExistingIndex = bits.byte(3);
+        if (sequence.decoderModelPresent && !sequence.equalPictureInterval)
+            frame.presentationTime = bits.get(sequence.presentationTimeBits);
+        uint32_t displayId = 0;
+        if (sequence.frameIdsPresent) displayId = bits.get(sequence.frameIdBits);
+        if (!bits.good()) return Result::truncated;
+        const auto& shown = refs[frame.showExistingIndex];
+        if (!shown.valid) return Result::missing_reference;
+        if (!shown.showable || (sequence.frameIdsPresent && displayId != shown.frameId))
+            return Result::malformed;
+        frame.frameType = shown.frameType;
+        frame.picture = shown.picture;
+        frame.currentFrameId = shown.frameId;
+        frame.orderHint = shown.orderHint;
+        frame.showFrame = true;
+        frame.showableFrame = shown.showable;
+        frame.refreshFrameFlags = shown.frameType == 0 ? 0xff : 0;
+        frame.cdf.source = Av1CdfSource::reference;
+        frame.cdf.referenceSlot = frame.showExistingIndex;
+        frame.cdf.referenceSerial = shown.serial;
+        frame.picture.headerBits = bits.position();
+        if (!bits.trailing()) return bits.malformed();
+        headerBytes = bits.position() / 8;
+        return Result::ok;
+    }
+    frame.frameType = bits.byte(2);
+    const bool intra = frame.frameType == 0 || frame.frameType == 2;
+    frame.showFrame = bits.flag();
+    if (!bits.good()) return Result::truncated;
+    if (sequence.info.stillPicture && (frame.frameType != 0 || !frame.showFrame))
+        return Result::malformed;
+    if (frame.showFrame && sequence.decoderModelPresent && !sequence.equalPictureInterval)
+        frame.presentationTime = bits.get(sequence.presentationTimeBits);
+    frame.showableFrame = frame.showFrame ? frame.frameType != 0 : bits.flag();
+    frame.errorResilient = frame.frameType == 3 || (frame.frameType == 0 && frame.showFrame) || bits.flag();
+    if (frame.frameType == 0 && frame.showFrame)
+        for (uint8_t i = 0; i < 8; ++i) refs[i] = {};
+    picture.disableCdfUpdate = bits.flag();
+    picture.allowScreenContentTools = sequence.forceScreenContentTools == 2 ?
+                                     bits.flag() : sequence.forceScreenContentTools != 0;
+    if (picture.allowScreenContentTools)
+        frame.forceIntegerMv = sequence.forceIntegerMv == 2 ? bits.flag() : sequence.forceIntegerMv != 0;
+    if (intra) frame.forceIntegerMv = true;
+    if (sequence.frameIdsPresent) {
+        frame.currentFrameId = bits.get(sequence.frameIdBits);
+        if (!bits.good()) return Result::truncated;
+        const uint32_t modulus = 1U << sequence.frameIdBits;
+        if (havePreviousFrameId && !(frame.frameType == 0 && frame.showFrame)) {
+            const uint32_t difference = (frame.currentFrameId + modulus - previousFrameId) % modulus;
+            if (difference == 0 || difference >= modulus / 2) return Result::malformed;
+        }
+        const uint32_t window = 1U << sequence.deltaFrameIdBits;
+        for (uint8_t i = 0; i < 8; ++i) {
+            const uint32_t age = (frame.currentFrameId + modulus - refs[i].frameId) % modulus;
+            if (age > window) refs[i].valid = false;
+        }
+    }
+    const bool overrideSize = frame.frameType == 3 || bits.flag();
+    frame.orderHint = bits.get(sequence.info.orderHintBits);
+    if (!intra && !frame.errorResilient) frame.primaryReference = bits.byte(3);
+    if (sequence.decoderModelPresent && bits.flag() && sequence.decoderModelForOperatingPoint)
+        frame.bufferRemovalTime = bits.get(sequence.bufferRemovalTimeBits);
+    frame.refreshFrameFlags = frame.frameType == 3 || (frame.frameType == 0 && frame.showFrame) ?
+                              0xff : bits.byte(8);
+    if (frame.frameType == 2 && frame.refreshFrameFlags == 0xff) return Result::malformed;
+    if ((!intra || frame.refreshFrameFlags != 0xff) && frame.errorResilient && sequence.enableOrderHint) {
+        for (uint8_t i = 0; i < 8; ++i)
+            if (bits.get(sequence.info.orderHintBits) != refs[i].orderHint) refs[i].valid = false;
+    }
+    if (!bits.good()) return Result::truncated;
+    if (intra) {
+        explicitSize(bits, sequence, overrideSize, picture);
+        if (picture.allowScreenContentTools && picture.upscaledWidth == picture.width)
+            picture.allowIntraBlockCopy = bits.flag();
+    } else {
+        const bool shortSignaling = sequence.enableOrderHint && bits.flag();
+        if (shortSignaling) {
+            status = shortReferences(bits, refs, frame);
+            if (status != Result::ok) return status;
+        }
+        for (uint8_t i = 0; i < 7; ++i) {
+            if (!shortSignaling) frame.referenceIndices[i] = bits.byte(3);
+            const auto& reference = refs[frame.referenceIndices[i]];
+            if (sequence.frameIdsPresent) {
+                const uint32_t delta = bits.get(sequence.deltaFrameIdBits) + 1;
+                const uint32_t modulus = 1U << sequence.frameIdBits;
+                if (!bits.good()) return Result::truncated;
+                if (reference.frameId != (frame.currentFrameId + modulus - delta) % modulus)
+                    return Result::missing_reference;
+            }
+            if (!bits.good()) return Result::truncated;
+            if (!reference.valid) return Result::missing_reference;
+            frame.referenceSerials[i] = reference.serial;
+        }
+        bool inheritedSize = false;
+        if (overrideSize && !frame.errorResilient) {
+            for (uint8_t i = 0; i < 7; ++i) {
+                if (!bits.flag()) continue;
+                const auto& prior = refs[frame.referenceIndices[i]].picture;
+                picture.upscaledWidth = prior.upscaledWidth;
+                picture.height = prior.height;
+                picture.renderWidth = prior.renderWidth;
+                picture.renderHeight = prior.renderHeight;
+                inheritedSize = true;
+                superresSize(bits, sequence, picture);
+                break;
+            }
+        }
+        if (!inheritedSize) explicitSize(bits, sequence, overrideSize, picture);
+        if (!frame.forceIntegerMv) frame.allowHighPrecisionMv = bits.flag();
+        frame.interpolationFilter = bits.flag() ? 4 : bits.byte(2);
+        frame.motionModeSwitchable = bits.flag();
+        if (!frame.errorResilient && sequence.enableReferenceFrameMvs)
+            frame.useReferenceFrameMvs = bits.flag();
+    }
+    if (!bits.good()) return Result::truncated;
+    if (picture.upscaledWidth > sequence.info.maxWidth || picture.height > sequence.info.maxHeight)
+        return Result::malformed;
+    if (picture.renderWidth > 8192 || picture.renderHeight > 8192) return Result::unsupported;
+    if (!intra) {
+        for (const auto index : frame.referenceIndices) {
+            const auto& prior = refs[index].picture;
+            if (picture.width * 2 < prior.upscaledWidth || picture.height * 2 < prior.height ||
+                picture.width > prior.upscaledWidth * 16 || picture.height > prior.height * 16)
+                return Result::malformed;
+        }
+    }
+    frame.disableFrameEndUpdateCdf = picture.disableCdfUpdate || bits.flag();
+    const Av1StillPicture* previous = nullptr;
+    if (frame.primaryReference != 7) {
+        const uint8_t index = frame.referenceIndices[frame.primaryReference];
+        previous = &refs[index].picture;
+        frame.cdf.source = Av1CdfSource::reference;
+        frame.cdf.referenceSlot = index;
+        frame.cdf.referenceSerial = refs[index].serial;
+        for (uint8_t i = 0; i < 8; ++i)
+            picture.loopFilterReferenceDeltas[i] = previous->loopFilterReferenceDeltas[i];
+        for (uint8_t i = 0; i < 2; ++i)
+            picture.loopFilterModeDeltas[i] = previous->loopFilterModeDeltas[i];
+    }
+    status = readTileInfo(bits, sequence, picture);
+    if (status != Result::ok) return status;
+    readQuantization(bits, sequence, picture);
+    readSegmentation(bits, picture, previous, &frame);
+    if (!bits.good()) return Result::truncated;
+    if (picture.codedLossless && picture.deltaQPresent) return Result::malformed;
+    if (picture.codedLossless || picture.allowIntraBlockCopy) {
+        constexpr int8_t defaults[8]{1, 0, 0, 0, -1, 0, -1, -1};
+        for (uint8_t i = 0; i < 8; ++i) picture.loopFilterReferenceDeltas[i] = defaults[i];
+        picture.loopFilterModeDeltas[0] = picture.loopFilterModeDeltas[1] = 0;
+    }
+    readFilters(bits, sequence, picture, false);
+    if (!intra) {
+        frame.referenceSelect = bits.flag();
+        readSkipMode(bits, refs, frame);
+        if (!frame.errorResilient && sequence.enableWarpedMotion) frame.allowWarpedMotion = bits.flag();
+    }
+    picture.reducedTxSet = bits.flag();
+    if (!intra) {
+        // Explicitly bounded first video subset: no guessed motion parameters.
+        // Nonidentity global transforms require the subexponential predictor
+        // parser and retained transform history before they can be admitted.
+        for (uint8_t i = 0; i < 7; ++i)
+            if (bits.flag()) return Result::unsupported;
+    }
+    if (!bits.good()) return Result::truncated;
+    status = videoGrain(bits, refs, frame);
+    if (status != Result::ok) return status;
+    frame.cdf.adaptDuringTiles = !picture.disableCdfUpdate;
+    frame.cdf.updateAtFrameEnd = !frame.disableFrameEndUpdateCdf;
+    frame.cdf.contextUpdateTile = picture.tiles.contextUpdateTile;
+    picture.headerBits = bits.position();
+    if (!(frameObu ? bits.zeroAlign() : bits.trailing())) return bits.malformed();
+    headerBytes = bits.position() / 8;
+    return Result::ok;
+}
+} // namespace
+
+Result Av1Frontend::prepare(ByteView packet, Av1Picture& output) noexcept {
+    if (pending() || eos_) return Result::invalid_argument;
+    if (nextSerial_ == UINT64_MAX || state_.parsedFrames == UINT64_MAX ||
+        state_.codedFrames == UINT64_MAX || state_.displayFrames == UINT64_MAX)
+        return Result::limit_exceeded;
+    if (packet.size > 32U * 1024U * 1024U) return Result::limit_exceeded;
+    Av1ObuList list{};
+    Result status = inspectAv1Obus(packet, list);
+    if (status != Result::ok) return status;
+    State next = state_;
+    Av1Picture frame{};
+    frame.sequence = next.sequence;
+    bool haveSequenceInPacket = false, haveHeader = false, complete = false;
+    for (uint32_t i = 0; i < list.count; ++i) {
+        const auto& obu = list.obus[i];
+        if (obu.type == 1) {
+            if (haveSequenceInPacket || haveHeader) return Result::malformed;
+            Av1DecodeSequence sequence{};
+            status = parseAv1DecodeSequence(obu.payload, sequence);
+            if (status != Result::ok) return status;
+            frame.sequenceChanged = !next.sequenceValid || !sameSequence(sequence, next.sequence);
+            if (frame.sequenceChanged) {
+                for (auto& reference : next.references) reference = {};
+                next.havePreviousFrameId = false;
+            }
+            next.sequence = frame.sequence = sequence;
+            next.sequenceValid = haveSequenceInPacket = true;
+        } else if (obu.type == 2) {
+            if (haveHeader) return Result::malformed;
+        } else if (obu.type == 3 || obu.type == 6) {
+            if (!next.sequenceValid) return Result::missing_reference;
+            if (haveHeader || complete) return Result::malformed;
+            size_t headerBytes = 0;
+            status = videoHeader(obu.payload, obu.type == 6, next.references,
+                                 next.previousFrameId, next.havePreviousFrameId, frame, headerBytes);
+            if (status != Result::ok) return status;
+            if (frame.sequenceChanged && (frame.showExisting || frame.frameType != 0 || !frame.showFrame))
+                return Result::unsupported;
+            haveHeader = true;
+            if (frame.showExisting) complete = true;
+            else if (obu.type == 6) {
+                Av1TileGroup group{};
+                status = parseAv1TileGroup({obu.payload.data + headerBytes, obu.payload.size - headerBytes},
+                                          frame.picture.tiles, 0, true, group);
+                if (status != Result::ok) return status;
+                for (uint16_t j = 0; j < group.count; ++j) frame.tiles[j] = group.tiles[j];
+                frame.tileCount = group.count;
+                frame.tileGroupCount = 1;
+                complete = true;
+            }
+        } else if (obu.type == 4) {
+            if (!haveHeader || complete) return Result::malformed;
+            Av1TileGroup group{};
+            status = parseAv1TileGroup(obu.payload, frame.picture.tiles, frame.tileCount, false, group);
+            if (status != Result::ok) return status;
+            for (uint16_t j = 0; j < group.count; ++j) frame.tiles[frame.tileCount++] = group.tiles[j];
+            ++frame.tileGroupCount;
+            complete = frame.tileCount == frame.picture.tiles.columns * frame.picture.tiles.rows;
+        } else if (obu.type != 5 && obu.type != 15) return Result::unsupported;
+    }
+    if (!complete) return Result::truncated;
+    frame.serial = nextSerial_;
+    frame.epoch = epoch_;
+    frame.codedFrameIndex = next.codedFrames;
+    frame.displayIndex = next.displayFrames;
+    frame.packetBytes = static_cast<uint32_t>(packet.size);
+    frame.resolutionChanged = next.previousWidth != 0 &&
+        (next.previousWidth != frame.picture.width || next.previousHeight != frame.picture.height);
+    ++next.parsedFrames;
+    if (frame.showFrame) ++next.displayFrames;
+    if (!frame.showExisting) {
+        ++next.codedFrames;
+        next.previousFrameId = frame.currentFrameId;
+        next.havePreviousFrameId = true;
+        next.previousWidth = frame.picture.width;
+        next.previousHeight = frame.picture.height;
+    }
+    Av1Reference reference{};
+    if (frame.showExisting) {
+        reference = next.references[frame.showExistingIndex];
+        // A showable key can be displayed through show-existing only once,
+        // including aliases in other slots. Refreshing all slots preserves this.
+        if (reference.frameType == 0) {
+            reference.showable = false;
+            next.previousFrameId = reference.frameId;
+            next.havePreviousFrameId = true;
+            next.previousWidth = reference.picture.width;
+            next.previousHeight = reference.picture.height;
+        }
+    } else {
+        reference.picture = frame.picture;
+        reference.serial = frame.serial;
+        reference.frameId = frame.currentFrameId;
+        reference.orderHint = frame.orderHint;
+        reference.frameType = frame.frameType;
+        reference.showable = frame.showableFrame;
+        reference.valid = true;
+    }
+    for (uint8_t i = 0; i < 8; ++i)
+        if ((frame.refreshFrameFlags & (1U << i)) != 0) next.references[i] = reference;
+    candidate_ = next;
+    pendingSerial_ = nextSerial_++;
+    output = frame;
+    return Result::ok;
+}
+
+Result Av1Frontend::commitSyntax(uint64_t serial) noexcept {
+    if (serial == 0 || serial != pendingSerial_) return Result::invalid_argument;
+    state_ = candidate_;
+    candidate_ = {};
+    pendingSerial_ = 0;
+    return Result::ok;
+}
+
+Result Av1Frontend::cancel(uint64_t serial) noexcept {
+    if (serial == 0 || serial != pendingSerial_) return Result::invalid_argument;
+    candidate_ = {};
+    pendingSerial_ = 0;
+    return Result::ok;
+}
+
+Result Av1Frontend::flush() noexcept {
+    if (epoch_ == UINT64_MAX) return Result::limit_exceeded;
+    state_ = {};
+    candidate_ = {};
+    pendingSerial_ = 0;
+    eos_ = false;
+    ++epoch_;
+    return Result::ok;
+}
+
+Result Av1Frontend::endOfStream() noexcept {
+    if (pending()) return Result::invalid_argument;
+    eos_ = true;
+    return Result::ok;
+}
+
 } // namespace imb::core

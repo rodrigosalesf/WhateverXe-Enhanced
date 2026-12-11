@@ -90,6 +90,31 @@ Generate an independent reference with
 decoder only offline; it is not part of the product decode path. Pixels alone do
 not prove physical engine execution.
 
+## Phase III KPI and AV1 preparation
+
+With the same legitimately activated dext and signed client, the additive
+commands query the production KPI contract and prepare AV1 frame packets:
+
+```sh
+IntelMediaBridgeClient.app/Contents/MacOS/intelmediabridgectl kpi-status
+IntelMediaBridgeClient.app/Contents/MacOS/intelmediabridgectl prepare-av1 8 1920 1080 key.obu inter.obu
+```
+
+`kpi-status` reports the actual compiled execution domain and the configured
+target, with zero available custom owner capabilities. This is not a new GPU
+observation. `prepare-av1` accepts one complete low-overhead frame packet per
+file, including its frame header and tiles; the initial packet must supply a
+usable sequence and key frame. It does not accept an IVF container as a packet.
+Use `10` instead of `8` only for admitted Main 10-bit input. The command reuses
+the frame transport, queries the matching selected scratch plan, commits syntax
+and reports no decoded pixels or GPU resources. Unsupported syntax fails
+explicitly; see [AV1-VIDEO.md](AV1-VIDEO.md).
+
+No successful signed invocation of these commands on the Acer is claimed by
+SDK compilation. The full signing/distribution procedure is in
+[SIGNING-DISTRIBUTION.md](SIGNING-DISTRIBUTION.md); the observed software/SDK
+qualification is recorded by exact revision in [QUALITY.md](QUALITY.md).
+
 ## Remove
 
 Open the signed host and choose **Deactivate extension**. It submits an

@@ -7,6 +7,12 @@ NativeVideoToolbox consumer. Its success depends on native VP9 hardware support
 and an authorized active dext; installation alone supplies neither physical
 evidence nor new native codec capability.
 
+Phase III adds real CPU KPI resource ownership, selected Intel scratch-size
+planning, VP9 compressed-header updates and AV1 temporal syntax preparation.
+These are software results. `kpi-status`, `RESOURCE_PLAN`, `VP9_HEADER_CONTEXT`
+and `prepare-av1` do not provide accelerator completion or pixel output. The
+native comparison route remains separate from a future iHD owner backend.
+
 ## Required evidence by execution route
 
 For each VP9 P0 8-bit, VP9 P2 10-bit, AV1 Main 8-bit and AV1 Main 10-bit stream,
@@ -45,7 +51,8 @@ engine observation cannot be obtained, report physical acceleration **unproven**
 ## Existing tools
 
 `intelmedia-bench inspect` checks bounded IVF/codec structures; `prepare`
-constructs the implemented picture state and tile envelopes. It neither
+constructs VP9 compressed-header state or AV1 still/video syntax, references
+and tile envelopes through the corresponding frontend. It neither
 decodes nor establishes complete bitstream validity. `compare` checks all raw
 frame bytes, CRC32C and order, excluding no active pixel. Use tightly packed
 NV12 or P010, converting the reference to the same pixel format. P010's low
@@ -80,3 +87,13 @@ On the same system, retain before/after results for the existing H.264/HEVC,
 graphics, WindowServer, internal panel, power and suspend/resume behavior. No
 HDMI/audio, Metal, Vulkan or DRM feature development is included in Phase II. A source-isolated change is not evidence that
 all these physical regressions have been tested.
+
+The same exclusions apply in Phase III. Its eleven passing local portable
+ASan/UBSan suites (`detect_leaks=0`) validate software contracts. Phase III macOS
+build, native-test and analysis outcomes are recorded for exact commits and CI
+runs in [QUALITY.md](../Documentation/QUALITY.md). Activated-dext/client runtime
+and Acer execution remain unqualified. Retain the
+signed activation/removal records described in
+[SIGNING-DISTRIBUTION.md](../Documentation/SIGNING-DISTRIBUTION.md) when those
+legitimate prerequisites become available. Do not install SDK_ONLY artifacts
+as part of this protocol.

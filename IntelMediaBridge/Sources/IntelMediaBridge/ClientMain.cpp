@@ -70,6 +70,8 @@ private:
 
 void usage() {
     std::fputs(
+        "intelmediabridgectl kpi-status\n"
+        "intelmediabridgectl prepare-av1 <8|10> <max-width> <max-height> <frame.obu>...\n"
         "intelmediabridgectl probe [--require-hardware]\n"
         "intelmediabridgectl hardware-open <vp9|av1> <8|10> <width> <height>\n"
         "intelmediabridgectl inspect <vp9|av1> <8|10> <width> <height> <packet-file>\n"
@@ -84,16 +86,17 @@ void usage() {
 int main(int argc, const char* argv[]) {
     if (argc < 2) { usage(); return 2; }
     const std::string_view operation(argv[1]);
-    if (operation == "prepare-vp9" || operation == "decode-vp9") return runMediaPipeline(argc, argv);
+    if (operation == "prepare-vp9" || operation == "prepare-av1" || operation == "decode-vp9") return runMediaPipeline(argc, argv);
     if (operation != "probe" && operation != "hardware-open" &&
-        operation != "inspect" && operation != "vp9-probabilities") {
+        operation != "inspect" && operation != "vp9-probabilities" && operation != "kpi-status") {
         usage(); return 2;
     }
     const bool requireHardware = argc == 3 && std::strcmp(argv[2], "--require-hardware") == 0;
     if ((operation == "probe" && argc != 2 && !requireHardware) ||
         (operation == "hardware-open" && argc != 6) ||
         (operation == "inspect" && argc != 7) ||
-        (operation == "vp9-probabilities" && argc != 4)) {
+        (operation == "vp9-probabilities" && argc != 4) ||
+        (operation == "kpi-status" && argc != 2)) {
         usage(); return 2;
     }
 
@@ -115,6 +118,18 @@ int main(int argc, const char* argv[]) {
     const int32_t opened = client.connect();
     if (opened != 0) return transportFailure("connect", opened);
 
+    if (operation == "kpi-status") {
+        const auto input = request<IMBQueryRequest>(1);
+        IMBKpiStatusResponse output{};
+        const auto status = call(client, IMB_SELECTOR_KPI_STATUS, input, output);
+        if (status) return transportFailure("kpi-status", status);
+        std::printf("{\"status\":\"%s\",\"contract_version\":%u,\"execution_domain\":%u,"
+            "\"available_owner_capabilities\":%u,\"missing_owner_capabilities\":%u,"
+            "\"frame_memory_kind\":%u,\"owner_error\":%u,\"ihd_execution\":false}\n",
+            imb::hal::statusName(output.reply.status), output.contract_version, output.execution_domain,
+            output.available_owner_capabilities, output.missing_owner_capabilities, output.frame_memory_kind, output.owner_error);
+        return statusExit(output.reply.status);
+    }
     if (operation == "probe") {
         const auto input = request<IMBQueryRequest>(1);
         IMBQueryResponse output{};

@@ -1,7 +1,7 @@
 name: IntelMediaBridge
 on:
   push:
-    branches: [codex/intel-media-bridge-production, codex/intel-media-bridge-cooperative-backend]
+    branches: [codex/intel-media-bridge-production, codex/intel-media-bridge-cooperative-backend, codex/intel-media-bridge-darwin-kpi]
     paths: ['IntelMediaBridge/**', '.github/workflows/intel-media-bridge.yml']
   pull_request:
     paths: ['IntelMediaBridge/**', '.github/workflows/intel-media-bridge.yml']
