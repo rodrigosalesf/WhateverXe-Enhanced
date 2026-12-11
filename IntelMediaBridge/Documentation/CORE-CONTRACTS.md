@@ -251,7 +251,9 @@ these tests model an analysis stream, never a GPU completion.
 All **seven portable CTest suites** passed locally with GCC 14.2 and ASan/UBSan
 (`detect_leaks=0` because of the executor's ptrace limitation). This is local
 software evidence. Phase II macOS compilation, native tests, Clang analysis and
-Debug/Release CI are pending at this documentation update; the historical
+Debug/Release CI48719104317 subsequently passed at c0dbc2c33b16, including
+8 native/software suites per configuration. See QUALITY.md for exact gates and
+remaining runtime limits; the historical
 Phase I CI remains separate. See [PROGRESS.md](PROGRESS.md) for revision-specific
 status.
 

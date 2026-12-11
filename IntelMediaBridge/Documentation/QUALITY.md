@@ -1,46 +1,83 @@
 # Software quality and build qualification
 
-## Phase II — qualification in progress
+## Phase II — implementation qualified in CI
 
-The source adds VP9 picture preparation, AV1 reduced-still preparation, complete
-frame transport and a conditional NativeVideoToolbox executor. Seven portable
-CTest suites passed locally with GCC 14 ASan/UBSan (`detect_leaks=0` because this
-executor uses ptrace). The native code, DriverKit targets and analyzer-setting
-corrections still require a CI result for the new commit. No native decoder
-output, installation or physical acceleration is claimed.
+Implementation commit **`c0dbc2c33b1691694d008208da68bfc5a503d57c`** passed
+[CI 48719104317](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48719104317)
+on 2026-12-11. All three jobs completed successfully. Later documentation-only
+commits have their own run identities; artifact manifests identify the exact
+source from which each package was built.
 
-The added suites cover production VP9/AV1 state and the real bounded HAL
-dispatcher. Native decoder tests only probe actual registry state and exercise
-invalid input/lifecycle; they do not fabricate a successful decoder callback.
-A real 1080p VP9 fixture has an independently decoded FFmpeg software reference,
-which is expressly not IntelMediaBridge hardware output.
+**This is SDK/software qualification. No Acer installation, authorized live
+client-to-dext exchange, native VP9 output or physical acceleration is qualified.**
 
-The first Phase II CI,
-[48713915309](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48713915309),
-failed qualification: Clang required an explicit nonzero tile-width guard in
-AV1, and Xcode already forwarded analyzer-specific flags, so a nested
-`-Xanalyzer` was invalid. Both were corrected in source; the findings gate was
-retained. Native library and DriverKit/host/client compilation had succeeded in
-that attempt. A follow-up also enforces increasing rational presentation times
-for the serial native decoder. The follow-up [48714452481](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48714452481)
-approved portable analysis and Release, and the Xcode Host/Driver analyzer
-completed without findings. Its additional invocation gate failed because Xcode
-placed flags in response files, not on the printed command line. The gate now
-expands those actual response files, checks every invocation and records the
-expanded arguments plus response SHA-256. Replaying the ten real commands with
-their two response files passes; removing the findings option makes that replay
-fail. The next [run 48714981421](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48714981421)
-again passed portable and Release jobs, but its Debug SDK/analyzer step remained
-in progress beyond the configured 30-minute job window; no terminal diagnosis
-was available. This is not an approved Debug result. The build now limits Xcode
-to two concurrent operations, prints analyzer progress and enforces a local
-600-second deadline per Xcode command, killing only that command's owned process
-group on expiry and failing with status 124. Production-source analysis similarly
-has a failing 300-second deadline per translation unit. A step deadline leaves
-time to upload failure logs. No analyzer checker or findings gate was disabled;
-the cause of the stalled run must be diagnosed from its eventual log.
-The bounded launcher was verified with normal completion and a timed-out parent
-plus child process. A subsequent full CI is still required.
+| Job | Executed validation | Observed result |
+| --- | --- | --- |
+| [Portable, 149761457809](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48719104317/job/149761457809) | Ubuntu C++17; ASan/UBSan; seven production contract suites; seven production translation units analyzed; pinned imports/notices | Success; 7/7 CTests |
+| [Darwin Debug, 149761458277](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48719104317/job/149761458277) | macOS Intel/Xcode 26.3; native libraries, dext, host/client; native/software suites; Xcode and standalone source analysis; package | Success; 8/8 CTests; 21 gated Xcode analyzer invocations (10 Host/Driver + 11 Client); all 10 standalone production units passed |
+| [Darwin Release, 149761458326](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48719104317/job/149761458326) | Same x86_64 SDK build, native/software suites, license audit and unsigned packaging | Success; 8/8 CTests; no separate Release analyzer run |
+
+The toolchain is Xcode 26.3 build 17C529, macOS SDK 26.2 and DriverKit SDK 25.2.
+Those versions do not establish the user-reported target OS build 25G342.
+Packages remain version 0.2.0 **unsigned SDK_ONLY**, with no installed extension,
+measured throughput, latency, power, observed decoded-frame count or qualified
+native backend. The capability is a conditional NativeVideoToolbox consumer;
+custom iHD/MOS submission is still unavailable.
+
+### What the new tests establish
+
+`vp9_decode_contracts` validates full uncompressed picture syntax, transactional
+reference/segment state and tile envelopes against independent compressed
+fixtures and iHD decisions. `av1_decode_contracts` validates the supported Main
+reduced-still headers/groups against six real independently inspected fixtures.
+`hal_stream_contracts` invokes the production dispatcher with a complete 76 KiB
+VP9 frame, isolation/replay/epoch controls, quotas and lifecycle transitions.
+Existing suites remain enabled. `native_vp9_contracts` checks admission/lifecycle
+and actual read-only registry discovery; it deliberately does not fabricate a
+successful decode or submit work automatically. Surface tests use real native
+CoreVideo/IOSurface allocation/retention on the runner.
+
+The independent 1080p NV12 reference was produced by the FFmpeg software VP9
+decoder and is labeled accordingly. There is no hardware output to compare yet.
+Local GCC 14.2 ASan/UBSan also passed all seven portable suites, with
+`detect_leaks=0` because that executor uses ptrace. That limitation is separate
+from the CI sanitizer run. Neither result measures sustained target memory use.
+
+### Failed attempts and corrected build diagnostics
+
+- [48713915309](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48713915309)
+  failed on the AV1 tile-width division invariant and incorrectly nested Xcode
+  analyzer forwarding. The explicit zero-width rejection and cc1-specific flag
+  were corrected; no finding was suppressed.
+- [48714452481](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48714452481)
+  passed portable/Release and Xcode Host/Driver analysis, but the additional gate
+  failed to see flags located in response files. The gate now expands the actual
+  files, verifies every invocation and records expanded arguments and response
+  SHA-256. A replay of ten actual commands passed; removing the finding gate
+  made the replay fail.
+- [48714981421](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48714981421)
+  passed portable/Release, while Debug remained in progress beyond its configured
+  job window and was subsequently cancelled. Its complete Debug log was not
+  available at the time of this record; no specific compiler defect is inferred.
+  Xcode now uses two concurrent operations, analyzer progress and a local failing
+  600-second command deadline; standalone analysis has a failing 300-second
+  deadline per unit. All checks completed within those limits in the successful
+  run. A timeout remains failure, not qualification.
+
+The duplicate Core link, legacy header-map configuration and unused analyzer
+flags were corrected. Those diagnostics were absent from the inspected passing
+Debug build log. GitHub Actions may still emit runner/action deprecation notices;
+the project does not describe the entire infrastructure log as warning-free.
+
+### Outstanding runtime gates
+
+Apple-issued signing/profiles and authorized activation remain unavailable in
+this environment. Native VP9 availability on the Acer, first correct hardware
+frame, frame/engine correlation, continuous playback, hidden frames, native
+format changes, asynchronous deadlines/recovery, P2/P010, physical AV1, 4K60,
+energy/stability and existing H.264/HEVC regressions remain unqualified. See
+[PROGRESS.md](PROGRESS.md), [LIMITATIONS.md](LIMITATIONS.md) and the
+[physical protocol](../Benchmarks/README.md).
 
 ## Historical Phase I qualification (unchanged evidence)
 

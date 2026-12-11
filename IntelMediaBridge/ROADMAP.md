@@ -17,10 +17,18 @@
   complete signaled film-grain parameters; no synthesis or video decoder claim.
 - Ship a reproducible independent VP9 reference and truthful SDK_ONLY manifests.
 
+## SDK/software qualification — completed
+
+Implementation `c0dbc2c33b1691694d008208da68bfc5a503d57c` passed
+[CI48719104317](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48719104317):
+portable sanitizers/analysis, Debug/Release macOS Intel builds, 7 portable and
+8 native/software suites, 21 gated Xcode analyzer invocations, standalone
+production analysis and license audit. Packages remain unsigned SDK_ONLY.
+No physical milestone is marked complete by these checks.
+
 ## Gate 1: qualify the conditional native VP9 route
 
-Build Debug/Release on macOS Intel, then obtain Apple-issued provisioning and
-signing. Activation and physical execution require the target machine; do not
+Obtain Apple-issued provisioning and signing. Activation and physical execution require the target machine; do not
 install automatically. Verify whether its existing native stack actually exposes
 VP9 P0 hardware decoding. A refusal leaves this route unavailable and must not
 select a software decoder or another GPU.

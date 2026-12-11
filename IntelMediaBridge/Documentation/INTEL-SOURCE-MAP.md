@@ -190,4 +190,5 @@ Removing the tile-group continuity check in a temporary compiled mutant caused
 the missing-initial-group assertion to fail. Exact hashes, options, scope and
 limits are in [CORE-CONTRACTS.md](CORE-CONTRACTS.md). The seven portable CTest
 suites passed locally with GCC 14.2/ASan/UBSan; Phase II native compilation/CI
-is pending at this update. Neither result supplies physical hardware evidence.
+passed in CI48719104317 at c0dbc2c33b16. See QUALITY.md for exact results.
+Neither software result supplies physical hardware evidence.
