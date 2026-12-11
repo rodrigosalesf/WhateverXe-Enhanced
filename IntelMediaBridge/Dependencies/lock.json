@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "reviewed_utc": "2026-12-11",
+  "baseline": {
+    "repository": "https://github.com/rodrigosalesf/WhateverXe-Enhanced",
+    "branch": "research/intel-media-bridge",
+    "commit": "835547e1ed352aefc2eb24a508c1a39a77d8d8ea"
+  },
+  "policy": "Only selected-source-import entries contribute external code to these binaries. Reference-only entries are not build/link dependencies. Pins are inspected revisions, not claims that each is latest. No proprietary Apple payload or Intel closed shader/firmware is redistributed by this component.",
+  "dependencies": [
+    {
+      "name": "Intel Media Driver",
+      "repository": "https://github.com/intel/media-driver",
+      "version": "intel-media-26.3.5",
+      "commit": "1b5e6626308a50878b2cd593f7fddc63902597bd",
+      "license": "MIT AND BSD-3-Clause",
+      "role": "selected-source-import",
+      "linked": true,
+      "imports": [
+        {
+          "source": "media_common/agnostic/common/codec/shared/codec_def_vp9_probs.h",
+          "destination": "Sources/IntelMediaCore/Vp9ProbabilityTables.inc",
+          "source_sha256": "0dbdba6cc52a356544ab29120debe10f31bb123f258a37c847bf89c671bace45",
+          "destination_sha256": "0dbdba6cc52a356544ab29120debe10f31bb123f258a37c847bf89c671bace45",
+          "modifications": "None; exact bytes including Intel and WebM notices retained. Included privately in one translation unit."
+        },
+        {
+          "source": "media_driver/agnostic/common/codec/hal/codechal_decode_vp9.cpp",
+          "symbols": [
+            "CodechalDecodeVp9::ContextBufferInit",
+            "CodechalDecodeVp9::CtxBufDiffInit"
+          ],
+          "destination": "Sources/IntelMediaCore/Vp9Probability.cpp",
+          "source_sha256": "b52cbfbb02046e830795aae5102e06fefd93ed114ae557df1b901d63883d02b8",
+          "modifications": "Selected algorithms ported to allocation-free C++17 functions; remove MOS/class dependencies; validate destination/length before any write; consolidate identical loops; preserve byte layout and upstream segmentation/partial-update semantics.",
+          "destination_sha256": "b80b7c66ca2603817141625e7d2880a9ce6fee807846461e4969dd0300f3aa62"
+        }
+      ],
+      "notice_files": [
+        "Dependencies/licenses/iHD-LICENSE.md",
+        "Dependencies/licenses/media_libvpx.LICENSE",
+        "Dependencies/licenses/media_libvpx.PATENTS",
+        "Dependencies/licenses/media_libvpx.AUTHORS"
+      ]
+    },
+    {
+      "name": "Intel GmmLib",
+      "repository": "https://github.com/intel/gmmlib",
+      "version": "intel-gmmlib-22.10.2",
+      "commit": "733c91a19baa65c40f4b1cf95a3991cc8c84d866",
+      "license": "MIT AND BSD-3-Clause",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "Intel LibVA",
+      "repository": "https://github.com/intel/libva",
+      "version": "2.24.1",
+      "commit": "710eb465c6277ee2cac3e6948767b01eebe7e77a",
+      "license": "MIT",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "Intel VPL GPU Runtime",
+      "repository": "https://github.com/intel/vpl-gpu-rt",
+      "version": "intel-onevpl-26.3.5",
+      "commit": "6fccf7601d036ccf0e93048d9e0ff1c5e5d63027",
+      "license": "MIT",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "Linux DRM/i915",
+      "repository": "https://github.com/torvalds/linux",
+      "version": "v6.18",
+      "commit": "7d0a66e4bb9081d75c82ec4957c50034cb0ea449",
+      "license": "GPL-2.0-only; UAPI headers carry Linux-syscall-note where marked",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "Intel Graphics Compiler",
+      "repository": "https://github.com/intel/intel-graphics-compiler",
+      "version": "v2.43.9",
+      "commit": "68759eeda7094ede9682fe61d647cf53efc3b6fd",
+      "license": "MIT; bundled LLVM-related files have their own licenses",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "Intel Media Delivery",
+      "repository": "https://github.com/intel/media-delivery",
+      "version": "archived-master",
+      "commit": "1b016c58a6195b391e8da67627922dcdc9c08735",
+      "license": "MIT",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "FFmpeg",
+      "repository": "https://github.com/FFmpeg/FFmpeg",
+      "version": "n8.0.1",
+      "commit": "894da5ca7d742e4429ffb2af534fcda0103ef593",
+      "license": "LGPL-2.1-or-later; optional GPL components and external-library conditions",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "WhateverXe original",
+      "repository": "https://github.com/b00t0x/WhateverXe",
+      "version": "main-observed-2026-12-11",
+      "commit": "9092eb48c4865df1136d5f472339ae5c8c735e5c",
+      "license": "BSD-3-Clause; per-file notices apply",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "WhateverXe Graphics",
+      "repository": "https://github.com/b00t0x/WhateverXe-Graphics",
+      "version": "main-observed-2026-12-11",
+      "commit": "85767abfcebaa200b4fee22a1a198d08c9bdb1b0",
+      "license": "NOASSERTION: mixed Apple/Intel-derived proprietary payloads; not imported",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "WebM libvpx",
+      "repository": "https://github.com/webmproject/libvpx",
+      "version": "main-observed-2026-12-11",
+      "commit": "ae5ba64a703f7170b9f285615216de434ddaad48",
+      "license": "BSD-3-Clause AND LicenseRef-WebM-Patent-Grant",
+      "role": "reference-only",
+      "linked": false
+    },
+    {
+      "name": "AOM AV1 specification",
+      "repository": "https://github.com/AOMediaCodec/av1-spec",
+      "version": "approved-spec-reference",
+      "commit": "5e04f3f75e73a5898d7616c47c52f032144b8f80",
+      "license": "Specification reference only; no text/code imported",
+      "role": "reference-only",
+      "linked": false
+    }
+  ],
+  "license_file_sha256": {
+    "Dependencies/licenses/IntelMediaCore-MIT.txt": "6e1496484b0f6fd41b3bcbbd5a116cfff3697d77afcab24ff821b24e873856ee",
+    "Dependencies/licenses/iHD-LICENSE.md": "74979d5aaee78b8da82e3aafd415a216b6131dfff6d95d6930927c8a4e3bded3",
+    "Dependencies/licenses/media_libvpx.AUTHORS": "4ddba5f071c288576903bce26a38e3430c2e94cc26f5ab4fd22ce43c98fae64b",
+    "Dependencies/licenses/media_libvpx.LICENSE": "8267348d5af1262c11d1a08de2f5afc77457755f1ac658627dd9acf71011d615",
+    "Dependencies/licenses/media_libvpx.PATENTS": "25dcdbdbd18cb4d15ac41e5af15891ff2f218358625cbc14a7fd0e236e781e44"
+  }
+}

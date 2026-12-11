@@ -1,0 +1,88 @@
+# IntelMediaSurface
+
+`Sources/IntelMediaSurface` provides checked CPU-linear layouts and native macOS
+CoreVideo/IOSurface buffer ownership. It does not map resources into the GPU,
+claim Intel tiling compatibility or prove zero-copy decoding.
+
+## Portable API
+
+Include `IntelMediaSurface/Surface.hpp`; namespace `imb::surface`, C++17.
+
+- `makeLinearLayout` computes separate Y and interleaved UV plane extents for
+  NV12 or P010, including odd-dimension chroma rounding, pitch and plane alignment.
+  Dimensions are limited to 3840x2160 for the first target. Alignments must be
+  powers of two from 1 to 4096. A failed computation clears its output.
+- `validateLayout` checks dimensions, active row lengths, two-byte P010 sample
+  alignment, plane overlap, storage bounds and arithmetic overflow. This is a
+  **linear CPU** contract, not GmmLib's GPU tiling/compression layout.
+- `activeRowCRC32C` calculates CRC-32C over Y followed by interleaved UV, in row
+  order, excluding row padding and inter-plane gaps. Each view must declare a
+  sufficiently large accessible extent. All extents are validated before any
+  bytes are read. P010 compares its exact stored little-endian words; convert
+  reference decoder output to P010 first. Film-grain differences need a separate
+  documented comparison policy. A checksum is not engine-execution evidence.
+
+No exceptions, heap allocation or platform SDK calls occur in the portable
+layout/checksum functions.
+
+## Native macOS API
+
+`SurfaceDarwin.cpp` requires CoreFoundation, CoreVideo and IOSurface. Its public
+classes are available only under `__APPLE__`.
+
+1. Call `PixelBufferPool::create` with format, dimensions, maximum requested
+   buffer count and byte budget. The pool allocates IOSurface-backed buffers,
+   reads their actual native allocation size and chooses the smaller of the
+   requested count and the count that fits the budget. It warms and validates
+   each allocation before returning the pool.
+2. `acquire` returns a move-only `PixelBuffer` or `PoolExhausted`; it does not
+   wait, silently allocate an unbounded extra buffer or replace a live output.
+   Every allocation call uses CoreVideo's allocation-threshold attribute.
+3. Pass the borrowed `native()` buffer to native consumers using their documented
+   retain/lifetime conventions. CoreVideo keeps independently retained buffers
+   out of the reuse pool. A renderer's reference can therefore keep the pool
+   exhausted after the C++ wrapper is released.
+4. Use `ReadLock` for CPU reads. It performs CoreVideo's read-only lock/unlock
+   protocol and retains the buffer throughout the lock. A buffer may outlive its
+   pool; the lock remains valid until explicitly unlocked or destroyed.
+
+The default budget is 256 MiB and eight buffers; configurable maxima are 512 MiB
+and 32 buffers per pool. The reported maximum allocation size counts IOSurface
+storage, including native padding. It excludes CoreVideo bookkeeping and does
+not impose an aggregate limit across independent pools. Session admission must
+enforce its own total budget. Pool creation uses one temporary native allocation
+to discover the platform's actual size; if that allocation exceeds the budget,
+creation rejects it and releases it. No over-budget buffer is returned to a
+client. Subsequent allocations must have the identical validated layout.
+
+Calls on a given pool must be serialized by its owning session or queue.
+Different pools are independent. Pixel buffers must not be modified while a
+decoder, renderer or read lock owns an outstanding access. This layer does not
+create GPU fences; a real backend must establish completion before exposing a
+buffer for reading or reuse.
+
+There is no global IOSurface ID lookup. The API works only with pixel buffers
+allocated by its own pool. The native IOSurface fields and CoreVideo plane
+fields must agree, or admission fails.
+
+## Validation boundaries
+
+`Tests/surface_tests.cpp` uses standard CRC-32C vectors, independently specified
+1080p/4K byte counts, odd-width chroma geometry, malformed extents and overflow
+cases. Under macOS it additionally allocates real NV12/P010 native surfaces at
+1080p and 4K, exercises capacity exhaustion, renderer retains, read-lock
+pinning and survival across pool destruction. The macOS cases require a real
+Apple runtime and cannot be established by the Linux portable tests.
+
+None of these tests decode a compressed frame or certify GPU access. Native
+allocation success establishes only allocation and lifetime behavior on the
+machine where that test ran.
+
+Primary API references:
+
+- [CVPixelBufferPool](https://developer.apple.com/documentation/corevideo/cvpixelbufferpool)
+- [Allocation threshold](https://developer.apple.com/documentation/corevideo/kcvpixelbufferpoolallocationthresholdkey)
+- [IOSurface-backed pixel buffers](https://developer.apple.com/documentation/corevideo/kcvpixelbufferiosurfacepropertieskey)
+- [CPU buffer locking](https://developer.apple.com/documentation/corevideo/cvpixelbufferlockbaseaddress(_:_:))
+- [IOSurface allocation size](https://developer.apple.com/documentation/iosurface/iosurfacegetallocsize(_:))
+- [CRC-32C test vectors, RFC 3720 appendix B.4](https://www.rfc-editor.org/rfc/rfc3720#appendix-B.4)

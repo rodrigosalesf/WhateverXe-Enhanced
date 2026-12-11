@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-3-Clause
+"""Package actual build outputs, preserving explicit nonqualification status."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import zipfile
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--configuration", choices=("Debug", "Release"), required=True)
+parser.add_argument("--build", type=Path, required=True)
+parser.add_argument("--darwin", type=Path, required=True)
+parser.add_argument("--output", type=Path, required=True)
+args = parser.parse_args()
+source = Path(__file__).resolve().parents[1]
+commit = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
+if platform.system() != "Darwin":
+    raise SystemExit("macOS artifacts must be packaged on the macOS build host")
+sdk = args.darwin.resolve() / "sdk-only"
+sdk_manifest = json.loads((sdk / "build-manifest.json").read_text())
+if sdk_manifest["source_commit"] != commit or sdk_manifest["configuration"] != args.configuration:
+    raise SystemExit("SDK artifacts belong to another source/configuration")
+build = args.build.resolve()
+output = args.output.resolve()
+output.mkdir(parents=True, exist_ok=True)
+name = f"IntelMediaBridge-0.1.0-{commit[:12]}-{args.configuration.upper()}-SDK_ONLY"
+stage = output / name
+if stage.exists():
+    raise SystemExit("Refusing to overwrite a previously staged package")
+stage.mkdir()
+subprocess.run(["cmake", "--install", str(build), "--prefix", str(stage)], check=True)
+shutil.copytree(sdk, stage / "sdk-only", symlinks=True)
+for document in ("README.md", "README.pt-BR.md", "ROADMAP.md", "CHANGELOG.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
+    shutil.copy2(source / document, stage / document)
+shutil.copytree(source / "Documentation", stage / "Documentation")
+shutil.copy2(source / "Dependencies/lock.json", stage / "dependency-lock.json")
+shutil.copytree(source / "Benchmarks", stage / "Benchmarks")
+manifest = {
+    "schema": 1, "product": "IntelMediaBridge", "version": "0.1.0",
+    "source_commit": commit, "configuration": args.configuration, "architecture": "x86_64",
+    "classification": "compiled-components-no-hardware-backend",
+    "driverkit_signed": False, "installed": False, "physically_validated": False,
+    "hardware_backend": "unavailable", "reason": "no_cooperative_gpu_owner",
+    "measured_fps": None, "measured_latency": None, "measured_power": None,
+    "observed_decoded_frames": None, "software_fallback": False,
+    "sdk_build": sdk_manifest,
+}
+(stage / "BUILD-MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n")
+files = sorted(path for path in stage.rglob("*") if path.is_file())
+with (stage / "SHA256SUMS.txt").open("w") as stream:
+    for path in files:
+        stream.write(hashlib.sha256(path.read_bytes()).hexdigest() + "  " + path.relative_to(stage).as_posix() + "\n")
+archive = output / (name + ".zip")
+with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
+    for path in sorted(stage.rglob("*")):
+        if path.is_file():
+            bundle.write(path, (Path(name) / path.relative_to(stage)).as_posix())
+(output / (name + ".sha256")).write_text(hashlib.sha256(archive.read_bytes()).hexdigest() + "  " + archive.name + "\n")
+print(archive)

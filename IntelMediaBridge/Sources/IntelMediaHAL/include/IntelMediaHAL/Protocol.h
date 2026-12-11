@@ -1,0 +1,150 @@
+/* SPDX-License-Identifier: BSD-3-Clause
+ * IntelMediaBridge ABI 1. All records are fixed width, little endian, x86_64.
+ * No address, register, command buffer or global surface identifier crosses it.
+ */
+#ifndef INTEL_MEDIA_BRIDGE_PROTOCOL_H
+#define INTEL_MEDIA_BRIDGE_PROTOCOL_H
+#include <stdint.h>
+#define IMB_ABI_VERSION 1u
+#define IMB_DRIVER_BUNDLE_ID "org.whateverxe.IntelMediaBridge.driver"
+#define IMB_MAX_SESSIONS 8u
+#define IMB_INLINE_BYTES 2048u
+#define IMB_PROBABILITY_BYTES 2048u
+#define IMB_MAX_RESPONSE_BYTES 4096u
+
+typedef enum IMBSelector {
+    IMB_SELECTOR_QUERY = 0,
+    IMB_SELECTOR_OPEN_SESSION = 1,
+    IMB_SELECTOR_CLOSE_SESSION = 2,
+    IMB_SELECTOR_INSPECT = 3,
+    IMB_SELECTOR_FLUSH = 4,
+    IMB_SELECTOR_DECODE = 5,
+    IMB_SELECTOR_VP9_PROBABILITIES = 6,
+    IMB_SELECTOR_COUNT = 7
+} IMBSelector;
+typedef enum IMBStatus {
+    IMB_STATUS_OK = 0,
+    IMB_STATUS_INVALID_ARGUMENT = 1,
+    IMB_STATUS_UNSUPPORTED_VERSION = 2,
+    IMB_STATUS_UNSUPPORTED_CODEC = 3,
+    IMB_STATUS_RESOURCE_LIMIT = 4,
+    IMB_STATUS_SESSION_NOT_FOUND = 5,
+    IMB_STATUS_BACKEND_UNAVAILABLE = 6,
+    IMB_STATUS_BACKEND_PARTIAL = 7,
+    IMB_STATUS_SUBMISSION_FAILED = 8,
+    IMB_STATUS_COMPLETION_FAILED = 9,
+    IMB_STATUS_SYNCHRONIZATION_FAILED = 10,
+    IMB_STATUS_INVALID_OUTPUT = 11,
+    IMB_STATUS_TIMED_OUT = 12,
+    IMB_STATUS_CANCELLED = 13,
+    IMB_STATUS_TRUNCATED = 14,
+    IMB_STATUS_MALFORMED = 15,
+    IMB_STATUS_UNSUPPORTED_FEATURE = 16,
+    IMB_STATUS_MISSING_REFERENCE = 17,
+    IMB_STATUS_WRONG_STATE = 18
+} IMBStatus;
+typedef enum IMBCodec {
+    IMB_CODEC_VP9 = 1, IMB_CODEC_AV1 = 2, IMB_CODEC_AVC = 3,
+    IMB_CODEC_HEVC = 4, IMB_CODEC_VP8 = 5
+} IMBCodec;
+typedef enum IMBMode {
+    /* Explicit CPU inspection. Never produces decoded frames. */
+    IMB_MODE_INSPECT_ONLY = 1,
+    IMB_MODE_HARDWARE_REQUIRED = 2
+} IMBMode;
+typedef enum IMBBackendState {
+    IMB_BACKEND_UNAVAILABLE = 0, IMB_BACKEND_PARTIAL = 1,
+    IMB_BACKEND_AVAILABLE_UNQUALIFIED = 2, IMB_BACKEND_PHYSICALLY_QUALIFIED = 3
+} IMBBackendState;
+typedef enum IMBBlocker {
+    IMB_BLOCKER_NONE = 0,
+    IMB_BLOCKER_NO_COOPERATIVE_GPU_OWNER = 1
+} IMBBlocker;
+typedef struct IMBHeader {
+    uint32_t abi_version;
+    uint32_t struct_size;
+    uint64_t request_id;
+} IMBHeader;
+typedef struct IMBReply {
+    IMBHeader header;
+    uint32_t status;
+    uint32_t reserved;
+} IMBReply;
+typedef struct IMBQueryRequest { IMBHeader header; } IMBQueryRequest;
+typedef struct IMBQueryResponse {
+    IMBReply reply;
+    uint32_t backend_state;
+    uint32_t blocker;
+    uint32_t target_vendor_id;
+    uint32_t target_device_id;
+    uint32_t hardware_codec_mask;
+    uint32_t inspection_codec_mask;
+    uint32_t max_width;
+    uint32_t max_height;
+    uint32_t max_sessions;
+    uint32_t inline_bytes;
+    uint64_t decoded_frames;
+} IMBQueryResponse;
+typedef struct IMBOpenRequest {
+    IMBHeader header;
+    uint32_t codec;
+    uint32_t profile;
+    uint32_t bit_depth;
+    uint32_t mode;
+    uint32_t width;
+    uint32_t height;
+    uint32_t reserved[2];
+} IMBOpenRequest;
+typedef struct IMBOpenResponse {
+    IMBReply reply;
+    uint64_t session;
+    uint64_t epoch;
+} IMBOpenResponse;
+typedef struct IMBSessionRequest {
+    IMBHeader header;
+    uint64_t session;
+} IMBSessionRequest;
+typedef struct IMBSessionResponse {
+    IMBReply reply;
+    uint64_t epoch;
+} IMBSessionResponse;
+typedef struct IMBPacketRequest {
+    IMBHeader header;
+    uint64_t session;
+    uint64_t epoch;
+    uint32_t byte_count;
+    uint32_t reserved;
+    uint8_t bytes[IMB_INLINE_BYTES];
+} IMBPacketRequest;
+typedef struct IMBInspectResponse {
+    IMBReply reply;
+    uint32_t codec;
+    uint32_t profile;
+    uint32_t bit_depth;
+    uint32_t width;
+    uint32_t height;
+    uint32_t units;
+    /* Inspection has no GPU completion, surface or decode proof. */
+    uint64_t inspected_packets;
+} IMBInspectResponse;
+typedef struct IMBProbabilityRequest {
+    IMBHeader header;
+    uint32_t key_frame;
+    uint32_t reserved;
+    uint8_t segmentation_probabilities[10];
+    uint8_t reserved_bytes[6];
+} IMBProbabilityRequest;
+typedef struct IMBProbabilityResponse {
+    IMBReply reply;
+    uint8_t bytes[IMB_PROBABILITY_BYTES];
+} IMBProbabilityResponse;
+#ifdef __cplusplus
+static_assert(sizeof(IMBHeader) == 16, "ABI header");
+static_assert(sizeof(IMBReply) == 24, "ABI reply");
+static_assert(sizeof(IMBQueryResponse) == 72, "ABI query");
+static_assert(sizeof(IMBOpenRequest) == 48, "ABI open");
+static_assert(sizeof(IMBPacketRequest) == 2088, "ABI packet");
+static_assert(sizeof(IMBInspectResponse) == 56, "ABI inspect");
+static_assert(sizeof(IMBProbabilityResponse) == 2072, "ABI probabilities");
+#endif
+#endif
