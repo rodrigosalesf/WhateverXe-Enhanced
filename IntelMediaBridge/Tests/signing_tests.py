@@ -118,7 +118,7 @@ class SigningContracts(unittest.TestCase):
                 requested = plistlib.loads((ROOT / "Packaging" / (target.title() + ".entitlements")).read_bytes())
                 path = Path(temporary) / (target + ".provisionprofile")
                 path.write_bytes(b"synthetic-CMS-boundary")
-                profiles[str(path)] = plistlib.dumps(profile(identifier, requested))
+                profiles[str(path.resolve())] = plistlib.dumps(profile(identifier, requested))
                 arguments += ["--" + target + "-profile", str(path)]
             (sdk / "build-manifest.json").write_text(json.dumps({"products": records, "code_signing": "disabled",
                 "source_commit": "a" * 40, "source_tree_dirty": False, "configuration": "Release"}))
