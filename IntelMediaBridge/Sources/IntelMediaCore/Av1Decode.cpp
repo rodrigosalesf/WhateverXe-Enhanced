@@ -148,6 +148,10 @@ Result readTileInfo(Reader& bits, const Av1DecodeSequence& sequence,
         }
         layout.columnStarts[layout.columns] = layout.miColumns;
         layout.columnBits = log2Ceil(1, layout.columns);
+        // Validated nonzero dimensions imply at least one positive-width
+        // column. Enforce that local precondition before dividing, rather than
+        // treating an empty/invalid grid as a one-superblock tile.
+        if (widest == 0) return Result::malformed;
         maxArea = (sbRows * sbColumns) >> (minTileBits > 0 ? minTileBits + 1 : 0);
         const uint32_t maxHeight = larger(maxArea / widest, 1);
         for (uint32_t start = 0; start < sbRows;) {

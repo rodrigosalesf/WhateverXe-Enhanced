@@ -87,6 +87,8 @@ public:
     // One complete, visible VP9 frame per call. Hidden frames are explicitly
     // unsupported; split superframes before this call. Decode flags are zero:
     // documented synchronous callback/completion, one operation in flight.
+    // frameID and rational presentation timestamps must increase after each
+    // completed frame. Seek/open start a new stream and reset this ordering.
     NativeVp9Result decode(core::ByteView packet, std::uint64_t frameID,
                            std::int64_t presentationValue, std::int32_t timescale,
                            NativeVp9Frame &output) noexcept;

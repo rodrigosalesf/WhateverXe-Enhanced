@@ -42,6 +42,8 @@ for entry in commands:
     (output / (source.stem + ".log")).write_text(result.stdout + result.stderr)
     records.append({"file": str(source), "returncode": result.returncode})
     print(source.name, "passed" if result.returncode == 0 else "FAILED")
+    if result.returncode:
+        print(result.stdout + result.stderr, end="")
 (output / "results.json").write_text(json.dumps(records, indent=2) + "\n")
 if not records or any(record["returncode"] for record in records):
     raise SystemExit(1)

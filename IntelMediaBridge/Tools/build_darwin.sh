@@ -39,10 +39,11 @@ build_scheme() {
     local analyzer_options=('CLANG_ANALYZER_OUTPUT=plist')
     if [[ "$action" == analyze ]]; then
         # -Werror alone does not promote Clang Static Analyzer findings.
-        # Apply the analyzer-specific option only to the analyze invocation.
+        # Xcode forwards CLANG_ANALYZER_OTHER_FLAGS to cc1 itself; do not
+        # nest -Xanalyzer here. Ordinary compilation receives neither flag.
         analyzer_options=(
             'CLANG_ANALYZER_OUTPUT=plist'
-            'CLANG_ANALYZER_OTHER_FLAGS=$(inherited) -Xanalyzer -analyzer-werror'
+            'CLANG_ANALYZER_OTHER_FLAGS=$(inherited) -analyzer-werror'
         )
     fi
     xcodebuild -project "$source_root/IntelMediaBridge.xcodeproj" \

@@ -205,6 +205,7 @@ struct NativeVp9Decoder::Impl {
     std::uint8_t colorSpace = 0;
     bool fullRange = false, ended = false, unexpectedCallback = false;
     std::uint64_t lastFrameID = 0;
+    CMTime lastPresentationTime = kCMTimeInvalid;
     struct Pending {
         bool active = false;
         unsigned callbacks = 0;
@@ -347,6 +348,12 @@ NativeVp9Result NativeVp9Decoder::decode(core::ByteView packet, std::uint64_t fr
     auto &state = *impl_;
     if (state.ended) return failure(NativeVp9Error::EndOfStream);
     if (frameID <= state.lastFrameID) return failure(NativeVp9Error::InvalidArgument);
+    const CMTime pts = CMTimeMake(presentationValue, timescale);
+    // CoreMedia requires distinct timestamps within one stream. This visible,
+    // serial VP9 path accepts presentation order only, comparing rational time
+    // values so 1/30 and 2/60 cannot describe separate completed frames.
+    if (state.lastFrameID && CMTimeCompare(pts, state.lastPresentationTime) <= 0)
+        return failure(NativeVp9Error::InvalidArgument);
     if (state.budget->count.load(std::memory_order_acquire) >= MaxExports)
         return failure(NativeVp9Error::ExportLimit);
     // Snapshot once into CoreMedia-owned storage before parsing. The parsed
@@ -388,7 +395,6 @@ NativeVp9Result NativeVp9Decoder::decode(core::ByteView packet, std::uint64_t fr
         close();
         return result;
     }
-    const CMTime pts = CMTimeMake(presentationValue, timescale);
     const CMSampleTimingInfo timing {kCMTimeInvalid, pts, kCMTimeInvalid};
     const std::size_t sampleBytes = packet.size;
     status = CMSampleBufferCreateReady(kCFAllocatorDefault, block.value, state.format,
@@ -438,6 +444,7 @@ NativeVp9Result NativeVp9Decoder::decode(core::ByteView packet, std::uint64_t fr
     output.completion_ = work.receipt;
     output.budget_ = state.budget;
     state.lastFrameID = frameID;
+    state.lastPresentationTime = pts;
     return {};
 }
 

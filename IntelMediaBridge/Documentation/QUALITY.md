@@ -15,6 +15,15 @@ invalid input/lifecycle; they do not fabricate a successful decoder callback.
 A real 1080p VP9 fixture has an independently decoded FFmpeg software reference,
 which is expressly not IntelMediaBridge hardware output.
 
+The first Phase II CI,
+[48713915309](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48713915309),
+failed qualification: Clang required an explicit nonzero tile-width guard in
+AV1, and Xcode already forwarded analyzer-specific flags, so a nested
+`-Xanalyzer` was invalid. Both were corrected in source; the findings gate was
+retained. Native library and DriverKit/host/client compilation had succeeded in
+that attempt. A follow-up also enforces increasing rational presentation times
+for the serial native decoder. The next CI must verify these corrections.
+
 ## Historical Phase I qualification (unchanged evidence)
 
 **The software components compile and their recorded CI checks pass. The
