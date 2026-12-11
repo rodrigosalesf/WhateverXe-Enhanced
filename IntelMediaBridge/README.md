@@ -1,16 +1,21 @@
 # IntelMediaBridge
 
-Intel media components for an independent DriverKit integration on **macOS Tahoe
+Intel media components for a DriverKit integration on **macOS Tahoe
 Intel, x86_64**, initially scoped to **Xe-LP Alder Lake-P, PCI 8086:46A3**.
 
-**Phase III: DarwinMediaKPI is integrated into production; VP9 compressed headers
-and AV1 temporal video preparation are implemented. No physical VP9/AV1 decode
-is qualified.** The authorized client transfers complete frames to the dext,
+**The custom GPU-owner executor remains unavailable; no physical VP9/AV1 decode
+is qualified.** DarwinMediaKPI, VP9 compressed headers and AV1 temporal video
+preparation are implemented. The authorized client transfers complete frames to the dext,
 prepares transactional codec state and queries selected iHD resource requirements.
 KPI owns actual CPU allocation/quotas and shared linear-layout validation.
 Custom iHD/MOS GPU execution remains blocked on an authorized owner interface.
 
-The Phase II NativeVideoToolbox backend remains a separate conditional executor
+Version **0.3.1** corrects bundle versioning, adds local signing/provisioning
+preflight for the existing products, and reads WhateverXe's existing PCI identity
+report when the registry uses a donor policy ID. These changes do not enable
+iHD submission. See the [three-delivery roadmap](ROADMAP.md).
+
+The NativeVideoToolbox backend remains a separate conditional executor
 for existing native VP9 P0 support. It cannot add VP9 when the installed decoder
 refuses it, and its output cannot qualify iHD execution. No software fallback is
 provided. See the [KPI contract](Documentation/DARWIN-MEDIA-KPI.md) and
@@ -26,7 +31,7 @@ provided. See the [KPI contract](Documentation/DARWIN-MEDIA-KPI.md) and
 | IntelMediaBridge.dext | Non-PCI service, 32 MiB frames via 2 KiB chunks, 64 MiB/client and 128 MiB/process quota, isolated lifecycle | Does not open the PCI device or claim an executing media engine |
 | IntelMediaSurface | Checked NV12/P010 linear layouts; CoreVideo/IOSurface pool, memory quota, allocation threshold, validated retention of completed native buffers, RAII read locks and active-row CRC32C | Native IOSurface allocation is not Intel tiling, GPU mapping, or zero-copy proof |
 | IntelMediaBench | VP9/AV1 IVF inspection and stateful preparation, exact raw-frame comparison, independent software reference helper | Not a player, software decoder, or physical performance measurement |
-| Host/client apps | SystemExtensions activation/deactivation and restricted user-client CLI | Require valid Apple-issued profiles/signing; unsigned CI bundles cannot activate |
+| Host/client apps | SystemExtensions activation/deactivation, restricted client CLI and local profile/signature preparation | Require valid Apple-issued profiles/signing; unsigned CI bundles cannot activate |
 
 IntelMediaExtension is **not registered**. The native backend consumes an
 existing OS decoder; it does not register a new one or claim browser integration.
@@ -61,11 +66,12 @@ DEBUG/RELEASE `SDK_ONLY` packages with source SHAs, manifests and checksums.
 SDK compilation and tests do not establish installation or physical decoding.
 The [quality report](Documentation/QUALITY.md) records Debug/Release build,
 native-suite and analysis outcomes by exact source commit and CI run, including
-SDKs and remaining runtime boundaries. Phase III's **eleven portable suites pass
-locally with ASan/UBSan**, using `detect_leaks=0` for the executor limitation;
-local leak checking is unqualified. Activated-dext/client runtime and Acer
-execution remain unqualified. Earlier Phase II CI is not reused as a result for
-the new sources.
+SDKs and remaining runtime boundaries. All existing contracts remain enabled;
+signing tests exercise profile/product rejection and native tests cover the
+WhateverXe identity property contract. These software checks do not establish
+an activated dext, authorized live IPC or Acer decoding. Use
+[`Tools/sign_products.py`](Tools/sign_products.py) with real Apple credentials
+as described in [signing/distribution](Documentation/SIGNING-DISTRIBUTION.md).
 
 ## Validation tools
 
@@ -102,13 +108,11 @@ hardware evidence. Physical display resolution does not constrain coded-frame
 inspection or future 4K decode validation.
 
 Existing WhateverXe graphics, H.264/HEVC, display and audio sources are untouched.
-The cooperative Phase II branch started at verified production commit
-`ae26bc1aee3c27436d23c180840dbe2ce68c1e46`. Phase III continues its verified tip
-`e979495e7f0eefa0e46faab20f51b49d68e349b0` (historical
-[CI48720067578](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48720067578))
-on `codex/intel-media-bridge-darwin-kpi`. Earlier research originated at
-`835547e1ed352aefc2eb24a508c1a39a77d8d8ea`; later AMA revisions were audited,
-not merged wholesale. IntelMediaBridge is not a stable-kext dependency.
+This work continues from `fd15841929b1c58ce0e355a778531ea2f4e81b3f` on the
+isolated `codex/intel-media-bridge-owner-integration` branch. The source-based
+WTL/i915/AMD comparison identifies the missing owner services in the existing
+[cooperative analysis](Documentation/COOPERATIVE-BACKEND.md). IntelMediaBridge
+is not a stable-kext dependency.
 
 ## Documentation
 

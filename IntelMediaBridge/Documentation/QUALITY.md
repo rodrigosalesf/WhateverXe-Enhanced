@@ -1,6 +1,37 @@
 # Software quality and build qualification
 
-## Phase III — 0.3.0 SDK/software qualification completed
+## 0.3.1 changed contracts and validation scope
+
+The continuation from `fd15841929b1c58ce0e355a778531ea2f4e81b3f` preserves the
+existing portable/native suites, sanitizers, Debug/Release build and analyzer
+gates. It adds `signing_contracts` and strengthens `native_vp9_contracts`.
+
+- Identity checks exercise the production CF snapshot parser with actual
+  CFData/CFNumber values. Valid 46A3 and WhateverXe-reported 46A3 under policy
+  9A49 pass; conflicting/incorrectly typed/out-of-range evidence rejects. The
+  comparison used before and after the native call detects every identity field
+  change. Registry ancestry and actual decode remain separate OS/hardware gates.
+- Signing checks invoke production preflight/signing orchestration with modeled
+  Apple CLI responses. They cover profiles, exact entitlement narrowing,
+  corruption of executable/Info.plist/resources, inside-out order, failure
+  without a success manifest and preservation of original SDK products. They
+  do not validate a real CMS profile, certificate trust, codesign or activation.
+- Build output must propagate 0.3.1/build 4 to all three Info.plists. Manifest
+  inventories include every bundle file; the signer rejects altered or extra
+  files before signing.
+
+Observed locally: GCC 14.2/C++17 strict build and 12/12 portable CTests pass with
+ASan/UBSan and `ASAN_OPTIONS=detect_leaks=0`. Source/license audit passes with 23
+reference records, the same six imported destinations and seven hashed notices.
+The Linux executor has no Apple SDK or clang; native compilation and analysis
+are performed by the retained CI, with exact source identities in its logs and
+package manifests. Earlier CI results below must not be reused for changed code.
+
+No signed/activated runtime, new iHD operation or physical frame is qualified.
+The source changes and their exact CI outcomes are published on the isolated
+branch's pull request. Existing historical qualification remains below.
+
+## Historical Phase III — 0.3.0 SDK/software qualification completed
 
 Implementation **`b75946e88f9a4656c7ec600090b886a40cc44e03`** on
 `codex/intel-media-bridge-darwin-kpi` passed

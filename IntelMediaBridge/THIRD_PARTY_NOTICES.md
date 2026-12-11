@@ -81,6 +81,30 @@ no code from these projects is imported into IntelMediaBridge.
 
 ## Reference-only projects
 
+WTLIntelGfx `137618a55b8ae067b44596a7fe759c25b5f1a99b` and IrisXe-macos-driver
+`f17db822daaf4a055417e2e32a4c8c7b15f70fb6` are also reference-only. Their
+individual notices were checked; **no source from either project is imported**.
+
+| Reviewed component | Declared terms at the pinned revision |
+| --- | --- |
+| WTL `shim/`, own harness, `kexts/XeGfxIntelFB` | BSD-2-Clause; retained third-party notices still apply |
+| WTL `xkpi/src/i915/xg_i915_exec.c`, `xg_i915_map.c`, `xg_drm_sync.c/.h` | MIT |
+| WTL LinuxKPI `linux_schedule.c`, `linux_page.c` | BSD-2-Clause |
+| WTL `xkpi/src/dmabuf/nmx_dma_buf.c`, `nmx_dma_fence_unwrap.c` and listed headers | PolyForm Noncommercial 1.0.0 |
+| WTL `userland/patches/*-macos.patch` and inherited `vkprobe.c`/`drmlist.c`/`fill.comp` | PolyForm Noncommercial 1.0.0 according to `xkpi/NOTICE.md` |
+| WTL `userland/patches/*-xegfx.patch` | MIT |
+| WTL `plugin/`, `XeGfxAccel`, `XeGfxAGDC`, `NMIntelFB` | PolyForm Noncommercial 1.0.0 |
+| WTL `translator/` | Its LGPL-3.0 license applies |
+| IrisXe own code | PolyForm Noncommercial; third parties retain their terms |
+| IrisXe decoder glue/reference SPI | `NOTICE` credits MIT-derived plugin glue and BSD-2-Clause WebKit/Apple SPI declarations; this is not a blanket license for the surrounding driver |
+| Inspected i915 request/execbuffer/context files | MIT file headers; the Linux tree's GPL license must not be assigned indiscriminately to every DRM file |
+
+Sources: WTL [`NOTICE`](https://github.com/watchthelight-labs/WTLIntelGfx/blob/137618a55b8ae067b44596a7fe759c25b5f1a99b/NOTICE)
+and [`xkpi/NOTICE.md`](https://github.com/watchthelight-labs/WTLIntelGfx/blob/137618a55b8ae067b44596a7fe759c25b5f1a99b/xkpi/NOTICE.md),
+and IrisXe [`NOTICE`](https://github.com/zep245/IrisXe-macos-driver/blob/f17db822daaf4a055417e2e32a4c8c7b15f70fb6/NOTICE).
+Directory labels do not override per-file notices. These references guide
+ownership/lifetime decisions and do not add a linked graphics stack.
+
 GmmLib, LibVA, VPL GPU Runtime, Linux DRM/i915, Intel Graphics Compiler,
 Intel Media Delivery, FFmpeg, WhateverXe original, WhateverXe Graphics and the
 codec specifications are research references. They are not linked into these

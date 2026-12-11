@@ -7,8 +7,8 @@
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>IntelMediaBridge</string>
     <key>CFBundlePackageType</key><string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+    <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>OSBundleUsageDescription</key>
     <string>Validate bounded Intel media requests and manage isolated media-inspection sessions. Hardware decoding is unavailable until a cooperative GPU backend is implemented and qualified.</string>
     <key>IOKitPersonalities</key><dict>

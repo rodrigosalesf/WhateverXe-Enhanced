@@ -12,6 +12,55 @@
 #include <utility>
 
 namespace imb::hal {
+namespace detail {
+// Consumes one PCI ancestor's property snapshot. This is also exercised with
+// real CF values in native_vp9_tests; registry ancestry remains an OS boundary.
+bool nativeVp9PCIIdentity(CFDictionaryRef properties, NativeVp9Device &result) noexcept {
+    result = {};
+    if (!properties || CFGetTypeID(properties) != CFDictionaryGetTypeID()) return false;
+    const auto data32 = [properties](CFStringRef key, std::uint32_t &value) noexcept {
+        const auto property = CFDictionaryGetValue(properties, key);
+        if (!property || CFGetTypeID(property) != CFDataGetTypeID()) return false;
+        const auto data = static_cast<CFDataRef>(property);
+        if (CFDataGetLength(data) != 4) return false;
+        const auto *bytes = CFDataGetBytePtr(data);
+        if (!bytes) return false;
+        value = std::uint32_t(bytes[0]) | (std::uint32_t(bytes[1]) << 8) |
+            (std::uint32_t(bytes[2]) << 16) | (std::uint32_t(bytes[3]) << 24);
+        return true;
+    };
+    std::uint32_t vendor = 0, policyDevice = 0, classCode = 0;
+    if (!data32(CFSTR("vendor-id"), vendor) || !data32(CFSTR("device-id"), policyDevice) ||
+        !data32(CFSTR("class-code"), classCode) || vendor != 0x8086 || (classCode >> 16) != 3)
+        return false;
+    std::uint32_t reportedIdentity = 0;
+    if (const auto property = CFDictionaryGetValue(properties, CFSTR("N97PhysicalIdentity"))) {
+        if (CFGetTypeID(property) != CFNumberGetTypeID()) return false;
+        const auto number = static_cast<CFNumberRef>(property);
+        std::int64_t value = 0;
+        if (CFNumberIsFloatType(number) ||
+            !CFNumberGetValue(number, kCFNumberSInt64Type, &value) ||
+            value < 0 || static_cast<std::uint64_t>(value) > UINT32_MAX ||
+            value != 0x46a38086) return false;
+        reportedIdentity = static_cast<std::uint32_t>(value);
+        // kern_xelp_platform.hpp admits these two policy IDs for physical
+        // 46A3. adlnBootstrap publishes configRead32(0) on that same PCI node,
+        // including the ADL-P Display13 route. A present conflict never falls
+        // back to device-id. This observation grants no owner capability.
+        if (policyDevice != 0x46a3 && policyDevice != 0x9a49) return false;
+    } else if (policyDevice != 0x46a3) return false;
+    result.vendorID = vendor;
+    result.deviceID = 0x46a3;
+    result.registryDeviceID = policyDevice;
+    result.whateverXeIdentity = reportedIdentity;
+    return true;
+}
+bool sameNativeVp9Device(const NativeVp9Device &a, const NativeVp9Device &b) noexcept {
+    return a.gpuRegistryID == b.gpuRegistryID && a.pciRegistryID == b.pciRegistryID &&
+        a.vendorID == b.vendorID && a.deviceID == b.deviceID &&
+        a.registryDeviceID == b.registryDeviceID && a.whateverXeIdentity == b.whateverXeIdentity;
+}
+} // namespace detail
 namespace {
 constexpr std::size_t MaxPacketBytes = 32U * 1024U * 1024U;
 constexpr std::uint32_t MaxExports = 8;
@@ -46,18 +95,6 @@ bool number(CFMutableDictionaryRef destination, CFStringRef key, std::int64_t va
     CFDictionarySetValue(destination, key, item.value);
     return true;
 }
-bool pciProperty(io_registry_entry_t entry, CFStringRef key, std::uint32_t &output) noexcept {
-    CFHandle<CFTypeRef> property;
-    property.value = IORegistryEntryCreateCFProperty(entry, key, kCFAllocatorDefault, 0);
-    if (!property.value || CFGetTypeID(property.value) != CFDataGetTypeID()) return false;
-    const auto data = static_cast<CFDataRef>(property.value);
-    if (CFDataGetLength(data) != 4) return false;
-    const auto *bytes = CFDataGetBytePtr(data);
-    if (!bytes) return false;
-    output = std::uint32_t(bytes[0]) | (std::uint32_t(bytes[1]) << 8) |
-        (std::uint32_t(bytes[2]) << 16) | (std::uint32_t(bytes[3]) << 24);
-    return true;
-}
 bool targetAncestor(io_registry_entry_t accelerator, NativeVp9Device &result) noexcept {
     io_registry_entry_t current = IO_OBJECT_NULL;
     if (IORegistryEntryGetParentEntry(accelerator, kIOServicePlane, &current) != KERN_SUCCESS)
@@ -69,16 +106,15 @@ bool targetAncestor(io_registry_entry_t accelerator, NativeVp9Device &result) no
         retained.value = current;
         current = IO_OBJECT_NULL;
         if (IOObjectConformsTo(retained.value, "IOPCIDevice")) {
-            std::uint32_t vendor = 0, device = 0, classCode = 0;
-            if (!pciProperty(retained.value, CFSTR("vendor-id"), vendor) ||
-                !pciProperty(retained.value, CFSTR("device-id"), device) ||
-                !pciProperty(retained.value, CFSTR("class-code"), classCode) ||
-                vendor != 0x8086 || device != 0x46a3 || (classCode >> 16) != 3)
+            CFHandle<CFMutableDictionaryRef> properties;
+            // No recursive property search: the policy ID and WhateverXe's
+            // report must belong to the very same nearest PCI ancestor.
+            if (IORegistryEntryCreateCFProperties(retained.value, &properties.value,
+                    kCFAllocatorDefault, 0) != KERN_SUCCESS ||
+                !detail::nativeVp9PCIIdentity(properties.value, result))
                 return false;
             if (IORegistryEntryGetRegistryEntryID(retained.value, &result.pciRegistryID) !=
                 KERN_SUCCESS || !result.pciRegistryID) return false;
-            result.vendorID = vendor;
-            result.deviceID = device;
             return true;
         }
         if (IORegistryEntryGetParentEntry(retained.value, kIOServicePlane, &current) != KERN_SUCCESS)
@@ -388,8 +424,7 @@ NativeVp9Result NativeVp9Decoder::decode(core::ByteView packet, std::uint64_t fr
         return reject(NativeVp9Error::ConfigurationChanged);
     NativeVp9Device target {};
     auto result = probeTarget(target);
-    if (!result || target.gpuRegistryID != state.target.gpuRegistryID ||
-        target.pciRegistryID != state.target.pciRegistryID) {
+    if (!result || !detail::sameNativeVp9Device(target, state.target)) {
         state.frontend.cancel(picture.serial);
         if (result) result = failure(NativeVp9Error::WrongGPU);
         close();
@@ -422,6 +457,15 @@ NativeVp9Result NativeVp9Decoder::decode(core::ByteView packet, std::uint64_t fr
     else if (!work.result) result = work.result;
     else if (!work.pixels) result = failure(NativeVp9Error::NoOutput);
     else result = verifySelection(state.session, state.target.gpuRegistryID);
+    if (result) {
+        // Registry IDs may survive a change in the published policy/report.
+        // Recheck the same evidence after the synchronous operation, before
+        // committing references or exporting output. No attestation is inferred.
+        NativeVp9Device completedTarget {};
+        result = probeTarget(completedTarget);
+        if (result && !detail::sameNativeVp9Device(completedTarget, state.target))
+            result = failure(NativeVp9Error::WrongGPU);
+    }
     if (!result) {
         state.frontend.cancel(picture.serial);
         close(); // Native references may already have changed: explicit resync.

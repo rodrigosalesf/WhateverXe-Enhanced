@@ -2,7 +2,7 @@
 
 This process is prepared for a developer team that has the required real Apple
 permissions. No certificate, Team ID, provisioning profile or activated driver
-is supplied or claimed by this phase. The current build outputs remain
+is supplied or claimed by this repository. The current CI outputs remain
 **SDK_ONLY**, and no installation is performed automatically.
 
 ## Existing product layout
@@ -24,6 +24,8 @@ ties granted capabilities to the team/profile. The
 [client entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.driverkit.userclient-access)
 names the dexts that the app may open. Source plist files declare requests; they
 do not grant these rights. No allow-any-client entitlement is added.
+`com.apple.developer.driverkit.communicates-with-drivers` is the iPadOS
+alternative, not the macOS user-client entitlement used by this product.
 
 ## Reproducible preparation once credentials exist
 
@@ -31,22 +33,66 @@ do not grant these rights. No allow-any-client entitlement is added.
    qualification. Record Xcode, macOS SDK, DriverKit SDK and x86_64 architecture.
 2. Register three explicit bundle IDs under the authorized team. If the current
    identifiers cannot be registered, change `BundleIdentifiers.h`, target build
-   settings, plist references and the client entitlement together before
-   provisioning; do not sign inconsistent names.
+   settings, plist references, the client entitlement, and the identifier checks
+   in `build_darwin.sh`/`sign_products.py` together before provisioning. Rebuild
+   and verify the resulting source revision; do not relabel compiled bundles.
 3. Obtain the appropriate granted DriverKit/SystemExtensions/client profiles
    through Apple's normal developer workflow. Keep private keys and profiles
    outside the repository and published diagnostics.
-4. Select the real team and matching per-target profile/signing configuration
-   in the existing Xcode project. Host and embedded dext must have the expected
-   identity relationship. A profile for one target is not interchangeable with
-   the others.
-5. Build the existing driver, host and client schemes with signing enabled in
-   that configured project. `Tools/build_darwin.sh` intentionally forces unsigned
-   output; use it for SDK qualification, not as a signed-distribution command.
-6. Verify each target's signature, embedded profile, identifier, architecture
-   and effective entitlements. Preserve the verification log and public artifact
-   hashes; never include signing secrets. Check the embedded dext separately
-   before checking the enclosing host.
+4. Keep the certificate and its private key in the authorized Mac's keychain.
+   Use `security find-identity -v -p codesigning` locally to select the exact
+   certificate SHA-1. Do not upload private keys, keychain passwords or full
+   provisioning profiles to an issue or build log.
+5. Run the preflight below against the freshly built `sdk-only` directory.
+   It verifies the complete file inventory and hashes of each bundle, including
+   Info.plists and resources, plus bundle IDs, expanded versions and
+   x86_64 architecture against the original build manifest. Profiles must name
+   the exact bundle IDs and authorize the selected certificate, team and
+   restricted entitlements. Expired profiles and mismatched distribution types
+   fail before signing. macOS App ID prefixes need not equal the Team ID.
+6. Run the same command with `--output /tmp/imb-signed` in place of
+   `--preflight-only`. This copies the existing products into a new directory,
+   embeds the corresponding profiles and signs the driver, client, then host.
+   The original SDK artifacts remain untouched. Signature verification requires
+   an Apple-issued signing identity, the expected team/identifier, and the exact
+   scoped entitlements. A failed output has no `signing-manifest.json` and must
+   not be distributed.
+
+For direct distribution, use a **Developer ID Application** identity and three
+corresponding Developer ID profiles with the granted rights:
+
+```sh
+python3 IntelMediaBridge/Tools/sign_products.py \
+  --sdk /tmp/imb-release/sdk-only \
+  --team YOURTEAMID --identity CERTIFICATE_SHA1 \
+  --mode developer-id \
+  --host-profile /private/path/host.provisionprofile \
+  --driver-profile /private/path/driver.provisionprofile \
+  --client-profile /private/path/client.provisionprofile \
+  --preflight-only
+```
+
+The same tool is included in SDK packages as `Tools/sign_products.py`; it uses
+the package's `sdk-only/build-manifest.json` and does not require a git checkout.
+For authorized development use `--mode development`, an **Apple Development**
+identity and corresponding development profiles, plus `--device-id` with the
+target's registered provisioning UDID. All three profiles must include that
+device. The device ID and device lists are not emitted in the report.
+
+`signing-manifest.json` records public source/certificate/team identity, profile
+hashes and expiry, requested entitlements and their observed signature match.
+The status is **signed-not-activated-not-notarized**. The readable CMS profile
+view is a diagnostic preflight; Apple's authoritative profile/DER and runtime
+authorization checks still occur in macOS. No local tool can grant DriverKit
+rights. See [TN3125](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles)
+and [TN3127](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements).
+
+The alternative is to configure the same per-target identities/profiles in the
+existing Xcode project and build with signing enabled. The SDK build script
+intentionally continues to compile unsigned products. All three Info.plists
+take the marketing and build versions from `Packaging/Common.xcconfig`; the
+build verifies their expanded values so a later signed update can advance the
+driver's `CFBundleVersion` through the existing replacement delegate.
 
 `Sources/IntelMediaBridge/HostMain.m` already checks signatures, nonempty team
 identity, host/driver identity agreement, relevant entitlements and profile
@@ -69,10 +115,12 @@ qualification. The Mac App Store distribution route has its own review and
 packaging requirements; it is not asserted to be configured here.
 
 Keep unsigned SDK_ONLY artifacts named and manifested as such. Do not relabel
-them installable after ad-hoc signing. A future signed artifact needs its own
-manifest with exact source, certificate/team public identity, effective
-entitlements, profile identity/expiry and notarization result, with private
-material excluded.
+them installable after ad-hoc signing. The signing tool creates a separate
+manifest and hashes; it does not rename the original SDK package or imply
+notarization. After successful notarization, staple the ticket, validate it and
+regenerate final distribution hashes, because stapling changes the delivered
+bundles. Keep the notary result alongside the signing manifest, with credentials
+and profile contents excluded from public diagnostics.
 
 ## User-controlled activation and update
 
@@ -107,11 +155,22 @@ driver-security bypass is involved.
 | --- | --- |
 | Driver/host/client source and entitlement declarations | Implemented from earlier phases and preserved |
 | Unsigned SDK build and package | Covered by the exact revision's CI, see [QUALITY.md](QUALITY.md) |
+| Version propagation and signing preflight/tool | Implemented; portable tests model Apple command boundaries, not certificate trust or actual signing |
 | Real team/certificates/provisioning | Unavailable in this execution; not fabricated |
 | Signed product/notarization | Not performed |
 | Activated dext on macOS/Acer | Not observed |
 | NativeVideoToolbox first-frame run | Not observed on the Acer; procedure in [NATIVE-INTEGRATION.md](NATIVE-INTEGRATION.md) |
 | Custom iHD backend | Blocked independently on the missing authorized owner service |
+
+The project owner must supply the authorized **Team ID**, access to register
+the three **explicit App IDs**, Apple's granted **DriverKit/client rights**,
+the appropriate **Apple Development or Developer ID Application certificate
+with its private key in the local keychain**, and **three matching provisioning
+profiles**. Development additionally needs the registered target device in all
+profiles. Direct distribution needs a successful notarization using credentials
+kept locally. None of those materials is present in this execution, so a signed
+product cannot be produced here. An activated service would still need the
+separate GPU-owner backend and physical decode validation.
 
 See [INSTALLATION.md](INSTALLATION.md) for existing build/client commands and
 [NATIVE-INTEGRATION.md](NATIVE-INTEGRATION.md) for the separate MediaExtension

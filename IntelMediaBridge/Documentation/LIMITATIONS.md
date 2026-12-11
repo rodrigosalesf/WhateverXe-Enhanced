@@ -1,8 +1,20 @@
 # Technical limitations
 
-## CPU compatibility is implemented; the GPU-owner bridge is still blocked
+## The GPU-owner bridge remains blocked
 
-Phase III's DarwinMediaKPI executes real CPU allocation, quota/lifetime handling,
+The WTLIntelGfx/IrisXe review confirms that their executing paths depend on their
+own i915/GEM/GT owner, not an AppleIntel cooperative ABI. The eight owner services
+below remain unavailable. No new broker, raw submission API or copied i915 stack
+has been added. The source-based dependency is documented in
+[COOPERATIVE-BACKEND.md](COOPERATIVE-BACKEND.md).
+
+The 0.3.1 changes correct signed-product preparation/versioning and consume
+WhateverXe's existing PCI identity report in the separate native diagnostic
+path. That property exchange does not create a media context, import a GPU
+resource or execute iHD. Signature preparation likewise does not create the
+missing owner interface.
+
+The preserved DarwinMediaKPI executes real CPU allocation, quota/lifetime handling,
 checked linear-memory validation and selected Intel scratch sizing in production
 HAL/Surface paths. It has no connected iHD GPU-owner endpoint. The current
 capability mask is zero and hardware-required requests fail explicitly.
@@ -99,8 +111,10 @@ executor inside a signed MediaExtension sandbox has not been demonstrated.
 Safari, Chrome, Firefox, QuickTime and FFmpeg receive no new compatibility claim
 from parser support or decoder enumeration. See [NATIVE-INTEGRATION.md](NATIVE-INTEGRATION.md).
 
-Version 0.3.0 remains unsigned **SDK_ONLY**. Required Apple-issued Team/App IDs,
-certificates, profiles and entitlements are not available here. Entitlement
+CI-built version 0.3.1 remains unsigned **SDK_ONLY**. Required Apple-issued Team/App IDs,
+certificates, profiles and entitlements are not available here. The existing
+bundles now have a local preflight/signing tool that requires those real
+credentials; no signed, activated or notarized product is claimed. Entitlement
 source files and successful compilation cannot grant them. The host retains
 normal SystemExtensions activation/deactivation; no automatic installation or
 protection changes occur. The reproducible authorized process is in
@@ -117,7 +131,7 @@ are recorded in [QUALITY.md](QUALITY.md). The separate local 11/11 sanitizer
 run disabled leak detection because of the executor limitation; no sustained
 memory or leak-freedom result is claimed.
 
-No target runtime or physical result is available for this phase. The reported
+No target runtime or physical result is available for version 0.3.1. The reported
 macOS build `25G342`, installed graphics-owner revision, engine progress,
 WindowServer/display, H.264/HEVC, sleep/wake, energy and thermals have not been
 observed. No correct first frame, sustained 1080p, 4K30/4K60, ten-minute stability

@@ -1,6 +1,6 @@
 # Codec capabilities and compatibility
 
-This matrix describes **Phase III / 0.3.0**, with SDK/software qualification at
+The codec/execution capabilities remain those of **0.3.0**; version **0.3.1** adds identity and signing corrections without enabling an iHD backend. Historical SDK/software qualification is at
 `b75946e88f9a4656c7ec600090b886a40cc44e03` in
 [CI 48724390097](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48724390097).
 All 11 portable suites and 12 native/software suites per macOS configuration
