@@ -196,9 +196,24 @@ private final class HardwareDecode {
         return (frame, bytes)
     }
 
+    private func readCompressed(from output: AVAssetReaderTrackOutput) throws -> CMSampleBuffer? {
+        // Match the qualification probe's treatment of CoreMedia empty markers.
+        // Any buffer carrying samples, metadata or storage still reaches validation.
+        for _ in 0...16 {
+            guard let sample = output.copyNextSampleBuffer() else { return nil }
+            if CMSampleBufferGetNumSamples(sample) != 0 ||
+                CMSampleBufferGetFormatDescription(sample) != nil ||
+                CMSampleBufferGetDataBuffer(sample) != nil ||
+                CMSampleBufferGetImageBuffer(sample) != nil {
+                return sample
+            }
+        }
+        throw Failure.compressedSample
+    }
+
     func next(from output: AVAssetReaderTrackOutput, reader: AVAssetReader) throws -> CMSampleBuffer? {
         guard let pts = nextPTS else {
-            guard waiting.isEmpty, output.copyNextSampleBuffer() == nil, reader.status == .completed,
+            guard waiting.isEmpty, try readCompressed(from: output) == nil, reader.status == .completed,
                   let session, VTDecompressionSessionWaitForAsynchronousFrames(session) == noErr else {
                 throw Failure.incomplete
             }
@@ -223,7 +238,7 @@ private final class HardwareDecode {
                 return frame
             }
             guard waiting.count < Self.reorderFrameLimit else { throw Failure.timing }
-            guard let compressed = output.copyNextSampleBuffer() else { throw Failure.incomplete }
+            guard let compressed = try readCompressed(from: output) else { throw Failure.incomplete }
             let frame = try decode(compressed)
             guard CMTimeCompare(CMSampleBufferGetPresentationTimeStamp(frame.sample), pts) >= 0,
                   frame.bytes <= Self.reorderByteLimit - waiting.reduce(0, { $0 + $1.bytes }) else {
