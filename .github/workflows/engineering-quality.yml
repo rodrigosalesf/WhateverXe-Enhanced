@@ -1,7 +1,7 @@
 name: E6 engineering quality
 on:
   push:
-    branches: [e6/advanced-display-quality, main, enhanced-e5, v1/code-assurance, codex/tahoe-intel-development, codex/ama-4k-next-generation-codecs, codex/ama-phase-v]
+    branches: [e6/advanced-display-quality, main, enhanced-e5, v1/code-assurance, codex/tahoe-intel-development, codex/ama-4k-next-generation-codecs, codex/ama-phase-v, codex/native-codec-acceleration-4k60]
   pull_request:
   workflow_dispatch:
 

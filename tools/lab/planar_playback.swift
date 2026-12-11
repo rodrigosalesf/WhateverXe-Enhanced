@@ -4,9 +4,11 @@ import AVFoundation
 import CoreMedia
 import CoreVideo
 import IOSurface
+import VideoToolbox
 
 private enum Failure: Error {
-    case input, reader, surface, timing, renderer
+    case input, reader, surface, timing, renderer, incomplete
+    case compressedSample, session(OSStatus), decoder(OSStatus), hardwareSelection
 }
 
 private enum PlanarFormat: String {
@@ -75,6 +77,163 @@ private struct Frame {
     let bytes: Int
 }
 
+// Empty VT decode flags guarantee completion before DecodeFrame returns.
+// The source samples arrive in decode order. The track's sample cursor gives
+// the next presentation PTS, so no codec-specific reorder depth is assumed.
+private final class HardwareDecode {
+    private static let reorderFrameLimit = 6
+    private static let reorderByteLimit = 128 * 1024 * 1024
+    private let format: PlanarFormat
+    private let cursor: AVSampleCursor
+    private var nextPTS: CMTime?
+    private var waiting: [(sample: CMSampleBuffer, bytes: Int)] = []
+    private var session: VTDecompressionSession?
+    private var description: CMVideoFormatDescription?
+    private(set) var decoded = 0
+
+    init(track: AVAssetTrack, format: PlanarFormat) throws {
+        // The asset is opened with precise timing. This locates the first sample
+        // in presentation order even when the first decoded picture has a later PTS.
+        guard let cursor = track.makeSampleCursor(
+            presentationTimeStamp: CMTime(value: Int64.min, timescale: 1)
+        ) else { throw Failure.timing }
+        self.cursor = cursor
+        self.nextPTS = cursor.presentationTimeStamp
+        self.format = format
+    }
+
+    deinit { invalidate() }
+
+    func invalidate() {
+        if let session { VTDecompressionSessionInvalidate(session) }
+        session = nil
+        waiting.removeAll()
+    }
+
+    private func requireHardware(_ session: VTDecompressionSession) throws {
+        var value: CFTypeRef?
+        guard VTSessionCopyProperty(session,
+                  key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
+                  allocator: kCFAllocatorDefault, valueOut: &value) == noErr,
+              let value, CFGetTypeID(value) == CFBooleanGetTypeID(),
+              (value as? NSNumber)?.boolValue == true else { throw Failure.hardwareSelection }
+    }
+
+    private func open(_ input: CMVideoFormatDescription) throws -> VTDecompressionSession {
+        let specification = [
+            kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder as String: true,
+            kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder as String: true,
+        ] as CFDictionary
+        let attributes = [
+            kCVPixelBufferPixelFormatTypeKey as String: format.pixelFormat,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+        ] as CFDictionary
+        var opened: VTDecompressionSession?
+        let status = VTDecompressionSessionCreate(allocator: kCFAllocatorDefault,
+            formatDescription: input, decoderSpecification: specification,
+            imageBufferAttributes: attributes, outputCallback: nil, decompressionSessionOut: &opened)
+        guard status == noErr, let opened else { throw Failure.session(status) }
+        description = input
+        session = opened
+        return opened
+    }
+
+    private func decode(_ sample: CMSampleBuffer) throws -> (sample: CMSampleBuffer, bytes: Int) {
+        guard CMSampleBufferDataIsReady(sample), CMSampleBufferGetNumSamples(sample) == 1,
+              let input = CMSampleBufferGetFormatDescription(sample),
+              CMFormatDescriptionGetMediaType(input) == kCMMediaType_Video,
+              let block = CMSampleBufferGetDataBuffer(sample),
+              (1...(64 * 1024 * 1024)).contains(CMBlockBufferGetDataLength(block)) else {
+            throw Failure.compressedSample
+        }
+        let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+        let duration = CMSampleBufferGetDuration(sample)
+        let dimensions = CMVideoFormatDescriptionGetDimensions(input)
+        guard pts.isNumeric, pts.epoch == 0, duration.isNumeric, duration.epoch == 0,
+              CMTimeCompare(duration, .zero) > 0,
+              (1...3840).contains(dimensions.width), (1...2160).contains(dimensions.height) else {
+            throw Failure.compressedSample
+        }
+        if let description, !CFEqual(input, description) { throw Failure.compressedSample }
+        let decoder = try session ?? open(input)
+        var picture: CVImageBuffer?
+        var callbackStatus = noErr
+        var callbacks = 0
+        var info = VTDecodeInfoFlags()
+        let status = VTDecompressionSessionDecodeFrame(decoder, sampleBuffer: sample, flags: [],
+                                                         infoFlagsOut: &info) {
+            result, flags, image, outputPTS, _ in
+            callbacks += 1
+            callbackStatus = result
+            if result == noErr, !flags.contains(.frameDropped), CMTimeCompare(pts, outputPTS) == 0 {
+                picture = image
+            }
+        }
+        guard status == noErr, callbackStatus == noErr, callbacks == 1,
+              !info.contains(.frameDropped), let picture else {
+            throw Failure.decoder(status == noErr ? callbackStatus : status)
+        }
+        if decoded == 0 {
+            try requireHardware(decoder)
+            let codec = String(format: "%08x", CMFormatDescriptionGetMediaSubType(input))
+            print("VT start codec_fourcc_hex=\(codec) hardware_selected=true width=\(dimensions.width) height=\(dimensions.height) format=\(format.rawValue)")
+        }
+        guard CVPixelBufferGetWidth(picture) == Int(dimensions.width),
+              CVPixelBufferGetHeight(picture) == Int(dimensions.height),
+              let bytes = format.allocationSize(picture) else { throw Failure.surface }
+        var pictureFormat: CMVideoFormatDescription?
+        guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault,
+                    imageBuffer: picture, formatDescriptionOut: &pictureFormat) == noErr,
+              let pictureFormat else { throw Failure.surface }
+        var timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: pts,
+                                        decodeTimeStamp: .invalid)
+        var frame: CMSampleBuffer?
+        guard CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault,
+                    imageBuffer: picture, formatDescription: pictureFormat,
+                    sampleTiming: &timing, sampleBufferOut: &frame) == noErr,
+              let frame else { throw Failure.surface }
+        decoded += 1
+        return (frame, bytes)
+    }
+
+    func next(from output: AVAssetReaderTrackOutput, reader: AVAssetReader) throws -> CMSampleBuffer? {
+        guard let pts = nextPTS else {
+            guard waiting.isEmpty, output.copyNextSampleBuffer() == nil, reader.status == .completed,
+                  let session, VTDecompressionSessionWaitForAsynchronousFrames(session) == noErr else {
+                throw Failure.incomplete
+            }
+            try requireHardware(session)
+            return nil
+        }
+        guard pts.isNumeric, pts.epoch == 0 else { throw Failure.timing }
+        while true {
+            if let index = waiting.firstIndex(where: {
+                CMTimeCompare(CMSampleBufferGetPresentationTimeStamp($0.sample), pts) == 0
+            }) {
+                let frame = waiting.remove(at: index).sample
+                if cursor.stepInPresentationOrder(byCount: 1) == 1 {
+                    let next = cursor.presentationTimeStamp
+                    guard next.isNumeric, next.epoch == 0, CMTimeCompare(next, pts) > 0 else {
+                        throw Failure.timing
+                    }
+                    nextPTS = next
+                } else {
+                    nextPTS = nil
+                }
+                return frame
+            }
+            guard waiting.count < Self.reorderFrameLimit else { throw Failure.timing }
+            guard let compressed = output.copyNextSampleBuffer() else { throw Failure.incomplete }
+            let frame = try decode(compressed)
+            guard CMTimeCompare(CMSampleBufferGetPresentationTimeStamp(frame.sample), pts) >= 0,
+                  frame.bytes <= Self.reorderByteLimit - waiting.reduce(0, { $0 + $1.bytes }) else {
+                throw Failure.timing
+            }
+            waiting.append(frame)
+        }
+    }
+}
+
 // Only this queue owns the reader or calls enqueue/flush on the renderer.
 // The renderer retains queued samples. This code never recycles or modifies
 // their pixels, even after a presentation deadline has passed.
@@ -84,6 +243,7 @@ private final class Playback {
     private let synchronizer = AVSampleBufferRenderSynchronizer()
     private let reader: AVAssetReader
     private let output: AVAssetReaderTrackOutput
+    private let decoder: HardwareDecode?
     private let format: PlanarFormat
     private let preRoll = CMTime(value: 1, timescale: 10)
     private var submitted = PresentationQueue()
@@ -95,14 +255,19 @@ private final class Playback {
     private var timer: DispatchSourceTimer?
     private var endOfInput = false
     private var didFinish = false
+    private var enqueued = 0
+    private var lateBeforeEnqueue = 0
 
-    init(asset: AVURLAsset, track: AVAssetTrack, format: PlanarFormat, view: NSView) throws {
+    init(asset: AVURLAsset, track: AVAssetTrack, format: PlanarFormat, view: NSView,
+         requireHardware: Bool) throws {
         self.format = format
         reader = try AVAssetReader(asset: asset)
-        output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+        decoder = requireHardware ? try HardwareDecode(track: track, format: format) : nil
+        let settings: [String: Any] = [
             kCVPixelBufferPixelFormatTypeKey as String: format.pixelFormat,
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
-        ])
+        ]
+        output = AVAssetReaderTrackOutput(track: track, outputSettings: requireHardware ? nil : settings)
         output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { throw Failure.reader }
         reader.add(output)
@@ -144,6 +309,7 @@ private final class Playback {
         timer = nil
         pending = nil
         reader.cancelReading()
+        decoder?.invalidate()
         synchronizer.setRate(0, time: synchronizer.currentTime())
         layer.sampleBufferRenderer.flush()
         if let failure {
@@ -153,7 +319,13 @@ private final class Playback {
     }
 
     private func nextFrame() throws -> Frame? {
-        guard let sample = output.copyNextSampleBuffer() else {
+        let next: CMSampleBuffer?
+        if let decoder {
+            next = try decoder.next(from: output, reader: reader)
+        } else {
+            next = output.copyNextSampleBuffer()
+        }
+        guard let sample = next else {
             guard reader.status == .completed, started else { throw Failure.reader }
             return nil
         }
@@ -222,10 +394,14 @@ private final class Playback {
             if lastEnd.map({ CMTimeCompare(frame.end, $0) > 0 }) ?? true {
                 lastEnd = frame.end
             }
-            if started && CMTimeCompare(frame.end, now) <= 0 { continue }
+            if started && CMTimeCompare(frame.end, now) <= 0 {
+                lateBeforeEnqueue += 1
+                continue
+            }
             // The retimed sample retains the decoder's image and color attachments.
             // No pixel-buffer locking, transfer session or intermediate RGB buffer.
             renderer.enqueue(frame.sample)
+            enqueued += 1
             submitted.append(end: frame.end, bytes: frame.bytes)
             if !started {
                 started = true
@@ -240,6 +416,21 @@ private final class Playback {
             timer?.cancel()
             timer = nil
             synchronizer.setRate(0, time: now)
+            if let decoder {
+                print("VT end hardware_selected=true decoded=\(decoder.decoded) enqueued=\(enqueued) late_before_enqueue=\(lateBeforeEnqueue)")
+                decoder.invalidate()
+                if #available(macOS 14.4, *) {
+                    renderer.loadVideoPerformanceMetrics { metrics in
+                        if let metrics {
+                            print("RENDER total=\(metrics.totalNumberOfFrames) dropped=\(metrics.numberOfDroppedFrames) corrupted=\(metrics.numberOfCorruptedFrames)")
+                        } else {
+                            print("RENDER metrics=unavailable")
+                        }
+                        fflush(stdout)
+                    }
+                }
+                fflush(stdout)
+            }
         } else if submitted.isFull, let deadline = submitted.nextDeadline {
             schedule(after: CMTimeSubtract(deadline, now).seconds)
         } else {
@@ -301,19 +492,22 @@ private enum PlanarPlayback {
     @MainActor private static var retainedWindow: (NSWindow, WindowDelegate)?
 
     @MainActor private static func open(_ app: NSApplication) async {
-        let args = CommandLine.arguments
-        guard args.count == 3, let format = PlanarFormat(rawValue: args[1]) else {
-            fputs("Usage: planar_playback nv12|p010 local-clear-video\n", stderr)
+        var args = Array(CommandLine.arguments.dropFirst())
+        let requireHardware = args.first == "--require-hardware"
+        if requireHardware { args.removeFirst() }
+        guard args.count == 2, let format = PlanarFormat(rawValue: args[0]) else {
+            fputs("Usage: planar_playback [--require-hardware] nv12|p010 local-clear-video\n", stderr)
             exit(2)
         }
 
         do {
-            let url = URL(fileURLWithPath: args[2])
+            let url = URL(fileURLWithPath: args[1])
             let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
             guard values.isRegularFile == true, let size = values.fileSize,
                   size > 0 else { throw Failure.input }
             app.setActivationPolicy(.regular)
-            let asset = AVURLAsset(url: url)
+            let asset = AVURLAsset(url: url, options: requireHardware ?
+                [AVURLAssetPreferPreciseDurationAndTimingKey: true] : nil)
             guard try await asset.load(.hasProtectedContent) == false else { throw Failure.input }
             let tracks = try await asset.loadTracks(withMediaType: .video)
             guard tracks.count == 1 else { throw Failure.input }
@@ -325,7 +519,8 @@ private enum PlanarPlayback {
             window.contentView = view
             window.title = "WhateverXe · \(format.rawValue.uppercased())"
             window.collectionBehavior = .fullScreenPrimary
-            let playback = try Playback(asset: asset, track: tracks[0], format: format, view: view)
+            let playback = try Playback(asset: asset, track: tracks[0], format: format, view: view,
+                                        requireHardware: requireHardware)
             let delegate = WindowDelegate(playback)
             window.delegate = delegate
             window.center()
@@ -334,7 +529,7 @@ private enum PlanarPlayback {
             playback.start()
             retainedWindow = (window, delegate)
         } catch {
-            fputs("Could not open the local clear-video track.\n", stderr)
+            fputs("Could not open the local clear-video track (\(error)).\n", stderr)
             exit(1)
         }
     }
