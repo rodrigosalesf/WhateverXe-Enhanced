@@ -61,12 +61,13 @@ O CI fixa Xcode 26.3 em `macos-26-intel`, gera x86_64, executa testes nativos de
 superfícies, análise de código e auditoria dos imports, e publica pacotes
 DEBUG/RELEASE `SDK_ONLY`, com SHAs, manifestos e checksums.
 Compilação e testes no runner não demonstram instalação nem decode no Acer.
-O [relatório de qualidade](Documentation/QUALITY.md) registra os builds
-Debug/Release em suas revisões exatas, com SDKs, análises e limites de execução.
+O [relatório de qualidade](Documentation/QUALITY.md) registra os resultados de
+builds Debug/Release, suítes nativas e análises por commit e execução de CI
+exatos, com SDKs e limites de execução.
 A Fase III tem **onze suítes portáveis aprovadas localmente com ASan/UBSan**, usando
-`detect_leaks=0` pela limitação do executor. Não se declara aprovação de leak
-checking. Builds macOS Debug/Release, suítes nativas e análise desta fase seguem
-pendentes nesta atualização; a CI da Fase II não qualifica os novos fontes.
+`detect_leaks=0` pela limitação do executor. Não se declara aprovação local de
+leak checking. A dext ativada, o pipeline real do cliente e a execução no Acer
+continuam sem qualificação; a CI da Fase II não qualifica os novos fontes.
 
 ## Ferramentas de validação
 

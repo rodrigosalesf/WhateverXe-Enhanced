@@ -1,6 +1,6 @@
 # AMD VCN versus Intel VDBox: architecture decision
 
-Decision date: 2026-12-11. Target: Alder Lake-P / Xe-LP, observed target identity
+Decision date: 2026-12-11. Target: Alder Lake-P / Xe-LP, configured target identity
 `8086:46A3`. This decision extends the Phase II owner audit with the new AMD and
 FreeBSD references. It does not reclassify the existing NativeVideoToolbox
 consumer as an iHD backend.

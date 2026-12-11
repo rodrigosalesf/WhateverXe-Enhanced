@@ -32,9 +32,10 @@ retains the requirement for a real native owner underneath compatibility code.
 
 The detailed comparison is in [AMD-INTEL-COMPARISON.md](AMD-INTEL-COMPARISON.md)
 and [NATIVE-INTEGRATION.md](NATIVE-INTEGRATION.md). Eleven portable suites passed
-locally under ASan/UBSan (`detect_leaks=0`); Phase III macOS compilation/analysis
-and Acer execution remain pending. CPU test results establish none of the owner
-prerequisites above.
+locally under ASan/UBSan (`detect_leaks=0`). See [QUALITY.md](QUALITY.md) for
+Phase III macOS compilation, test and analysis outcomes tied to exact commits
+and CI runs. Activated-dext/client runtime and Acer execution remain unqualified.
+CPU test results establish none of the owner prerequisites above.
 
 ## Preserved conditional public route
 

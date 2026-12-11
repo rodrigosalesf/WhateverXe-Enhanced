@@ -59,13 +59,13 @@ The checked-in CI selects Xcode 26.3 on `macos-26-intel`, builds x86_64, runs
 native surface tests, analyzes code, checks imported licenses and publishes
 DEBUG/RELEASE `SDK_ONLY` packages with source SHAs, manifests and checksums.
 SDK compilation and tests do not establish installation or physical decoding.
-The [quality report](Documentation/QUALITY.md) records successful Debug/Release
-builds at their exact revisions, with SDKs, analysis results and untested
-runtime boundaries. Phase III's **eleven portable suites pass locally with
-ASan/UBSan**, using `detect_leaks=0` for the executor limitation. Leak checking
-and Phase III macOS Debug/Release builds, native suites and analysis remain
-unqualified/pending at this update; the earlier Phase II CI is not reused as a
-result for the new sources.
+The [quality report](Documentation/QUALITY.md) records Debug/Release build,
+native-suite and analysis outcomes by exact source commit and CI run, including
+SDKs and remaining runtime boundaries. Phase III's **eleven portable suites pass
+locally with ASan/UBSan**, using `detect_leaks=0` for the executor limitation;
+local leak checking is unqualified. Activated-dext/client runtime and Acer
+execution remain unqualified. Earlier Phase II CI is not reused as a result for
+the new sources.
 
 ## Validation tools
 

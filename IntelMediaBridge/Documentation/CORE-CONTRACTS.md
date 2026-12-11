@@ -323,8 +323,10 @@ Debug/Release CI48719104317 subsequently passed at c0dbc2c33b16, including
 remaining runtime limits; the historical Phase I CI remains separate.
 
 Phase III has **eleven portable CTest suites passing locally with ASan/UBSan**
-and `detect_leaks=0`; leak-check success is not claimed. Its macOS Debug/Release
-compilation, native suites and analysis remain pending at this update. The
+and `detect_leaks=0`; local leak-check success is not claimed. Its macOS
+Debug/Release compilation, native suites and analysis are tracked by exact
+source commit and CI run in [QUALITY.md](QUALITY.md). Activated-dext/client
+runtime and Acer execution remain unqualified. The
 previously verified Phase II head is `e979495e7f0eefa0e46faab20f51b49d68e349b0`
 with [CI48720067578](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48720067578).
 That CI does not qualify the new Phase III sources. See

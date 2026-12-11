@@ -229,8 +229,9 @@ limits are in [CORE-CONTRACTS.md](CORE-CONTRACTS.md). Those six still fixtures a
 the Phase II seven-suite result are preserved historical evidence. Phase III
 adds independently decoded AV1 video fixtures, pinned libvpx context oracles and
 KPI/HAL integration checks: eleven portable suites pass locally with ASan/UBSan
-(`detect_leaks=0`). Phase III macOS compilation/CI is pending; the verified
+(`detect_leaks=0`). [QUALITY.md](QUALITY.md) records Phase III macOS compilation,
+tests and analysis for the exact source commit and CI run. Activated-dext/client
+runtime and Acer execution remain unqualified. The historical verified
 Phase II head/CI is `e979495e7f0eefa0e46faab20f51b49d68e349b0` /
 [48720067578](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48720067578).
-See [QUALITY.md](QUALITY.md) for revision-specific results. Neither historical
-CI nor new portable tests supplies physical hardware evidence.
+Neither historical CI nor new portable tests supplies physical hardware evidence.

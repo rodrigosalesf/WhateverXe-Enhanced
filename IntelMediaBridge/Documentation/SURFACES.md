@@ -121,10 +121,11 @@ machine where that test ran.
 
 Phase III's KPI suite also exercises these production Surface functions and
 the linear metadata contract. All eleven portable suites pass locally with
-ASan/UBSan (`detect_leaks=0`, so no leak-check qualification). Phase III macOS
-builds, native surface reruns and analysis remain pending; the retained Phase II
-native results qualify only their recorded revision. No Acer execution is
-claimed. See [QUALITY.md](QUALITY.md).
+ASan/UBSan (`detect_leaks=0`, so no local leak-check qualification).
+[QUALITY.md](QUALITY.md) records Phase III macOS builds, native surface reruns
+and analysis against exact commits and CI runs. The retained Phase II native
+results qualify only their recorded revision. Activated-dext/client runtime
+and Acer execution remain unqualified.
 
 Primary API references:
 

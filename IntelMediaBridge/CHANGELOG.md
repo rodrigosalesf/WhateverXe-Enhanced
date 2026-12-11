@@ -26,9 +26,19 @@ without importing their private integration or protection-changing mechanisms.
 No authorized custom iHD GPU-owner backend, decoded pixels, physical Acer
 validation or new system codec registration is included. AV1 global-motion
 extensions, CDF contents/adaptation and pixel/grain execution remain incomplete;
-VP9 inter entropy contexts are not exported. Eleven portable suites and the
-source/license audit passed locally; new macOS qualification is recorded
-separately in `Documentation/QUALITY.md`. Packages remain unsigned SDK_ONLY.
+VP9 inter entropy contexts are not exported.
+
+Implementation `b75946e88f9a4656c7ec600090b886a40cc44e03` passed
+[CI 48724390097](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48724390097):
+11/11 portable suites with ASan/UBSan; 12/12 native/software suites per macOS
+configuration; DEBUG/RELEASE x86_64 dext, host and client builds/packages;
+27 gated Xcode analyzer invocations; 10 portable and 13 standalone Darwin
+production units analyzed with zero findings; source/license audit with
+21 pinned references, six imported destination files and seven hashed notices.
+The initial analyzer failure, its explicit refill-invariant correction and
+artifact verification remain recorded in
+[QUALITY.md](Documentation/QUALITY.md). Packages remain unsigned SDK_ONLY;
+software qualification does not qualify activated runtime or physical decoding.
 
 ## 0.2.0
 

@@ -106,11 +106,16 @@ normal SystemExtensions activation/deactivation; no automatic installation or
 protection changes occur. The reproducible authorized process is in
 [SIGNING-DISTRIBUTION.md](SIGNING-DISTRIBUTION.md).
 
-All 11 portable suites have passed locally, with ASan/UBSan and leak detection
-disabled for the executor limitation. New Phase III macOS builds/native tests
-and analysis are pending at this record; historical CI belongs to its own source
-revision. A passing native allocation test would establish only that runner's
-allocation/lifetime behavior, not GPU decode or activated dext transport.
+Implementation `b75946e88f9a4656c7ec600090b886a40cc44e03` passed
+[Phase III CI 48724390097](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48724390097):
+11/11 portable suites with ASan/UBSan, 12/12 native/software suites in each
+macOS configuration, DEBUG/RELEASE x86_64 builds and packaging, and all retained
+analyzer gates. The actual native allocation/admission tests establish the
+runner's tested behavior; they do not establish GPU decode or activated dext
+transport. Exact analyzer counts, artifact verification and toolchain versions
+are recorded in [QUALITY.md](QUALITY.md). The separate local 11/11 sanitizer
+run disabled leak detection because of the executor limitation; no sustained
+memory or leak-freedom result is claimed.
 
 No target runtime or physical result is available for this phase. The reported
 macOS build `25G342`, installed graphics-owner revision, engine progress,

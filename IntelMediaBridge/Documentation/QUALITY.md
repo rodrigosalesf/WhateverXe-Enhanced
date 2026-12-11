@@ -1,13 +1,48 @@
 # Software quality and build qualification
 
-## Phase III — 0.3.0 portable results; macOS qualification pending
+## Phase III — 0.3.0 SDK/software qualification completed
 
-Recorded 2026-12-11 for the Phase III working revision on
-`codex/intel-media-bridge-darwin-kpi`, derived from verified Phase II head
+Implementation **`b75946e88f9a4656c7ec600090b886a40cc44e03`** on
+`codex/intel-media-bridge-darwin-kpi` passed
+[CI 48724390097](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48724390097)
+on 2026-12-11. Its recorded `head_sha` matches that implementation and all three
+jobs completed successfully. It derives from verified Phase II head
 `e979495e7f0eefa0e46faab20f51b49d68e349b0`. The baseline's successful
 [CI 48720067578](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48720067578)
 is continuity evidence, not a result for the changed Phase III source. Each
-published build must retain its own source SHA and workflow identity.
+published build, including a later documentation-only commit, retains its own
+source SHA and workflow identity.
+
+**This is SDK/software qualification. Activated DriverKit transport, native
+decoded output, custom iHD execution and physical Acer results remain unqualified.**
+
+| Job | Executed validation | Observed result |
+| --- | --- | --- |
+| [Portable, 149778251638](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48724390097/job/149778251638) | Portable production build; ASan/UBSan; 11 contract suites; production-source analysis; pinned import/license audit | Success; 11/11 CTests, no skips; all 10 analyzed production units completed with zero findings |
+| [Darwin Debug, 149778251175](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48724390097/job/149778251175) | x86_64 CMake/native products; Xcode dext, host and client; native/software suites; Xcode and standalone Darwin analysis; unsigned package | Success; 12/12 CTests, no skips; 27 gated Xcode analyzer invocations (13 Host + 14 Client); all 13 standalone Darwin units completed with zero findings |
+| [Darwin Release, 149778251643](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48724390097/job/149778251643) | x86_64 CMake/native products; Xcode dext, host and client; native/software suites; license audit; unsigned package | Success; 12/12 CTests, no skips; no separate Release analyzer run |
+
+The five downloaded workflow artifacts were inspected. JUnit evidence confirms
+the 11/12/12 test totals without skips; analyzer result files confirm the 10/13
+production-unit totals and zero findings; the Xcode gate JSON verifies all 27
+actual analyzer invocations. Package manifests identify three Mach-O products
+(dext, host and client) per configuration as x86_64, a clean source tree and
+disabled code signing. All 84 internal SHA-256 entries in each package were
+verified. These observations qualify the recorded files, not activation or
+hardware execution.
+
+The observed toolchain is **Xcode 26.3, build 17C529; macOS SDK 26.2;
+DriverKit SDK 25.2**. SDK versions do not identify the Acer's installed OS or
+validate its user-reported build `25G342`. Both packages remain version 0.3.0,
+unsigned **SDK_ONLY**.
+
+The same implementation also passed the pull-request
+[IntelMediaBridge run 48724396215](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48724396215)
+and repository-wide
+[CI #822, run 48724396263](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48724396263).
+The latter's Test and build job completed successfully; Create draft release
+was skipped by its normal condition. This adds repository build evidence and
+does not establish any physical codec result.
 
 **Observed locally:** all 11 portable CTest suites passed under GCC 14.2,
 C++17 strict warnings, ASan and UBSan. LeakSanitizer was disabled with
@@ -30,13 +65,13 @@ Apple distribution certification.
 
 | Gate | Phase III state at this record | Evidence boundary |
 | --- | --- | --- |
-| Portable production build and 11 CTests | Passed locally with ASan/UBSan | Linux CPU implementation only; no Apple runtime or GPU |
+| Portable production build and 11 CTests | Passed locally and in the exact-SHA CI with ASan/UBSan | Linux CPU implementation only; no Apple runtime or GPU |
 | Pinned import/notice audit | Passed, 21 references / 6 destinations / 7 notices | Source identity and retained license notices |
-| macOS Intel DEBUG/RELEASE CMake products | Pending for the new revision | Prior Phase II builds cannot qualify changed source |
-| Native/software CTests | Twelve suites per macOS configuration are configured; execution pending | A configured test inventory is not a passing run |
-| Xcode dext/host/client build | Pending for the new revision | Three additional production C++ units are registered in the dext/client targets; registration is not compilation |
-| Gated Xcode and independent Darwin analysis | Pending | Actual invocation/unit counts must come from the new logs; no count is inferred from project configuration |
-| SDK_ONLY package, manifests and SHA-256 | Existing reproducible process retained; new artifacts pending | No signing/activation permission is created by packaging |
+| macOS Intel DEBUG/RELEASE CMake products | Both configurations built successfully | SDK compatibility and runner software execution, not installed service qualification |
+| Native/software CTests | Passed 12/12 in each configuration, no skips | Actual runner surface/admission and CPU contract tests; no native decode or activated dext test |
+| Xcode dext/host/client build | Both configurations built successfully, including the three new production C++ units | Unsigned x86_64 products compiled; entitlements and activation are not granted by compilation |
+| Gated Xcode and independent Darwin analysis | Passed 27 verified Xcode invocations and 13 standalone Darwin units | Counts come from executed logs/results; portable analysis separately passed 10 units |
+| SDK_ONLY package, manifests and SHA-256 | Both packages built; manifests and all 84 internal hash entries per package verified | No signing/activation permission is created by packaging |
 | Activated dext/native decoder/Acer execution | Not performed | No physical acceleration or runtime compatibility claim |
 
 ### New and strengthened software contracts
@@ -78,11 +113,11 @@ Passing unit tests or a Release package do not override the analyzer failure.
 The corrected refill enforces its input count/range explicitly and uses a
 bounded unsigned byte cursor. Truncation tests now allocate each prefix at its
 exact length so ASan checks the real allocation boundary. The correction passed
-the same independent context oracles locally and remains subject to unchanged
-analyzer gates. Failed-run diagnostics
-remain preserved; only a later successful run at its own exact SHA can qualify
-the corrected implementation. No warning suppression or deadline relaxation is
-used to resolve this finding.
+the same independent context oracles locally, then passed the unchanged portable
+and Xcode analyzer gates at `b75946e88f9a4656c7ec600090b886a40cc44e03` in
+[CI 48724390097](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48724390097).
+Failed-run diagnostics remain preserved. No warning suppression or deadline
+relaxation was used to resolve this finding.
 
 ### Retained gates and unavailable conclusions
 
@@ -93,9 +128,10 @@ manifest/hash generation and always-uploaded failure logs. CTests retain their
 Xcode and standalone analyzer command deadlines remain failing gates, not
 successful skips. No criterion is weakened to qualify new code.
 
-No current macOS analyzer result, dext activation, successful authorized IPC,
-new hardware codec, decoded output, zero-copy, target CPU/energy reduction or
-H.264/HEVC/display/sleep regression result follows from these local tests.
+The successful build, analyzer and software-test results do not establish dext
+activation, successful authorized IPC, a new hardware codec, decoded output,
+zero-copy, target CPU/energy reduction or H.264/HEVC/display/sleep regression
+results.
 `NativeVideoToolbox` is preserved for future comparison; its properties and
 callbacks cannot qualify the custom iHD path. The absent owner service and
 AV1 CDF/kernel dependencies remain explicit in [LIMITATIONS.md](LIMITATIONS.md).

@@ -1,6 +1,6 @@
 # Roadmap
 
-## Phase III / 0.3.0 delivered in source
+## Phase III / 0.3.0 delivered and SDK/software qualified
 
 Continue from verified Phase II `e979495e7f0e` on the isolated
 `codex/intel-media-bridge-darwin-kpi` branch. Preserve its DriverKit project,
@@ -23,19 +23,27 @@ and validation tools.
 - Complete AMD VCN/Intel comparison, selective Linux/FreeBSD/Darwin mapping,
   MOS/Gmm inventory and public MediaExtension/signing investigation.
 
-All 11 portable suites passed locally with ASan/UBSan; the provenance audit
-passed with 21 pins, six imported destinations and seven hashed notices. New
-macOS DEBUG/RELEASE compilation, native execution and analysis are pending at
-this record. No physical milestone is complete. Version 0.3.0 remains SDK_ONLY.
+Implementation `b75946e88f9a4656c7ec600090b886a40cc44e03` passed
+[CI 48724390097](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48724390097):
+11/11 portable suites with ASan/UBSan; 12/12 native/software suites per macOS
+configuration; DEBUG/RELEASE x86_64 dext, host and client builds/packages;
+27 verified Xcode analyzer invocations; 10 portable and 13 standalone Darwin
+production units analyzed with zero findings. The provenance audit passed with
+21 pins, six imported destinations and seven hashed notices. The separate local
+11/11 sanitizer run also passed. No physical milestone is complete. Version
+0.3.0 remains unsigned SDK_ONLY.
 
-## Immediate qualification gate
+## Continuing qualification gate
 
-Run the complete dedicated workflow for the exact published Phase III SHA.
+The SDK/software gate is complete for the implementation SHA above. Run the
+complete dedicated workflow for each subsequent published Phase III SHA.
 Retain DEBUG/RELEASE x86_64 CMake and Xcode products, all configured native/software
 suites, analyzer finding gates, license audit, logs, manifests and SHA-256.
-Observe actual analyzer invocations instead of extrapolating the Phase II count.
+Record actual analyzer invocations and unit counts for each run.
 A failed or timed-out gate remains failed. Separate runner allocation/admission
-checks from activated dext, native decoding and Acer physical results.
+checks from activated dext, native decoding and Acer physical results. The
+initial Phase III analyzer failure and corrected successful run remain recorded
+in [QUALITY.md](Documentation/QUALITY.md).
 
 ## Custom iHD owner gate — still blocked
 

@@ -1,9 +1,14 @@
 # Codec capabilities and compatibility
 
-This matrix describes **Phase III / 0.3.0 source**. Eleven portable suites have
-passed locally. New macOS build/runtime qualification remains separate in
-[QUALITY.md](QUALITY.md); **no physical codec result on the Acer is available**.
-Preparation, native decoder availability and custom iHD execution are distinct.
+This matrix describes **Phase III / 0.3.0**, with SDK/software qualification at
+`b75946e88f9a4656c7ec600090b886a40cc44e03` in
+[CI 48724390097](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48724390097).
+All 11 portable suites and 12 native/software suites per macOS configuration
+passed; DEBUG/RELEASE x86_64 products and analysis passed their retained gates.
+[QUALITY.md](QUALITY.md) records the exact evidence and its boundaries.
+**No activated dext, native decoded output or physical codec result on the Acer
+is qualified.** Preparation, native decoder availability and custom iHD
+execution remain distinct.
 
 | Codec/profile | Implemented preparation | Execution and remaining limit |
 | --- | --- | --- |

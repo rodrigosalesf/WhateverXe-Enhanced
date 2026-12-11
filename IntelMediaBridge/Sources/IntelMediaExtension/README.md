@@ -27,5 +27,8 @@ Primary sources:
 See [native integration and application scope](../../Documentation/NATIVE-INTEGRATION.md),
 [architecture](../../Documentation/ARCHITECTURE.md),
 [AMD/Intel architecture decision](../../Documentation/AMD-INTEL-COMPARISON.md) and
-[limitations](../../Documentation/LIMITATIONS.md). Phase III macOS build/runtime
-qualification is pending; no browser or system-wide decoder support is claimed.
+[limitations](../../Documentation/LIMITATIONS.md). The
+[quality record](../../Documentation/QUALITY.md) tracks Phase III macOS build,
+test and analysis outcomes by exact commit and CI run. Activated-dext/client
+runtime and Acer execution remain unqualified; no browser or system-wide decoder
+support is claimed.

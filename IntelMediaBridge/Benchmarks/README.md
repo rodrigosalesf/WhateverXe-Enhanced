@@ -89,8 +89,10 @@ HDMI/audio, Metal, Vulkan or DRM feature development is included in Phase II. A 
 all these physical regressions have been tested.
 
 The same exclusions apply in Phase III. Its eleven passing local portable
-ASan/UBSan suites (`detect_leaks=0`) validate software contracts; Phase III macOS
-builds/native reruns are pending and no Acer result is reported. Retain the
+ASan/UBSan suites (`detect_leaks=0`) validate software contracts. Phase III macOS
+build, native-test and analysis outcomes are recorded for exact commits and CI
+runs in [QUALITY.md](../Documentation/QUALITY.md). Activated-dext/client runtime
+and Acer execution remain unqualified. Retain the
 signed activation/removal records described in
 [SIGNING-DISTRIBUTION.md](../Documentation/SIGNING-DISTRIBUTION.md) when those
 legitimate prerequisites become available. Do not install SDK_ONLY artifacts

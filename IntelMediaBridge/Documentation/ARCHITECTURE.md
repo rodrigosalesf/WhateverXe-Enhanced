@@ -8,8 +8,10 @@ Phase III continues the verified Phase II revision
 [DarwinMediaKPI](DARWIN-MEDIA-KPI.md), VP9 compressed-header processing and AV1
 video syntax state to the existing service, transport, Core and Surface modules.
 The eleven portable suites passed locally with ASan/UBSan and leak detection
-disabled for the executor limitation. Phase III macOS builds/analysis and
-runtime activation remain pending; Phase II CI success is historical evidence.
+disabled for the executor limitation. [QUALITY.md](QUALITY.md) records Phase III
+macOS build, test and analysis outcomes against their exact source commits and
+CI runs. Activated-dext/client runtime and Acer execution remain unqualified;
+Phase II CI success is historical evidence.
 
 Phase II supplied the preserved **conditional NativeVideoToolbox consumer**.
 The custom iHD/MOS backend remains blocked. NativeVideoToolbox asks the
