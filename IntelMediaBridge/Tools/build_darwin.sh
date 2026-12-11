@@ -56,14 +56,39 @@ build_scheme() {
     if [[ "$action" == analyze ]]; then
         # Require observed analyzer invocations with the findings gate; a build
         # which silently ignores an analyzer-specific setting must fail here.
-        python3 - "$output_root/logs/$scheme-$action.log" <<'PY'
+        python3 - "$output_root/logs/$scheme-$action.log" "$output_root/DerivedData" <<'PY'
 from pathlib import Path
-import sys
-lines=Path(sys.argv[1]).read_text().splitlines()
+import hashlib,json,shlex,sys
+log=Path(sys.argv[1])
+derived=Path(sys.argv[2]).resolve()
+lines=log.read_text().splitlines()
 invocations=[line for line in lines if ' --analyze ' in line]
-if not invocations or any('-analyzer-werror' not in line for line in invocations):
-    raise SystemExit('Static analyzer invocations/findings gate not observed')
-print('Observed gated analyzer invocations:',len(invocations))
+def expand(arguments, seen, response_files):
+    result=[]
+    for argument in arguments:
+        if not argument.startswith('@'):
+            result.append(argument)
+            continue
+        path=Path(argument[1:]).resolve()
+        if not path.is_relative_to(derived) or path in seen or len(seen)>=8:
+            raise SystemExit('Unexpected/cyclic analyzer response file: '+str(path))
+        raw=path.read_bytes()
+        response_files[str(path)]=hashlib.sha256(raw).hexdigest()
+        result.extend(expand(shlex.split(raw.decode()),seen|{path},response_files))
+    return result
+records=[]
+for invocation in invocations:
+    responses={}
+    arguments=expand(shlex.split(invocation),set(),responses)
+    gated=any(arguments[i] in ('-Xclang','-Xanalyzer') and
+              arguments[i+1]=='-analyzer-werror' for i in range(len(arguments)-1))
+    records.append({'source':arguments[arguments.index('--analyze')+1],
+                    'findings_gate':gated,'response_file_sha256':responses,
+                    'expanded_arguments':arguments})
+log.with_suffix('.analyzer-gate.json').write_text(json.dumps(records,indent=2)+'\n')
+if not records or any(not record['findings_gate'] for record in records):
+    raise SystemExit('Static analyzer invocations/findings gate not observed after response expansion')
+print('Observed gated analyzer invocations:',len(records))
 PY
     fi
 }

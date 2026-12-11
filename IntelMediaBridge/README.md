@@ -87,7 +87,8 @@ hardware evidence. Physical display resolution does not constrain coded-frame
 inspection or future 4K decode validation.
 
 Existing WhateverXe graphics, H.264/HEVC, display and audio sources are untouched.
-This branch starts at research commit
+The cooperative Phase II branch starts at verified production commit
+`ae26bc1aee3c27436d23c180840dbe2ce68c1e46`. Earlier research originated at
 `835547e1ed352aefc2eb24a508c1a39a77d8d8ea`; later AMA revisions were audited,
 not merged wholesale. IntelMediaBridge is not a stable-kext dependency.
 

@@ -22,7 +22,14 @@ AV1, and Xcode already forwarded analyzer-specific flags, so a nested
 `-Xanalyzer` was invalid. Both were corrected in source; the findings gate was
 retained. Native library and DriverKit/host/client compilation had succeeded in
 that attempt. A follow-up also enforces increasing rational presentation times
-for the serial native decoder. The next CI must verify these corrections.
+for the serial native decoder. The follow-up [48714452481](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48714452481)
+approved portable analysis and Release, and the Xcode Host/Driver analyzer
+completed without findings. Its additional invocation gate failed because Xcode
+placed flags in response files, not on the printed command line. The gate now
+expands those actual response files, checks every invocation and records the
+expanded arguments plus response SHA-256. Replaying the ten real commands with
+their two response files passes; removing the findings option makes that replay
+fail. A subsequent full CI is still required.
 
 ## Historical Phase I qualification (unchanged evidence)
 

@@ -88,8 +88,10 @@ uma nova coleta física. O display Full HD não limita inspeção de conteúdo 4
 nem futura validação da decodificação 4K.
 
 Os fontes existentes de gráficos, H.264/HEVC, displays e áudio da WhateverXe
-permanecem intactos. A base é `835547e1ed352aefc2eb24a508c1a39a77d8d8ea`;
-as revisões posteriores AMA foram auditadas, sem integração indiscriminada.
+permanecem intactos. A Fase II começa na base de produção verificada
+`ae26bc1aee3c27436d23c180840dbe2ce68c1e46`. A pesquisa anterior teve origem em
+`835547e1ed352aefc2eb24a508c1a39a77d8d8ea`; as revisões posteriores AMA foram
+auditadas, sem integração indiscriminada.
 IntelMediaBridge não é dependência da kext estável.
 
 ## Documentação

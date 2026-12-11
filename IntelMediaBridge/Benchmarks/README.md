@@ -1,24 +1,42 @@
 # Physical qualification protocol
 
 **Not executed on the Acer. No performance numbers are supplied.**
-The current hardware-required negative control must fail because no GPU-owner
-backend exists. Installing the dext does not advance this status.
+The old `require-hardware` negative control still rejects the missing custom
+iHD/MOS backend. The explicit `decode-vp9` path now implements a conditional
+NativeVideoToolbox consumer. Its success depends on native VP9 hardware support
+and an authorized active dext; installation alone supplies neither physical
+evidence nor new native codec capability.
 
-## Required evidence for a future backend
+## Required evidence by execution route
 
 For each VP9 P0 8-bit, VP9 P2 10-bit, AV1 Main 8-bit and AV1 Main 10-bit stream,
 record source URI/license, immutable bitstream SHA-256, codec/profile, bit depth,
 coded geometry, frame rate, bitrate, duration, source revision, OS build and
 actual physical GPU identity. Public, redistributable streams are required for
-reproducible physical qualification; generated contract fixtures do not replace
-that corpus. Include 1080p, 4K30 and ten minutes of 4K60 per qualified profile.
+reproducible physical qualification. The supplied complete 1080p test-pattern
+fixture and independent reference are suitable for a bounded first-frame
+correctness experiment; they do not replace a varied sustained-playback corpus.
+Qualify the first P0 frame before sequences/continuous 1080p, then 4K30, ten
+minutes of 4K60 and finally P2/P010. AV1 execution follows a qualified VP9 route.
 
-Correlate at least these independent observations for the same execution:
+For the implemented **NativeVideoToolbox** route, correlate:
 
-1. An actual owner-issued context/submission identity and engine selection.
-2. Real media-engine observations and completed fences tied to operation IDs.
-3. Ordered output frames compared against an independent reference decoder,
-   with exact geometry/format and active-plane checksums/byte comparison.
+1. The real dext transaction/preparation and the client's local operation ID,
+   immutable packet hash, selected native accelerator and timestamps.
+2. The corresponding actual VideoToolbox callback, successful status, hardware
+   selection properties and retained completed IOSurface. The local operation ID
+   is not an owner-issued fence or private scheduler submission ID. Public
+   VideoToolbox does not expose those private identifiers to this consumer.
+3. Independent media-engine observations attributable to that same execution,
+   with enough isolation to exclude unrelated native playback. An aggregate
+   IRQ count alone does not establish that the submitted VP9 operation executed.
+4. Ordered native output compared against an independent reference decoder,
+   with exact geometry/format, active-plane checksums and byte comparison.
+
+For a future **custom iHD/MOS owner backend**, additionally require actual
+owner-issued context/submission identity, engine selection and retired fences
+correlated with operation IDs. None of those private contracts is implemented
+by the current native consumer.
 
 Neither application flags, codec tables, successful open, software counters,
 replayed native instructions nor a VideoToolbox property suffice. If a trusted
@@ -26,7 +44,8 @@ engine observation cannot be obtained, report physical acceleration **unproven**
 
 ## Existing tools
 
-`intelmedia-bench inspect` checks bounded IVF/codec structures. It neither
+`intelmedia-bench inspect` checks bounded IVF/codec structures; `prepare`
+constructs the implemented picture state and tile envelopes. It neither
 decodes nor establishes complete bitstream validity. `compare` checks all raw
 frame bytes, CRC32C and order, excluding no active pixel. Use tightly packed
 NV12 or P010, converting the reference to the same pixel format. P010's low
@@ -36,7 +55,8 @@ comparison. For film grain, use a documented common grain mode/seed and a
 validated reference strategy before claiming equality.
 
 `require-hardware` attempts the DriverKit service on macOS and fails explicitly
-when absent/unavailable. Unit/CLI tests confirm that a missing backend cannot
+when its custom backend is absent/unavailable. It is not a probe of the
+separate NativeVideoToolbox executor. Unit/CLI tests confirm that a missing backend cannot
 produce a successful hardware result and that altered, reordered, truncated or
 invalid P010 outputs are detected. Those are software negative controls.
 
@@ -56,7 +76,7 @@ bitstream and output policy. Exercise EOS/drain, flush, seek, reference changes,
 resolution changes, client exit, timeouts and decoder failure. Prove resources
 are not recycled before the owner's terminal completion/cancellation.
 
-On the same system, retain before/after results for H.264/HEVC, graphics,
-transparencies, Mission Control, animations, WindowServer, internal panel, HDMI,
-audio, power and suspend/resume. A source-isolated change is not evidence that
+On the same system, retain before/after results for the existing H.264/HEVC,
+graphics, WindowServer, internal panel, power and suspend/resume behavior. No
+HDMI/audio, Metal, Vulkan or DRM feature development is included in Phase II. A source-isolated change is not evidence that
 all these physical regressions have been tested.
