@@ -1,0 +1,714 @@
+// !$*UTF8*$!
+{
+	"archiveVersion" = 1;
+	"classes" = {
+	};
+	"objectVersion" = 56;
+	"objects" = {
+		"B596E1D9EC0B08388363446F" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.plist.entitlements";
+			"path" = "Packaging/Client.entitlements";
+			"sourceTree" = "<group>";
+		};
+		"813ACAF1768C689AA50E86AB" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.xcconfig";
+			"path" = "Packaging/Common.xcconfig";
+			"sourceTree" = "<group>";
+		};
+		"F012E26685F6D6291A0552A9" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.plist.entitlements";
+			"path" = "Packaging/Driver.entitlements";
+			"sourceTree" = "<group>";
+		};
+		"529DB8605EC2D9D96E53B13D" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.plist.entitlements";
+			"path" = "Packaging/Host.entitlements";
+			"sourceTree" = "<group>";
+		};
+		"B9541EABFB25308F07841DEA" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.plist.xml";
+			"path" = "Resources/Client-Info.plist";
+			"sourceTree" = "<group>";
+		};
+		"E88ECB3C5978EEDC82E283EA" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.plist.xml";
+			"path" = "Resources/Driver-Info.plist";
+			"sourceTree" = "<group>";
+		};
+		"34CAE5C359A6ED8E03B11AFD" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "text.plist.xml";
+			"path" = "Resources/Host-Info.plist";
+			"sourceTree" = "<group>";
+		};
+		"56C3F3B359A834CC7E5C401F" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.c.h";
+			"path" = "Sources/IntelMediaBridge/BundleIdentifiers.h";
+			"sourceTree" = "<group>";
+		};
+		"A90B96B4697BEBF517E44FD9" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.cpp.cpp";
+			"path" = "Sources/IntelMediaBridge/ClientMain.cpp";
+			"sourceTree" = "<group>";
+		};
+		"E5459AFE64568AA5AE945D8C" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.c.objc";
+			"path" = "Sources/IntelMediaBridge/HostMain.m";
+			"sourceTree" = "<group>";
+		};
+		"49C4190A26A6313EFED0DE8D" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.cpp.cpp";
+			"path" = "Sources/IntelMediaBridge/IntelMediaBridgeDriver.cpp";
+			"sourceTree" = "<group>";
+		};
+		"C6F8CC4872E8C2868652D92E" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.iig";
+			"path" = "Sources/IntelMediaBridge/IntelMediaBridgeDriver.iig";
+			"sourceTree" = "<group>";
+		};
+		"E11F3100BC40CE84C93798EE" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.cpp.cpp";
+			"path" = "Sources/IntelMediaBridge/IntelMediaBridgeUserClient.cpp";
+			"sourceTree" = "<group>";
+		};
+		"F067C0786BA53BB0BF38AD47" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.iig";
+			"path" = "Sources/IntelMediaBridge/IntelMediaBridgeUserClient.iig";
+			"sourceTree" = "<group>";
+		};
+		"1D7A7F0AB911B38D443B8883" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.cpp.cpp";
+			"path" = "Sources/IntelMediaCore/Bitstream.cpp";
+			"sourceTree" = "<group>";
+		};
+		"2881CF9512D2C7648768FA22" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.cpp.cpp";
+			"path" = "Sources/IntelMediaCore/Vp9Probability.cpp";
+			"sourceTree" = "<group>";
+		};
+		"E43B9C511E545A13203E7F1F" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.cpp.cpp";
+			"path" = "Sources/IntelMediaHAL/DarwinClient.cpp";
+			"sourceTree" = "<group>";
+		};
+		"2A10A4C8690D1546BF066482" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.cpp.cpp";
+			"path" = "Sources/IntelMediaHAL/Service.cpp";
+			"sourceTree" = "<group>";
+		};
+		"4EE3EFDBFFE188EA29588804" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.cpp.h";
+			"path" = "Sources/IntelMediaHAL/include/IntelMediaHAL/DarwinClient.hpp";
+			"sourceTree" = "<group>";
+		};
+		"A7D0C06EFA384AFAE0D528B4" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.c.h";
+			"path" = "Sources/IntelMediaHAL/include/IntelMediaHAL/Protocol.h";
+			"sourceTree" = "<group>";
+		};
+		"DDEEB8FA4E45C8CBC9C5E493" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.cpp.h";
+			"path" = "Sources/IntelMediaHAL/include/IntelMediaHAL/Service.hpp";
+			"sourceTree" = "<group>";
+		};
+		"82DDDF462824421D375F8539" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "wrapper.framework";
+			"path" = "System/Library/Frameworks/DriverKit.framework";
+			"sourceTree" = "SDKROOT";
+		};
+		"7792C44B56168D2E13A323BA" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "wrapper.framework";
+			"path" = "System/Library/Frameworks/AppKit.framework";
+			"sourceTree" = "SDKROOT";
+		};
+		"6498E8735B72DC0929A4E76C" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "wrapper.framework";
+			"path" = "System/Library/Frameworks/Foundation.framework";
+			"sourceTree" = "SDKROOT";
+		};
+		"319B7642B492A666AAC1A4CB" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "wrapper.framework";
+			"path" = "System/Library/Frameworks/Security.framework";
+			"sourceTree" = "SDKROOT";
+		};
+		"9AE1BFAD003CC64E44B4616D" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "wrapper.framework";
+			"path" = "System/Library/Frameworks/SystemExtensions.framework";
+			"sourceTree" = "SDKROOT";
+		};
+		"98C8DBD324E43F1BF6021A86" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "wrapper.framework";
+			"path" = "System/Library/Frameworks/IOKit.framework";
+			"sourceTree" = "SDKROOT";
+		};
+		"F06EEE550C21770DE5CEA366" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "wrapper.framework";
+			"path" = "System/Library/Frameworks/CoreFoundation.framework";
+			"sourceTree" = "SDKROOT";
+		};
+		"E63E50C8CD124D2D1B15C11E" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.driver-extension";
+			"includeInIndex" = 0;
+			"path" = "org.whateverxe.IntelMediaBridge.driver.dext";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"9FF3295CFBC4FEBE7167B6A7" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.application";
+			"includeInIndex" = 0;
+			"path" = "IntelMediaBridgeHost.app";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"F3F1BF9F58030CC67A503969" = {
+			"isa" = "PBXFileReference";
+			"explicitFileType" = "wrapper.application";
+			"includeInIndex" = 0;
+			"path" = "IntelMediaBridgeClient.app";
+			"sourceTree" = "BUILT_PRODUCTS_DIR";
+		};
+		"B09C06B07D78767E78896F32" = {
+			"isa" = "PBXContainerItemProxy";
+			"containerPortal" = "244210E48437B6556980A702";
+			"proxyType" = 1;
+			"remoteGlobalIDString" = "FA19C06F074472BB35BF1D67";
+			"remoteInfo" = "IntelMediaBridge";
+		};
+		"D9091D356FA2426A43FF1BD5" = {
+			"isa" = "PBXTargetDependency";
+			"target" = "FA19C06F074472BB35BF1D67";
+			"targetProxy" = "B09C06B07D78767E78896F32";
+		};
+		"C45F26720B3284BD9B807151" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "E63E50C8CD124D2D1B15C11E";
+			"settings" = {
+				"ATTRIBUTES" = (
+					"RemoveHeadersOnCopy",
+				);
+			};
+		};
+		"8336626A588BFF7E48225BCB" = {
+			"isa" = "PBXCopyFilesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+				"C45F26720B3284BD9B807151",
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+			"dstPath" = "$(SYSTEM_EXTENSIONS_FOLDER_PATH)";
+			"dstSubfolderSpec" = 16;
+			"name" = "Embed System Extensions";
+		};
+		"EE56903B75BFDEE0488BD4FB" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "C6F8CC4872E8C2868652D92E";
+		};
+		"252355A1DB7FC51FFDC5D06D" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "F067C0786BA53BB0BF38AD47";
+		};
+		"B9742DCAC1853389256B747B" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "49C4190A26A6313EFED0DE8D";
+		};
+		"A43FB3A75BFF3DDBAFBFBA5E" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "E11F3100BC40CE84C93798EE";
+		};
+		"DA66D469EF3FBA9CA310E5C9" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "2A10A4C8690D1546BF066482";
+		};
+		"39D606A6B07526C5DD1A844A" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "2881CF9512D2C7648768FA22";
+		};
+		"E8021025C4D17D2C97753032" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "1D7A7F0AB911B38D443B8883";
+		};
+		"6DBEFC418BE232CF4C1C0F18" = {
+			"isa" = "PBXSourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+				"EE56903B75BFDEE0488BD4FB",
+				"252355A1DB7FC51FFDC5D06D",
+				"B9742DCAC1853389256B747B",
+				"A43FB3A75BFF3DDBAFBFBA5E",
+				"DA66D469EF3FBA9CA310E5C9",
+				"39D606A6B07526C5DD1A844A",
+				"E8021025C4D17D2C97753032",
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"B117C0640987CBAC7EA68142" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "82DDDF462824421D375F8539";
+		};
+		"2FFAAB266CD6D52F3D43BEE7" = {
+			"isa" = "PBXFrameworksBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+				"B117C0640987CBAC7EA68142",
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"7477E23ABD0910427028A9EC" = {
+			"isa" = "PBXResourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"42E42644EDBCB6C9F5D24FEC" = {
+			"isa" = "XCBuildConfiguration";
+			"baseConfigurationReference" = "813ACAF1768C689AA50E86AB";
+			"buildSettings" = {
+				"SDKROOT" = "driverkit";
+				"SUPPORTED_PLATFORMS" = "driverkit";
+				"PRODUCT_BUNDLE_IDENTIFIER" = "org.whateverxe.IntelMediaBridge.driver";
+				"PRODUCT_NAME" = "$(PRODUCT_BUNDLE_IDENTIFIER)";
+				"EXECUTABLE_NAME" = "IntelMediaBridge";
+				"INFOPLIST_FILE" = "Resources/Driver-Info.plist";
+				"CODE_SIGN_ENTITLEMENTS" = "Packaging/Driver.entitlements";
+				"SKIP_INSTALL" = "YES";
+				"GCC_OPTIMIZATION_LEVEL" = "0";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"GCC_PREPROCESSOR_DEFINITIONS" = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+			};
+			"name" = "Debug";
+		};
+		"BF5CBDD38F2D062EE88841DA" = {
+			"isa" = "XCBuildConfiguration";
+			"baseConfigurationReference" = "813ACAF1768C689AA50E86AB";
+			"buildSettings" = {
+				"SDKROOT" = "driverkit";
+				"SUPPORTED_PLATFORMS" = "driverkit";
+				"PRODUCT_BUNDLE_IDENTIFIER" = "org.whateverxe.IntelMediaBridge.driver";
+				"PRODUCT_NAME" = "$(PRODUCT_BUNDLE_IDENTIFIER)";
+				"EXECUTABLE_NAME" = "IntelMediaBridge";
+				"INFOPLIST_FILE" = "Resources/Driver-Info.plist";
+				"CODE_SIGN_ENTITLEMENTS" = "Packaging/Driver.entitlements";
+				"SKIP_INSTALL" = "YES";
+				"GCC_OPTIMIZATION_LEVEL" = "3";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"GCC_PREPROCESSOR_DEFINITIONS" = (
+					"$(inherited)",
+					"NDEBUG=1",
+				);
+			};
+			"name" = "Release";
+		};
+		"18CD6AC51A0EACC598EF39B6" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = (
+				"42E42644EDBCB6C9F5D24FEC",
+				"BF5CBDD38F2D062EE88841DA",
+			);
+			"defaultConfigurationIsVisible" = 0;
+			"defaultConfigurationName" = "Release";
+		};
+		"FA19C06F074472BB35BF1D67" = {
+			"isa" = "PBXNativeTarget";
+			"buildConfigurationList" = "18CD6AC51A0EACC598EF39B6";
+			"buildPhases" = (
+				"6DBEFC418BE232CF4C1C0F18",
+				"2FFAAB266CD6D52F3D43BEE7",
+				"7477E23ABD0910427028A9EC",
+			);
+			"buildRules" = (
+			);
+			"dependencies" = (
+			);
+			"name" = "IntelMediaBridge";
+			"productName" = "IntelMediaBridge";
+			"productReference" = "E63E50C8CD124D2D1B15C11E";
+			"productType" = "com.apple.product-type.driver-extension";
+		};
+		"CE6A7668056AD844259DC6DA" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "E5459AFE64568AA5AE945D8C";
+		};
+		"1CBE6C6852E8232340640562" = {
+			"isa" = "PBXSourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+				"CE6A7668056AD844259DC6DA",
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"5569A0162C2160D9C4F9D42C" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "7792C44B56168D2E13A323BA";
+		};
+		"022EDFE29420B1C5D48ADF2E" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "319B7642B492A666AAC1A4CB";
+		};
+		"058E3FA4855CD6C42CDEE4FF" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "9AE1BFAD003CC64E44B4616D";
+		};
+		"07248D8CE45A0565B6C75F80" = {
+			"isa" = "PBXFrameworksBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+				"5569A0162C2160D9C4F9D42C",
+				"022EDFE29420B1C5D48ADF2E",
+				"058E3FA4855CD6C42CDEE4FF",
+				"C81ED19F7EC1E3BA9B204580",
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"C81ED19F7EC1E3BA9B204580" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "6498E8735B72DC0929A4E76C";
+		};
+		"8B41A6C19E1B981C3C330113" = {
+			"isa" = "PBXResourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"9182979F4EE20076E390D2F1" = {
+			"isa" = "XCBuildConfiguration";
+			"baseConfigurationReference" = "813ACAF1768C689AA50E86AB";
+			"buildSettings" = {
+				"SDKROOT" = "macosx";
+				"SUPPORTED_PLATFORMS" = "macosx";
+				"PRODUCT_BUNDLE_IDENTIFIER" = "org.whateverxe.IntelMediaBridge";
+				"PRODUCT_NAME" = "IntelMediaBridgeHost";
+				"INFOPLIST_FILE" = "Resources/Host-Info.plist";
+				"CODE_SIGN_ENTITLEMENTS" = "Packaging/Host.entitlements";
+				"GCC_OPTIMIZATION_LEVEL" = "0";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"GCC_PREPROCESSOR_DEFINITIONS" = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+			};
+			"name" = "Debug";
+		};
+		"BD477735547EA1B39ABD5AC5" = {
+			"isa" = "XCBuildConfiguration";
+			"baseConfigurationReference" = "813ACAF1768C689AA50E86AB";
+			"buildSettings" = {
+				"SDKROOT" = "macosx";
+				"SUPPORTED_PLATFORMS" = "macosx";
+				"PRODUCT_BUNDLE_IDENTIFIER" = "org.whateverxe.IntelMediaBridge";
+				"PRODUCT_NAME" = "IntelMediaBridgeHost";
+				"INFOPLIST_FILE" = "Resources/Host-Info.plist";
+				"CODE_SIGN_ENTITLEMENTS" = "Packaging/Host.entitlements";
+				"GCC_OPTIMIZATION_LEVEL" = "3";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"GCC_PREPROCESSOR_DEFINITIONS" = (
+					"$(inherited)",
+					"NDEBUG=1",
+				);
+			};
+			"name" = "Release";
+		};
+		"D43CA39415BF6ABB53BBECED" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = (
+				"9182979F4EE20076E390D2F1",
+				"BD477735547EA1B39ABD5AC5",
+			);
+			"defaultConfigurationIsVisible" = 0;
+			"defaultConfigurationName" = "Release";
+		};
+		"A4B05B2E45EE8090091BD98B" = {
+			"isa" = "PBXNativeTarget";
+			"buildConfigurationList" = "D43CA39415BF6ABB53BBECED";
+			"buildPhases" = (
+				"1CBE6C6852E8232340640562",
+				"07248D8CE45A0565B6C75F80",
+				"8B41A6C19E1B981C3C330113",
+				"8336626A588BFF7E48225BCB",
+			);
+			"buildRules" = (
+			);
+			"dependencies" = (
+				"D9091D356FA2426A43FF1BD5",
+			);
+			"name" = "IntelMediaBridgeHost";
+			"productName" = "IntelMediaBridgeHost";
+			"productReference" = "9FF3295CFBC4FEBE7167B6A7";
+			"productType" = "com.apple.product-type.application";
+		};
+		"C4BED04D66382631BBB261F2" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A90B96B4697BEBF517E44FD9";
+		};
+		"E75BB136F7E1ED9389DA870C" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "E43B9C511E545A13203E7F1F";
+		};
+		"6ACBCF9DC8C52A8E19E73283" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "2A10A4C8690D1546BF066482";
+		};
+		"88103C4305E0DF5FB5C2095F" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "2881CF9512D2C7648768FA22";
+		};
+		"36D9097E1218D8FE52CDA7D9" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "1D7A7F0AB911B38D443B8883";
+		};
+		"B0EF51E96505226EAAAA7877" = {
+			"isa" = "PBXSourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+				"C4BED04D66382631BBB261F2",
+				"E75BB136F7E1ED9389DA870C",
+				"6ACBCF9DC8C52A8E19E73283",
+				"88103C4305E0DF5FB5C2095F",
+				"36D9097E1218D8FE52CDA7D9",
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"E6AAF0F21B8CA1E9C0E56819" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "98C8DBD324E43F1BF6021A86";
+		};
+		"C50C7E4BE58C9BAC4CAA5034" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "F06EEE550C21770DE5CEA366";
+		};
+		"422579937E0E0635BC568772" = {
+			"isa" = "PBXFrameworksBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+				"E6AAF0F21B8CA1E9C0E56819",
+				"C50C7E4BE58C9BAC4CAA5034",
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"A49E659A4972400DB515E9E0" = {
+			"isa" = "PBXResourcesBuildPhase";
+			"buildActionMask" = 2147483647;
+			"files" = (
+			);
+			"runOnlyForDeploymentPostprocessing" = 0;
+		};
+		"D189BDDF56C0BC9180522594" = {
+			"isa" = "XCBuildConfiguration";
+			"baseConfigurationReference" = "813ACAF1768C689AA50E86AB";
+			"buildSettings" = {
+				"SDKROOT" = "macosx";
+				"SUPPORTED_PLATFORMS" = "macosx";
+				"PRODUCT_BUNDLE_IDENTIFIER" = "org.whateverxe.IntelMediaBridge.client";
+				"PRODUCT_NAME" = "IntelMediaBridgeClient";
+				"EXECUTABLE_NAME" = "intelmediabridgectl";
+				"INFOPLIST_FILE" = "Resources/Client-Info.plist";
+				"CODE_SIGN_ENTITLEMENTS" = "Packaging/Client.entitlements";
+				"GCC_OPTIMIZATION_LEVEL" = "0";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"GCC_PREPROCESSOR_DEFINITIONS" = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+			};
+			"name" = "Debug";
+		};
+		"716A434F822E52FA9CB9A8BB" = {
+			"isa" = "XCBuildConfiguration";
+			"baseConfigurationReference" = "813ACAF1768C689AA50E86AB";
+			"buildSettings" = {
+				"SDKROOT" = "macosx";
+				"SUPPORTED_PLATFORMS" = "macosx";
+				"PRODUCT_BUNDLE_IDENTIFIER" = "org.whateverxe.IntelMediaBridge.client";
+				"PRODUCT_NAME" = "IntelMediaBridgeClient";
+				"EXECUTABLE_NAME" = "intelmediabridgectl";
+				"INFOPLIST_FILE" = "Resources/Client-Info.plist";
+				"CODE_SIGN_ENTITLEMENTS" = "Packaging/Client.entitlements";
+				"GCC_OPTIMIZATION_LEVEL" = "3";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"GCC_PREPROCESSOR_DEFINITIONS" = (
+					"$(inherited)",
+					"NDEBUG=1",
+				);
+			};
+			"name" = "Release";
+		};
+		"B622FE8221330319A864B64C" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = (
+				"D189BDDF56C0BC9180522594",
+				"716A434F822E52FA9CB9A8BB",
+			);
+			"defaultConfigurationIsVisible" = 0;
+			"defaultConfigurationName" = "Release";
+		};
+		"26F161B52B0B6BFF89D5A183" = {
+			"isa" = "PBXNativeTarget";
+			"buildConfigurationList" = "B622FE8221330319A864B64C";
+			"buildPhases" = (
+				"B0EF51E96505226EAAAA7877",
+				"422579937E0E0635BC568772",
+				"A49E659A4972400DB515E9E0",
+			);
+			"buildRules" = (
+			);
+			"dependencies" = (
+			);
+			"name" = "IntelMediaBridgeClient";
+			"productName" = "IntelMediaBridgeClient";
+			"productReference" = "F3F1BF9F58030CC67A503969";
+			"productType" = "com.apple.product-type.application";
+		};
+		"29E482BF45846524F707E0B8" = {
+			"isa" = "PBXGroup";
+			"children" = (
+				"B596E1D9EC0B08388363446F",
+				"813ACAF1768C689AA50E86AB",
+				"F012E26685F6D6291A0552A9",
+				"529DB8605EC2D9D96E53B13D",
+				"B9541EABFB25308F07841DEA",
+				"E88ECB3C5978EEDC82E283EA",
+				"34CAE5C359A6ED8E03B11AFD",
+				"56C3F3B359A834CC7E5C401F",
+				"A90B96B4697BEBF517E44FD9",
+				"E5459AFE64568AA5AE945D8C",
+				"49C4190A26A6313EFED0DE8D",
+				"C6F8CC4872E8C2868652D92E",
+				"E11F3100BC40CE84C93798EE",
+				"F067C0786BA53BB0BF38AD47",
+				"1D7A7F0AB911B38D443B8883",
+				"2881CF9512D2C7648768FA22",
+				"E43B9C511E545A13203E7F1F",
+				"2A10A4C8690D1546BF066482",
+				"4EE3EFDBFFE188EA29588804",
+				"A7D0C06EFA384AFAE0D528B4",
+				"DDEEB8FA4E45C8CBC9C5E493",
+			);
+			"name" = "Sources and configuration";
+			"sourceTree" = "<group>";
+		};
+		"99B2612622859F92D7197CBF" = {
+			"isa" = "PBXGroup";
+			"children" = (
+				"82DDDF462824421D375F8539",
+				"7792C44B56168D2E13A323BA",
+				"6498E8735B72DC0929A4E76C",
+				"319B7642B492A666AAC1A4CB",
+				"9AE1BFAD003CC64E44B4616D",
+				"98C8DBD324E43F1BF6021A86",
+				"F06EEE550C21770DE5CEA366",
+			);
+			"name" = "Frameworks";
+			"sourceTree" = "<group>";
+		};
+		"6F7199ED7B63CDA338A0FB82" = {
+			"isa" = "PBXGroup";
+			"children" = (
+				"E63E50C8CD124D2D1B15C11E",
+				"9FF3295CFBC4FEBE7167B6A7",
+				"F3F1BF9F58030CC67A503969",
+			);
+			"name" = "Products";
+			"sourceTree" = "<group>";
+		};
+		"CC5D242D023A9271190EA7C6" = {
+			"isa" = "PBXGroup";
+			"children" = (
+				"29E482BF45846524F707E0B8",
+				"99B2612622859F92D7197CBF",
+				"6F7199ED7B63CDA338A0FB82",
+			);
+			"sourceTree" = "<group>";
+		};
+		"FDD3EA28A0B1309668A442B2" = {
+			"isa" = "XCBuildConfiguration";
+			"baseConfigurationReference" = "813ACAF1768C689AA50E86AB";
+			"buildSettings" = {
+				"GCC_OPTIMIZATION_LEVEL" = "0";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"GCC_PREPROCESSOR_DEFINITIONS" = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+			};
+			"name" = "Debug";
+		};
+		"8DB23D5B0AA80A48AA651830" = {
+			"isa" = "XCBuildConfiguration";
+			"baseConfigurationReference" = "813ACAF1768C689AA50E86AB";
+			"buildSettings" = {
+				"GCC_OPTIMIZATION_LEVEL" = "3";
+				"DEBUG_INFORMATION_FORMAT" = "dwarf-with-dsym";
+				"GCC_PREPROCESSOR_DEFINITIONS" = (
+					"$(inherited)",
+					"NDEBUG=1",
+				);
+			};
+			"name" = "Release";
+		};
+		"9F6B1A7BCFF26D263B843F95" = {
+			"isa" = "XCConfigurationList";
+			"buildConfigurations" = (
+				"FDD3EA28A0B1309668A442B2",
+				"8DB23D5B0AA80A48AA651830",
+			);
+			"defaultConfigurationIsVisible" = 0;
+			"defaultConfigurationName" = "Release";
+		};
+		"244210E48437B6556980A702" = {
+			"isa" = "PBXProject";
+			"attributes" = {
+				"LastUpgradeCheck" = "2600";
+				"BuildIndependentTargetsInParallel" = "YES";
+			};
+			"buildConfigurationList" = "9F6B1A7BCFF26D263B843F95";
+			"compatibilityVersion" = "Xcode 14.0";
+			"developmentRegion" = "en";
+			"hasScannedForEncodings" = 0;
+			"knownRegions" = (
+				"en",
+				"Base",
+			);
+			"mainGroup" = "CC5D242D023A9271190EA7C6";
+			"productRefGroup" = "6F7199ED7B63CDA338A0FB82";
+			"projectDirPath" = "";
+			"projectRoot" = "";
+			"targets" = (
+				"FA19C06F074472BB35BF1D67",
+				"A4B05B2E45EE8090091BD98B",
+				"26F161B52B0B6BFF89D5A183",
+			);
+		};
+	};
+	"rootObject" = "244210E48437B6556980A702";
+}

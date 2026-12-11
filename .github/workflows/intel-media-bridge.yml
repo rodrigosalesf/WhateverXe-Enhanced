@@ -1,0 +1,89 @@
+name: IntelMediaBridge
+on:
+  push:
+    branches: [codex/intel-media-bridge-production]
+    paths: ['IntelMediaBridge/**', '.github/workflows/intel-media-bridge.yml']
+  pull_request:
+    paths: ['IntelMediaBridge/**', '.github/workflows/intel-media-bridge.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: intel-media-bridge-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  portable:
+    name: Portable contracts and sanitizers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Configure and compile
+        run: |
+          cmake -S IntelMediaBridge -B build/imb-portable -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++ -DIMB_SANITIZERS=ON
+          cmake --build build/imb-portable --parallel 4
+      - name: Test real software contracts and no-backend controls
+        run: ctest --test-dir build/imb-portable --output-on-failure --output-junit results.xml
+      - name: Analyze production sources
+        run: python3 IntelMediaBridge/Tools/analyze.py build/imb-portable
+      - name: Audit pinned imports and license notices
+        run: python3 IntelMediaBridge/Tools/check_licenses.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: IntelMediaBridge-portable-evidence-${{ github.sha }}
+          path: |
+            build/imb-portable/results.xml
+            build/imb-portable/Testing/Temporary/*.log
+            build/imb-portable/analysis/
+          if-no-files-found: warn
+  darwin:
+    name: Darwin x86_64 ${{ matrix.configuration }}
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Compile C++ libraries and validation client
+        run: |
+          test "$(uname -m)" = x86_64
+          xcodebuild -version
+          cmake -S IntelMediaBridge -B build/imb-${{ matrix.configuration }} -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0
+          cmake --build build/imb-${{ matrix.configuration }} --parallel 4
+      - name: Test native IOSurface pool and software contracts
+        run: ctest --test-dir build/imb-${{ matrix.configuration }} --output-on-failure --output-junit results.xml
+      - name: Build unsigned DriverKit extension, installer and entitled client
+        run: bash IntelMediaBridge/Tools/build_darwin.sh ${{ matrix.configuration }} build/darwin-${{ matrix.configuration }}
+      - name: Analyze C++ production paths
+        if: matrix.configuration == 'Debug'
+        run: python3 IntelMediaBridge/Tools/analyze.py build/imb-${{ matrix.configuration }}
+      - name: Audit pinned imports and license notices
+        run: python3 IntelMediaBridge/Tools/check_licenses.py
+      - name: Package unqualified SDK artifacts
+        run: python3 IntelMediaBridge/Tools/package.py --configuration ${{ matrix.configuration }} --build build/imb-${{ matrix.configuration }} --darwin build/darwin-${{ matrix.configuration }} --output build/dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: IntelMediaBridge-${{ matrix.configuration }}-x86_64-SDK_ONLY-${{ github.sha }}
+          path: |
+            build/dist/*.zip
+            build/dist/*.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: IntelMediaBridge-${{ matrix.configuration }}-logs-${{ github.sha }}
+          path: |
+            build/imb-${{ matrix.configuration }}/results.xml
+            build/imb-${{ matrix.configuration }}/Testing/Temporary/*.log
+            build/imb-${{ matrix.configuration }}/analysis/
+            build/darwin-${{ matrix.configuration }}/logs/
+          if-no-files-found: warn

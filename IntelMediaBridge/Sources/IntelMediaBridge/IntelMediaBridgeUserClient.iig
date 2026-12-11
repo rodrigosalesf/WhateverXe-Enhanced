@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: BSD-3-Clause
+#ifndef INTEL_MEDIA_BRIDGE_USER_CLIENT_IIG
+#define INTEL_MEDIA_BRIDGE_USER_CLIENT_IIG
+#include <DriverKit/IOUserClient.iig>
+
+class IntelMediaBridgeUserClient : public IOUserClient {
+public:
+    virtual bool init() override;
+    virtual void free() override;
+    virtual kern_return_t Start(IOService *provider) override;
+    virtual kern_return_t Stop(IOService *provider) override;
+    virtual kern_return_t ExternalMethod(uint64_t selector,
+        IOUserClientMethodArguments *arguments,
+        const IOUserClientMethodDispatch *dispatch,
+        OSObject *target, void *reference) override;
+};
+#endif

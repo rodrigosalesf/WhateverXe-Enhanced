@@ -1,0 +1,138 @@
+# Compilação, instalação autorizada e remoção
+
+## Estado dos artefatos
+
+Os artefatos `sdk-only` contêm componentes compilados para desenvolvimento. O
+serviço implementa validação de entradas, sessões isoladas, inspeção limitada de
+cabeçalhos e inicialização do contexto de probabilidades VP9 proveniente do iHD.
+O backend cooperativo do proprietário da GPU está indisponível. Instalar a dext
+não habilita decodificação física de VP9 ou AV1.
+
+O nome exibido do produto é **IntelMediaBridge**. O bundle da extensão chama-se
+`org.whateverxe.IntelMediaBridge.driver.dext`, porque o System Extensions exige
+correspondência entre o nome do bundle e seu identificador.
+
+## Compilar sem assinatura
+
+Requer macOS, Xcode com SDK macOS 26 ou posterior, DriverKit 25 ou posterior,
+e suporte à arquitetura `x86_64`. Nenhum SDK Apple é redistribuído no projeto.
+
+```sh
+bash IntelMediaBridge/Tools/build_darwin.sh Debug /tmp/imb-debug
+bash IntelMediaBridge/Tools/build_darwin.sh Release /tmp/imb-release
+```
+
+O script verifica as versões dos SDKs, compila os três targets, executa análise
+estática na configuração Debug e verifica que os executáveis contêm apenas
+`x86_64`. Os resultados ficam em `sdk-only/`, acompanhados de manifesto,
+checksums e logs. O script não instala a extensão.
+
+Targets:
+
+| Target | SDK | Produto |
+|---|---|---|
+| IntelMediaBridge | DriverKit | `org.whateverxe.IntelMediaBridge.driver.dext` |
+| IntelMediaBridgeHost | macOS | Aplicativo de ativação e desativação |
+| IntelMediaBridgeClient | macOS | Aplicativo que contém `intelmediabridgectl` |
+
+O cliente de linha de comando permanece dentro de um bundle `.app` para permitir
+seu próprio App ID, assinatura e provisioning profile. O host incorpora a dext
+em `Contents/Library/SystemExtensions`, conforme exigido pela Apple.
+
+## Provisionamento legítimo
+
+Abra `IntelMediaBridge.xcodeproj` em Xcode e configure uma equipe autorizada e
+perfis explícitos compatíveis para os três identificadores:
+
+| Bundle | Identificador | Entitlements usados |
+|---|---|---|
+| Host | `org.whateverxe.IntelMediaBridge` | `com.apple.developer.system-extension.install` |
+| Driver | `org.whateverxe.IntelMediaBridge.driver` | `com.apple.developer.driverkit`, `com.apple.security.app-sandbox` |
+| Cliente | `org.whateverxe.IntelMediaBridge.client` | `com.apple.developer.driverkit.userclient-access` com o ID exato do driver |
+
+O entitlement DriverKit precisa ser autorizado pela Apple e constar no perfil.
+Os arquivos `.entitlements` do repositório expressam os recursos necessários;
+não concedem essa autorização. O projeto não inclui certificados, Team ID ou
+perfis de provisionamento. Uma assinatura ad hoc não satisfaz o fluxo de
+ativação do host.
+
+Se a equipe usar outro prefixo de bundle, altere de maneira consistente os
+targets, `BundleIdentifiers.h`, `Protocol.h`, `Client.entitlements` e os App IDs
+registrados. Não configure associação PCI: a personalidade permanece em
+`IOUserResources` e não solicita transporte PCI.
+
+O host verifica assinatura, identidade da equipe, identificador da extensão,
+presença de perfis e entitlements antes de solicitar ativação. Essa checagem
+local é preliminar: a validação definitiva de autorização, perfil e políticas
+de distribuição pertence ao macOS. Distribuição pública exige notarização
+ou o caminho aplicável da Mac App Store.
+
+## Ativar e verificar o serviço
+
+1. Compile e assine o host, sua dext incorporada e o cliente com os perfis
+   autorizados. O script de CI desabilita assinatura de propósito; use as
+   configurações de assinatura dos targets em Xcode para esta etapa.
+2. Copie o host assinado para `/Applications` e abra-o.
+3. Use **Activate signed extension**. Se o macOS solicitar, conceda a autorização
+   pela interface normal de Ajustes do Sistema.
+4. Verifique o resultado de ativação no host e, opcionalmente, em
+   `systemextensionsctl list`.
+5. Execute o cliente assinado pelo caminho do bundle:
+
+```sh
+IntelMediaBridgeClient.app/Contents/MacOS/intelmediabridgectl probe
+IntelMediaBridgeClient.app/Contents/MacOS/intelmediabridgectl probe --require-hardware
+IntelMediaBridgeClient.app/Contents/MacOS/intelmediabridgectl hardware-open vp9 10 3840 2160
+```
+
+O `probe` informa os IDs do **alvo configurado**, não uma identificação física
+obtida pela dext. Com o backend atual, `--require-hardware` e `hardware-open`
+devem falhar explicitamente. Esse comportamento é um controle negativo, não
+uma medição de desempenho nem uma qualificação de aceleração.
+
+Saídas: `0` para consulta/inspeção concluída; `2` para argumentos inválidos;
+`3` para backend ausente; `4` para erro de protocolo/arquivo; `5` para erro de
+transporte, inclusive serviço não instalado ou cliente não autorizado.
+
+## Operações realmente disponíveis
+
+`inspect` aceita um único cabeçalho/pacote de 1–2048 bytes. Não trunca arquivos
+maiores e não realiza decodificação. O estado retornado descreve apenas o trecho
+efetivamente inspecionado. Exemplos de sintaxe:
+
+```sh
+intelmediabridgectl inspect vp9 8 1920 1080 header.vp9
+intelmediabridgectl inspect av1 10 3840 2160 sequence.obu
+intelmediabridgectl vp9-probabilities key vp9-key-context.bin
+```
+
+A última operação solicita ao serviço o contexto de 2048 bytes derivado da
+implementação iHD e grava o resultado. Os dez bytes de probabilidades de
+segmentação são enviados explicitamente como `255`, sentinela do codec para
+valores não especificados. Não há submissão de comandos GPU nessa operação.
+
+## Remover
+
+Abra o host assinado e use **Deactivate extension**. Aguarde a confirmação do
+System Extensions; o macOS pode indicar que a operação terminará após reinício.
+Depois da desativação, remova o aplicativo host e o cliente. O host não remove
+arquivos de sistema diretamente e não depende de comandos privilegiados para
+modificar registradores ou recursos gráficos.
+
+As sessões são encerradas pelo ciclo normal `Stop`/`free` dos user clients.
+Falhas de transporte invalidam a conexão do cliente para impedir reutilização
+de handles cujo estado deixou de ser conhecido.
+
+## Referências verificadas
+
+- [Creating a Driver Using the DriverKit SDK](https://developer.apple.com/documentation/driverkit/creating-a-driver-using-the-driverkit-sdk)
+- [Communicating between a DriverKit extension and a client app](https://developer.apple.com/documentation/driverkit/communicating-between-a-driverkit-extension-and-a-client-app)
+- [Requesting Entitlements for DriverKit Development](https://developer.apple.com/documentation/driverkit/requesting-entitlements-for-driverkit-development)
+- [System Extensions](https://developer.apple.com/documentation/systemextensions)
+- [User-client access entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.driverkit.userclient-access)
+- [IOPCIDevice Open: propriedade exclusiva](https://developer.apple.com/documentation/pcidriverkit/iopcidevice/open)
+
+O exemplo oficial Apple foi consultado para as assinaturas IIG, ciclo de vida,
+empacotamento e configuração `IOUserResources`. Não foram importados seus
+handlers inseguros, ações simuladas, código de exemplo ou projeto Xcode. Os
+componentes desta pasta são implementações próprias sob BSD-3-Clause.
