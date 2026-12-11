@@ -46,6 +46,19 @@ Error cvError(CVReturn result) noexcept {
     return Error::SurfaceUnavailable;
 }
 
+struct ScopedReadLock {
+    CVPixelBufferRef buffer = nullptr;
+    ~ScopedReadLock() { unlock(); }
+    ScopedReadLock() noexcept = default;
+    ScopedReadLock(const ScopedReadLock &) = delete;
+    ScopedReadLock &operator=(const ScopedReadLock &) = delete;
+    CVReturn unlock() noexcept {
+        const auto locked = std::exchange(buffer, nullptr);
+        return locked ? CVPixelBufferUnlockBaseAddress(locked, kCVPixelBufferLock_ReadOnly)
+                      : kCVReturnSuccess;
+    }
+};
+
 Error inspect(CVPixelBufferRef buffer, PixelFormat format, Layout &output) noexcept {
     output = {};
     if (!buffer || CVPixelBufferGetPixelFormatType(buffer) != nativeFormat(format) ||
@@ -63,6 +76,17 @@ Error inspect(CVPixelBufferRef buffer, PixelFormat format, Layout &output) noexc
     candidate.height = static_cast<std::uint32_t>(height);
     candidate.format = format;
     candidate.allocationBytes = IOSurfaceGetAllocSize(surface);
+    ScopedReadLock access;
+    if (CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
+        return Error::LockFailed;
+    access.buffer = buffer;
+    // The public SDK has no IOSurfaceGetOffsetOfPlane. Derive each offset
+    // from its actual locked mapping, never from a guessed pitch/height sum.
+    // The planar CVPixelBuffer base may be a descriptor; use IOSurface's base.
+    const auto base = reinterpret_cast<std::uintptr_t>(IOSurfaceGetBaseAddress(surface));
+    if (!base) return Error::SurfaceUnavailable;
+    if (candidate.allocationBytes > std::numeric_limits<std::uintptr_t>::max() - base)
+        return Error::ArithmeticOverflow;
     const std::uint64_t componentBytes = format == PixelFormat::NV12 ? 1 : 2;
     for (std::size_t index = 0; index < candidate.planes.size(); ++index) {
         auto &plane = candidate.planes[index];
@@ -77,15 +101,22 @@ Error inspect(CVPixelBufferRef buffer, PixelFormat format, Layout &output) noexc
         plane.height = static_cast<std::uint32_t>(planeHeight);
         plane.rowBytes = planeWidth * componentBytes * (index + 1);
         plane.bytesPerRow = CVPixelBufferGetBytesPerRowOfPlane(buffer, index);
-        plane.offset = IOSurfaceGetOffsetOfPlane(surface, index);
+        const auto *surfacePlane = IOSurfaceGetBaseAddressOfPlane(surface, index);
+        const auto *pixelPlane = CVPixelBufferGetBaseAddressOfPlane(buffer, index);
+        const auto address = reinterpret_cast<std::uintptr_t>(surfacePlane);
+        if (!surfacePlane || pixelPlane != surfacePlane || address < base ||
+            address - base >= candidate.allocationBytes) return Error::InvalidLayout;
+        plane.offset = address - base;
         if (planeHeight && plane.bytesPerRow >
             std::numeric_limits<std::uint64_t>::max() / planeHeight)
             return Error::ArithmeticOverflow;
         plane.storageBytes = plane.bytesPerRow * planeHeight;
     }
     const auto result = validateLayout(candidate);
-    if (result == Error::None) output = candidate;
-    return result;
+    if (result != Error::None) return result;
+    if (access.unlock() != kCVReturnSuccess) return Error::LockFailed;
+    output = candidate;
+    return Error::None;
 }
 
 bool sameLayout(const Layout &a, const Layout &b) noexcept {

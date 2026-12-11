@@ -63,7 +63,13 @@ buffer for reading or reuse.
 
 There is no global IOSurface ID lookup. The API works only with pixel buffers
 allocated by its own pool. The native IOSurface fields and CoreVideo plane
-fields must agree, or admission fails.
+fields must agree, or admission fails. Plane offsets are measured from the
+actual read-locked IOSurface base and plane addresses, using the public
+`IOSurfaceGetBaseAddress` and `IOSurfaceGetBaseAddressOfPlane` APIs. The mapping
+must agree with CoreVideo's plane pointers, remain within the reported native
+allocation, and pass checked extent/overlap validation. Offsets are never
+inferred from width, pitch or an unavailable offset getter. Every early return
+releases the read lock.
 
 ## Validation boundaries
 
@@ -85,4 +91,6 @@ Primary API references:
 - [IOSurface-backed pixel buffers](https://developer.apple.com/documentation/corevideo/kcvpixelbufferiosurfacepropertieskey)
 - [CPU buffer locking](https://developer.apple.com/documentation/corevideo/cvpixelbufferlockbaseaddress(_:_:))
 - [IOSurface allocation size](https://developer.apple.com/documentation/iosurface/iosurfacegetallocsize(_:))
+- [IOSurface base address](https://developer.apple.com/documentation/iosurface/iosurfacegetbaseaddress(_:))
+- [IOSurface plane base address](https://developer.apple.com/documentation/iosurface/iosurfacegetbaseaddressofplane(_:_:))
 - [CRC-32C test vectors, RFC 3720 appendix B.4](https://www.rfc-editor.org/rfc/rfc3720#appendix-B.4)

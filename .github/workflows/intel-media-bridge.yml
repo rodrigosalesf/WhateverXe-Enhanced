@@ -21,9 +21,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Configure and compile
+        shell: bash
         run: |
-          cmake -S IntelMediaBridge -B build/imb-portable -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++ -DIMB_SANITIZERS=ON
-          cmake --build build/imb-portable --parallel 4
+          mkdir -p build/imb-portable/logs
+          cmake -S IntelMediaBridge -B build/imb-portable -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++ -DIMB_SANITIZERS=ON 2>&1 | tee build/imb-portable/logs/configure.log
+          cmake --build build/imb-portable --parallel 4 2>&1 | tee build/imb-portable/logs/build.log
       - name: Test real software contracts and no-backend controls
         run: ctest --test-dir build/imb-portable --output-on-failure --output-junit results.xml
       - name: Analyze production sources
@@ -38,6 +40,7 @@ jobs:
             build/imb-portable/results.xml
             build/imb-portable/Testing/Temporary/*.log
             build/imb-portable/analysis/
+            build/imb-portable/logs/
           if-no-files-found: warn
   darwin:
     name: Darwin x86_64 ${{ matrix.configuration }}
@@ -54,14 +57,17 @@ jobs:
         with:
           persist-credentials: false
       - name: Compile C++ libraries and validation client
+        shell: bash
         run: |
+          mkdir -p build/imb-${{ matrix.configuration }}/logs
           test "$(uname -m)" = x86_64
           xcodebuild -version
-          cmake -S IntelMediaBridge -B build/imb-${{ matrix.configuration }} -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0
-          cmake --build build/imb-${{ matrix.configuration }} --parallel 4
+          cmake -S IntelMediaBridge -B build/imb-${{ matrix.configuration }} -G Ninja -DCMAKE_BUILD_TYPE=${{ matrix.configuration }} -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 2>&1 | tee build/imb-${{ matrix.configuration }}/logs/configure.log
+          cmake --build build/imb-${{ matrix.configuration }} --parallel 4 2>&1 | tee build/imb-${{ matrix.configuration }}/logs/build.log
       - name: Test native IOSurface pool and software contracts
         run: ctest --test-dir build/imb-${{ matrix.configuration }} --output-on-failure --output-junit results.xml
       - name: Build unsigned DriverKit extension, installer and entitled client
+        if: success() || failure()
         run: bash IntelMediaBridge/Tools/build_darwin.sh ${{ matrix.configuration }} build/darwin-${{ matrix.configuration }}
       - name: Analyze C++ production paths
         if: matrix.configuration == 'Debug'
@@ -85,5 +91,6 @@ jobs:
             build/imb-${{ matrix.configuration }}/results.xml
             build/imb-${{ matrix.configuration }}/Testing/Temporary/*.log
             build/imb-${{ matrix.configuration }}/analysis/
+            build/imb-${{ matrix.configuration }}/logs/
             build/darwin-${{ matrix.configuration }}/logs/
           if-no-files-found: warn
