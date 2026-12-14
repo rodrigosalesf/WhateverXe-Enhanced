@@ -135,7 +135,9 @@ template<class IO> Result normalize(IO &io,const AlderLakeN::DisplayReadout &boo
             : (w.dsi || !(active&1) || active==1)) || (active&~7U) || (active&~boot.poweredPipes))return r;
     uint32_t ports[3] {},clocks[3] {},transport[3] {},used=0,dpPipes=0;
     auto &tc=scratch.tc;
-    for(auto &port:tc)port={};
+    // Keep the reset image off the DEBUG stack.
+    static constexpr Display13TC::Boot empty {};
+    for(unsigned p=0;p<3;++p)tc[p]=empty;
     uint32_t power=0,ddiPower=0,auxPower=0,gate=0;
     if(!AlderLakeN::value(boot,0x45404,power) || !AlderLakeN::value(boot,0x45454,ddiPower) ||
        !AlderLakeN::value(boot,0x45444,auxPower) ||
