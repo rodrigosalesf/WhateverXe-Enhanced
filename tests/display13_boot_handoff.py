@@ -387,6 +387,29 @@ void firstMode(Fixture &f,Map &m) {
         assert(m.regs[0x70030]==expectedPipe && m.regs[0x60410]==msa[code]);
       }
     }
+    if(!display12Producer) {
+      state.e6Enabled=state.e6Trunc=state.e6ST1=true;
+      put(f.fb,0x44fc,2U);
+      put(timing,0x8a,uint16_t(1));put(timing,0x8e,uint16_t(1));
+      put(f.path,0x128+4,0U);
+      memcpy(testPlan,params,sizeof(testPlan));
+      setup(f.ctl,f.fb,f.path,testPlan,timing);
+      testPlan[12]&=~0x800000U; // synthesize a fresh low-precision native request
+      assert(XE::selectBootMode(f.ctl,f.fb,f.path,testPlan,timing,nullptr));
+      assert((testPlan[12]&0x8001fcU)==0x800154U);
+      memcpy(f.path+0x128,testPlan,sizeof(testPlan));
+      m.regs[0x60400]=testPlan[1];m.regs[0x60410]=testPlan[3];
+      reinterpret_cast<Pipe>(small)(&vtptr,f.path,0);
+      assert(m.regs[0x70030]==testPlan[12]);
+      // Model loss of PIPE_MISC while retaining the native path parameters.
+      m.regs[0x70030]=0;
+      reinterpret_cast<Pipe>(small)(&vtptr,f.path,0);
+      assert((m.regs[0x70030]&0x8001fcU)==0x800154U);
+      setup(f.ctl,f.fb,f.path,testPlan,timing);
+      testPlan[12]&=~0x800000U;
+      assert(!XE::selectBootMode(f.ctl,f.fb,f.path,testPlan,timing,nullptr));
+      assert(testPlan[12]==m.regs[0x70030]);
+    }
     puts("Checked native RGB setup, full pipe write and two partial requests across depth and dither modes");
     exit(0);
   }
@@ -414,33 +437,34 @@ void firstMode(Fixture &f,Map &m) {
    assert(m.regs[0x70030]==0x01000050);
    m.regs[0x70030]=0x01000150;
    assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
-   // ST1: a spatial readback cannot authorize retaining a hybrid plan.
+   // CI258 ST1 carries precision through a new native modeset and a
+   // power-loss replay even when the donor starts with bit 23 clear.
    state.e6ST1=true;
    assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
-   assert(test[12]==0x01000154);
+   assert(test[12]==0x01800154);
    assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
    assert(m.regs[0x70030]==0x01000150);
-   m.regs[0x70030]=0x01000154;
+   m.regs[0x70030]=0x01800154;
    assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
    // ST2 is a separate hybrid encoding; no live write or ST1 retention.
    state.e6ST2=true;
    assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
-   assert(test[12]==0x01000158);
+   assert(test[12]==0x01800158);
    assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
-   assert(m.regs[0x70030]==0x01000154);
-   m.regs[0x70030]=0x01000158;
+   assert(m.regs[0x70030]==0x01800154);
+   m.regs[0x70030]=0x01800158;
    assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
    state.e6ST2=false;
    assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
-   assert(m.regs[0x70030]==0x01000158);
-   m.regs[0x70030]=0x01000154;
+   assert(m.regs[0x70030]==0x01800158);
+   m.regs[0x70030]=0x01800154;
    assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
    // Explicit round-up is a separate experiment, not an ST1 combination.
    state.e6ST1=false;state.e6Trunc=false;state.e6Round=true;
    assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
    assert(test[12]==0x01000050);
    assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
-   assert(m.regs[0x70030]==0x01000154);
+   assert(m.regs[0x70030]==0x01800154);
    m.regs[0x70030]=0x01000050;
    assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
    state.e6Round=false;
