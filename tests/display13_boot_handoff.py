@@ -60,8 +60,7 @@ base=base.replace('struct XE {','''struct XE {
  uintptr_t tglRetainedModeCaller=1,orgTGLRetainedMode=0,orgTGLRegisterRead=0,orgTGLRegisterWrite=0;
  static bool wrapTGLRetainedMode(void*,void*,void*,void*,const void*,void*);
  static bool prepareDisplay12RGBMode(void*,void*,uint32_t*,bool);
- // This pre-E6 native producer replay models the default flag-off policy.
- // Opt-in behavior is covered by tgl_retained_depth and e6_display_quality.
+ // Model boot arguments and a previously qualified internal EDID.
  bool e6Enabled=false,e6Trunc=false,e6ST1=false,e6Round=false,e6ST2=false;
  bool e6SpatialDither(void*,unsigned ddi,unsigned code,uint32_t&plan,bool display13=false,bool *truncation=nullptr,unsigned *experiment=nullptr){
   if(truncation)*truncation=false;
@@ -461,6 +460,7 @@ void firstMode(Fixture &f,Map &m) {
    assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
    // Explicit round-up is a separate experiment, not an ST1 combination.
    state.e6ST1=false;state.e6Trunc=false;state.e6Round=true;
+   test[12]=0x01000150;
    assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
    assert(test[12]==0x01000050);
    assert(!XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,true));
@@ -472,7 +472,24 @@ void firstMode(Fixture &f,Map &m) {
    assert(XE::prepareDisplay13RGBMode(f.ctl,f.fb,f.path,test,timing,false));
    assert(test[12]==0x01000040);
    IOLockUnlock(display13FBPower.lock);
-   state.e6Enabled=false;put(timing,0x8e,uint16_t(0));
+   if(fault==0) {
+    // After losing the register, a partial modeset must fall back to the
+    // native writer even if the cached parameters already describe ST1.
+    state.e6ST1=state.e6Trunc=true;
+    put(timing,0x8e,uint16_t(1));
+    test[12]=0x01000040;
+    m.regs[0x70030]=0;
+    assert(XE::selectBootMode(f.ctl,f.fb,f.path,test,timing,nullptr));
+    assert(test[12]==0x01800154 && m.regs[0x70030]==0);
+    memcpy(f.path+0x128,test,sizeof(test));
+    assert(XE::selectBootMode(f.ctl,f.fb,f.path,test,timing,nullptr));
+    assert(m.regs[0x70030]==0);
+    m.regs[0x70030]=Display13FBMemory::field<uint32_t>(f.path,0x158);
+    test[12]=0x01000040;
+    assert(!XE::selectBootMode(f.ctl,f.fb,f.path,test,timing,nullptr));
+    assert(test[12]==0x01800154 && test[12]==m.regs[0x70030]);
+   }
+   state.e6Enabled=state.e6ST1=state.e6Trunc=false;put(timing,0x8e,uint16_t(0));
    m.regs[0x60400]=originalLink;m.regs[0x70030]=originalPipe;
   }
   const uint32_t pipeBPC[]={0,1,2,4}, msaBPC[]={0x20,0x40,0,0x60};

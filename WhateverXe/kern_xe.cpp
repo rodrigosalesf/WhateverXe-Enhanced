@@ -7598,7 +7598,7 @@ bool XE::prepareDisplay13RGBMode(void *ctl,void *fb,void *path,uint32_t *mode,co
         const bool match=experiment ? E6DisplayQuality::experimentMatches(experiment,pipeMisc,mode[12]) :
             E6DisplayQuality::display13Matches(pipeMisc,mode[12],truncation);
         if(experiment) {
-            uint32_t record[]={1,ddi,pipe,experiment,mode[12],pipeMisc,uint32_t(match)};
+            uint32_t record[]={2,ddi,pipe,experiment,mode[12],pipeMisc,uint32_t(match)};
             IORegistryEntry::getRegistryRoot()->setProperty("WEXE6ExperimentObserved",record,sizeof(record));
         } else {
             if (truncation) {
@@ -19641,7 +19641,7 @@ bool XE::e6SpatialDither(void *port,unsigned ddi,unsigned streamCode,uint32_t &p
             checkKernelArgument("-wex-e6-round"),cache.reference,display13,*truncation,planned,
             checkKernelArgument("-wex-e6-st2"));
         if(*experiment) {
-            uint32_t trial[]={1,ddi,*experiment,baseline,planned};
+            uint32_t trial[]={2,ddi,*experiment,baseline,planned};
             IORegistryEntry::getRegistryRoot()->setProperty("WEXE6ExperimentPlan",trial,sizeof(trial));
         }
     }

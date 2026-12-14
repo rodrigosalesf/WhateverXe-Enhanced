@@ -110,15 +110,28 @@ class DisplayTests(unittest.TestCase):
                 self.assertEqual(probe.decode(key, struct.pack("<6I", 1, 0, 0, plan, live, 1-match))["status"],
                                  "unsupported-layout")
 
+    def test_reference_precision_receipts(self):
+        baseline = 0x01000150
+        for trial, expected in ((1, 0x01800154), (3, 0x01800158)):
+            for after in (expected, expected ^ 0x800000):
+                plan = struct.pack("<5I", 2, 0, trial, baseline, after)
+                self.assertEqual(probe.decode("WEXE6ExperimentPlan", plan)["status"],
+                                 "plan-only" if after == expected else "unsupported-layout")
+            for live in (expected, expected ^ 0x800000, baseline, 0xffffffff):
+                match = int(live == expected)
+                observed = struct.pack("<7I", 2, 0, 0, trial, expected, live, match)
+                self.assertEqual(probe.decode("WEXE6ExperimentObserved", observed)["reported_match"],
+                                 bool(match))
+
     def test_reference_panel_exact_descriptor(self):
         raw = bytearray(edid(1))
         raw[8:12] = bytes.fromhex("0daef515")
         raw[54:72] = b"\x00\x00\x00\xfe\x00N156HGA-EA3\x0a\x20"
-        for tail in (b"\x0a\x20", b" X", b"\x0aX", b"  ", b"\x00\x00"):
+        for tail in (b"\n ", b" X", b"\nX", b"  ", b" \n", b"\x00\x00"):
             raw[70:72] = tail
             raw[127] = (-sum(raw[:127])) % 256
             self.assertEqual(probe.panel(bytes(raw))["reference_panel"],
-                             tail == b"\x0a\x20")
+                             tail in (b"\n ", b"  ", b" \n"))
         raw[70:72] = b"\x0a\x20"
         raw[127] = (-sum(raw[:127])) % 256
         self.assertTrue(probe.panel(bytes(raw))["reference_panel"])
@@ -178,8 +191,12 @@ class DisplayTests(unittest.TestCase):
             if kind == b"IDAT":
                 pixels = zlib.decompress(data)
                 self.assertEqual(len(pixels), 60 * (1 + 256 * 6))
-                self.assertEqual(pixels[1:7], bytes(6))
-                self.assertEqual(pixels[1+255*6:1+256*6], b"\xff"*6)
+                for band, endpoint in enumerate(((65535, 65535, 65535), (8191, 8191, 8191),
+                                                 (65535, 0, 0), (0, 65535, 0),
+                                                 (0, 0, 65535), (8191, 21845, 65535))):
+                    row = 10 * band * (1 + 256 * 6) + 1
+                    self.assertEqual(pixels[row:row+6], bytes(6))
+                    self.assertEqual(struct.unpack_from(">3H", pixels, row+255*6), endpoint)
             pos += 12 + size
         with self.assertRaises(ValueError):
             probe.pattern(1, 60)
