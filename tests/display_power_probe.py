@@ -58,6 +58,12 @@ class DisplayPowerTests(unittest.TestCase):
             path = Path(directory) / "snapshot.json"
             cmd = [sys.executable, probe.__file__, str(path)]
             path.write_text(json.dumps(pair({"dc5": 0}, {"dc5": 1})))
+            original = path.read_text()
+            path.write_text(original.replace('"dc5":', '"dc5": 999, "dc5":', 1))
+            ambiguous = subprocess.run(cmd, capture_output=True)
+            self.assertEqual(ambiguous.returncode, 2)
+            self.assertFalse(ambiguous.stdout)
+            path.write_text(original)
             result = subprocess.run(cmd, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)["counters"]["dc5"]["entry_count_delta"], 1)

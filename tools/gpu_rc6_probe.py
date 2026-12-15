@@ -4,6 +4,11 @@ import argparse
 import json
 import sys
 
+if __package__:
+    from .capture_json import unique_object
+else:
+    from capture_json import unique_object
+
 LAYOUT = "intel-xe-lp-gen12-rc6"
 MAX_INPUT = 64 * 1024
 TICK_NS = 1280
@@ -74,7 +79,7 @@ def main():
             raw = f.read(MAX_INPUT + 1)
         if len(raw) > MAX_INPUT:
             raise ValueError("input limit")
-        report = decode(json.loads(raw))
+        report = decode(json.loads(raw, object_pairs_hook=unique_object))
     except (OSError, ValueError, RecursionError):
         parser.exit(2, "Invalid or unsupported RC6 snapshot.\n")
     print(json.dumps(report, indent=2, sort_keys=True))

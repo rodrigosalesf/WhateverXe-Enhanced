@@ -14,8 +14,10 @@ import time
 
 if __package__:
     from . import checked_exec
+    from .capture_json import unique_object
 else:
     import checked_exec
+    from capture_json import unique_object
 
 MAX_INPUT = 4 * 1024 * 1024
 MAX_RECORDS = 8192
@@ -386,7 +388,7 @@ def main():
         if len(data) > MAX_INPUT:
             raise ValueError("input exceeds limit")
         report = (analyze_registry_text(data.decode('utf-8')) if args.registry_text
-                  else analyze(json.loads(data)))
+                  else analyze(json.loads(data, object_pairs_hook=unique_object)))
     except checked_exec.Cancelled as exc:
         return 128 + exc.signum
     except (OSError, ValueError, RecursionError):

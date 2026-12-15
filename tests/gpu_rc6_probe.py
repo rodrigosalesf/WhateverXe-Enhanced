@@ -89,6 +89,12 @@ class RC6Tests(unittest.TestCase):
             path = Path(directory) / "rc6.json"
             cmd = [sys.executable, probe.__file__, str(path)]
             path.write_text(json.dumps(pair(20, 25)))
+            original = path.read_text()
+            path.write_text(original.replace('"rc6":', '"rc6": 999, "rc6":', 1))
+            ambiguous = subprocess.run(cmd, capture_output=True)
+            self.assertEqual(ambiguous.returncode, 2)
+            self.assertFalse(ambiguous.stdout)
+            path.write_text(original)
             r = subprocess.run(cmd, capture_output=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(json.loads(r.stdout)["residency_percent"], 50)

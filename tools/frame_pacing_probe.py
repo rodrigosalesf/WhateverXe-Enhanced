@@ -6,6 +6,11 @@ import math
 from pathlib import Path
 import sys
 
+if __package__:
+    from .capture_json import unique_object
+else:
+    from capture_json import unique_object
+
 MAX_INPUT = 4 * 1024 * 1024
 MAX_SAMPLES = 60000
 MAX_DURATION_NS = 24 * 60 * 60 * 10**9
@@ -96,15 +101,6 @@ def compare(reference, candidate):
         },
         "limitations": "Equivalent workload, capture conditions, duration and device are not established by this tool; no performance improvement is inferred.",
     }
-
-
-def unique_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError("duplicate capture key")
-        result[key] = value
-    return result
 
 
 def load(path):
