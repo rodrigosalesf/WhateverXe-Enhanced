@@ -4,6 +4,13 @@
 
 Esta entrega é **WhateverXe-Enhanced 0.9.0-RC1**, uma candidata que requer validação física. O número interno do bundle é `0.9.0`; a identificação RC1 depende também do commit, manifest, UUID e hashes publicados no [relatório final da entrega](FINAL-REPORT.md). Use o pacote **RELEASE** para a avaliação normal. O pacote **DEBUG** contém a mesma integração com instrumentação de depuração e símbolos correspondentes. Não misture ZIPs, manifests ou símbolos de commits diferentes, mesmo quando todos informam `0.9.0`.
 
+A fonte desta entrega é `77e94e9217e7854c480b68229769d369e4f6367b`. A [CI854](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586) concluiu com sucesso os testes CPU, builds DEBUG/RELEASE e os replays selecionados de display/media; os [pacotes originais](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853089713) passaram a [auditoria](ARTIFACTS.md). O [relatório final](FINAL-REPORT.md) mantém os limites da qualificação, incluindo WebGL não aprovado e comparação física não executada. Os pacotes históricos da CI844 não incluem as correções posteriores.
+
+| Pacote CI854 | UUID esperado do executável e dSYM | SHA-256 do ZIP |
+| --- | --- | --- |
+| `WhateverXe-0.9.0-RELEASE.zip` | `61B3D7D2-276E-36FF-8F89-EDA0B4AD1DAF` | `a8c3f32e290442eff19e6c3d9836c4ecb77c1abbf1d39b8e0e1cf6324b47b88e` |
+| `WhateverXe-0.9.0-DEBUG.zip` | `996414F7-6289-3668-A5C8-68B99978A444` | `12d47e246ee48b7eb8a0746bf43aee0f346c6d1a25178ed0c1dbc6a3525e58df` |
+
 Os ZIPs contêm `WhateverXe.kext` e `WhateverXe.kext.dSYM`. O diretório dSYM serve para simbolizar diagnósticos e não deve ser colocado em `EFI/OC/Kexts`.
 
 O procedimento abaixo pressupõe que a CI829 já inicia corretamente e que WhateverXe Graphics 0.4.6, Lilu e AppleIntelTGLCompat 0.8.1 já estão configurados. A única troca prevista é o bundle `WhateverXe.kext` no caminho existente. Preserve a estrutura/configuração da EFI, o OpenCore, `config.plist`, AppleALC, TGLDmic, demais dependências e as proteções do sistema. Estes passos estão preparados para o teste físico; esta entrega não executa mudanças na máquina.
@@ -49,7 +56,7 @@ Referência exata de rollback:
 - Branch: `fix/critical-visual-quality-regression`.
 - Commit: `964ef8aa7017d3be99557d0f02ef5356c80413d6`.
 - [CI829](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49422295913) e seu [artefato original](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49422295913/artifacts/16827116192), conforme a [auditoria da baseline](BASELINE-CI829.md).
-- RELEASE: `WhateverXe-0.8.7-RELEASE.zip`, SHA-256 `e9dc3f8a86eab3055d2b4974c22cfcf449814ccd6a9884980ff2f31e01de99a1`.
-- DEBUG: `WhateverXe-0.8.7-DEBUG.zip`, SHA-256 `0f7cd7a7e284f58e14362741776efa7690c7fc14bc39bec3fa73887dedb5f7d0`.
+- RELEASE: `WhateverXe-0.8.7-RELEASE.zip`, SHA-256 `e9dc3f8a86eab3055d2b4974c22cfcf449814ccd6a9884980ff2f31e01de99a1`, UUID `21841A71-9303-3AE2-9245-4746501EFC61`.
+- DEBUG: `WhateverXe-0.8.7-DEBUG.zip`, SHA-256 `0f7cd7a7e284f58e14362741776efa7690c7fc14bc39bec3fa73887dedb5f7d0`, UUID `138C8602-C267-354B-B6FF-8A430960BE26`.
 
 Nenhuma mesclagem automática na branch principal faz parte desta entrega. A promoção da candidata depende da validação física e da revisão dos resultados.

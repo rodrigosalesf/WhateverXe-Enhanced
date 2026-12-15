@@ -6,6 +6,8 @@ Este roteiro prepara a comparação **A1/B1/A2** no Acer Aspire A515-57, Intel C
 
 O objetivo é confirmar que a integração preserva a qualidade visual e os usos já funcionais da CI829. A comparação usa a candidata identificada no [relatório final](FINAL-REPORT.md), com sua própria compilação aprovada, SHA-256, manifest e UUID. O número nominal `0.9.0` e a presença de um arquivo no EFI não bastam para identificar o binário carregado.
 
+A fonte preparada para B1 é `77e94e9217e7854c480b68229769d369e4f6367b`. A [CI854](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586) concluiu com sucesso os testes CPU/E6, builds DEBUG/RELEASE, 13 replays selecionados de display e 1 de media; os pacotes foram [auditados](ARTIFACTS.md). A [CI853](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484650140) também passou para essa fonte. Os limites do [relatório final](FINAL-REPORT.md), incluindo o WebGL não aprovado, permanecem aplicáveis. A comparação física continua **não executada**.
+
 As verificações de fonte e de CI estão em [E6-REVIEW.md](E6-REVIEW.md), a investigação WebGL e seu coletor em [WEBGL-QUALIFICATION.md](WEBGL-QUALIFICATION.md), os contratos dos componentes e argumentos em [COMPATIBILITY.md](COMPATIBILITY.md), e a troca do bundle/recuperação em [INSTALL-ROLLBACK.md](INSTALL-ROLLBACK.md).
 
 ## 1. Preparar uma comparação válida
@@ -26,11 +28,11 @@ Verificar a mídia/cópia de recuperação CI829 antes de substituir a kext. Man
 
 ## 2. Executar A1, B1 e A2
 
-| Braço | Fonte da kext | O que deve ser demonstrado |
-| --- | --- | --- |
-| A1 | CI829, `964ef8aa7017d3be99557d0f02ef5356c80413d6` | Referência inicial, carregamento confirmado e observações dos cenários já funcionais. |
-| B1 | SHA exato da candidata entregue, com artefato aprovado correspondente | Mesmas condições de A1; registrar também qualquer falha ou resultado incompleto. |
-| A2 | O mesmo bundle CI829 usado em A1, após novo boot | Retorno à condição de referência; distingue uma diferença da candidata de uma mudança do ambiente. |
+| Braço | Fonte da kext | UUID RELEASE esperado | O que deve ser demonstrado |
+| --- | --- | --- | --- |
+| A1 | CI829, `964ef8aa7017d3be99557d0f02ef5356c80413d6` | `21841A71-9303-3AE2-9245-4746501EFC61` | Referência inicial, carregamento confirmado e observações dos cenários já funcionais. |
+| B1 | CI854, `77e94e9217e7854c480b68229769d369e4f6367b` | `61B3D7D2-276E-36FF-8F89-EDA0B4AD1DAF` | Mesmas condições de A1; registrar também qualquer falha ou resultado incompleto. |
+| A2 | O mesmo bundle CI829 usado em A1, após novo boot | `21841A71-9303-3AE2-9245-4746501EFC61` | Retorno à condição de referência; distingue uma diferença da candidata de uma mudança do ambiente. |
 
 Em cada braço:
 

@@ -1,6 +1,27 @@
 # E6 preservation review — CI829 to upstream 0.9.0
 
-## Source reconciliation after CI844
+## Current candidate — source `77e94e9`
+
+The candidate is [`77e94e9217e7854c480b68229769d369e4f6367b`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/commit/77e94e9217e7854c480b68229769d369e4f6367b). Its own [CI854, pull request](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586) completed successfully on attempt 1, including CPU suites, DEBUG/RELEASE builds and the selected native display/media replays. The corresponding packages passed the [artifact audit](ARTIFACTS.md). Its paired [CI853, push](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484650140) also completed successfully for the same source. The detailed counts below come from CI854's own artifacts; no earlier CI result is transferred to this source.
+
+A comparison of the exact committed source against CI829 confirms **all eight selected function bodies and all sixteen selected files are identical**, including Compat tree `75d88516e1b03fd8ad63e4c322b67549c55b77f6`. The companion [JSON receipt](e6-review.json) records the hashes and source identity. The candidate retains the optional-panel transaction and TC release-intent corrections; its final training-frontend fixture correction changes no production, build tools or workflows relative to `660a5f2561040d6985144e6f47511271527a33f4`. This comparison establishes source preservation, not runtime or optical equivalence. Physical validation has not been performed.
+
+The downloaded [CI854 Test-results artifact](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853783582) is bound to `77e94e9`; its 208,703-byte ZIP has SHA-256 `ae3b263fdee95bea041c5952ce95d4c68b720d5f199a2c279fa35a56c1bf1221`, with matching GitHub digest/size and a passing CRC check. The official main result contains **294 passed modes, zero failures and zero required skips**. Its 90 other requirement/input skips remain explicit; `fully_executed=false` is preserved. The [test matrix](TEST-MATRIX.md) accounts separately for supplemental reports and native replay jobs.
+
+| CI854 evidence at `77e94e9` | Confirmed result | Boundary |
+| --- | --- | --- |
+| `e6_color_pipeline` | Normal and `NDEBUG` passed with `/usr/bin/clang++`, ASan and UBSan; all seven semantic mutants detected in each build. | Actual admission/color functions with modeled OS/MMIO boundaries. |
+| `e6_gamma_pipeline` | Same compiler/sanitizers and both builds passed; all seven mutants detected in each build, including `post_owner_redirected`. | Verified tables, near-black LUT, 3.16 endpoints, upload/owner rejection; no optical measurement. |
+| E6, color and mode contracts | `e6_display_quality`, its `NDEBUG` mode, `display13_color`, `display13_wm` and `display13_boot_handoff` passed. | Preserved color/WM planning and retained-mode/boot contracts; physical modes remain pending. |
+| Host diagnostics | `e6_display_probe` 13, `e6_qualification` 14, `e6_ui_probe` 25, `e6_visual_model` 3 and `compat_bundle_version` 4: **59 unit tests passed**. | Tests of collectors, parsers, models and versions; the Acer probes were not run. |
+| Existing boot arguments and Tiger Lake scope | `boot_arguments` passed with 66 options/63 removed spellings; `tgl_no_edp` passed 27,649 entries and all six negative controls. | Existing names/aliases retained; no additional Acer boot-arg is required. |
+| Later panel/TC corrections | Panel paths and transaction modes passed in normal/`NDEBUG`; `display13_tc_mode` and the corrected production-based `display13_training_frontend` passed, including its two semantic controls. | CPU contracts for rollback, pending release and reconnection; no physical hotplug or suspend certification. |
+| [Native display replay](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853174900) | All **13 selected modes passed**, including `tgl_combo_aux_firmware_native` and `dp_channel_equalization_native`; no failures or required skips. | Compiled production/donor execution with modeled IOKit/MMIO; 371 other modes not selected. |
+| [Native media replay](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16854686552) | `tgl_vdenc_native` **1/1 passed**; no failures or required skips. | Separate donor/production replay; 383 other modes not selected. No physical VideoToolbox session is implied. |
+
+The E6 pipelines therefore have **14 distinct semantic mutants and 28 expected detections** in the CI854 logs. This closes their pending authoritative execution for `77e94e9`; the 13/26 counts below remain the correct historical CI844 record. No suite was rerun during this documentation consolidation. The [final report](FINAL-REPORT.md), [test matrix](TEST-MATRIX.md) and [artifact audit](ARTIFACTS.md) retain each evidence layer and source identity. The separate [WebGL gate](WEBGL-QUALIFICATION.md) remains unpassed, and physical validation remains **not executed**.
+
+## Historical source reconciliation at `ce93817`
 
 The branch advanced to [`ce93817a1cebeaf2edb623c8df6b4c81efffa454`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/commit/ce93817a1cebeaf2edb623c8df6b4c81efffa454), preserving the [review corrections](REVIEW-CORRECTIONS.md). A fresh source comparison found the same **eight function bodies and sixteen selected files identical to CI829**, with the same Compat tree `75d88516e1b03fd8ad63e4c322b67549c55b77f6`. This is source evidence only; neither that revision nor a subsequent panel-transaction correction inherits CI843/CI844 approval.
 

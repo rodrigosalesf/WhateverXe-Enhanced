@@ -1,5 +1,432 @@
 # Análise estática e qualificação da integração 0.9.0
 
+## Qualificação oficial da fonte `77e94e9`
+
+Esta seção se refere a `77e94e9217e7854c480b68229769d369e4f6367b`, árvore
+`f1e93f2f6e47606abc418115d4a697b7a37a7c14`, filho de `660a5f2`. O diff
+publicado altera somente a fixture de training frontend e dois documentos;
+a produção permanece idêntica à correção TC de `660a5f2`. A fixture utiliza
+o tipo real `Mode`, preservando os controles de comportamento e de mutação
+registrados em [REVIEW-CORRECTIONS.md](REVIEW-CORRECTIONS.md).
+
+Todos os resultados e artifacts desta seção foram recuperados das próprias
+execuções de `77e94e9`. A identidade da produção com o antecedente não foi
+usada para transferir aprovações entre SHAs. O sucesso dos jobs de host, o
+estado dos serviços externos e a validação física continuam separados.
+
+| Ferramenta / execução | Resultado oficial de `77e94e9` | Escopo e limites |
+|---|---|---|
+| [Engineering Quality 761](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484650062) e [762](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658559) | Workflows aprovados, com seis jobs obrigatórios concluídos com sucesso em cada run. | CodeQL C++/Python, Actionlint/Zizmor, Clang-Tidy/Cppcheck, benchmark e ThreadSanitizer. Não equivalem à aprovação integral da kext ou do hardware. |
+| [Clang-Tidy/Cppcheck 762](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658559/job/152336309007) | Cppcheck XML com zero erros; oito relatórios Tidy sem diagnóstico de projeto não suprimido. Os controles negativos branch clone e null pointer foram detectados. | Ubuntu LLVM 18.1.3 e Cppcheck 2.13.0. Filtros de headers e supressões preexistentes continuam registrados, incluindo dois diagnósticos NOLINT no recorder e seis em surface. |
+| [Clang analyzer da CI854](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853763745) | Etapa concluída com sucesso, **dez diagnósticos em `kern_xe.cpp` e zero em `kern_host.cpp`/`kern_start.cpp`**. | Os dez hashes nativos, metadados e caminhos correspondem aos da CI844/CI840; somente coordenadas do relatório diferem. Sucesso da execução não significa zero avisos. |
+| [ThreadSanitizer 762](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658559/job/152336308894) | CSB/recorder e publicação de scanout aprovados em normal/NDEBUG, com quatro detecções de mutantes semânticos. | GCC 13.3.0. O report seleciona um modo obrigatório aprovado, `display13_surface_owner_tsan`; 383 modos estão `not_selected`, com zero falhas e zero omissões obrigatórias. |
+| [Qodana 76](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484650066) | Análise e publicação aprovadas; SARIF principal e oito unidades com zero resultados. Gate `--fail-threshold 0` confirmado no log. | QDCLC 2026.3.482; metadata interna contém o `revisionId` completo de `77e94e9`. Escopo de host, sem extrapolação para todo o driver. |
+| [CodeQL](https://github.com/rodrigosalesf/WhateverXe-Enhanced/runs/152336640292) | C++ e Python aprovados; o check publicado informa ausência de novos alertas no código alterado pelo PR. | `build-mode: none`. Não se declara zero findings em todo o repositório. |
+| [Artifact security da CI854](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16854054097) | Job aprovado; Trivy 0.76.2 não reportou findings no escopo executado. | Gate `vuln,misconfig` com severidades HIGH/CRITICAL. O JSON não contém `Results`; o SBOM tem zero componentes reconhecidos e zero vulnerabilidades listadas. Não constitui auditoria integral da kext ou de suas dependências. |
+| [DeepSource `d5c01f61`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/d5c01f61-b9c0-408e-868c-1c783956ee9c/) | **C/C++ e Python reprovados; Secrets aprovado.** O [comentário oficial](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722748991) identifica `964ef8a...77e94e9`, com notas C/A/D/A/D. | Não foi obtida exportação integral nem contagem global nova. Os totais históricos 6.035/48 e os comentários de `bc6e2ab` não são contagens deste run. |
+| CodeRabbit de `77e94e9` | Nenhum check, review ou comentário inline de origem nessa revisão foi observado. | O PR permanece draft; o [aviso anterior do bot](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722730018) informa a ausência de revisão automática de drafts. O último review concluído é de `bc6e2ab`, com achados e estado `COMMENTED`, sem aprovação transferida. |
+| PVS-Studio e OpenSSF Scorecard | Não executados nas EQ761/762. | Condições opcionais existentes preservadas. Não são contabilizados como aprovados. |
+
+Foram conferidas as oito unidades de host: `tgl_csb.cpp`,
+`xelp_queue_memory.cpp`, `e6_display_quality.cpp`, `xelp_flight_recorder.cpp`,
+`xelp_video_irq_host.cpp`, `display13_fb_surface.cpp`,
+`display13_power_efficiency.cpp` e `display13_dbuf_efficiency.cpp`, em
+`tests/`. Avisos excluídos pelo escopo e diagnósticos NOLINT não foram apagados
+dos artifacts para declarar sucesso.
+
+No TSan, `halt_on_error=1`, propagação de erro e os logs dos controles
+normais/NDEBUG foram conferidos conjuntamente com o resultado dos jobs. Os
+mutantes `refusal_before_irq_lock` e `warm_disabled_admitted` foram detectados
+nas duas variantes. O benchmark contém cinco famílias e 45 entradas com
+repetições e agregados, sem erros registrados; não mede desempenho da GPU.
+
+### Clang da kext: comparação própria da CI854
+
+O artifact `Clang-analysis` da CI854 pertence à fonte `77e94e9`, com origem,
+tamanho, SHA-256 e CRC auditados. Os três plists e `analysis-summary.json`
+foram comparados aos próprios membros desse ZIP. A toolchain é Apple Clang
+21.0.0 (`clang-2100.1.1.101`), a mesma das CI840/CI844.
+
+O pareamento individual exige checker, contexto, arquivo e hash nativo. Os
+dez diagnósticos mantêm também descrição, categoria, tipo, estrutura e ordem
+dos eventos, profundidades e arquivos dos caminhos, após retirar suas
+coordenadas. A tabela de arquivos é idêntica, assim como a quantidade de
+`ExecutedLines` por arquivo em cada diagnóstico. Nenhum diagnóstico foi
+acrescentado ou removido frente à CI844 ou à CI840; as diferenças verificadas
+nos dez relatórios são coordenadas. Isso não altera os limites da triagem
+histórica dos avisos nem demonstra ausência geral de defeitos.
+
+| Checker | Função/caminho identificado na triagem histórica | Linha CI844 | Linha CI854 | Hash nativo preservado |
+|---|---|---:|---:|---|
+| `unix.cstring.NullArg` | `trainTGLPanel` → `field` | 64 | 64 | `0254cbb5cdae041eeb10c20bcfcb5022` |
+| `core.FixedAddressDereference` | `Display13FBIRQIO::read` | 5286 | 5286 | `201c4ec5b97571b321c9ca29f3d69109` |
+| `core.CallAndMessage` | `display13FBInspectMemory` / lambda `finish` | 5688 | 5691 | `cd4e5c9167a857a5cf9ffe8d8146254c` |
+| `core.NullDereference` | `wrapDisplay13TCMode` | 7478 | 7482 | `4e7148ec275a57ba5c5a4d11799dd0b7` |
+| `core.BitwiseShift` | `prepareDisplay13BootScanout` | 9572 | 9543 | `f3dbd2a9e82d1e5c08464f84fe38f5da` |
+| `osx.cocoa.RetainCount` | `wrapAlderLakeNScanoutSetup` / `Withdraw` | 10188 | 10160 | `862388ef8a81270fe83b85e4cd223dd4` |
+| `osx.cocoa.RetainCount` | `adlnFreeScanout` / `Withdraw` | 10259 | 10231 | `2d38e290c93fc16dbe2b409fc06bca8f` |
+| `unix.cstring.NullArg` | `processTGLAccelerator` | 13031 | 13003 | `306881e25afc979a2a7d910cf1353971` |
+| `unix.cstring.NullArg` | `installDPChannelEqualization` | 14273 | 14245 | `dfa7c5c20d652d77936fecadde2c2e4c` |
+| `core.FixedAddressDereference` | `processFramebufferCommon` | 14378 | 14350 | `460bef47614f06b9ada10bea8fec364d` |
+
+As posições são de `kern_xe.cpp`, exceto `field`, em
+`kern_display13_fb_memory.hpp`. Nos dois casos cuja localização principal
+permaneceu igual, outras coordenadas do caminho foram deslocadas. O CSV e o
+JSON de evidências preservam as colunas, os arquivos e os hashes SHA-256 dos
+caminhos completos e normalizados.
+
+`kern_host.plist` e `kern_start.plist` são byte a byte idênticos aos da CI844,
+ambos com SHA-256
+`0c15fa311047df9a7fb6d9604ea96f509fb0795d087f42d6249c60fbc836a47c`.
+O SHA-256 de `kern_xe.plist` da CI854 é
+`5efc9bf92cb5e72baf1b943837dc62d3f6fb096aa4175174cb20f368e079ae6f`;
+seus bytes diferem, enquanto os dez diagnósticos normalizados permanecem
+iguais.
+
+A comparação com CI829 continua delimitada pela mudança Apple Clang 17 → 21.
+Um hash nativo persiste exatamente. A associação histórica de outro aviso à
+operação `Withdraw` é mantida como triagem anterior; o pareamento automático
+conserva os dois possíveis antecedentes no mesmo contexto, sem inventar uma
+escolha. Os oito avisos então recém-reportados já estavam na CI840 e não são
+novidades da CI854. Não houve diferença concreta além de coordenadas que
+exigisse nova triagem funcional frente à CI844. Permanecem os limites dos
+casos de endereço em `processTGLAccelerator` e `installDPChannelEqualization`:
+sua alcançabilidade não foi demonstrada e eles não são classificados como
+falsos positivos incondicionais. Nenhum checker ou aviso foi suprimido.
+
+### Segurança dos pacotes: resultado e cobertura da CI854
+
+O artifact `Artifact-security`, também vinculado a `77e94e9`, registra Trivy
+0.76.2. O [workflow dessa fonte](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/77e94e9217e7854c480b68229769d369e4f6367b/.github/workflows/ci.yml)
+executa `vuln,misconfig` sobre os pacotes extraídos, com severidades
+HIGH/CRITICAL e retorno de erro em finding. O job concluiu com sucesso.
+
+`artifact-findings.json` não contém a chave `Results`. O SBOM CycloneDX 1.7
+registra `components=[]` e `vulnerabilities=[]`; a identificação da ferramenta
+e do diretório `unpacked` nos metadados não constitui um inventário reconhecido
+de componentes da kext. Portanto, nenhuma vulnerabilidade foi reportada nesse
+escopo, com ausência de inventário de componentes reconhecidos. O resultado
+não demonstra uma auditoria integral de vulnerabilidades do driver ou de suas
+dependências, nem ausência de findings fora das severidades ou formatos admitidos.
+
+`package-inventory.json` associa a varredura aos dois ZIPs efetivamente
+inventariados: DEBUG
+`12d47e246ee48b7eb8a0746bf43aee0f346c6d1a25178ed0c1dbc6a3525e58df`
+e RELEASE
+`a8c3f32e290442eff19e6c3d9836c4ecb77c1abbf1d39b8e0e1cf6324b47b88e`,
+com cinco membros em cada pacote. A auditoria binária e de compatibilidade
+permanece discriminada na documentação de artifacts da entrega.
+
+### Revisões externas e triagem funcional
+
+A consulta final recuperou os três reviews e 21 comentários inline do PR,
+sem `review.commit_id` ou `original_commit_id` igual a `77e94e9`. Também não
+houve comentário complementar novo do CodeRabbit após esse commit. O GitHub
+pode reposicionar comentários antigos no diff atual; seu `commit_id` de
+posição não foi confundido com a revisão de origem. Esse inventário do PR
+não é uma contagem de findings da candidata nem do DeepSource.
+
+Os defeitos concretos identificados na integração e suas correções permanecem
+em [REVIEW-CORRECTIONS.md](REVIEW-CORRECTIONS.md). A liberação parcial TC foi
+corrigida na produção preservada de `660a5f2`; o timeout inicial não foi
+corroborado no caller completo testado. A revisão dos comentários DeepSource
+de `bc6e2ab`, com seus limites, está preservada abaixo. Nenhum desses estados
+converte o failure global de C/C++ ou Python em aprovação, e nenhuma regra foi
+silenciada para melhorar notas.
+
+Os dois ajustes do roteiro WebGL pertencem à consolidação documental: entrada
+no worktree em cada captura e preservação de stderr/status quando a identidade
+diverge. A conferência sintática existente dos blocos continua válida; não é
+execução de WebGL nem validação física. O gate e a comparação física A/B/A
+permanecem exigidos.
+
+### Integridade dos artifacts de qualidade de `77e94e9`
+
+Os seis ZIPs abaixo foram comparados ao tamanho e digest SHA-256 da API, com
+verificação do SHA de origem e CRC de todas as entradas. Todos passaram.
+Os relatórios foram auditados sem reexecutar as suítes concluídas.
+
+| Artifact | Bytes do ZIP | SHA-256 |
+|---|---:|---|
+| [EQ762 host-static-analysis](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658559/artifacts/16852752789) | 3.614 | `4eb1ca039934195427f2561cfec65c5c44a85757649908315bb9292af789b45c` |
+| [EQ762 host-benchmark](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658559/artifacts/16853825301) | 2.049 | `6f24c7ddce06b3eedf081b9450c5824a8ac733b170e98e2cd2f0da3025ac1efa` |
+| [EQ762 thread-sanitizer](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658559/artifacts/16852588425) | 6.367 | `77d3ca93cb93031185505a41d38d014fce871d0bed416edebf3d3cfd7f941193` |
+| [Qodana76 host-report](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484650066/artifacts/16852508091) | 1.526.419 | `73a4c19fe49008033a4e87668f924e84e3201bdb6884d8d8b6647ef214ed5127` |
+| [CI854 Clang-analysis](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853763745) | 26.832 | `259aad481e59261e42ba3732cf00321aed265ea4013c29c295d83cd052c681cd` |
+| [CI854 Artifact-security](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16854054097) | 1.365 | `aaa78a7ff8702d83963de4d4e718b3c71d9b041c0115de8bd574e66e6bb11214` |
+
+As [CI853](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484650140)
+e [CI854](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586)
+da mesma fonte concluíram como `completed/success`. O analyzer e a segurança
+dos pacotes da CI854 estão discriminados acima; a matriz e a auditoria binária
+da entrega preservam os resultados próprios de build e replays. A validação
+física do Acer continua pendente e a candidata não é classificada como estável.
+
+## Checkpoint oficial de qualidade de `660a5f2`
+
+Os resultados desta seção pertencem exclusivamente a
+`660a5f2561040d6985144e6f47511271527a33f4`, árvore
+`ffdbe682b1b03e278c05e8c5256099f3c5d85242`, filho de `9d17132`. O commit
+contém a correção do estado de liberação TC e seus controles descritos em
+[REVIEW-CORRECTIONS.md](REVIEW-CORRECTIONS.md). Nenhuma aprovação de outro SHA
+foi transferida para esta revisão.
+
+Esta fonte permanece como checkpoint: a revisão adicional da fixture
+`display13_training_frontend.py` identificou a necessidade de usar o tipo real
+`Mode` para acompanhar o novo estado de ownership. O ajuste foi publicado em
+`77e94e9217e7854c480b68229769d369e4f6367b`, que preserva a produção de
+`660a5f2` e exige sua própria qualificação.
+Esse achado local não é apresentado como falha oficial da CI852 nem como novo
+defeito de produção. Os resultados de qualidade abaixo foram concluídos e
+continuam válidos para o escopo desta fonte.
+
+| Ferramenta / execução | Resultado oficial de `660a5f2` | Escopo e limites |
+|---|---|---|
+| [Engineering Quality 759](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49483611179) e [760](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49483618602) | Workflows aprovados, cada um com seis jobs obrigatórios concluídos com sucesso. | CodeQL C++/Python, Actionlint/Zizmor, análise estática de host, benchmark e ThreadSanitizer. PVS-Studio e Scorecard não executados pelas condições opcionais existentes. |
+| [Clang-Tidy/Cppcheck 760](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49483618602/job/152332924773) | Cppcheck XML com zero erros; oito relatórios Tidy sem diagnóstico de projeto não suprimido. Os controles negativos de branch clone e null pointer foram detectados. | Ubuntu LLVM 18.1.3 e Cppcheck 2.13.0. Filtros de headers e diagnósticos suprimidos por NOLINT permanecem visíveis, incluindo dois no recorder e seis em surface. |
+| [ThreadSanitizer 760](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49483618602/job/152332924770) | CSB/recorder e publicação de scanout aprovados; normal e NDEBUG passaram, com quatro detecções de mutantes semânticos. | GCC 13.3.0. O report do runner seleciona `display13_surface_owner_tsan`: um passed, 383 `not_selected`, zero falhas e zero omissões obrigatórias. |
+| [Qodana 75](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49483611161) | Análise e publicação aprovadas, zero resultados no SARIF principal e nos oito SARIFs de unidades; gate `--fail-threshold 0` preservado. | QDCLC 2026.3.482. A metadata interna confirma o `revisionId` completo de `660a5f2`; a análise continua limitada às oito unidades de host. |
+| [CodeQL](https://github.com/rodrigosalesf/WhateverXe-Enhanced/runs/152333245989) | C++ e Python aprovados; check publicado informa ausência de novos alertas no código alterado pelo PR. | Análise de fonte com `build-mode: none`, sem alegação de zero findings em todo o repositório ou de execução da kext. |
+| [DeepSource `05ef090d`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/05ef090d-5330-4066-9493-a005cc26effd/) | **C/C++ e Python reprovados; Secrets aprovado.** O [comentário oficial](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722748991) identifica `964ef8a...660a5f2`, com notas C/A/D/A/D. | Não foi obtida exportação integral ou nova contagem global. Os totais históricos e os comentários originados em outros SHAs não são contagens deste run. |
+| CodeRabbit de `660a5f2` | Nenhum check ou review novo observado para esse SHA na consulta final dos gates. | O PR continua draft, e o [aviso do bot](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722730018), publicado anteriormente, informa que drafts não são revisados automaticamente. A última revisão concluída pertence a `bc6e2ab`; não foi convertida em aprovação de `660a5f2`. |
+
+O inventário de três reviews e 21 comentários inline foi conferido por revisão
+de origem: nenhum tem `review.commit_id` ou `original_commit_id` igual a
+`660a5f2`. Alguns comentários antigos foram reposicionados pelo GitHub e
+exibem `commit_id=660a5f2`; isso não representa análise nova. Também não foi
+observado comentário complementar do CodeRabbit posterior a esse commit.
+Esses números descrevem a consulta do PR, não a quantidade de findings da
+candidata ou do DeepSource.
+
+A correção do apontamento de liberação parcial TC está em `660a5f2`; a
+revisão independente e os controles do caller permanecem separados dos jobs
+de análise de host. O apontamento de timeout inicial continua classificado
+como não corroborado no percurso completo testado, com cleanup pelo caller,
+sem alteração especulativa nem conclusão universal sobre outros timeouts.
+Os estados anteriores dos apontamentos estão preservados no checkpoint
+`9d17132` abaixo.
+
+Os dois apontamentos menores sobre o roteiro WebGL foram corrigidos na
+consolidação documental: cada captura entra no worktree preparado e conserva
+stderr e status de saída quando a identidade diverge. Os dois blocos atuais
+correspondem aos scripts cuja verificação `bash -n` terminou com retorno zero.
+Essa evidência é apenas sintática; não executou probes nem aprovou WebGL.
+
+### Integridade das evidências de `660a5f2`
+
+Os quatro artifacts foram baixados pelo conector GitHub. SHA de origem,
+tamanho e digest da API foram conferidos; todos os ZIPs passaram na
+verificação CRC de suas entradas. Nenhuma suíte foi reexecutada para produzir
+esta auditoria.
+
+| Artifact | Bytes do ZIP | SHA-256 |
+|---|---:|---|
+| [EQ760 host-static-analysis](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49483618602/artifacts/16852297130) | 3.615 | `dd855b234fe67a1863cf40ba6a24b5bc6a92c8320f1c4f35df923ccdfed033c0` |
+| [EQ760 host-benchmark](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49483618602/artifacts/16851794116) | 2.070 | `d4bc075d1a63f9898c14670a499348bc9a0f848d13e2a478d53b022cecc6a8ca` |
+| [EQ760 thread-sanitizer](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49483618602/artifacts/16850824746) | 6.368 | `9ca892b94543ec87e39edd1d3155f0611574c527c2fe0370122faf3697e968ca` |
+| [Qodana75 host-report](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49483611161/artifacts/16852272007) | 1.526.429 | `0663b0668e30cffb94aa0a06e2d4db10ac816b722f65e4920112749af2dc04aa` |
+
+As oito unidades são as mesmas explicitadas no histórico abaixo, conferidas
+nos artifacts dessa execução. O benchmark contém cinco famílias e 45 entradas
+com repetições e agregados, sem erros registrados; não é uma medição da GPU.
+Os controles TSan mantêm `halt_on_error=1`, propagação de erro e detecção dos
+mutantes `refusal_before_irq_lock` e `warm_disabled_admitted` nas duas
+variantes. Logs vazios de CSB/recorder não foram usados como prova isolada:
+o workflow, o resultado dos jobs e os reports foram avaliados conjuntamente.
+
+As [CI851](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49483611322)
+e [CI852](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49483618617)
+terminaram como `cancelled` após a publicação da revisão seguinte. Na CI852,
+a etapa de qualificação dos donors 0.8.7 foi interrompida; CPU, builds
+DEBUG/RELEASE, analyzer da kext, empacotamento e replays nativos não foram
+executados. Não há pacote aprovado dessa CI para entrega. EQ759/760 e
+Qodana75 permanecem aprovados nos respectivos escopos, sem preencher as etapas
+canceladas. Clang CI840/CI844 e compilações anteriores continuam históricos.
+A qualificação física no Acer permanece pendente.
+
+## Checkpoint oficial de qualidade de `9d17132`
+
+Esta seção se refere exclusivamente a
+`9d1713246b1862a76c06913cff7c91efbf34d85d`. O commit corrige a lista explícita
+de variantes esperadas em `test_runner_contract.py`; as fontes de produção
+são idênticas às de `bc6e2ab`. Os resultados abaixo foram obtidos nas próprias
+execuções de `9d17132`, sem transferir aprovações do antecedente. A aprovação
+de um job e a conclusão de uma revisão são registradas separadamente dos
+apontamentos que ainda exigem avaliação. Após a confirmação do problema de
+liberação TC descrito abaixo, `9d17132` passa a ser um checkpoint, não a fonte
+final de entrega da RC1. A correção de produção exige outro SHA e sua própria
+qualificação.
+
+| Ferramenta / execução | Resultado oficial | Escopo e pendências |
+|---|---|---|
+| [Engineering Quality 757](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49481263166) e [758](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49481270084) | Seis jobs obrigatórios aprovados em cada execução: CodeQL C++ e Python, Actionlint/Zizmor, Clang-Tidy/Cppcheck, benchmark e ThreadSanitizer. | Nenhum resultado de host equivale à validação física ou à cobertura integral da kext. |
+| [Clang-Tidy/Cppcheck 758](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49481270084/job/152325087884) | Cppcheck XML com zero erros; oito relatórios de host sem diagnóstico de projeto não suprimido. Controles negativos branch clone e null pointer detectados. | Ubuntu LLVM 18.1.3 e Cppcheck 2.13.0; filtros de headers e supressões preexistentes permanecem registrados. |
+| [ThreadSanitizer 758](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49481270084/job/152325087495) | CSB/recorder e publicação de scanout aprovados nas variantes executadas; `display13_surface_owner_tsan` obrigatório passou em normal/NDEBUG, com quatro detecções de mutantes. | GCC 13.3.0 e folhas de host modeladas. O report seleciona um modo, com zero falhas e omissões obrigatórias; os outros 383 modos estão `not_selected` nessa invocação. |
+| [Qodana 74](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49481262889) | Zero resultados no SARIF principal e nos oito SARIFs de unidades; gate `--fail-threshold 0` e publicação aprovados. | QDCLC 2026.3.482. A metadata interna registra o `revisionId` exato `9d17132`; o escopo continua sendo oito unidades de host. |
+| [CodeQL](https://github.com/rodrigosalesf/WhateverXe-Enhanced/runs/152325454095) | C++ e Python aprovados; o check publicado informa ausência de novos alertas no código alterado pelo PR. | Não é uma declaração de zero findings em todo o repositório. |
+| [DeepSource `8560bd5f`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/8560bd5f-a24f-4630-9a8f-9f0636e32ef9/) | **C/C++ e Python reprovados; Secrets aprovado.** O [comentário oficial](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722748991) identifica `964ef8a...9d17132`, com notas C/A/D/A/D. | Sem exportação integral ou nova contagem global verificada. Os 12 comentários inline examinados em `bc6e2ab` e os totais históricos 6.035/48 não são contagens deste run. |
+| CodeRabbit de `9d17132` | Nenhum novo check automático observado. O [comentário do bot](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722730018), atualizado após esse commit, informa que o PR draft não foi revisado automaticamente. | Não é aprovação nem falha de análise da nova revisão. O último review concluído pertence a `bc6e2ab` e contém achados, detalhados abaixo. |
+| PVS-Studio e OpenSSF Scorecard | Não executados nas EQ757/758. | Condições opcionais preexistentes mantidas; não contabilizados como aprovados. |
+
+As oito unidades e os limites de modelagem são os mesmos discriminados no
+antecedente abaixo, conferidos novamente nos artifacts desta execução. O
+benchmark de CPU tem cinco famílias de medições e 45 entradas com repetições
+e agregados, sem erros registrados; isso não mede desempenho da GPU.
+
+### Conclusão do CodeRabbit e estado dos apontamentos
+
+O [check de `bc6e2ab`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/runs/152317713355)
+terminou com `success`, significando que a revisão foi executada e publicada.
+A [revisão 6345868761](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#pullrequestreview-6345868761)
+é `COMMENTED`, com seis comentários inline: três Major e três Minor segundo
+a classificação da ferramenta. O corpo do review, os seis comentários e o
+comentário de acompanhamento foram examinados e preservados. A cobertura
+declarada vai até `bc6e2ab` e registra exclusão de arquivos por filtros; não é
+uma revisão integral nem uma nova revisão de `9d17132`. Essa conclusão não
+equivale a aceitar o código sem ressalvas.
+
+| Apontamento publicado | Estado nesta consolidação |
+|---|---|
+| [Inventário das duas novas variantes NDEBUG](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#discussion_r4925331508) | Corrigido pela linha acrescentada em `9d17132`; a comparação explícita e as duas variantes continuam presentes. A confirmação da suíte principal pertence à CI desse SHA. |
+| [Cleanup após timeout de adoção inicial TC](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#discussion_r4925331521) | Não corroborado no caller testado. A avaliação independente do percurso completo de startup confirmou que `abandonAltBoot` devolve as referências, leases e identidade da adoção recusada nos quatro DDIs, preservando o estado de firmware e recusando a transferência do boot. Não exige alteração de produção nesse ponto; a conclusão é delimitada ao percurso observado, sem classificar a sugestão como falso positivo universal. |
+| [Estado de liberação parcial de ownership TC](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#discussion_r4925331527) | Problema confirmado na avaliação do fluxo real e em correção. `9d17132` não contém a correção; os jobs de qualidade aprovados não encerram o achado. O próximo SHA precisará preservar a distinção entre liberação própria e ownership alheio e passar sua qualificação correspondente. |
+| [Diretório do harness após cada boot](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#discussion_r4925331489) e [preservação do erro de identidade](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#discussion_r4925331501) | Apontamentos de instruções e coleta de evidências encaminhados à revisão do roteiro WebGL; não são defeitos atribuídos automaticamente ao driver. |
+| [Detalhes de investigação no changelog](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#discussion_r4925331480) | Sugestão editorial. Não justifica alterar produção ou remover a rastreabilidade exigida para esta entrega. |
+
+A triagem funcional dos dois apontamentos TC foi conduzida separadamente dos
+workflows oficiais. A evidência independente do timeout inicial está
+preservada como `adoption_timeout_results.json`; não é contabilizada como um
+novo job ou gate da CI de `9d17132`. A aprovação dos jobs acima permanece
+restrita ao seu SHA e ao escopo efetivamente executado.
+
+### Artifacts de qualidade auditados de `9d17132`
+
+A identificação do SHA foi conferida na metadata de cada artifact. Os quatro
+ZIPs passaram na comparação do tamanho e SHA-256 da API e na verificação CRC
+de todas as entradas. São evidências novas dessa revisão; os ZIPs de `bc6e2ab`
+permanecem preservados como antecedentes.
+
+| Artifact | Bytes do ZIP | SHA-256 |
+|---|---:|---|
+| [EQ758 host-static-analysis](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49481270084/artifacts/16851747500) | 3.610 | `870ef7ca3434cdcd498bb4ea5421e018a0d67b9c90f99816590f413f1bf0eea4` |
+| [EQ758 host-benchmark](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49481270084/artifacts/16851582628) | 2.058 | `117802549389316a1995d963c4365929b578582742cd42562f1e056648acf003` |
+| [EQ758 thread-sanitizer](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49481270084/artifacts/16851747834) | 6.369 | `0c0c488b5afe2000e4bfd9ad9c375053a43c556c9ab9ef5937ba71ad082ad5ed` |
+| [Qodana74 qodana-host-report](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49481262889/artifacts/16852111818) | 1.526.423 | `a3033fcc8bcc86901d4906babded210fe4be68c2dd28e3f47711c86baea026c8` |
+
+As [CI849](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49481262898)
+e [CI850](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49481270175)
+terminaram como `cancelled` após o push de `660a5f2`, pelo mecanismo de
+concurrency existente, sem cancelamento manual. A CI850 foi interrompida na
+etapa CPU; seus builds DEBUG/RELEASE, analyzer da kext, empacotamento e replays
+nativos não foram executados. Portanto não há pacote aprovado dessa CI para
+entrega. Os sucessos EQ757/758 e Qodana74 permanecem preservados no seu escopo;
+o cancelamento da CI principal não os transforma em falha nem em aprovação
+integral. Os diagnósticos Clang CI840/CI844 não são reutilizados para preencher
+a etapa que não foi executada.
+
+## Antecedente preservado: `bc6e2ab`
+
+
+## Qualificação da revisão `bc6e2ab` antes da entrega
+
+Os resultados desta seção pertencem à fonte
+`bc6e2ab25730dc0642bfabb0de71568c1df6ca6b`, que inclui o complemento da
+transação de painel. A CI848 falhou no contrato de inventário do runner antes
+das etapas de build; não há pacote aprovado dessa execução para entrega.
+As fontes de produção são preservadas na correção do contrato, publicada em
+[`9d1713246b1862a76c06913cff7c91efbf34d85d`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/commit/9d1713246b1862a76c06913cff7c91efbf34d85d),
+que altera somente a lista esperada em `tests/test_runner_contract.py`.
+Essa revisão precisa de seus próprios resultados e artifacts. A atribuição das
+evidências abaixo foi conferida nos workflows e na metadata de cada artifact;
+o próprio relatório Qodana registra esse `revisionId`.
+
+| Ferramenta / execução | Resultado verificado para `bc6e2ab` | Escopo e limitações |
+|---|---|---|
+| [CI848](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49478599503) | **Failure em `test_runner_contract.test_cpp_baseline_and_release_variants`**: a expectativa ainda enumerava dez variantes, enquanto o runner registrava doze, incluindo `display13_panel_paths_ndebug` e `display13_panel_transaction_ndebug`. A invocação registra 293 passed, um failed e 90 skipped por pré-requisitos. | Os quatro modos de painel normal/NDEBUG passaram sob Clang com sanitizers. A falha do contrato interrompeu o workflow antes do build; seu resultado não foi convertido em aprovação nem contornado. |
+| [Engineering Quality 755](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49478593620) e [756](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49478599560) | Workflows concluídos com sucesso. Na EQ756, os seis jobs obrigatórios passaram: CodeQL C++ e Python, Actionlint/Zizmor, Clang-Tidy/Cppcheck, benchmark e ThreadSanitizer. | Os resultados de host não qualificam todas as rotas do kernel nem a execução física da GPU. |
+| [Clang-Tidy/Cppcheck 756](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49478599560/job/152316205192) | Cppcheck XML com zero erros; nenhum diagnóstico de projeto não suprimido nos oito relatórios Clang-Tidy. Os controles negativos de branch clone e null pointer foram detectados. | Ubuntu LLVM 18.1.3 e Cppcheck 2.13.0. Avisos de headers fora do escopo e NOLINT preexistentes permanecem visíveis nos logs. |
+| [ThreadSanitizer 756](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49478599560/job/152316205279) | Concorrência de CSB/recorder em normal e NDEBUG concluída; `display13_surface_owner_tsan` obrigatório aprovado, com quatro detecções de mutantes semânticos nas duas variantes. | GCC 13.3.0; `TSAN_OPTIONS=halt_on_error=1` e `set -euo pipefail` preservados. Modelo de host, sem execução física da kext. |
+| [Qodana 73](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49478593571) | Zero resultados no SARIF principal e nos oito SARIFs de unidades. Gate `--fail-threshold 0`, análise e publicação aprovados. | QDCLC 2026.3.482; mesmas oito unidades de host. Zero resultados nesse escopo não significa ausência de problemas em toda a kext. |
+| [CodeQL](https://github.com/rodrigosalesf/WhateverXe-Enhanced/runs/152316558731) | Análises C++ e Python aprovadas; o check publicado informa ausência de novos alertas no código alterado pelo PR. | Não se converte essa conclusão em inventário global de zero findings. |
+| [DeepSource `dcf957dd`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/dcf957dd-5685-4914-8fd9-a3995cbcd97e/) | **C/C++ e Python reprovados; Secrets aprovado.** O [comentário oficial](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722748991) identifica `964ef8a...bc6e2ab` e mantém notas C/A/D/A/D. | Não foi obtida exportação integral nem contagem final de ocorrências desse run. Não reutilizar 6.035/48 de `dc5825b6` como contagem desta candidata. |
+| [CodeRabbit](https://github.com/rodrigosalesf/WhateverXe-Enhanced/runs/152317713355) | Concluído com `success`; [review 6345868761](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#pullrequestreview-6345868761) publicado como `COMMENTED`, com seis comentários inline. | O sucesso é da execução da revisão, não a aprovação dos achados. Seus estados estão discriminados na seção de `9d17132` acima. |
+| PVS-Studio e OpenSSF Scorecard | Não executados na EQ756. | Condições opcionais preexistentes preservadas. PVS depende do opt-in e dos eventos/branches admitidos; Scorecard exige a branch padrão fora do PR. Não são contados como aprovados. |
+
+As oito unidades examinadas por Clang-Tidy, Cppcheck e Qodana são
+`tgl_csb.cpp`, `xelp_queue_memory.cpp`, `e6_display_quality.cpp`,
+`xelp_flight_recorder.cpp`, `xelp_video_irq_host.cpp`,
+`display13_fb_surface.cpp`, `display13_power_efficiency.cpp` e
+`display13_dbuf_efficiency.cpp`, em `tests/`. O artifact preserva os avisos
+suprimidos pelo escopo de headers e os diagnósticos suprimidos por NOLINT:
+dois no recorder e seis em surface. Nenhuma dessas observações foi apagada
+para declarar sucesso.
+
+O relatório de scanout TSan contém um modo selecionado aprovado, zero falhas,
+zero skips e zero required skips, com 383 modos não selecionados nessa
+invocação. Dentro do modo aprovado, os controles normais e NDEBUG passaram e
+os mutantes `refusal_before_irq_lock` e `warm_disabled_admitted` foram
+detectados em ambas as variantes. O sucesso não depende de interpretar logs
+vazios como prova isolada: o job, os comandos com propagação de erro e o
+`results.json` foram conferidos conjuntamente.
+
+O benchmark de CPU registrou cinco famílias de medições, cinco repetições e
+45 entradas incluindo agregados, sem `error_occurred`. Isso não demonstra
+ganho de desempenho gráfico ou de energia no Acer.
+
+### Triagem dos novos comentários inline do DeepSource
+
+Foram recuperados e examinados 12 comentários publicados com
+`original_commit_id=bc6e2ab25730dc0642bfabb0de71568c1df6ca6b`, todos em
+`kern_framebuffer_training_native.hpp`. Esse é o conjunto inline observado,
+não a contagem global do run nem uma exportação integral. O padrão de arrays
+fixos já existia em `Call::bytes`; o armazenamento `original` e o helper de
+transação acrescentam usos desse padrão na correção. O conteúdo e os links
+dos comentários permanecem preservados na evidência da entrega.
+
+| Comentários observados | Avaliação do caminho concreto | Decisão |
+|---|---|---|
+| [Array C em `Call`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#discussion_r4925188625), um comentário | Os buffers têm cinco bytes e as operações usam `sizeof`; os índices do teste de prefixo permanecem entre zero e cinco. A recomendação de container não demonstra acesso fora desses limites. | Preservar o formato fixo, sem trocar o armazenamento apenas para alterar a nota. |
+| [Conversão implícita de array para ponteiro](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#discussion_r4925188640), sete comentários | As chamadas passam buffers aos comparadores de bytes com comprimento explícito; a conversão é exigida pela assinatura utilizada e não remove uma verificação de tamanho nesse caminho. | Nenhum defeito funcional corroborado nesses sete usos; não generalizar para todos os findings do projeto. |
+| [`__builtin_memcmp` sem comparação textual explícita](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#discussion_r4925188631), três comentários | Nos ramos apontados, qualquer retorno não zero significa bytes diferentes e provoca recusa, retry ou `Faulted`; nos testes de identidade, `!memcmp` exige igualdade. A conversão booleana implementa essa decisão. | Não foi demonstrada inversão de condição ou retorno ignorado. Manter a lógica e os controles de readback/rollback. |
+| [Forma explícita do ponteiro `live`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#discussion_r4925188646), um comentário | `const auto` recebe `const uint8_t *`; a dedução mantém o pointee constante e torna o ponteiro local constante. | Preferência de explicitação de tipo, sem perda de constância demonstrada. Nenhuma alteração cosmética aplicada. |
+
+Essa triagem delimitada não altera o status failure de C/C++ ou Python, não
+silencia regras e não afirma que os demais apontamentos são falsos positivos.
+
+### Integridade dos artifacts de qualidade
+
+Os quatro ZIPs abaixo foram baixados pelo conector GitHub, comparados ao
+tamanho e ao digest SHA-256 informado pela API e submetidos à verificação CRC
+de todas as entradas. Todos passaram. Os resultados não foram reexecutados
+para produzir esta auditoria.
+
+| Artifact | Bytes do ZIP | SHA-256 |
+|---|---:|---|
+| [EQ756 host-static-analysis](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49478599560/artifacts/16850875198) | 3.610 | `4ddff5a6a5ba11ec506044f93271cf0511c76a6fc18ebaf5f008d82ad36b1fe1` |
+| [EQ756 host-benchmark](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49478599560/artifacts/16850725399) | 2.057 | `a4041d10996888073af31369e01430d58b9d83bd422c594d547fdd0b2f528596` |
+| [EQ756 thread-sanitizer](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49478599560/artifacts/16851785047) | 6.368 | `c269d15b8c2456b1ce6c5d66799056184e98857594046f7a7011e0ed08de6cf7` |
+| [Qodana73 qodana-host-report](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49478593571/artifacts/16849414892) | 1.526.411 | `1623bf3b5d2f5f5fad89ee922690f1204ed124219b73e68b1b67d2f340f2f5e7` |
+
+### Limite de compilação e analyzer da CI848
+
+A [CI848](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49478599503)
+não alcançou a compilação dos pacotes nem a análise Clang da kext. A correção
+mantém a comparação explícita do inventário e acrescenta as duas variantes
+NDEBUG efetivamente registradas, sem retirar testes, afrouxar assertions ou
+alterar produção. O novo SHA deve passar o contrato e executar seu próprio
+build e analyzer. Os dez diagnósticos CI840/CI844, discriminados nas seções
+históricas abaixo, permanecem como referência; não são apresentados como
+resultado Clang de `bc6e2ab` ou da revisão seguinte.
+
+Os resultados acima mantêm as classificações separadas: DeepSource global
+continua reprovado, os limites de escopo permanecem explícitos e a
+[qualificação física no Acer](ACER-PHYSICAL-VALIDATION.md) continua necessária.
+O roteiro de instalação e a matriz da entrega não devem promover a candidata
+a estável com base somente nesses resultados automáticos.
+
+## Histórico da consolidação anterior
+
+
 ## Consolidação e limites de qualificação por SHA
 
 A retomada confirmou a aprovação de `dc5825b6af74cbba98bd9956e4feedb929987208`

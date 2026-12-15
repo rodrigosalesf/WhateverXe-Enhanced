@@ -1,17 +1,23 @@
 # Display native replay fixture boundary
 
-**Status:** the correction passed all 13 selected native display replays in
+**Current status:** [CI854](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586)
+completed all 13 required native display replays on source
+`77e94e9217e7854c480b68229769d369e4f6367b`, with no failures or required skips.
+Its source, compiled input, evidence hashes and retained negative controls are
+recorded below. CPU replay does not establish physical display operation.
+
+The original fixture correction had already passed all 13 selected modes in
 [CI843](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472197044)
 and [CI844](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204153),
 commit `dc5825b6af74cbba98bd9956e4feedb929987208`. The two former failures passed;
 the eleven retained CI844 test logs match CI840 byte for byte. These completed
-results remain tied to this source and each run's compiled input. CPU replay
-does not establish physical display operation.
+results remain tied to that source and each run's compiled input.
 
-The subsequent source `ce93817a1cebeaf2edb623c8df6b4c81efffa454` contains further
-review corrections and has separate qualification in CI845/CI846. The CI843/CI844
-results below are historical evidence for `dc5825b6…`; later production fixes
-require their own source, artifacts and completed results.
+The subsequent source `ce93817a1cebeaf2edb623c8df6b4c81efffa454` introduced further
+review corrections and received separate runs CI845/CI846. The CI843/CI844
+results below remain historical evidence for `dc5825b6…`. CI854 supplies the
+completed qualification for the current source; intervening failed and
+cancelled checkpoints retain their own outcomes.
 
 ## Cause and retained contract
 
@@ -139,9 +145,111 @@ selection, not every optional repository replay. The separate
 `c004fc1a…`/`bd1a21f5…`, with admission hashes unchanged. Physical panel/link
 qualification remains pending.
 
+## Completed CI854 qualification of the current RC1 source
+
+[CI854, run 49484658586](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586),
+attempt 1, completed with `success` on 2026-12-15. The
+[display job 152348419211](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/job/152348419211)
+ran on runner `1000008332` and passed the complete required 13-mode selection.
+The environment was macOS 26.7.3 (`25G342`), x86_64, Xcode 26.6 (`17F113`),
+Apple Clang 21.0.0 and macOS SDK 26.5. The workflow verified the compiled
+RELEASE receipt, source/header hashes, binary digest and fixed Graphics 0.4.6
+inputs before the replays.
+
+| Identity or result | Confirmed value |
+| --- | --- |
+| Source revision | `77e94e9217e7854c480b68229769d369e4f6367b` |
+| Compiled RELEASE WhateverXe SHA-256 | `beed5a2ae81583d1eaeee229b25ee9a4bf964492ec1f6873ad89123cdc762434` |
+| Compiled input receipt | [Compiled-replay-candidate — 16852654401](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16852654401) |
+| Required display result | 13 passed; `failed=[]`, `required_skips=[]` |
+| Selection boundary | 371 modes not selected; `fully_executed=false` |
+| Physical execution | `hardware_execution=false` |
+
+The `candidate.json` source and binary digest match the audited compiled-input
+manifest for this run. The earlier CI843/CI844 products retain their distinct
+identities and are not substituted for this candidate.
+
+| Selected display mode | CI854 |
+| --- | --- |
+| `tgl_combo_aux_firmware_native` | PASS |
+| `dp_channel_equalization_native` | PASS |
+| `display13_shutdown_native` | PASS |
+| `dp_training_interval_native` | PASS |
+| `framebuffer_common_native` | PASS |
+| `framebuffer_donor_runtime_native` | PASS |
+| `framebuffer_training_registration_native` | PASS |
+| `tgl_boot_depth_native` | PASS |
+| `tgl_display_retention_native` | PASS |
+| `tgl_edp_training_rate_native` | PASS |
+| `tgl_panel_depth_route_native` | PASS |
+| `tgl_panel_timing_native` | PASS |
+| `tgl_retained_depth_native` | PASS |
+
+The ten AUX cases and ten equalization cases remain in the evidence. AUX still
+refuses a hold for `same-DDI`, `same-AUX`, `wrong-AUX`, `wrong-port` and
+`wrong-register`, while the five positive cases retain the get/enable/ACK/
+disable/put sequence. All ten equalization cases report `installed=True`.
+`external-lane3`, `missing-align`, `missing-symbol`, `failed-AUX` and
+`mixed-EQ-budget` retain their six-poll failure bound; the AUX failure also
+retains its expected AGDC error report. The `skip_wait`, `drop_poll_increment`
+and `swap_wait_callee` native mutations are all rejected. The fixture diagnostic
+and pinned-input gates remain active.
+
+The companion
+[media job 152348419239](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/job/152348419239)
+passed its required `tgl_vdenc_native` mode: one pass, no failures or required
+skips, 383 modes not selected and `fully_executed=false`. Its receipt identifies
+the same source and compiled RELEASE input. The log records the production
+accelerator registration/Media/Main checks, optional failure and framebuffer-only
+guards, and the fixed donor's vtable dispatch and rejection of changes to all
+69 guarded bytes. These are bounded native CPU checks; GPU work and video output
+still require separate hardware evidence.
+
+Both evidence ZIPs were downloaded. Their sizes and SHA-256 digests match the
+official GitHub artifact metadata, and every member passed the ZIP CRC check:
+
+| CI854 evidence artifact | Size | SHA-256 |
+| --- | ---: | --- |
+| [Display — 16853174900](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853174900) | 10,241 bytes | `0cdadd54baf70846d66b50f4828b4cbb3a3264075db53ff0b3236fd7308c9ba5` |
+| [Media — 16854686552](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16854686552) | 4,492 bytes | `229a7827635e91f9caaaafefd064f28b27ac6d353e343536c42bfc3e156ac9d7` |
+
+### Scanout adapter compilation and remaining boundary
+
+The display artifact also retains `scanout-layout-comparison.json`. The macOS
+job compiled the layout adapters for the candidate and the exact CI829 checkout,
+then queried their expected Alt capability:
+
+| Adapter source | Compiled | `supports_alt` | Layout SHA-256 |
+| --- | --- | --- | --- |
+| `77e94e9217e7854c480b68229769d369e4f6367b` | yes | `true` | `15ba349da585e9110c25f1e13b7fc9dcb2bc3af98c6874548d4df87663688703` |
+| CI829, `964ef8aa7017d3be99557d0f02ef5356c80413d6` | yes | `false` | `821f5f0d468503fab30d1a84268169e931287719a05909e7104bf1486b41c625` |
+
+Both records explicitly retain `native_scanout_replay_executed=false` and
+`hardware_execution=false`. The complete `display13_scanout_native` replay
+remains blocked by the unavailable original framebuffer
+`c004fc1ac9ee4157e2e12736f40fa6639bde025a279326beeb9dd48c9b445731` and accelerator
+`bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0`.
+Their admission hashes remain unchanged. Adapter compilation does not approve
+the unavailable replay or physical scanout.
+
+### Intermediate checkpoints retained
+
+These observations remain separate from the completed CI854 selection:
+
+| Checkpoint | Source | Recorded outcome |
+| --- | --- | --- |
+| [CI848](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49478599503) | `bc6e2ab25730dc0642bfabb0de71568c1df6ca6b` | CPU test step failed; dependent native jobs were skipped. |
+| [CI850](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49481270175) | `9d1713246b1862a76c06913cff7c91efbf34d85d` | Cancelled during CPU tests; dependent native jobs were cancelled. |
+| [CI852](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49483618617) | `660a5f2561040d6985144e6f47511271527a33f4` | Cancelled during donor qualification; dependent native jobs were cancelled. |
+
+The corrections and fixture boundaries are recorded in
+[REVIEW-CORRECTIONS](REVIEW-CORRECTIONS.md). No intermediate checkpoint is
+reclassified as a native pass, and the physical panel/link qualification remains
+pending.
+
 ## Reproduce the complete modes on macOS when a relevant input changes
 
-CI843 and CI844 are already complete. For a later source, fixture or dependency
+CI843, CI844 and CI854 are already complete. For a later source, fixture or dependency
 change, use an x86_64 macOS process, the pinned SDK/Lilu dependencies and the exact
 framebuffer above. CI840 used macOS 26.7.3, Xcode 26.6 and Apple Clang 21.
 From the repository root, build the RELEASE product from the same source and

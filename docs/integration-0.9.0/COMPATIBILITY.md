@@ -13,15 +13,16 @@ Essa conclusão é de **compatibilidade de contratos e integração de fonte**. 
 | Candidata inicialmente auditada | `00a60f2669fcd6027dc4ecfba3bf62e1e92879f3`, [PR #98](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98), [CI831](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49458130469). A revisão encontrou depois a correção de escopo de `-wex-no-edp` descrita abaixo. Resultados desse SHA anterior não qualificam automaticamente a fonte corrigida. |
 | Fonte qualificada pelas CI843/CI844 | `dc5825b6af74cbba98bd9956e4feedb929987208`; [CI843](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472197044) e [CI844](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204153) concluídas com sucesso. Seus artefatos e resultados continuam vinculados a esse SHA. |
 | Avanço posterior preservado | `ce93817a1cebeaf2edb623c8df6b4c81efffa454`, com [correções da revisão](REVIEW-CORRECTIONS.md). Oito corpos de função E6, dezesseis arquivos selecionados e a árvore Compat seguem idênticos à CI829. A igualdade desses trechos não transfere aprovação para a produção ou testes alterados. |
+| Fonte da entrega RC1 | `77e94e9217e7854c480b68229769d369e4f6367b`: [CI853](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484650140) e [CI854](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586) concluídas com sucesso. A CI854 aprova CPU/builds DEBUG/RELEASE e os 13 replays de display mais 1 de media selecionados; seus pacotes foram auditados. Oito corpos E6, dezesseis arquivos selecionados e a árvore Compat são idênticos à CI829; [recibo de fonte e resultados E6](e6-review.json). A execução física permanece não testada. |
 | Identidade da entrega consolidada | [Relatório final](FINAL-REPORT.md), [matriz de testes](TEST-MATRIX.md) e [auditoria dos artefatos](ARTIFACTS.md). Uma correção de produção posterior exige compilação e testes próprios; o resultado da CI844 não é transferido automaticamente. |
-| Graphics 0.4.6 usado nos replays | Commit público fixado `85767abfcebaa200b4fee22a1a198d08c9bdb1b0`, registrado no [workflow](../../.github/workflows/ci.yml). |
-| Fonte do Compat fornecido pelo Graphics | `5e3005d4635503f96d5569fec99eb0a451fa3d12`, conforme a cópia auditada de [SOURCES.md](https://github.com/b00t0x/WhateverXe-Graphics/blob/85767abfcebaa200b4fee22a1a198d08c9bdb1b0/docs/SOURCES.md). |
+| Graphics 0.4.6 usado nos replays | Commit público fixado `85767abfcebaa200b4fee22a1a198d08c9bdb1b0`, registrado no [workflow](../../.github/workflows/ci.yml) e confirmado pela referência remota da tag `v0.4.6` da [release oficial](https://github.com/b00t0x/WhateverXe-Graphics/releases/tag/v0.4.6). |
+| Fonte do Compat fornecido pelo Graphics | `5e3005d4635503f96d5569fec99eb0a451fa3d12`, confirmada por [SOURCES.md](https://github.com/b00t0x/WhateverXe-Graphics/blob/85767abfcebaa200b4fee22a1a198d08c9bdb1b0/docs/SOURCES.md) e pelo [provenance remoto fixado](https://github.com/b00t0x/WhateverXe-Graphics/blob/85767abfcebaa200b4fee22a1a198d08c9bdb1b0/docs/payload-provenance.json). |
 
-Na versão inicial deste documento, a execução oficial da correção de `-wex-no-edp` estava pendente. Os resultados de `dc5825b6` agora a confirmam, incluindo o teste de admissão e suas contraprovas. A candidata entregue é identificada separadamente pelos links acima; o estado de um workflow anterior não substitui a validação de uma correção posterior.
+Na versão inicial deste documento, a execução oficial da correção de `-wex-no-edp` estava pendente. Os resultados de `dc5825b6` e agora da CI854 em `77e94e9` a confirmam, incluindo o teste de admissão e suas contraprovas. A candidata entregue é identificada separadamente pelos links acima; o estado de um workflow anterior não substitui a validação de uma correção posterior.
 
 ## 1. AppleIntelTGLCompat e contratos ABI
 
-O objeto Git de toda a árvore `AppleIntelTGLCompat` é **`75d88516e1b03fd8ad63e4c322b67549c55b77f6`** nos quatro pontos da comparação original: CI829, upstream 0.9.0, candidata `00a60f…` e fonte do provider `5e3005d…`. A consolidação repetiu a comparação contra `dc5825b6` e `ce93817a1` e confirmou o mesmo objeto. Os três arquivos do diretório são idênticos byte a byte. A correção posterior de `-wex-no-edp` não altera esses arquivos.
+O objeto Git de toda a árvore `AppleIntelTGLCompat` é **`75d88516e1b03fd8ad63e4c322b67549c55b77f6`** nos quatro pontos da comparação original: CI829, upstream 0.9.0, candidata `00a60f…` e fonte do provider `5e3005d…`. A consolidação repetiu a comparação contra `dc5825b6`, `ce93817a1` e a fonte atual `77e94e92` e confirmou o mesmo objeto. Os três arquivos do diretório são idênticos byte a byte. As correções posteriores de painel e TC não alteram esses arquivos.
 
 | Contrato | Estado preservado e consequência |
 | --- | --- |
@@ -38,7 +39,7 @@ Fontes: [ativação compartilhada](../../WhateverXe/kern_graphics_activation.hpp
 
 ### Identidades de fonte verificadas
 
-Os hashes abaixo são SHA-256 de arquivos de fonte, não hashes do executável assinado distribuído pelo Graphics.
+Os hashes abaixo são SHA-256 de arquivos de fonte, não hashes do executável assinado distribuído pelo Graphics. A identidade RC1 nesta consolidação é `77e94e9217e7854c480b68229769d369e4f6367b`.
 
 | Arquivo | SHA-256 | Comparação |
 | --- | --- | --- |
@@ -84,6 +85,8 @@ O teste [tgl_no_edp.py](../../tests/tgl_no_edp.py) inclui o header real de `Prof
 
 O script oficial conserva `clang++`, ASan e UBSan. O [artifact Test-results da CI844](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204153/artifacts/16848961102), no modo `tgl_no_edp`, confirma as 27.649 entradas e as seis detecções semânticas (`lost_family_guard`, `wrong_ddi`, `lost_opt_in`, `lost_panel_role`, `lost_native` e `wrong_failure`) na fonte `dc5825b6`. Esse teste modela o donor/IORegistry e ownership superior de energia; não mede atraso de boot, treinamento do link ou imagem física.
 
+O [Test-results da CI854](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853783582), vinculado a `77e94e9`, confirma novamente essas 27.649 entradas e seis controles. O contrato de boot-args passou com 66 opções e 63 grafias removidas; o contrato de versão Compat passou os quatro testes. Os resultados próprios da candidata estão consolidados na [revisão E6](E6-REVIEW.md), sem atribuir-lhes validação de instalação ou funcionamento no Acer.
+
 ## 4. Graphics, Metal e vídeo
 
 O pacote Graphics contém os drivers e companions em user space; o WEX fornece adaptações de kernel. A igualdade do ABI do provider não autoriza misturar arbitrariamente versões dos companions ou trocar um donor por outro. A cópia auditada de `SOURCES.md` descreve um instalador montado de árvores finais assinadas, não a reprodução integral da extração, modificação e assinatura Apple. Fonte igual não implica executável assinado igual quando compilador ou assinatura diferem.
@@ -108,7 +111,9 @@ Fontes: [produção e admissão](../../WhateverXe/kern_xe.cpp), [conversor VDEnc
 
 O [workflow](../../.github/workflows/ci.yml) fixa o commit e verifica os hashes antes dos replays. O replay opcional `display13_scanout_native`, não executado nesta qualificação, conserva requisitos próprios para os donors originais `c004fc1a…` e `bd1a21f5…`, cujas entradas originais não estavam disponíveis. Os donors acima não substituem esses requisitos nem resolvem esse bloqueio. A CI registra `blocked_missing_pinned_original_inputs` no recibo da candidata, mas não seleciona esse replay nem reprova por esse estado. Isso é uma lacuna de cobertura, distinta dos 13 replays de display exigidos pela CI. [Contrato do replay](../../tests/display13_scanout.py).
 
-A tentativa de reler release/SOURCES/provenance remotamente nesta revisão ficou indisponível. A proveniência apresentada usa os pins do workflow, objetos Git disponíveis e a cópia documental preservada; não representa uma nova verificação remota do pacote 0.4.6 nem dos arquivos instalados no Acer.
+Em **15/12/2026**, a nova leitura primária remota da [release v0.4.6](https://github.com/b00t0x/WhateverXe-Graphics/releases/tag/v0.4.6), da [referência da tag](https://api.github.com/repos/b00t0x/WhateverXe-Graphics/git/ref/tags/v0.4.6), de [SOURCES.md](https://github.com/b00t0x/WhateverXe-Graphics/blob/85767abfcebaa200b4fee22a1a198d08c9bdb1b0/docs/SOURCES.md) e do [payload-provenance.json](https://github.com/b00t0x/WhateverXe-Graphics/blob/85767abfcebaa200b4fee22a1a198d08c9bdb1b0/docs/payload-provenance.json) foi concluída. A release `464590690`, publicada em **01/12/2026**, usa a tag que aponta exatamente para `85767abfcebaa200b4fee22a1a198d08c9bdb1b0`; o SHA-256 remoto de `SOURCES.md` coincide com `6e805434b718afa461ee6c0fb68b3859c29898b37dbb8c5f833e1a1db1ceccac`.
+
+O provider `Common` desse provenance declara Compat **0.8.1**, piso compatível **0.5.0**, activation ABI **1** e fonte `5e3005d4635503f96d5569fec99eb0a451fa3d12`. Seus cinco hashes de fonte — `AppleIntelTGLCompat.cpp`, `GraphicsPolicy.plist`, `kern_xelp_devices.hpp`, `kern_xelp_os.hpp` e `kern_graphics_activation.hpp` — coincidem com os arquivos da candidata `77e94e92`. Essa verificação substitui a indisponibilidade da tentativa anterior. Seu alcance é a release, tag, documentos e correspondência de fontes: o pacote não foi baixado ou reinstalado, e os binários instalados e a execução no Acer não foram certificados por esta leitura.
 
 ## 5. Safari, WebKit e o alcance da VM macOS
 
@@ -120,10 +125,12 @@ Um resultado desses probes descreve a VM e suas APIs disponíveis. O teste WebKi
 
 O README conserva os limites de frames perdidos no Safari e ausência de FairPlay. Essas restrições não são removidas por um PASS de WebGL, pelo token de ativação do Compat ou por sucesso de compilação.
 
-## 6. Qualidade E6 e qualificação pendente
+## 6. Qualidade E6 e validação física pendente
 
 O painel de referência continua sendo **CMN15F5/N156HGA-EA3, EDID `0DAE:15F5`, físico de 6 bpc, associado ao PCI `8086:46A3`**. O RC1 conserva a distinção entre precisão interna, formato do framebuffer, profundidade do transporte e capacidade do painel. VBT inferido ou simples anúncio de 6 bpc não substitui sua identidade exata.
 
 A [revisão E6](E6-REVIEW.md) e os corpos de produção preservados verificam o planejamento Spatial/Trunc/ST1/ST2, gamma/LUT e a decisão entre modo retido e modeset completo. Retenção exige validação do estado de cor; perda de precisão/truncamento/dithering encaminha ao caminho nativo completo. Não há autorização para trocar o algoritmo de dithering diretamente em um pipe já em execução.
+
+Na CI854, as duas pipelines E6 passaram com Clang/ASan/UBSan em normal e `NDEBUG`, detectando **14 mutantes distintos em 28 execuções negativas**. E6 quality, cor, WM e boot handoff passaram; os cinco modos de diagnósticos/versão passaram 59 testes. Esses resultados encerram a pendência de execução dos testes de fonte/modelos da candidata. A auditoria confirmou os pacotes DEBUG/RELEASE, fonte `77e94e9`, versão interna `0.9.0` e UUIDs correspondentes aos dSYMs; os [hashes completos](ARTIFACTS.md) identificam esses binários.
 
 Continuam pendentes no alvo: gradientes e tons próximos do preto, gamma após modeset/HiDPI, painel e brilho, interno mais externo, HDMI/USB-C, vídeo fullscreen, consumo/estabilidade e os cenários de recuperação já suportados. O [roteiro físico A/B/A](ACER-PHYSICAL-VALIDATION.md) registra cada critério e mantém os resultados não executados separados das aprovações. DP Alt Mode não equivale a Thunderbolt/MST completo, e uma tabela de hardware upstream não qualifica novamente este fork. A CI e os replays podem comprovar seus contratos próprios; a decisão de promover o RC1 depende também da comparação física com a CI829 na mesma configuração.

@@ -96,7 +96,7 @@
       "provenance_note": "Historical supplemental observation; not attributable to the current candidate. Use the pinned independent_review and exact-SHA CI results."
     }
   ],
-  "authoritative_ci_pending": true,
+  "authoritative_ci_pending": false,
   "native_donor_replay_executed_locally": false,
   "hardware_validation": false,
   "scope": "Source extraction tests execute actual production functions; native object storage, MMIO, OS locks/thread identity, boot arguments and table-generation leaves are modeled. No optical or physical GPU claims.",
@@ -466,7 +466,7 @@
     "subsequent_source_corrections": "Require their own applicable CI and artifacts; see FINAL-REPORT.md and TEST-MATRIX.md. CI843/CI844 results are not transferred to later commits.",
     "authoritative_ci_pending": false
   },
-  "authoritative_ci_scope": "Current candidate including later production/fixture corrections; the completed CI843/CI844 ledger below applies only to dc5825b6af74cbba98bd9956e4feedb929987208.",
+  "authoritative_ci_scope": "CI853 and CI854 completed successfully for 77e94e9217e7854c480b68229769d369e4f6367b. The exact-source CI854 E6/CPU suites, DEBUG/RELEASE builds, selected native display/media replays and packages have been reviewed. CI843/CI844 retain their historical dc5825 source identity. Physical validation is not executed and WebGL is not approved.",
   "source_reconciliation_ce93817": {
     "review_date": "2026-12-15",
     "candidate_commit": "ce93817a1cebeaf2edb623c8df6b4c81efffa454",
@@ -625,5 +625,725 @@
     "hardware_validation": false,
     "changed_gamma_fixture_mutants_per_build": 7,
     "scope": "Source comparison only. Retains remote historical provenance and strengthened fixtures. Current production/fixture corrections require exact-source CI; see FINAL-REPORT.md and TEST-MATRIX.md."
+  },
+  "current_candidate_commit": "77e94e9217e7854c480b68229769d369e4f6367b",
+  "source_reconciliation_77e94e9": {
+    "review_date": "2026-12-15",
+    "candidate_commit": "77e94e9217e7854c480b68229769d369e4f6367b",
+    "base_commit": "964ef8aa7017d3be99557d0f02ef5356c80413d6",
+    "verification_method": "Compared exact committed Git objects of the candidate and CI829; verified the resulting hashes also match the TC-release source-preservation receipt.",
+    "function_body_checks": [
+      {
+        "signature": "bool XE::prepareDisplay13RGBMode(",
+        "base_sha256": "167a2cb2ad5a09fd4a6a30799aadc0eed69be99b240e0bd522b285a68764487a",
+        "exact_base_match": true,
+        "candidate_sha256": "167a2cb2ad5a09fd4a6a30799aadc0eed69be99b240e0bd522b285a68764487a"
+      },
+      {
+        "signature": "bool XE::e6SpatialDither(",
+        "base_sha256": "24fc77947eb8148e13dacf84bd1058809a90e07535208151a26208288f2547f1",
+        "exact_base_match": true,
+        "candidate_sha256": "24fc77947eb8148e13dacf84bd1058809a90e07535208151a26208288f2547f1"
+      },
+      {
+        "signature": "uint32_t XE::tglPanelDepthPort(",
+        "base_sha256": "cd380155e2f832504541b83377120cab8fb7ba3556476be6236f95231bdac933",
+        "exact_base_match": true,
+        "candidate_sha256": "cd380155e2f832504541b83377120cab8fb7ba3556476be6236f95231bdac933"
+      },
+      {
+        "signature": "void XE::cachePanelDepth(",
+        "base_sha256": "6b7812ae6c6579c517677f951dd8394a8f1b6ee567000ba98ec1e46630d90d1d",
+        "exact_base_match": true,
+        "candidate_sha256": "6b7812ae6c6579c517677f951dd8394a8f1b6ee567000ba98ec1e46630d90d1d"
+      },
+      {
+        "signature": "void XE::wrapAlderLakeNPreGamma(",
+        "base_sha256": "ceaf750e224db18a6bf8070906bc5db62fe4f156cf6d8ccb31bf7704c88ad5d8",
+        "exact_base_match": true,
+        "candidate_sha256": "ceaf750e224db18a6bf8070906bc5db62fe4f156cf6d8ccb31bf7704c88ad5d8"
+      },
+      {
+        "signature": "void XE::wrapAlderLakeNGammaTable(",
+        "base_sha256": "f57191317e63e0990e6d8066e4cf0a1e087c2be54932c1f09db9662fd8536c45",
+        "exact_base_match": true,
+        "candidate_sha256": "f57191317e63e0990e6d8066e4cf0a1e087c2be54932c1f09db9662fd8536c45"
+      },
+      {
+        "signature": "void XE::wrapAlderLakeNGamma10(",
+        "base_sha256": "b51c7b4ba5f29485f38ac06d7c8fd26e27a71e07a5c2c9f83bbdebe1271d933c",
+        "exact_base_match": true,
+        "candidate_sha256": "b51c7b4ba5f29485f38ac06d7c8fd26e27a71e07a5c2c9f83bbdebe1271d933c"
+      },
+      {
+        "signature": "void XE::wrapDisplay13GMBusWrite(",
+        "base_sha256": "240ee5b08aec199aa6f4b58a751d3228abf3d0849f77d1da318c182f69d11166",
+        "exact_base_match": true,
+        "candidate_sha256": "240ee5b08aec199aa6f4b58a751d3228abf3d0849f77d1da318c182f69d11166"
+      }
+    ],
+    "file_checks": [
+      {
+        "path": "WhateverXe/kern_e6_display_quality.hpp",
+        "base_sha256": "3cf40eb29c30af08daa75831875996fdc8f6b9af7f1aac9cc5c89c73ec2b69d5",
+        "exact_base_match": true,
+        "candidate_sha256": "3cf40eb29c30af08daa75831875996fdc8f6b9af7f1aac9cc5c89c73ec2b69d5"
+      },
+      {
+        "path": "WhateverXe/kern_display13_color.hpp",
+        "base_sha256": "672c9688a52ec321267aca37d662a531d1fd2c4ae0e1edfee8a61a8de2172f33",
+        "exact_base_match": true,
+        "candidate_sha256": "672c9688a52ec321267aca37d662a531d1fd2c4ae0e1edfee8a61a8de2172f33"
+      },
+      {
+        "path": "WhateverXe/kern_display13_wm.hpp",
+        "base_sha256": "9c8a89b526d22c0007b0fe37e01d96508148ecb0362ca4ce24e25c09bc02d527",
+        "exact_base_match": true,
+        "candidate_sha256": "9c8a89b526d22c0007b0fe37e01d96508148ecb0362ca4ce24e25c09bc02d527"
+      },
+      {
+        "path": "WhateverXe/kern_e6_rps.hpp",
+        "base_sha256": "2df0bd23cccbf2a416e8ba5c398e4943b872be4a9c140abe780d6b8befa44668",
+        "exact_base_match": true,
+        "candidate_sha256": "2df0bd23cccbf2a416e8ba5c398e4943b872be4a9c140abe780d6b8befa44668"
+      },
+      {
+        "path": "WhateverXe/kern_graphics_activation.hpp",
+        "base_sha256": "4f363c6ca0dbae4875295ba9c7e9661000d4c82d2766c978d78d45e4ae92da7d",
+        "exact_base_match": true,
+        "candidate_sha256": "4f363c6ca0dbae4875295ba9c7e9661000d4c82d2766c978d78d45e4ae92da7d"
+      },
+      {
+        "path": "WhateverXe/kern_xelp_device.hpp",
+        "base_sha256": "d73790b1029138dd2dd90390e89be77327449c80bac6572e783df342765baf1a",
+        "exact_base_match": true,
+        "candidate_sha256": "d73790b1029138dd2dd90390e89be77327449c80bac6572e783df342765baf1a"
+      },
+      {
+        "path": "WhateverXe/kern_xelp_devices.hpp",
+        "base_sha256": "7df149488e4a51066ca9953817c7e3529bc4a630e81442da83c116297d5dfad9",
+        "exact_base_match": true,
+        "candidate_sha256": "7df149488e4a51066ca9953817c7e3529bc4a630e81442da83c116297d5dfad9"
+      },
+      {
+        "path": "WhateverXe/kern_xelp_os.hpp",
+        "base_sha256": "0a1e96c40f8f4dc3627f64c4699e73a79b041f59c845d2c17649375cbd65371b",
+        "exact_base_match": true,
+        "candidate_sha256": "0a1e96c40f8f4dc3627f64c4699e73a79b041f59c845d2c17649375cbd65371b"
+      },
+      {
+        "path": "WhateverXe/kern_xelp_platform.hpp",
+        "base_sha256": "749860b0e1ffa88ba98abca08a8d36bbac9478064b8c95067a39d3ae4d50d579",
+        "exact_base_match": true,
+        "candidate_sha256": "749860b0e1ffa88ba98abca08a8d36bbac9478064b8c95067a39d3ae4d50d579"
+      },
+      {
+        "path": "WhateverXe/kern_xelp_probe.hpp",
+        "base_sha256": "725b5941d19805029c8f9e9cfae6358cf446567acf79dc472de35ce3e24992e1",
+        "exact_base_match": true,
+        "candidate_sha256": "725b5941d19805029c8f9e9cfae6358cf446567acf79dc472de35ce3e24992e1"
+      },
+      {
+        "path": "WhateverXe/kern_xe_data_access.cpp",
+        "base_sha256": "1feca8379f56a0c24e429eec827fed5eafea526586c3d1d894f20a752a0aaed5",
+        "exact_base_match": true,
+        "candidate_sha256": "1feca8379f56a0c24e429eec827fed5eafea526586c3d1d894f20a752a0aaed5"
+      },
+      {
+        "path": "WhateverXe/kern_xe_data_policy.hpp",
+        "base_sha256": "81378b1b5e4afd7cf8f1907919d6c9d488083b56ae16f4c263f93aea31b11a1f",
+        "exact_base_match": true,
+        "candidate_sha256": "81378b1b5e4afd7cf8f1907919d6c9d488083b56ae16f4c263f93aea31b11a1f"
+      },
+      {
+        "path": "WhateverXe/kern_tgl_h264_surface_pitch.inc",
+        "base_sha256": "2cff3d075584776927801d79c79521d03225fd172cb492ccbb0196aadb7113c1",
+        "exact_base_match": true,
+        "candidate_sha256": "2cff3d075584776927801d79c79521d03225fd172cb492ccbb0196aadb7113c1"
+      },
+      {
+        "path": "AppleIntelTGLCompat/AppleIntelTGLCompat.cpp",
+        "base_sha256": "0f69f076dbec952b0f997b4f9dd0f110de9397519a8241801cc8614d9834a354",
+        "exact_base_match": true,
+        "candidate_sha256": "0f69f076dbec952b0f997b4f9dd0f110de9397519a8241801cc8614d9834a354"
+      },
+      {
+        "path": "AppleIntelTGLCompat/AppleIntelTGLCompatPortProbe.hpp",
+        "base_sha256": "6ae217fa5311a5aa9f292b24a24ff33f3e82b1a18857dff9480bf173c8416ce9",
+        "exact_base_match": true,
+        "candidate_sha256": "6ae217fa5311a5aa9f292b24a24ff33f3e82b1a18857dff9480bf173c8416ce9"
+      },
+      {
+        "path": "AppleIntelTGLCompat/GraphicsPolicy.plist",
+        "base_sha256": "dd9555491052208445abbd9daa96dd0a9dd4e5e71b1e6a14355224199cfb17eb",
+        "exact_base_match": true,
+        "candidate_sha256": "dd9555491052208445abbd9daa96dd0a9dd4e5e71b1e6a14355224199cfb17eb"
+      }
+    ],
+    "compat_tree": "75d88516e1b03fd8ad63e4c322b67549c55b77f6",
+    "source_preservation_confirmed": true,
+    "source_review_binding": {
+      "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+      "source_tree": "f1e93f2f6e47606abc418115d4a697b7a37a7c14",
+      "parent": "660a5f2561040d6985144e6f47511271527a33f4",
+      "production_build_tools_workflows_unchanged": true,
+      "reviewed_fixture": {
+        "path": "tests/display13_training_frontend.py",
+        "sha256": "62c1a610f65cd443895e13b54a50cf286298c4bc9f064b3e1acdf7ad258bce1b",
+        "matched": true
+      },
+      "scope": "Actual production TC type replaces incomplete stub; all prior controls plus pending stop refusal and semantic fault control; official CI pending"
+    },
+    "ci843_ci844_approval_transferred": false,
+    "official_ci_results_reviewed": true,
+    "artifact_audit_complete": true,
+    "qualifying_ci": [
+      {
+        "number": 853,
+        "run_id": 49484650140,
+        "event": "push",
+        "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484650140",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "number": 854,
+        "run_id": 49484658586,
+        "event": "pull_request",
+        "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586",
+        "cpu_results_reviewed": true,
+        "artifact_audit_complete": true,
+        "workflow_conclusion_reviewed": true,
+        "status": "completed",
+        "conclusion": "success",
+        "attempt": 1,
+        "native_results_reviewed": true
+      }
+    ],
+    "local_suites_rerun_during_this_review": false,
+    "hardware_validation": false,
+    "scope": "Exact-source preservation comparison paired with the completed CI853/CI854 status, official CI854 CPU/build/native results and package audit under consolidation_ci854. No physical or optical validation.",
+    "official_ci_review_scope": "CI854 CPU suites, DEBUG/RELEASE builds, 13 selected display replays, 1 selected media replay, corresponding package audit and completed/success workflow status. CI853 completed/success is recorded separately without transferring detailed counts.",
+    "source_review_binding_scope": "Historical pre-CI binding snapshot; the execution status recorded in its scope is superseded by consolidation_ci854."
+  },
+  "graphics_provenance_verification": {
+    "checked_date": "2026-12-15",
+    "candidate_source": "77e94e9217e7854c480b68229769d369e4f6367b",
+    "graphics_commit": "85767abfcebaa200b4fee22a1a198d08c9bdb1b0",
+    "release": {
+      "id": 464590690,
+      "tag": "v0.4.6",
+      "url": "https://github.com/b00t0x/WhateverXe-Graphics/releases/tag/v0.4.6",
+      "published_at": "2026-12-01T10:34:07Z"
+    },
+    "tag_ref_url": "https://api.github.com/repos/b00t0x/WhateverXe-Graphics/git/ref/tags/v0.4.6",
+    "sources_url": "https://github.com/b00t0x/WhateverXe-Graphics/blob/85767abfcebaa200b4fee22a1a198d08c9bdb1b0/docs/SOURCES.md",
+    "sources_md_sha256": "6e805434b718afa461ee6c0fb68b3859c29898b37dbb8c5f833e1a1db1ceccac",
+    "provenance_url": "https://github.com/b00t0x/WhateverXe-Graphics/blob/85767abfcebaa200b4fee22a1a198d08c9bdb1b0/docs/payload-provenance.json",
+    "provider_source_repository": "https://github.com/b00t0x/WhateverXe",
+    "provider_common": {
+      "source_commit": "5e3005d4635503f96d5569fec99eb0a451fa3d12",
+      "version": "0.8.1",
+      "compatible_version": "0.5.0",
+      "activation_abi": 1
+    },
+    "source_file_comparisons": [
+      {
+        "path": "AppleIntelTGLCompat/AppleIntelTGLCompat.cpp",
+        "upstream_source_sha256": "0f69f076dbec952b0f997b4f9dd0f110de9397519a8241801cc8614d9834a354",
+        "candidate_source_sha256": "0f69f076dbec952b0f997b4f9dd0f110de9397519a8241801cc8614d9834a354",
+        "match": true
+      },
+      {
+        "path": "AppleIntelTGLCompat/GraphicsPolicy.plist",
+        "upstream_source_sha256": "dd9555491052208445abbd9daa96dd0a9dd4e5e71b1e6a14355224199cfb17eb",
+        "candidate_source_sha256": "dd9555491052208445abbd9daa96dd0a9dd4e5e71b1e6a14355224199cfb17eb",
+        "match": true
+      },
+      {
+        "path": "WhateverXe/kern_xelp_devices.hpp",
+        "upstream_source_sha256": "7df149488e4a51066ca9953817c7e3529bc4a630e81442da83c116297d5dfad9",
+        "candidate_source_sha256": "7df149488e4a51066ca9953817c7e3529bc4a630e81442da83c116297d5dfad9",
+        "match": true
+      },
+      {
+        "path": "WhateverXe/kern_xelp_os.hpp",
+        "upstream_source_sha256": "0a1e96c40f8f4dc3627f64c4699e73a79b041f59c845d2c17649375cbd65371b",
+        "candidate_source_sha256": "0a1e96c40f8f4dc3627f64c4699e73a79b041f59c845d2c17649375cbd65371b",
+        "match": true
+      },
+      {
+        "path": "WhateverXe/kern_graphics_activation.hpp",
+        "upstream_source_sha256": "4f363c6ca0dbae4875295ba9c7e9661000d4c82d2766c978d78d45e4ae92da7d",
+        "candidate_source_sha256": "4f363c6ca0dbae4875295ba9c7e9661000d4c82d2766c978d78d45e4ae92da7d",
+        "match": true
+      }
+    ],
+    "all_source_hashes_match": true,
+    "installed_binaries_verified": false,
+    "package_downloaded_or_installed": false,
+    "scope": "Remote release/tag/document/provenance checks; no installed package or physical compatibility certification"
+  },
+  "workflow_conclusion_pending": false,
+  "consolidation_ci854": {
+    "review_date": "2026-12-15",
+    "candidate_commit": "77e94e9217e7854c480b68229769d369e4f6367b",
+    "base_commit": "964ef8aa7017d3be99557d0f02ef5356c80413d6",
+    "run": {
+      "number": 854,
+      "run_id": 49484658586,
+      "event": "pull_request",
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586",
+      "cpu_tests": "passed",
+      "debug_build": "passed",
+      "release_build": "passed",
+      "workflow_conclusion_reviewed": true,
+      "status": "completed",
+      "conclusion": "success",
+      "attempt": 1,
+      "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b"
+    },
+    "paired_push_run": {
+      "number": 853,
+      "run_id": 49484650140,
+      "event": "push",
+      "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484650140",
+      "scope": "Workflow status only; the detailed test counts in this record are read from CI854, not transferred from CI853."
+    },
+    "inspected_test_artifact": {
+      "artifact_id": 16853783582,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853783582",
+      "zip_sha256": "ae3b263fdee95bea041c5952ce95d4c68b720d5f199a2c279fa35a56c1bf1221",
+      "size_bytes": 208703,
+      "zip_crc_check": "passed",
+      "github_digest_matched": true,
+      "github_size_matched": true,
+      "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+      "results_member": "tests/run-5oxy1rph/results.json",
+      "results_sha256": "d1e23287809bd813aa3bcd83abbbf4cd60ca6596114b875a50750547bfe73370"
+    },
+    "main_job_summary": {
+      "passed": 294,
+      "failed_count": 0,
+      "skipped_count": 90,
+      "required_skips_count": 0,
+      "fully_executed": false,
+      "not_selected": 0
+    },
+    "selected_modes": {
+      "e6_color_pipeline": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/e6_color_pipeline/test.log",
+        "log_sha256": "38b2fa327fe405395bb57ae6a0e358b767f96410ce485ad053c59e53927939fe"
+      },
+      "e6_gamma_pipeline": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/e6_gamma_pipeline/test.log",
+        "log_sha256": "9557281821de4be52d1411e05249c111dc433037276bc273ab7e1f2b3fdd6e9b"
+      },
+      "e6_display_quality": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/e6_display_quality/test.log",
+        "log_sha256": "4f4319150dbf019f9a995cb940a8c990b2900c508053caa2317309c03818ba61"
+      },
+      "e6_display_quality_ndebug": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/e6_display_quality_ndebug/test.log",
+        "log_sha256": "4f4319150dbf019f9a995cb940a8c990b2900c508053caa2317309c03818ba61"
+      },
+      "display13_color": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/display13_color/test.log",
+        "log_sha256": "7f94be80c0ddafd71ebf4e11b319d5bd026c26b821bd04434e5fd9743d3cd8fa"
+      },
+      "display13_wm": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/display13_wm/test.log",
+        "log_sha256": "d0c1cb8b4a00c288a870febbc3aaeafe3b2b4d4ad566eaf3a6f20754dc3149c2"
+      },
+      "display13_boot_handoff": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/display13_boot_handoff/test.log",
+        "log_sha256": "c2616fe0feb84008799c2cc9819fec639b18195fd8704fdd65f97da1d2cc56ab"
+      },
+      "boot_arguments": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/boot_arguments/test.log",
+        "log_sha256": "87c90c90ca1244f1b5e509bfbd77638efba303eecb14b95e8897e45b76aa44f4"
+      },
+      "compat_bundle_version": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/compat_bundle_version/test.log",
+        "log_sha256": "3cb0c48cc0a9e75becceb664cb97e2f97845dac27d4863d56cccb041d830e8b7"
+      },
+      "e6_display_probe": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/e6_display_probe/test.log",
+        "log_sha256": "d67920c2a2de066ececd8e7526891a0c67ff1c339376389498a99a42018a939c"
+      },
+      "e6_qualification": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/e6_qualification/test.log",
+        "log_sha256": "3cbdcd1a94528211092ee95fee014639352479d1dfc9d04e43727e0c71cb85cb"
+      },
+      "e6_ui_probe": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/e6_ui_probe/test.log",
+        "log_sha256": "5e5f496668928d380b24ae48b36c26111baaaafee7927bccde8f8eeabb63211c"
+      },
+      "e6_visual_model": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/e6_visual_model/test.log",
+        "log_sha256": "825995475d083f362aae738da1399e089e8d5af55c4d898d342b8993b50965c6"
+      },
+      "tgl_no_edp": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/tgl_no_edp/test.log",
+        "log_sha256": "b074545f267be9f0277197ff0fbbeceb6aee7fa4d541f091229a535710ed37f2"
+      },
+      "display13_panel_paths": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/display13_panel_paths/test.log",
+        "log_sha256": "3bfa8446ad156059225c9f0c9c60b8022080a4b9aa9269e3f76c3b5d9dd76675"
+      },
+      "display13_panel_paths_ndebug": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/display13_panel_paths_ndebug/test.log",
+        "log_sha256": "3bfa8446ad156059225c9f0c9c60b8022080a4b9aa9269e3f76c3b5d9dd76675"
+      },
+      "display13_panel_transaction": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/display13_panel_transaction/test.log",
+        "log_sha256": "13dd97450c94a626e3754f07b12e70408b725ff164f455342393c6540e41a0b8"
+      },
+      "display13_panel_transaction_ndebug": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/display13_panel_transaction_ndebug/test.log",
+        "log_sha256": "13dd97450c94a626e3754f07b12e70408b725ff164f455342393c6540e41a0b8"
+      },
+      "display13_tc_mode": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/display13_tc_mode/test.log",
+        "log_sha256": "10b5699bed27da4abb337634b27b21d6947716993a66a6057067c383149db54b"
+      },
+      "display13_training_frontend": {
+        "status": "passed",
+        "log_member": "tests/run-5oxy1rph/display13_training_frontend/test.log",
+        "log_sha256": "35261e42c106a96ef7f90fe21faf3bc75e684344387b626c52752ce4c1b6de85"
+      }
+    },
+    "e6_pipelines": {
+      "compiler": "/usr/bin/clang++",
+      "sanitizers": [
+        "address",
+        "undefined"
+      ],
+      "builds": [
+        "normal",
+        "NDEBUG"
+      ],
+      "distinct_semantic_mutants": 14,
+      "expected_detections": 28,
+      "diagnostics_checked": true,
+      "semantic_controls": {
+        "e6_color_pipeline": {
+          "normal": [
+            {
+              "mutant": "lost_ci829_precision",
+              "diagnostic": "reference precision plan was lost"
+            },
+            {
+              "mutant": "lost_retention_guard",
+              "diagnostic": "retained mode ignored color register loss"
+            },
+            {
+              "mutant": "identity_from_depth_only",
+              "diagnostic": "unqualified panel received reference policy"
+            },
+            {
+              "mutant": "stale_edid_after_error",
+              "diagnostic": "unqualified panel received reference policy"
+            },
+            {
+              "mutant": "lost_pci_guard",
+              "diagnostic": "foreign or disabled path received reference policy"
+            },
+            {
+              "mutant": "lost_opt_in",
+              "diagnostic": "foreign or disabled path received reference policy"
+            },
+            {
+              "mutant": "lost_spatial_precision",
+              "diagnostic": "spatial retention ignored native precision or rounding"
+            }
+          ],
+          "ndebug": [
+            {
+              "mutant": "lost_ci829_precision",
+              "diagnostic": "reference precision plan was lost"
+            },
+            {
+              "mutant": "lost_retention_guard",
+              "diagnostic": "retained mode ignored color register loss"
+            },
+            {
+              "mutant": "identity_from_depth_only",
+              "diagnostic": "unqualified panel received reference policy"
+            },
+            {
+              "mutant": "stale_edid_after_error",
+              "diagnostic": "unqualified panel received reference policy"
+            },
+            {
+              "mutant": "lost_pci_guard",
+              "diagnostic": "foreign or disabled path received reference policy"
+            },
+            {
+              "mutant": "lost_opt_in",
+              "diagnostic": "foreign or disabled path received reference policy"
+            },
+            {
+              "mutant": "lost_spatial_precision",
+              "diagnostic": "spatial retention ignored native precision or rounding"
+            }
+          ]
+        },
+        "e6_gamma_pipeline": {
+          "normal": [
+            {
+              "mutant": "duplicate_table_admitted",
+              "diagnostic": "incomplete upload changed endpoint units"
+            },
+            {
+              "mutant": "unverified_table_admitted",
+              "diagnostic": "incomplete upload changed endpoint units"
+            },
+            {
+              "mutant": "nested_upload_admitted",
+              "diagnostic": "incomplete upload changed endpoint units"
+            },
+            {
+              "mutant": "endpoint_left_in_u10",
+              "diagnostic": "valid endpoint units changed"
+            },
+            {
+              "mutant": "rounded_lut_truncated",
+              "diagnostic": "near-black gamma precision was truncated"
+            },
+            {
+              "mutant": "null_pre_owner_admitted",
+              "diagnostic": "missing access owner authorized LUT conversion"
+            },
+            {
+              "mutant": "post_owner_redirected",
+              "diagnostic": "post-gamma index destination or value changed"
+            }
+          ],
+          "ndebug": [
+            {
+              "mutant": "duplicate_table_admitted",
+              "diagnostic": "incomplete upload changed endpoint units"
+            },
+            {
+              "mutant": "unverified_table_admitted",
+              "diagnostic": "incomplete upload changed endpoint units"
+            },
+            {
+              "mutant": "nested_upload_admitted",
+              "diagnostic": "incomplete upload changed endpoint units"
+            },
+            {
+              "mutant": "endpoint_left_in_u10",
+              "diagnostic": "valid endpoint units changed"
+            },
+            {
+              "mutant": "rounded_lut_truncated",
+              "diagnostic": "near-black gamma precision was truncated"
+            },
+            {
+              "mutant": "null_pre_owner_admitted",
+              "diagnostic": "missing access owner authorized LUT conversion"
+            },
+            {
+              "mutant": "post_owner_redirected",
+              "diagnostic": "post-gamma index destination or value changed"
+            }
+          ]
+        }
+      }
+    },
+    "diagnostic_unit_test_counts": {
+      "e6_display_probe": 13,
+      "e6_qualification": 14,
+      "e6_ui_probe": 25,
+      "e6_visual_model": 3,
+      "compat_bundle_version": 4
+    },
+    "diagnostic_unit_tests": 59,
+    "boot_arguments": {
+      "options": 66,
+      "removed_spellings": 63,
+      "status": "passed"
+    },
+    "tgl_no_edp": {
+      "entries": 27649,
+      "semantic_mutants_detected": 6,
+      "mutants": [
+        "lost_family_guard",
+        "wrong_ddi",
+        "lost_opt_in",
+        "lost_panel_role",
+        "lost_native",
+        "wrong_failure"
+      ]
+    },
+    "inspected_build_artifact": {
+      "artifact_id": 16853089713,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853089713",
+      "zip_sha256": "43ef6804bfb83826530b79f04997501a4673a39c94e7e10371a925670a718d23",
+      "size_bytes": 4386969,
+      "zip_crc_check": "passed",
+      "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b"
+    },
+    "artifact_audit_status": "pass",
+    "packages": [
+      {
+        "configuration": "DEBUG",
+        "archive": "WhateverXe-0.9.0-DEBUG.zip",
+        "archive_sha256": "12d47e246ee48b7eb8a0746bf43aee0f346c6d1a25178ed0c1dbc6a3525e58df",
+        "archive_size_bytes": 1990598,
+        "zip_crc": "pass",
+        "safe_members": "pass",
+        "internal_version": "0.9.0",
+        "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+        "uuid": "996414F7-6289-3668-A5C8-68B99978A444",
+        "packaged_executable_sha256": "1001c54a5e74a3e94939204014ee77f5dd413aa1df219647a25b53c3c80c982f",
+        "build_input_executable_sha256": "1001c54a5e74a3e94939204014ee77f5dd413aa1df219647a25b53c3c80c982f",
+        "build_manifest_sha256": "90979096cdde98988f3dfc94fb8d6b0891aa56c121c7aa925126c956030c4452",
+        "dsym_sha256": "5b8d6bba9211d815be6fe62612dd0bcb601cd12959dcf134c08efb1855957527",
+        "verified_source_header_count": 166,
+        "compat_version": "0.8.1"
+      },
+      {
+        "configuration": "RELEASE",
+        "archive": "WhateverXe-0.9.0-RELEASE.zip",
+        "archive_sha256": "a8c3f32e290442eff19e6c3d9836c4ecb77c1abbf1d39b8e0e1cf6324b47b88e",
+        "archive_size_bytes": 2392071,
+        "zip_crc": "pass",
+        "safe_members": "pass",
+        "internal_version": "0.9.0",
+        "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+        "uuid": "61B3D7D2-276E-36FF-8F89-EDA0B4AD1DAF",
+        "packaged_executable_sha256": "a2db037d1aa5376047cbd354ea82c01e141768fee400d92fa773d76556059f39",
+        "build_input_executable_sha256": "beed5a2ae81583d1eaeee229b25ee9a4bf964492ec1f6873ad89123cdc762434",
+        "build_manifest_sha256": "393ecfe773db8a6bdf30556bfeffb8efd9b39dc8ede3315f96e34b3fb6eed418",
+        "dsym_sha256": "f13a1ee9ea5b2e4d882d7c0985aebaa983c48d41145b6e9f4adacdc19d6236c6",
+        "verified_source_header_count": 166,
+        "compat_version": "0.8.1",
+        "compiled_replay_comparison": {
+          "uuid_equal": true,
+          "runtime_sections_equal": true,
+          "runtime_section_count": 10,
+          "explanation": "RELEASE packaging removes local symbols with strip -x; the build receipt identifies the pre-package replay input. The distributed executable has a separate SHA-256."
+        }
+      }
+    ],
+    "authoritative_e6_cpu_execution_pending": false,
+    "native_display_media_qualification_pending": false,
+    "local_suites_rerun_during_consolidation": false,
+    "hardware_validation": false,
+    "physical_plan": "ACER-PHYSICAL-VALIDATION.md",
+    "scope": "Official exact-source CI854 CPU tests, DEBUG/RELEASE builds, the selected native display/media replay jobs and audited packages. CI853 and CI854 both completed successfully for 77e94e9217e7854c480b68229769d369e4f6367b. Counts come from CI854 artifacts. Requirement/input skips and unselected modes remain explicit. This does not approve the separate WebGL gate or physical/optical operation on the Acer.",
+    "native_replays": {
+      "display": {
+        "artifact_id": 16853174900,
+        "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853174900",
+        "zip_sha256": "0cdadd54baf70846d66b50f4828b4cbb3a3264075db53ff0b3236fd7308c9ba5",
+        "size_bytes": 10241,
+        "zip_crc_check": "pass",
+        "source_matches": true,
+        "candidate": {
+          "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+          "binary_sha256": "beed5a2ae81583d1eaeee229b25ee9a4bf964492ec1f6873ad89123cdc762434",
+          "configuration": "RELEASE",
+          "hardware_execution": false,
+          "boundary": "compiled production and original donor instructions with modeled IOKit/MMIO leaves",
+          "unavailable_replays": {
+            "display13_scanout_native": {
+              "status": "blocked_missing_pinned_original_inputs",
+              "framebuffer_sha256": "c004fc1ac9ee4157e2e12736f40fa6639bde025a279326beeb9dd48c9b445731",
+              "accelerator_sha256": "bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0",
+              "reason": "The required originals are not public Graphics 0.4.6 payloads; their hash gates are unchanged."
+            }
+          }
+        },
+        "results_member": "replays/results.json",
+        "results_sha256": "6f8cf5f4308ef482fe6fb36de2e825d38fa3beb9675d42e60a2faf562f1e9652",
+        "summary": {
+          "passed": 13,
+          "failed": [],
+          "skipped": {},
+          "required_skips": [],
+          "fully_executed": false,
+          "not_selected": 371
+        },
+        "selected_modes": {
+          "display13_shutdown_native": "passed",
+          "dp_channel_equalization_native": "passed",
+          "dp_training_interval_native": "passed",
+          "framebuffer_common_native": "passed",
+          "framebuffer_donor_runtime_native": "passed",
+          "framebuffer_training_registration_native": "passed",
+          "tgl_boot_depth_native": "passed",
+          "tgl_combo_aux_firmware_native": "passed",
+          "tgl_display_retention_native": "passed",
+          "tgl_edp_training_rate_native": "passed",
+          "tgl_panel_depth_route_native": "passed",
+          "tgl_panel_timing_native": "passed",
+          "tgl_retained_depth_native": "passed"
+        }
+      },
+      "media": {
+        "artifact_id": 16854686552,
+        "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16854686552",
+        "zip_sha256": "229a7827635e91f9caaaafefd064f28b27ac6d353e343536c42bfc3e156ac9d7",
+        "size_bytes": 4492,
+        "zip_crc_check": "pass",
+        "source_matches": true,
+        "candidate": {
+          "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+          "binary_sha256": "beed5a2ae81583d1eaeee229b25ee9a4bf964492ec1f6873ad89123cdc762434",
+          "configuration": "RELEASE",
+          "hardware_execution": false,
+          "boundary": "compiled production and original donor instructions with modeled IOKit/MMIO leaves",
+          "unavailable_replays": {
+            "display13_scanout_native": {
+              "status": "blocked_missing_pinned_original_inputs",
+              "framebuffer_sha256": "c004fc1ac9ee4157e2e12736f40fa6639bde025a279326beeb9dd48c9b445731",
+              "accelerator_sha256": "bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0",
+              "reason": "The required originals are not public Graphics 0.4.6 payloads; their hash gates are unchanged."
+            }
+          }
+        },
+        "results_member": "replays/results.json",
+        "results_sha256": "230dff39423a226635528dfaec8f8b2324ec978632d07f3d85d87e0bdcdece2c",
+        "summary": {
+          "passed": 1,
+          "failed": [],
+          "skipped": {},
+          "required_skips": [],
+          "fully_executed": false,
+          "not_selected": 383
+        },
+        "selected_modes": {
+          "tgl_vdenc_native": "passed"
+        }
+      }
+    },
+    "webgl_approved": false,
+    "webgl_record": "WEBGL-QUALIFICATION.md"
   }
 }
