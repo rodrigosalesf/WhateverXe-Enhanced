@@ -12990,6 +12990,16 @@ struct XELPVideoIRQIO {
 }
 
 #include "kern_tgl_host_irq.inc"
+#include "kern_tgl_priority_binding.inc"
+
+static bool tglPrioritySerialize(void *,void *,OSSerialize *serializer) {
+    const uint64_t retained=__atomic_load_n(&tglPriorityRetained,__ATOMIC_RELAXED);
+    auto data=OSData::withBytes(&retained,sizeof(retained));
+    if (!data) return false;
+    const bool ok=data->serialize(serializer);
+    data->release();
+    return ok;
+}
 
 bool XE::processTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_address_t address, size_t size) {
  if(adlnDetected && tglAcceleratorRequested)dsiBackingHooksReady=processDSIBackingHooks(patcher,index,address,size);
@@ -13095,6 +13105,17 @@ void XE::prepareTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_add
 				patcher.clearError();
 			}
 			IORegistryEntry::getRegistryRoot()->setProperty("TGLAcceleratorSKUPatch", skuReady);
+			if (skuReady && checkKernelArgument("-disablegfxfirmware")) {
+				const bool ready=installTGLPriorityBinding(patcher,index,address,size);
+				auto root=IORegistryEntry::getRegistryRoot();
+				root->setProperty("TGLPriorityBindingReady",ready);
+				if (ready) {
+					if (auto live=OSSerializer::forTarget(nullptr,tglPrioritySerialize)) {
+						root->setProperty("TGLPriorityRetained",live);
+						live->release();
+					}
+				}
+			}
 			// r135: TGL B0 object-preemption topology corruption (Vol14 UP3 p53).
 			// One native immediate feeds both CS_DEBUG_MODE1 and CS_CHICKEN1.
 			// Keep its write mask and compute-preemption fields; clear only bit0.
