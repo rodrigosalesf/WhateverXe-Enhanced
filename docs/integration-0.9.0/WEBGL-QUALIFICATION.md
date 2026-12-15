@@ -56,9 +56,16 @@ Na qualificação 12, compilação dos quatro probes, Metal, imagens, apresenta�
 
 ### Controle exato da CI829 no mesmo runner
 
-O próximo run da qualificação executará a candidata e depois um checkout separado de `964ef8aa7017d3be99557d0f02ef5356c80413d6`, no mesmo runner. O resultado da candidata continua obrigatório; a execução do controle mesmo após uma falha não transforma essa falha em sucesso. Cada braço terá toolchain, fonte efetiva e artifact próprios. O SHA que define o workflow e o SHA feito checkout para o controle são identidades diferentes e devem constar na evidência.
+A [qualificação 13, run 49471164283](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49471164283), tentativa 1, executou primeiro `8cff4cb3b349e8865f6bf1771a92cd07fec40dee` e depois um checkout separado da CI829 exata, `964ef8aa7017d3be99557d0f02ef5356c80413d6`. Ambos usaram o job `152291621589`, runner `1000008198` e o mesmo Apple Paravirtual device (`0x1000002ee`). Os arquivos de toolchain são idênticos exceto pelo SHA de cada checkout; imagem/OS/SDK permanecem os da tabela acima.
 
-**Estado deste registro: aguardando o run do controle exato.** Registrar aqui run/tentativa, ordem candidata→CI829, SHA de cada checkout, imagem/OS/SDK, device, resultados e digests. Se os braços divergirem, repetir com ordem invertida antes de atribuir a diferença à fonte: o mesmo runner reduz variáveis de ambiente, mas não elimina estado de processos ou efeito de ordem.
+**O controle exato reproduziu a falha.** `webgl.stdout` e `summary.json` são idênticos byte a byte entre os braços: Canvas 2D passa, WebGL1/2 registram `context-lost`, `37442`, estágio `context`. Os dois coletores retornaram 1 e o workflow terminou com `failure`. Checkout, validação do ambiente, compilação e upload passaram; não houve falha de infraestrutura do controle. O critério WebGL não foi alterado.
+
+| Artifact do controle no mesmo runner | SHA-256 conferido |
+|---|---|
+| [Candidata — 16847177041](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49471164283/artifacts/16847177041) | `7aa42a0d930085b5025123903b8d747042fdc4e1c82ffc8958d70634454a3c73` |
+| [CI829 — 16846802229](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49471164283/artifacts/16846802229) | `2c568ac6f68cc6401676da6b0c8536db4f45b6af0f131e893032133ef28b74e4` |
+
+Os demais contratos exigidos do coletor passaram em ambos os braços. As observações adicionais de `texture-getBytes` shared divergiram nos dois; a apresentação confirmou 88/90 frames na candidata e 89/90 na referência, dentro do alcance limitado preexistente. Essas contagens isoladas não medem uma mudança de desempenho. Este ensaio comprova repetibilidade dos probes nesse ambiente, não uma comparação entre duas kexts carregadas. O teste físico A/B/A continua pendente.
 
 ## Teste A/B/A reproduzível no Acer físico
 

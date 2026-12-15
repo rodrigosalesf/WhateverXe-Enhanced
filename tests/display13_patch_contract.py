@@ -8,7 +8,8 @@ from display13_scanout import Q, Replay
 
 
 class PatchContract(unittest.TestCase):
-    def apply(self, target, before, after, count=1, length=None, span=None):
+    @staticmethod
+    def apply(target, before, after, count=1, length=None, span=None):
         old = ctypes.create_string_buffer(before)
         new = ctypes.create_string_buffer(after)
         request = (Q * 5)(

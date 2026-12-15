@@ -104,3 +104,35 @@ de caminho acima; sua presença ou ausência deve ser conferida no artifact fina
 Nenhum filtro, checker, severidade ou configuração de supressão foi alterado.
 C/C++ e Python do DeepSource permanecem pendências externas enquanto seus gates
 reprovarem; a triagem dos exemplos não transforma o resultado global em aprovado.
+
+### Releitura dos artifacts Clang e retorno do DeepSource
+
+Os ZIPs originais de Clang da CI829 e CI840 foram recuperados e seus digests
+conferidos. A CI829 contém três diagnósticos; a CI840 contém dez, todos em
+`kern_xe`, com zero em `kern_host` e `kern_start`. Um diagnóstico persiste pelo
+hash exato e outro pela mesma operação de `Withdraw`; o aviso antigo de
+`EndSetup` deixou de aparecer sem uma correção correspondente. Oito são
+recém-reportados. O compilador mudou de Apple Clang 17 para 21, portanto o
+aumento líquido de sete avisos não pode ser atribuído diretamente à integração.
+
+A revisão individual examinou os caminhos e seus chamadores. Os casos de
+retenção/desreferência dependem de contratos de retorno, bounds ou estado
+imutável já verificados; não foi confirmado defeito funcional novo da
+integração. Permanece uma lacuna preexistente de validação local em
+`processTGLAccelerator`: falta um teste explícito de ponteiro não nulo antes
+do `memcmp` do probe se a adição do endereço sofrer wrap. O bloco é idêntico
+à CI829, e a alcançabilidade desse estado com um kmod válido não foi
+demonstrada. Esse caso é uma pendência de validação, não um falso positivo
+incondicional nem uma regressão comprovada. Nenhuma suppressão foi aplicada.
+Os diagnósticos da compilação final devem ser comparados a esta evidência.
+
+O [DeepSource de `8cff4cb`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/8aee8ed1-8f40-471b-9bc4-61068a402214/)
+concluiu com 6.038 ocorrências C/C++, 49 Python e zero Secrets, mantendo as
+notas C/A/D/A/D e a ressalva de baseline da branch pai. O filtro `PYL-W0612`
+retornou zero, confirmando a remoção do achado de `count`. O novo helper de
+teste recebeu `PYL-R0201` por não usar a instância: foi convertido em
+`@staticmethod`, preservando os seis testes em execução normal e Python `-O`.
+O total C/C++ continua uma pendência global não revisada exaustivamente; a
+variação de dois apontamentos não foi tratada como prova de dois defeitos de
+execução. A reanálise posterior precisa confirmar o novo SHA, sem reutilizar
+uma aprovação ou um total de uma revisão anterior.
