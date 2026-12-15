@@ -949,6 +949,9 @@ Its LOAD and submission scans use modeled publishers advancing the counters
 while readers select already published entries. `tgl_submit_history` checks
 that partial no-fault copies leave the receipt invalid, with no incomplete scalar or pointer traversal,
 and that render ACK cannot authorize a capture when MMIO returns all ones.
+The export checks cover early/ring order, busy slots and out-of-range indices.
+`tgl_hang_prestop` checks both passes for incomplete context pointers and
+dwords. Different unreadable prefixes must not alone mark a slot change.
 These checks model memory and callback leaves and do not reproduce a GPU hang.
 `display13_scanout_observer` runs the production read-only sampler with modeled
 MMIO and no-fault copying. Only complete samples whose GGTT translation still

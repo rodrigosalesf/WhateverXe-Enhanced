@@ -1,5 +1,6 @@
 #include "kern_tgl_hang_prestop.hpp"
 #include <cassert>
+#include "test_check.hpp"
 #include <map>
 #include <cstdio>
 using namespace TGLHangPreStop;
@@ -21,6 +22,24 @@ int main(int argc,char **argv) {
  assert(c.q[0]==2 && c.q[1]==0 && c.q[6]==streamer && !c.q[10] && !c.q[11]);
  assert(calls==65 && c.slots[0][0][2]==6 && c.slots[0][0][7]==637);
  for(unsigned i=12;i<16;++i)assert(!c.q[i]);
+ // A short copy may write a different prefix on each pass. Neither
+ // prefix is a scalar, and the prefixes cannot establish a slot change.
+ for(unsigned slot:{0U,1U,2U,7U}) {
+  const uint64_t target=slot==0?streamer+0x30:slot==1?item:slot==2?context+0x7c:stamps+64;
+  for(unsigned copied=1;copied<(slot<2?8U:4U);++copied) {
+   unsigned hits=0;
+   auto partial=[&](uint64_t address,void *out,unsigned n)->uint64_t {
+    if(address!=target)return read(address,out,n);
+    TEST_REQUIRE(copied<n);
+    memset(out,++hits,copied);
+    return copied;
+   };
+   c={};calls=0;collect(c,owner,scheduler,partial,mmio);
+   TEST_REQUIRE(hits==2 && calls==65 && c.q[1]==4 && c.q[10]==2);
+   TEST_REQUIRE(!c.slots[0][0][slot] && !c.slots[1][0][slot]);
+   TEST_REQUIRE(!c.q[11]);
+  }
+ }
  c={};calls=0;ack=UINT32_MAX;collect(c,owner,scheduler,read,mmio,true);
  assert(c.q[1]==2 && calls==1 && !c.q[12]);
  ack=2;unsigned gtCalls=0;uint32_t gtAck=2;
