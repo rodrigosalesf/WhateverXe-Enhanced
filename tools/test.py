@@ -21,9 +21,9 @@ COMPILE_FLAGS = ('-std=c++17', '-O1', '-g')
 SANITIZER_FLAGS = ('-fsanitize=address,undefined', '-fno-omit-frame-pointer')
 REPLAY_FLAGS = frozenset(('--linux-tables', '--audit-copy', '--donor', '--kernel', '--hde-source', '--host'))
 REPLAY_FILES = ('donor', 'accelerator', 'h264_va', 'ioaccel', 'hde_source', 'ccs_records',
-                'outer_source', 'linux_tables', 'pcode_donor')
+                'outer_source', 'linux_tables', 'pcode_donor', 'wex_release')
 PYTHON_TESTS = """
-tgl_aux_observer tgl_heap_depth tgl_blit_copy tgl_push_wait tgl_aux_parent tgl_ccs
+tgl_aux_observer tgl_heap_depth tgl_no_edp tgl_blit_copy tgl_push_wait tgl_vdenc tgl_aux_parent tgl_ccs
 tgl_gt2_urb framebuffer_training_registration framebuffer_common display13_shared_registration
 profile_admission firmware_readout display13_offline adlp_fb_candidate display13_tc_native
 display13_ddc adlp_load_only small_gt_urb display_backend_dispatch tgl_agdc_port_status
@@ -43,21 +43,21 @@ display13_cursor_resize dsi_presentation dsi_native_mode dsi_backing_adapter dsi
 dsi_path_disposal dsi_clock dsi_quiesce_adapter dsi_quiesce dsi_surface dsi_ggtt
 dsi_lifecycle_dispatch dsi_boot_adoption dsi_native_cache dsi_boot_probe dsi_resources
 dsi_boot_adapter dsi_port_adapter dsi_apple_adapter fatal_log_storage boot_stack_limits
-xelp_combo_clock_guard display13_tc_preparation display13_tc_disconnect display13_dbuf_setup
+xelp_combo_clock_guard display13_tc_preparation display13_alt_boot display13_tc_disconnect display13_dbuf_setup
 display13_retirement display13_trial_retirement display13_port_wait display13_agdc
 display13_boot_handoff display13_clock_runtime display13_training_frontend framebuffer_donor_runtime compat_bundle_version dsi_backlight_adapter
 dsi_restart dsi_panel dsi_command_adapter dsi_irq_live dsi_surface_adapter dsi_aperture_adapter
 display13_shutdown display13_wake_notifications display13_scanout_observer display13_wm_arm released_physical_admission released_topology
 accelerator_resources display13_power_dispatch tgl_recovery test_runner_contract kext_build_symbols kext_package sleepable_delay
 tgl_iosurface_install tgl_iosurface_abi_install adlp_video_route_install display13_power_release display13_surface_owner tgl_h264_pitch_install
-hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe xelp_flight_recorder_mutants install_preflight tgl_csb_integration tgl_csb_guard_mutants tgl_rps_notify e51_qualification e6_display_probe e6_qualification e6_ui_probe e6_visual_model plist_safe checked_exec pvs_gate_test
+hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe xelp_flight_recorder_mutants install_preflight tgl_csb_integration tgl_csb_guard_mutants tgl_rps_notify e51_qualification e6_display_probe e6_qualification e6_ui_probe e6_visual_model e6_color_pipeline e6_gamma_pipeline plist_safe checked_exec pvs_gate_test
 """.split()
 MACOS_HOST_TESTS = set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter'.split())
 FAMILIES = {'BigSur':'bigsur', 'Monterey':'monterey', 'Ventura':'ventura',
             'Sonoma':'sonoma', 'Sequoia':'sequoia', 'Tahoe':'tahoe'}
-DONOR_TESTS = """dsi_aperture_adapter display13_boot_handoff tgl_aux_native tgl_boot_power tgl_disable_native display13_agdc display13_shutdown dsi_update_dispatch dsi_path_disposal
+DONOR_TESTS = """tgl_edp_training_rate dsi_aperture_adapter display13_boot_handoff tgl_aux_native tgl_boot_power tgl_disable_native display13_agdc display13_shutdown dsi_update_dispatch dsi_path_disposal
 dsi_surface dsi_native_cache dsi_native_mode dsi_boot_probe dsi_port_adapter
-dsi_apple_adapter dsi_apple_timing_native adls_ddi_power_native display13_tc_preparation
+dsi_apple_adapter dsi_apple_timing_native adls_ddi_power_native display13_tc_preparation display13_alt_boot
 display13_retirement display13_port_wait framebuffer_training_registration
 framebuffer_common tgl_hdmi_wiring framebuffer_donor_runtime display13_training_lease
 display13_tc_native display13_ddc tgl_power_fuses display13_aux display13_sst
@@ -67,7 +67,7 @@ adls_donor adls_clock_native dp_training_interval tgl_display_retention""".split
 ACCELERATOR_TESTS = """xelp_video_irq adlp_video_route tgl_ccs tgl_completion_cache tgl_cps_color_pipe tgl_ff_dop
 tgl_ff_mode tgl_object_preemption tgl_object_selector tgl_render_flush
 dsi_backing_adapter dsi_backing_native tgl_rpcs_native small_gt_urb
-tgl_tlb_preparser tgl_semaphore_tlb tgl_iosurface_compression tgl_gt2_urb tgl_heap_depth tgl_blit_copy tgl_push_wait""".split()
+tgl_tlb_preparser tgl_semaphore_tlb tgl_iosurface_compression tgl_gt2_urb tgl_heap_depth tgl_blit_copy tgl_push_wait tgl_vdenc""".split()
 
 @dataclass
 class Job:
@@ -100,8 +100,11 @@ def host_jobs(root, output):
                 ('execute', [str(release_exe)])]))
     for name in PYTHON_TESTS:
         kind = 'source-lint' if name == 'xelp_forcewake_irq' else 'cpu'
+        requirements = ('macos',) if name in MACOS_HOST_TESTS else ()
+        if name == 'tgl_vdenc':
+            requirements = ('macos', 'x86_64_process')
         jobs.append(Job(name, kind, [('script', [sys.executable,str(root/'tests'/(name+'.py'))])],
-                        ('macos',) if name in MACOS_HOST_TESTS else ()))
+                        requirements))
     jobs.append(Job('display13_surface_owner_tsan', 'cpu', [
         ('script', [sys.executable,str(root/'tests/display13_surface_owner.py'),
                     '--compiler','g++','--sanitizer','thread'])], ('linux','thread_sanitizer')))
@@ -121,8 +124,8 @@ def driver_jobs(args, root):
         if args.accelerator:
             command.append(str(args.accelerator))
         label = name if name in {'dsi_backing_native','tgl_rpcs_native'} else name+'_native'
-        requirements = ('accelerator','macos') if name in {'tgl_heap_depth','tgl_blit_copy','tgl_push_wait'} else ('accelerator',)
-        if name == 'tgl_heap_depth':
+        requirements = ('accelerator','macos') if name in {'tgl_heap_depth','tgl_blit_copy','tgl_push_wait','tgl_vdenc'} else ('accelerator',)
+        if name in {'tgl_heap_depth', 'tgl_vdenc'}:
             requirements += ('x86_64_process',)
         jobs.append(Job(label, 'binary-check', [('script', command)], requirements,
                         x86_replay_after_audit=name in {'tgl_blit_copy', 'tgl_push_wait'}))
@@ -134,9 +137,12 @@ def replay_jobs(args, root, output):
     # Replays with additional evidence or a distinct original input. Their
     # dependencies are visible even when these modes cannot be selected yet.
     for name, requirements, values in [
+        ('tgl_combo_aux_firmware',('donor','wex_release'),[args.donor,'--product',args.wex_release]),
+        ('dp_channel_equalization',('donor','wex_release'),[args.donor,'--product',args.wex_release]),
         ('tgl_ccs_alignment',('accelerator','ccs_records'),[args.accelerator,args.ccs_records]),
         ('tgl_outer_flush',('accelerator',),[args.accelerator,args.outer_source or root/'WhateverXe/kern_xe.cpp']),
         ('tgl_dkl_signal',('donor','linux_tables'),[args.donor,'--linux-tables',args.linux_tables]),
+        ('display13_scanout',('donor','accelerator','wex_release'),[args.donor,args.accelerator,'--product',args.wex_release]),
         ('display13_boot_resource',('donor','accelerator'),[args.donor,args.accelerator]),
         ('tgl_pcode_edram',('pcode_donor',),[args.pcode_donor,'--audit-copy',output/'tgl_pcode_edram_native/audit-copy'])]:
         command = [sys.executable,str(root/'tests'/(('display13_boot_handoff' if name=='display13_boot_resource' else name)+'.py'))]+[str(v) for v in values if v is not None]
@@ -245,10 +251,28 @@ def _replay_arguments_allowed(script, arguments, directory, allowed_inputs):
         permitted.add(str(ROOT/'WhateverXe/kern_xe.cpp'))
     if script.name == 'tgl_pcode_edram.py' and directory.name == 'tgl_pcode_edram_native':
         permitted.add(str(directory/'audit-copy'))
-    return all(arg in REPLAY_FLAGS or arg in permitted for arg in arguments)
+    flags = REPLAY_FLAGS
+    if script.name in {'tgl_combo_aux_firmware.py', 'dp_channel_equalization.py', 'display13_scanout.py'}:
+        flags = flags | {'--product'}
+    return all(arg in flags or arg in permitted for arg in arguments)
 
 
-def run_job(job, output, allowed_inputs=(), *, cancel=None):
+def _production_stage_argv(stage, command, directory, production):
+    """Observe an already admitted stage without expanding fixture admission."""
+    unit, source, functions = production
+    helper = ROOT/'tools/production_selection.py'
+    if (stage not in {'compile', 'script'} or not helper.is_file() or helper.is_symlink()
+            or not unit.is_relative_to(ROOT) or not unit.is_file() or unit.is_symlink()
+            or not source.is_file() or not functions
+            or any(type(function) is not str or not function or '\x00' in function
+                   for function in functions)):
+        raise ValueError('unqualified production comparison')
+    options = ['--function='+function for function in functions]
+    return [sys.executable, str(helper), *options, str(directory), str(unit), str(source),
+            stage, '--', *command]
+
+
+def run_job(job, output, allowed_inputs=(), *, cancel=None, production=None):
     if not re.fullmatch(r'[A-Za-z0-9_-]+', job.name):
         raise ValueError("invalid test job name")
     directory = output.resolve()/job.name
@@ -259,10 +283,14 @@ def run_job(job, output, allowed_inputs=(), *, cancel=None):
     with (directory/'test.log').open('w') as log:
         for stage, command in job.steps:
             log.write('STAGE '+stage+'\n');log.flush()
+            verify = production and stage in {'compile', 'script'}
             try:
                 argv = _stage_argv(stage, command, directory, compiled, allowed_inputs)
+                if verify:
+                    argv = _production_stage_argv(stage, argv, directory, production)
                 rc = checked_exec.run_test_stage(argv, timeout=STAGE_TIMEOUT_SECONDS,
-                                                 log=log, cancel=cancel, script=(stage == 'script'))
+                                                 log=log, cancel=cancel,
+                                                 script=(stage == 'script' or bool(verify)))
                 if stage == 'compile':
                     compiled = rc == 0
             except checked_exec.Cancelled as error:
@@ -279,6 +307,18 @@ def run_job(job, output, allowed_inputs=(), *, cancel=None):
                 log.write(str(error)+'\n');rc = 125
             except OSError as error:
                 log.write(str(error)+'\n');rc = 127
+            if verify:
+                report = directory/'production-selection.json'
+                try:
+                    evidence = json.loads(report.read_text())
+                    if not isinstance(evidence, dict):
+                        raise ValueError('invalid compiler comparison report')
+                    result['production_selection'] = evidence
+                    if evidence.get('status') != 'matched':
+                        rc = rc or 1
+                except (OSError, ValueError) as error:
+                    result['production_selection'] = {'status':'insufficient','detail':str(error)}
+                    rc = rc or 1
             result['stages'].append({'stage':stage,'returncode':rc})
             if rc:
                 result.update(status='failed',failed_stage=stage)
@@ -298,12 +338,15 @@ def test_parser():
     parser.add_argument('--kernel',action='append',default=[],metavar='FAMILY=PATH')
     parser.add_argument('--host',action='append',type=Path,default=[])
     parser.add_argument('--hde-source',type=Path)
-    for option in ['ccs-records','outer-source','linux-tables','pcode-donor']:
+    for option in ['ccs-records','outer-source','linux-tables','pcode-donor','wex-release']:
         parser.add_argument('--'+option,type=Path)
     parser.add_argument('--thread-sanitizer',action='store_true',help='opt in to the registered Linux GCC ThreadSanitizer mode')
     parser.add_argument('--list',action='store_true',help='list every job and missing input, without running')
     parser.add_argument('--only',action='append',default=[],metavar='GLOB',help='select jobs; repeatable')
     parser.add_argument('--require',action='append',default=[],metavar='GLOB',help='also select these jobs and fail if inputs are absent')
+    parser.add_argument('--verify-production',type=Path,metavar='TU',help='compare the selected tests with the RELEASE compile of this repository-relative translation unit')
+    parser.add_argument('--production-function',action='append',default=[],metavar='FUNCTION',help='fully qualified function to compare; repeatable')
+    parser.add_argument('--production-source',type=Path,metavar='PATH',help='alternate translation unit file observed in the test and supplied to both compilers')
     parser.add_argument('--output',type=Path,help='new output directory; existing directories are never reused')
     parser.add_argument('--jobs',type=int,default=4)
     return parser
@@ -312,6 +355,19 @@ def test_parser():
 def resolve_test_inputs(parser, args):
     if args.jobs < 1:
         parser.error('--jobs must be positive')
+    production = None
+    if args.verify_production:
+        unit = args.verify_production
+        if not args.only or not args.production_function:
+            parser.error('--verify-production requires --only and at least one --production-function')
+        if unit.is_absolute() or '..' in unit.parts or not (ROOT/unit).is_file():
+            parser.error('--verify-production requires a repository-relative translation unit')
+        source = args.production_source or ROOT/unit
+        if not source.is_file():
+            parser.error('--production-source requires a file')
+        production = (ROOT/unit, source.resolve(), list(dict.fromkeys(args.production_function)))
+    elif args.production_function or args.production_source:
+        parser.error('--production-function and --production-source require --verify-production')
     args.kernels = {}
     for value in args.kernel:
         family, separator, path = value.partition('=')
@@ -326,6 +382,7 @@ def resolve_test_inputs(parser, args):
     for host in args.host:
         if not host.is_dir():parser.error('--host requires a directory')
     args.host = [host.resolve() for host in args.host]
+    args.production = production
 
 
 def test_output(path):
@@ -353,7 +410,8 @@ def run_selected_jobs(args, output, selected):
                                [*inputs, *args.kernels.values(), *args.host] if path is not None)
     with checked_exec.cancellation_scope() as cancelled:
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            results.update(pool.map(lambda job:run_job(job,output,allowed_inputs,cancel=cancelled),runnable))
+            results.update(pool.map(lambda job:run_job(job,output,allowed_inputs,
+                cancel=cancelled,production=args.production),runnable))
         interruption = cancelled()
     return results, interruption
 

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, enhanced-e5, e6/advanced-display-quality, codex/tahoe-intel-development, codex/advanced-media-acceleration, codex/ama-4k-next-generation-codecs, codex/ama-phase-v, codex/native-codec-acceleration-4k60, fix/critical-visual-quality-regression]
+    branches: [main, enhanced-e5, e6/advanced-display-quality, codex/tahoe-intel-development, codex/advanced-media-acceleration, codex/ama-4k-next-generation-codecs, codex/ama-phase-v, codex/native-codec-acceleration-4k60, fix/critical-visual-quality-regression, integration/whateverxe-enhanced-0.9.0]
     tags: ['*']
   pull_request:
   workflow_dispatch:
@@ -23,6 +23,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          ref: ${{ github.head_ref == 'integration/whateverxe-enhanced-0.9.0' && github.event.pull_request.head.sha || github.sha }}
       - name: Audit pinned Sequoia framebuffer and available host AppleHDA binaries
         shell: bash
         run: |
@@ -77,12 +78,13 @@ jobs:
 
   build:
     name: Test and build
-    runs-on: ${{ (github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.ref == 'refs/heads/codex/ama-media-lifecycle-efficiency' || github.ref == 'refs/heads/codex/ama-runtime-memory-power' || github.ref == 'refs/heads/codex/ama-advanced-media-performance' || github.ref == 'refs/heads/codex/ama-4k-next-generation-codecs' || github.ref == 'refs/heads/codex/ama-phase-v' || github.ref == 'refs/heads/codex/native-codec-acceleration-4k60' || github.base_ref == 'codex/tahoe-intel-development' || github.base_ref == 'codex/ama-media-irq-mask-efficiency' || github.base_ref == 'codex/ama-media-lifecycle-efficiency' || github.base_ref == 'codex/ama-runtime-memory-power') && 'macos-26-intel' || 'macos-15-intel' }}
+    runs-on: ${{ (github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.ref == 'refs/heads/codex/ama-media-lifecycle-efficiency' || github.ref == 'refs/heads/codex/ama-runtime-memory-power' || github.ref == 'refs/heads/codex/ama-advanced-media-performance' || github.ref == 'refs/heads/codex/ama-4k-next-generation-codecs' || github.ref == 'refs/heads/codex/ama-phase-v' || github.ref == 'refs/heads/codex/native-codec-acceleration-4k60' || github.base_ref == 'codex/tahoe-intel-development' || github.base_ref == 'codex/ama-media-irq-mask-efficiency' || github.base_ref == 'codex/ama-media-lifecycle-efficiency' || github.base_ref == 'codex/ama-runtime-memory-power') && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          ref: ${{ github.head_ref == 'integration/whateverxe-enhanced-0.9.0' && github.event.pull_request.head.sha || github.sha }}
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: acidanthera/MacKernelSDK
@@ -114,12 +116,13 @@ jobs:
             build/diagnostics/planar-playback.sha256
           if-no-files-found: error
       - name: Record and validate the Tahoe Intel build environment
-        if: runner.os == 'macOS' && (github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.ref == 'refs/heads/codex/ama-media-lifecycle-efficiency' || github.ref == 'refs/heads/codex/ama-runtime-memory-power' || github.ref == 'refs/heads/codex/ama-advanced-media-performance' || github.ref == 'refs/heads/codex/ama-4k-next-generation-codecs' || github.ref == 'refs/heads/codex/ama-phase-v' || github.ref == 'refs/heads/codex/native-codec-acceleration-4k60' || github.base_ref == 'codex/tahoe-intel-development' || github.base_ref == 'codex/ama-media-irq-mask-efficiency' || github.base_ref == 'codex/ama-media-lifecycle-efficiency' || github.base_ref == 'codex/ama-runtime-memory-power')
+        if: runner.os == 'macOS' && (github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.ref == 'refs/heads/codex/ama-media-lifecycle-efficiency' || github.ref == 'refs/heads/codex/ama-runtime-memory-power' || github.ref == 'refs/heads/codex/ama-advanced-media-performance' || github.ref == 'refs/heads/codex/ama-4k-next-generation-codecs' || github.ref == 'refs/heads/codex/ama-phase-v' || github.ref == 'refs/heads/codex/native-codec-acceleration-4k60' || github.base_ref == 'codex/tahoe-intel-development' || github.base_ref == 'codex/ama-media-irq-mask-efficiency' || github.base_ref == 'codex/ama-media-lifecycle-efficiency' || github.base_ref == 'codex/ama-runtime-memory-power')
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p build/tahoe-environment
           {
+            git rev-parse HEAD
             uname -m
             sw_vers
             xcodebuild -version
@@ -149,7 +152,7 @@ jobs:
           PYTHONPYCACHEPREFIX="$PWD/build/python-syntax" build/quality-venv/bin/python -m compileall -q tools tests
           build/quality-venv/bin/ruff check --select F601,F602 tools tests
           build/quality-venv/bin/ruff check tools/plist_safe.py tests/plist_safe.py
-          build/quality-venv/bin/ruff check tools/build.py tools/package.py tests/kext_build_symbols.py tests/kext_package.py
+          build/quality-venv/bin/ruff check tools/build.py tools/package.py tools/test.py tools/production_selection.py tests/test_runner_contract.py tests/kext_build_symbols.py tests/kext_package.py
           build/quality-venv/bin/ruff check tests/tgl_h264_surface_pitch.py tests/tgl_ccs0_forcewake_native.py tests/tgl_iosurface_install.py tests/tgl_iosurface_abi_install.py tests/adlp_video_route_install.py
           build/quality-venv/bin/ruff check tests/xelp_video_irq.py tests/display13_power_release.py tests/display13_surface_owner.py tests/tgl_h264_pitch_install.py
           build/quality-venv/bin/python -O tests/kext_build_symbols.py
@@ -162,6 +165,7 @@ jobs:
           build/quality-venv/bin/ruff check tools/e6_display_probe.py tests/e6_display_probe.py
           build/quality-venv/bin/ruff check tools/e6_qualification.py tests/e6_qualification.py
           build/quality-venv/bin/ruff check tools/e6_ui_probe.py tests/e6_ui_probe.py
+          build/quality-venv/bin/ruff check tests/e6_color_pipeline.py tests/e6_gamma_pipeline.py
           python3 tools/q6_checkpoint.py self-test
           mkdir -p build/quality-bin
           # Use the exact upstream Intel macOS release instead of assuming Go is installed.
@@ -270,6 +274,17 @@ jobs:
           --require tgl_load_observation
           --require e51_qualification
           --require e6_display_quality
+          --require e6_color_pipeline
+          --require e6_gamma_pipeline
+          --require display13_color
+          --require firmware_panel_identity
+          --require firmware_readout
+          --require display13_alt_boot
+          --require display13_tc_mode
+          --require display13_power_bridge
+          --require tgl_no_edp
+          --require tgl_vdenc
+          --require tgl_vdenc_cpp
           --require tgl_retained_depth
           --require e6_display_probe
           --require e6_qualification
@@ -325,6 +340,16 @@ jobs:
         run: python3 tools/build.py --output build/DEBUG
       - name: Build RELEASE
         run: python3 tools/build.py --release --output build/RELEASE
+      - name: Retain the compiled RELEASE input for native replays
+        if: github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'integration/whateverxe-enhanced-0.9.0'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Compiled-replay-candidate
+          path: |
+            build/RELEASE/WhateverXe.kext/Contents/MacOS/WhateverXe
+            build/RELEASE/build-manifest.json
+            build/RELEASE/boot-stack.json
+          if-no-files-found: error
       - name: Clang analyzer - scheduler and lifecycle baseline
         timeout-minutes: 10
         run: python3 tools/build.py --analyze-only --output build/clang-analysis
@@ -346,7 +371,7 @@ jobs:
           python3 tools/package.py --build build/RELEASE --configuration RELEASE --tag "$RELEASE_TAG"
           cd build/dist
           shasum -a 256 *.zip > SHA256SUMS
-          if [[ "$GITHUB_REF" == refs/heads/codex/tahoe-intel-development || "$GITHUB_REF" == refs/heads/codex/advanced-media-acceleration || "$GITHUB_REF" == refs/heads/codex/ama-media-lifecycle-efficiency || "$GITHUB_REF" == refs/heads/codex/ama-runtime-memory-power || "$GITHUB_REF" == refs/heads/codex/ama-advanced-media-performance || "$GITHUB_REF" == refs/heads/codex/ama-4k-next-generation-codecs || "$GITHUB_REF" == refs/heads/codex/ama-phase-v || "$GITHUB_REF" == refs/heads/codex/native-codec-acceleration-4k60 || "$GITHUB_REF" == refs/heads/fix/critical-visual-quality-regression || "$GITHUB_BASE_REF" == codex/tahoe-intel-development || "$GITHUB_BASE_REF" == codex/ama-media-irq-mask-efficiency || "$GITHUB_BASE_REF" == codex/ama-media-lifecycle-efficiency || "$GITHUB_BASE_REF" == codex/ama-runtime-memory-power ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/integration/whateverxe-enhanced-0.9.0 || "$GITHUB_HEAD_REF" == integration/whateverxe-enhanced-0.9.0 || "$GITHUB_REF" == refs/heads/codex/tahoe-intel-development || "$GITHUB_REF" == refs/heads/codex/advanced-media-acceleration || "$GITHUB_REF" == refs/heads/codex/ama-media-lifecycle-efficiency || "$GITHUB_REF" == refs/heads/codex/ama-runtime-memory-power || "$GITHUB_REF" == refs/heads/codex/ama-advanced-media-performance || "$GITHUB_REF" == refs/heads/codex/ama-4k-next-generation-codecs || "$GITHUB_REF" == refs/heads/codex/ama-phase-v || "$GITHUB_REF" == refs/heads/codex/native-codec-acceleration-4k60 || "$GITHUB_REF" == refs/heads/fix/critical-visual-quality-regression || "$GITHUB_BASE_REF" == codex/tahoe-intel-development || "$GITHUB_BASE_REF" == codex/ama-media-irq-mask-efficiency || "$GITHUB_BASE_REF" == codex/ama-media-lifecycle-efficiency || "$GITHUB_BASE_REF" == codex/ama-runtime-memory-power ]]; then
             git rev-parse HEAD > source-commit.txt
             cp ../DEBUG/build-manifest.json build-manifest-DEBUG.json
             cp ../RELEASE/build-manifest.json build-manifest-RELEASE.json
@@ -363,6 +388,8 @@ jobs:
         with:
           name: Test-results
           path: |
+            build/DEBUG/boot-stack.json
+            build/RELEASE/boot-stack.json
             build/tahoe-environment/*.txt
             build/tahoe-environment/*.json
             build/tests/**/test.log
@@ -386,6 +413,132 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+
+  integration-native:
+    name: 0.9.0 compiled native replays (${{ matrix.suite }})
+    if: github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'integration/whateverxe-enhanced-0.9.0'
+    needs: [build]
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [display, media]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.head_ref == 'integration/whateverxe-enhanced-0.9.0' && github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: acidanthera/MacKernelSDK
+          ref: 05094e5e88cec7caedbfb35e8449ed0db94bf95b
+          path: MacKernelSDK
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: acidanthera/Lilu
+          ref: e4748cc081bf060302c7d3c44a643ce1d11b7e1d # 1.7.2
+          path: build/dependencies/Lilu
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Compiled-replay-candidate
+          path: build/RELEASE
+      - name: Verify the replay binary, sources and Tahoe environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p Lilu.kext/Contents/Resources build/native-evidence
+          ln -s "$GITHUB_WORKSPACE/build/dependencies/Lilu/Lilu/Headers" Lilu.kext/Contents/Resources/Headers
+          ln -s "$GITHUB_WORKSPACE/build/dependencies/Lilu/Lilu/Library" Lilu.kext/Contents/Resources/Library
+          {
+            git rev-parse HEAD
+            uname -m
+            sw_vers
+            xcodebuild -version
+            xcrun clang++ --version
+            xcrun --sdk macosx --show-sdk-version
+          } | tee build/native-evidence/toolchain.txt
+          test "$(uname -m)" = x86_64
+          [[ "$(sw_vers -productVersion)" == 26.* ]]
+          [[ "$(xcrun --sdk macosx --show-sdk-version)" == 26.* ]]
+          python3 -m venv build/replay-venv
+          build/replay-venv/bin/python -m pip install --disable-pip-version-check --only-binary=:all: --no-deps -r requirements-diagnostics.txt
+          build/replay-venv/bin/python - <<'PY'
+          import hashlib, json, subprocess
+          from pathlib import Path
+          manifest = json.loads(Path('build/RELEASE/build-manifest.json').read_text())
+          receipt = manifest['WhateverXe']
+          revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          product = Path('build/RELEASE/WhateverXe.kext/Contents/MacOS/WhateverXe')
+          digest = lambda path: hashlib.sha256(Path(path).read_bytes()).hexdigest()
+          if receipt['configuration'] != 'RELEASE' or receipt['version'] != '0.9.0':
+              raise SystemExit('unexpected replay build configuration/version')
+          if receipt['source_revision'] != revision or receipt['sha256'] != digest(product):
+              raise SystemExit('replay candidate does not match the reviewed source/build receipt')
+          for name, expected in (receipt['source_sha256'] | manifest['headers']).items():
+              if digest(name) != expected:
+                  raise SystemExit('replay source mismatch: ' + name)
+          Path('build/native-evidence/candidate.json').write_text(json.dumps({
+              'source_revision': revision, 'binary_sha256': receipt['sha256'],
+              'configuration': 'RELEASE', 'hardware_execution': False,
+              'boundary': 'compiled production and original donor instructions with modeled IOKit/MMIO leaves',
+              'unavailable_replays': {
+                  'display13_scanout_native': {
+                      'status': 'blocked_missing_pinned_original_inputs',
+                      'framebuffer_sha256': 'c004fc1ac9ee4157e2e12736f40fa6639bde025a279326beeb9dd48c9b445731',
+                      'accelerator_sha256': 'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0',
+                      'reason': 'The required originals are not public Graphics 0.4.6 payloads; their hash gates are unchanged.',
+                  },
+              },
+          }, indent=2) + '\n')
+          PY
+      - name: Fetch exact Graphics 0.4.6 Tahoe replay inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/replay-inputs
+          base='https://raw.githubusercontent.com/b00t0x/WhateverXe-Graphics/85767abfcebaa200b4fee22a1a198d08c9bdb1b0/payloads/Tahoe/Library/Extensions'
+          for name in AppleIntelTGLGraphicsFramebuffer AppleIntelTGLGraphics; do
+            curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --retry 2 --connect-timeout 15 --max-time 120 --max-filesize 8388608 \
+              -o "build/replay-inputs/$name" "$base/$name.kext/Contents/MacOS/$name"
+          done
+          printf '%s  %s\n' \
+            '115a4616e862228a8c82df6e52ba41ac02b9750f116352ff3575aadcc950888e' 'build/replay-inputs/AppleIntelTGLGraphicsFramebuffer' \
+            '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449' 'build/replay-inputs/AppleIntelTGLGraphics' \
+            | tee build/native-evidence/input-sha256.txt | shasum -a 256 -c -
+      - name: Execute compiled entry and donor consumers
+        shell: bash
+        env:
+          REPLAY_SUITE: ${{ matrix.suite }}
+        run: |
+          set -euo pipefail
+          replay_python=build/replay-venv/bin/python
+          framebuffer="$PWD/build/replay-inputs/AppleIntelTGLGraphicsFramebuffer"
+          accelerator="$PWD/build/replay-inputs/AppleIntelTGLGraphics"
+          product="$PWD/build/RELEASE/WhateverXe.kext/Contents/MacOS/WhateverXe"
+          if [[ "$REPLAY_SUITE" == display ]]; then
+            "$replay_python" tools/test.py --donor "$framebuffer" --wex-release "$product" \
+              --only tgl_combo_aux_firmware_native --require tgl_combo_aux_firmware_native \
+              --only dp_channel_equalization_native --require dp_channel_equalization_native \
+              --only tgl_edp_training_rate_native --require tgl_edp_training_rate_native \
+              --output "$PWD/build/native-evidence/replays"
+          elif [[ "$REPLAY_SUITE" == media ]]; then
+            "$replay_python" tools/test.py --accelerator "$accelerator" \
+              --only tgl_vdenc_native --require tgl_vdenc_native \
+              --output "$PWD/build/native-evidence/replays"
+          else
+            exit 2
+          fi
+      - name: Retain native replay evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Native-replays-${{ matrix.suite }}
+          path: build/native-evidence/
+          if-no-files-found: error
+          retention-days: 14
 
   artifact-security:
     name: Packaged artifact security audit (read only)
@@ -477,6 +630,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          ref: ${{ github.head_ref == 'integration/whateverxe-enhanced-0.9.0' && github.event.pull_request.head.sha || github.sha }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: Artifacts
