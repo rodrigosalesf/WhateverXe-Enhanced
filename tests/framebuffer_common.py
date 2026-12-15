@@ -51,8 +51,9 @@ struct KernelPatcher {
 };
 bool tglInstallSonomaSurfaceABI(KernelPatcher&,size_t,uintptr_t,size_t,bool){return surfaceOK;}
 bool xelpInstallNVRAMABI(KernelPatcher&,size_t,uintptr_t,size_t){return nvramOK;}
-unsigned shutdownCalls=0;
+unsigned shutdownCalls=0,eqCalls=0;
 static bool installDPTrainingInterval(KernelPatcher &,size_t,uintptr_t,size_t){return true;}
+static bool installDPChannelEqualization(KernelPatcher &,size_t,uintptr_t,size_t){++eqCalls;return true;}
 struct XE {
  bool framebufferDonorAttempted=false,framebufferDonorCommonReady=false,framebufferBackendInstalled=false;
  bool display13FramebufferRequested=false,tglPlatformNVRAMReady=false,tglProbeReady=false,tglFramebufferInitReady=false;
@@ -96,7 +97,7 @@ int main(int argc,char **argv){
   assert(!x.processFramebufferKext(p,1,(uintptr_t)b.data(),b.size()) && !p.attempts);
   assert(IORegistryEntry::getRegistryRoot()->gate=="entry-mismatch");}
  for(bool display13:{false,true})for(unsigned failure=0;failure<16;++failure){
-  shutdownCalls=0;
+  shutdownCalls=eqCalls=0;
   auto b=image;uintptr_t pure=0x1234;memcpy(b.data()+0xccad0+0x188,&pure,sizeof(pure));
   XE x;callbackXE=&x;x.display13FramebufferRequested=display13;KernelPatcher p;
   // The provider must be resolved before this one-shot installation. These
@@ -107,6 +108,7 @@ int main(int argc,char **argv){
   if(failure>=1&&failure<=4)p.failAt=failure;
   bool handled=x.processFramebufferKext(p,1,(uintptr_t)b.data(),b.size());
   assert(shutdownCalls==(display13 && failure!=1?1U:0U));
+  assert(eqCalls==(failure!=1?1U:0U));
   assert(handled==(failure!=1));
   const char *expectedGate=failure==1?"route-failed":
     (failure>=2 && failure<=8)||failure==10||failure==14||failure==15?"common-failed":
@@ -126,6 +128,7 @@ int main(int argc,char **argv){
   const auto calls=p.attempts,backends=x.backendCalls;
   x.processFramebufferKext(p,1,(uintptr_t)b.data(),b.size());
   assert(shutdownCalls==(display13 && failure!=1?1U:0U));
+  assert(eqCalls==(failure!=1?1U:0U));
   assert(p.attempts==calls&&x.backendCalls==backends); // no second trampoline
  }
  puts("PASS common-before-backend order, single ownership, partial failures and mandatory native-start gate");

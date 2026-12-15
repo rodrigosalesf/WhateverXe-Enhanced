@@ -39,6 +39,12 @@ struct OSObject {
     void release() { TEST_REQUIRE(retains); --retains; }
 };
 using IOService = OSObject;
+// SCANOUT_EXCHANGE
+// Native setup is a modeled boundary here and never acquires an unpublished
+// exchange. The compiled product scanout replay separately exercises cleanup.
+static void adlnDiscardScanout(IOService *, const ScanoutExchange &) {
+    TEST_REQUIRE(false && "unexpected acquired exchange in IRQ ownership fixture");
+}
 struct IOMemoryDescriptor : OSObject {
     uint64_t length {16384}, base {0x180000000ULL};
     unsigned physicalCalls {};
@@ -157,7 +163,7 @@ static struct PowerContext {
         unsigned bootPort {1};
         bool bootAdopted {true};
     } bridge;
-    bool memoryFaulted {}, bootDP {}, bootPanel {}, clockFaulted {}, watermarkFaulted {};
+    bool memoryFaulted {}, bootDP {}, bootAlt {}, bootPanel {}, clockFaulted {}, watermarkFaulted {};
     void *controller {};
     IOLock *lock {};
     IOWorkLoop *workLoop {};
@@ -237,6 +243,7 @@ static Display13FBMemory::Readout setupFinalOutcome(
     auto &c = display13FBPower;
     Display13FBMemory::Readout r;
     IOService *setupHold = nullptr;
+    ScanoutExchange change {fb, static_cast<IOService *>(c.controller), pipe, display13FBExpectedOwner(c.controller)};
     // SETUP_FINAL_OUTCOME
     return r;
 }
@@ -272,6 +279,12 @@ struct IORegistryEntry : OSObject {
 static uint32_t sharedGT;
 static uint32_t adlnSharedGT(const void *) { return sharedGT; }
 struct XE {
+    using ScanoutExchange = ::ScanoutExchange;
+    struct ScanoutResult { uint32_t status; IOService *controller; };
+    static bool adlnAllocateScanout(IOService *, ScanoutExchange *);
+    static void adlnDiscardScanout(IOService *fb, const ScanoutExchange &change) {
+        ::adlnDiscardScanout(fb, change);
+    }
     bool display13FBIRQReady {true};
     bool display13FBMemoryHooksReady {true};
     IOService *adlnTopologyController {};
@@ -279,7 +292,7 @@ struct XE {
     Display13OutputWiring adlnOutputWiring;
     bool (*orgDisplay13FBIRQ[5])(IOService *) {};
     bool (*orgAlderLakeNScanoutAllocate)(IOService *) {};
-    void (*orgAlderLakeNScanoutSetup)(IOService *) {};
+    void (*orgAlderLakeNScanoutSetup)(IOService *, ScanoutExchange *) {};
     uintptr_t adlnWorkLoopInGate {}, adlnWorkLoopTryClose {}, adlnWorkLoopOpen {}, adlnScanoutDisableFB {};
     static IOReturn wrapDisplay13FBEnableIRQ(IOService *);
     static IOReturn wrapDisplay13FBDisableIRQ(IOService *);
@@ -287,7 +300,7 @@ struct XE {
     static bool wrapDisplay13FBProcessIRQ(IOService *);
     static void wrapDisplay13FBProcessDE(IOService *, uint32_t *, uint32_t *, uint32_t *);
     static bool wrapAlderLakeNScanoutAllocate(IOService *);
-    static void wrapAlderLakeNScanoutSetup(IOService *);
+    static ScanoutResult wrapAlderLakeNScanoutSetup(IOService *);
 };
 static XE *callbackXE;
 static bool dsiPendingTarget(IOService *) { return false; }
@@ -366,7 +379,8 @@ static unsigned nativeAllocationCalls;
 static void *nativeSetupContext;
 static void (*nativeSetupAction)(void *);
 static unsigned nativeSetupCalls;
-static void nativeSetupScanout(IOService *fb) {
+static void nativeSetupScanout(IOService *fb, ScanoutExchange *change) {
+    TEST_REQUIRE(change && change->fb == fb && change->complete && !change->surface && change->slot == 0xFF);
     const auto lock = Display13FBMemory::field<IORecursiveLock *>(fb, 0x4220);
     TEST_REQUIRE(lock && lock->depth && display13FBPower.lock && !display13FBPower.lock->held);
     TEST_REQUIRE(nativeSetupAction && nativeSetupContext);

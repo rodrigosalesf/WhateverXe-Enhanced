@@ -41,7 +41,7 @@ struct XE {
     void (*orgTGLRegisterWrite)(void*,unsigned long,uint32_t);
     // This fixture starts after the bootstrap decision. Its physical-link
     // alternative is exercised separately with the original mode comparator.
-    static bool selectTGLBootDepth(bool update,void*,void*,void*,void*,const void*,void*) {return update;}
+    static bool keepTGLBootLink(void*,void*,void*,void*,const void*,void*) {return false;}
     static bool wrapTGLRetainedMode(void*,void*,void*,void*,const void*,void*);
     static uint32_t tglPanelDepthPort(void *p) {return p && currentScenario<4 ? 1 : 9;}
     bool e6SpatialDither(void*,unsigned ddi,unsigned code,uint32_t &plan,bool display13=false) {
@@ -50,6 +50,7 @@ struct XE {
 } xe, *callbackXE = &xe;
 #define FunctionCast(f,p) (p)
 #define __builtin_return_address(n) caller
+void endTGLBootMode(void *) {}
 WRAPPER
 static unsigned indexOf(unsigned long reg) {
     switch (reg) {

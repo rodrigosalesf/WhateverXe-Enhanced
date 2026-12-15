@@ -23,6 +23,10 @@ source = (ROOT / "WhateverXe/kern_xe.cpp").read_text()
 start = source.index("struct Display13SurfaceIO {")
 end = source.index("\n};", start) + len("\n};")
 fixture = (ROOT / "tests/display13_surface_owner_fixture.cpp").read_text()
+exchange_start = source.index("struct XE::ScanoutExchange {")
+exchange_end = source.index("\n};", exchange_start) + len("\n};")
+fixture = fixture.replace("// SCANOUT_EXCHANGE", source[exchange_start:exchange_end].replace(
+    "struct XE::ScanoutExchange", "struct ScanoutExchange", 1))
 fixture = fixture.replace("// SURFACE_IO", source[start:end])
 start = source.index("static Display13FBMemory::Readout display13FBInspectMemory(")
 end = source.index("\n}\n}", start) + len("\n}")
@@ -36,7 +40,7 @@ fixture = fixture.replace("// SCANOUT_PROOF_ENUM", source[start:end])
 start = source.index("static IOService *display13FBUpdateScanoutProof(")
 end = source.index("\n}", start) + len("\n}")
 fixture = fixture.replace("// SCANOUT_PROOF_UPDATE", source[start:end])
-setup = source.index("void XE::wrapAlderLakeNScanoutSetup(")
+setup = source.index("XE::ScanoutResult XE::wrapAlderLakeNScanoutSetup(")
 start = source.index("\tif(admitted) {\n\t\tr=display13FBInspectMemory(", setup)
 end = source.index("\n\tif(swap[6])swap[22]=c.memoryFaulted;", start)
 fixture = fixture.replace("// SETUP_FINAL_OUTCOME", source[start:end])
@@ -57,7 +61,8 @@ for signature in (
     "bool XE::wrapDisplay13FBProcessIRQ(",
     "void XE::wrapDisplay13FBProcessDE(",
     "bool XE::wrapAlderLakeNScanoutAllocate(",
-    "void XE::wrapAlderLakeNScanoutSetup(",
+    "bool XE::adlnAllocateScanout(",
+    "XE::ScanoutResult XE::wrapAlderLakeNScanoutSetup(",
 ):
     start = source.index(signature)
     end = source.index("\n}", start) + len("\n}")
