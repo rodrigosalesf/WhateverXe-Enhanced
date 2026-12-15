@@ -22,7 +22,7 @@ struct Record {
 };
 static_assert(sizeof(Record)==512,"submission history wire record");
 template<unsigned Capacity=256,unsigned Early=64> struct History {
- static_assert(Capacity && Early && Capacity<=UINT32_MAX-Early,"bounded slot counts");
+ static_assert(Capacity>0 && Early>0 && Capacity<=UINT32_MAX-Early,"bounded slot counts");
  static constexpr unsigned RecentCount=Capacity, EarlyCount=Early, SlotCount=Capacity+Early;
  struct Slot {uint32_t busy;uint64_t sequence;Record record;};
  Slot recent[Capacity]{},early[Early]{};

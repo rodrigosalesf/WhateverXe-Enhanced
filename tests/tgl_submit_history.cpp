@@ -71,7 +71,7 @@ static void checkWireOrder() {
  h.freeze(10);
  static_assert(History<>::SlotCount==320,"schema 1 slot count");
  static_assert(h.SlotCount==3,"all slots");
- const uint64_t expected[]{1,3,2};
+ constexpr std::array<uint64_t,3> expected{1,3,2};
  for(unsigned i=0;i<h.SlotCount;++i) {
   Record out{};
   TEST_REQUIRE(h.copyPublished(i,out)==expected[i]);

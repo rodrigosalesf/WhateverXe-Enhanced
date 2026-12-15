@@ -35,8 +35,10 @@ int main(int argc,char **argv) {
     return copied;
    };
    c={};calls=0;collect(c,owner,scheduler,partial,mmio);
-   TEST_REQUIRE(hits==2 && calls==65 && c.q[1]==4 && c.q[10]==2);
-   TEST_REQUIRE(!c.slots[0][0][slot] && !c.slots[1][0][slot]);
+   TEST_REQUIRE(hits==2 && calls==65);
+   TEST_REQUIRE(c.q[1]==4 && c.q[10]==2);
+   TEST_REQUIRE(c.slots[0][0][slot]==0);
+   TEST_REQUIRE(c.slots[1][0][slot]==0);
    TEST_REQUIRE(!c.q[11]);
   }
  }

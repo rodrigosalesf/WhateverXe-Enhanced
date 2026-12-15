@@ -100,15 +100,15 @@ class FramePacingTests(unittest.TestCase):
             cmd = [sys.executable, probe.__file__, str(path)]
             path.write_text(json.dumps(trace([10_000_000, 20_000_000])))
             ref.write_text(json.dumps(trace([30_000_000, 40_000_000])))
-            r = subprocess.run(cmd + ["--reference", str(ref)], capture_output=True)
+            r = subprocess.run(cmd + ["--reference", str(ref)], capture_output=True, check=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(json.loads(r.stdout)["candidate_minus_reference"]["long_gap_fraction"], -1)
             path.write_text(json.dumps({"private": "SECRET"}))
-            r = subprocess.run(cmd, capture_output=True)
+            r = subprocess.run(cmd, capture_output=True, check=False)
             self.assertEqual(r.returncode, 2)
             self.assertNotIn(b"SECRET", r.stderr)
             path.write_bytes(b" " * (probe.MAX_INPUT + 1))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(subprocess.run(cmd, capture_output=True, check=False).returncode, 2)
 
     def test_cli_rejects_ambiguous_trace_and_reference(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -121,7 +121,7 @@ class FramePacingTests(unittest.TestCase):
                 ambiguous.write_text(payload)
                 for args in ([ambiguous], [clean, "--reference", ambiguous]):
                     with self.subTest(payload=payload, args=args):
-                        r = subprocess.run([sys.executable, probe.__file__, *args], capture_output=True)
+                        r = subprocess.run([sys.executable, probe.__file__, *args], capture_output=True, check=False)
                         self.assertEqual(r.returncode, 2, r.stderr)
                         self.assertEqual(r.stdout, b"")
 
