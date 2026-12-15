@@ -12,7 +12,7 @@ Essa conclusão é de **compatibilidade de contratos e integração de fonte**. 
 | Upstream integrado | WhateverXe 0.9.0, `6a928354b034fa6f43eafba795d0293a6d8ea37c`; [auditoria de integração](UPSTREAM-AUDIT.md). |
 | Candidata inicialmente auditada | `00a60f2669fcd6027dc4ecfba3bf62e1e92879f3`, [PR #98](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98), [CI831](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49458130469). A revisão encontrou depois a correção de escopo de `-wex-no-edp` descrita abaixo. Resultados desse SHA anterior não qualificam automaticamente a fonte corrigida. |
 | Graphics 0.4.6 usado nos replays | Commit público fixado `85767abfcebaa200b4fee22a1a198d08c9bdb1b0`, registrado no [workflow](../../.github/workflows/ci.yml). |
-| Fonte do Compat fornecido pelo Graphics | `5e3005d4635503f96d5569fec99eb0a451fa3d12`, conforme a cópia auditada de [SOURCES.md](https://github.com/b00t0x/WhateverXe-Graphics/blob/85767abfcebaa200b4fee22a1a198d08c9bdb1b0/SOURCES.md). |
+| Fonte do Compat fornecido pelo Graphics | `5e3005d4635503f96d5569fec99eb0a451fa3d12`, conforme a cópia auditada de [SOURCES.md](https://github.com/b00t0x/WhateverXe-Graphics/blob/85767abfcebaa200b4fee22a1a198d08c9bdb1b0/docs/SOURCES.md). |
 
 Na preparação deste documento, a execução oficial da candidata corrigida permanecia pendente. O commit final, os hashes dos ZIPs e os resultados de CI devem acompanhar a entrega; o estado de um workflow anterior não substitui essa identificação.
 
