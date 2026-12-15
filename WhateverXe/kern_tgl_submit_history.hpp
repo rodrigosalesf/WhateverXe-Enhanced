@@ -21,6 +21,8 @@ struct Record {
 };
 static_assert(sizeof(Record)==512,"submission history wire record");
 template<unsigned Capacity=256,unsigned Early=64> struct History {
+ static_assert(Capacity && Early && Capacity<=UINT32_MAX-Early,"bounded slot counts");
+ static constexpr unsigned RecentCount=Capacity, EarlyCount=Early, SlotCount=Capacity+Early;
  struct Slot {uint32_t busy;uint64_t sequence;Record record;};
  Slot recent[Capacity]{},early[Early]{};
  uint64_t attempts{},drops{},frozenAt{};
@@ -50,6 +52,11 @@ template<unsigned Capacity=256,unsigned Early=64> struct History {
   if(!__atomic_compare_exchange_n(&s.busy,&free,1U,false,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED))return 0;
   const auto sequence=s.sequence;if(sequence)out=s.record;
   __atomic_store_n(&s.busy,0U,__ATOMIC_RELEASE);return sequence;
+ }
+ // Schema 1 exports early receipts first, then physical ring order.
+ uint64_t copyPublished(unsigned index,Record &out) {
+  if(index>=SlotCount)return 0;
+  return copy(index<Early?early[index]:recent[index-Early],out);
  }
 };
 // Read only native byte, dword or qword fields into bounded temporary storage.

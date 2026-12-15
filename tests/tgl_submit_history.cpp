@@ -64,7 +64,30 @@ static void checkCaptureAdmission() {
   TEST_REQUIRE(captureReadable(ack)==((ack&2U)!=0));
 }
 
+static void checkWireOrder() {
+ History<2,1> h{};
+ Record r{};
+ for(unsigned i=1;i<=3;++i) {r.q[3]=i;h.append(r);}
+ h.freeze(10);
+ static_assert(History<>::SlotCount==320,"schema 1 slot count");
+ static_assert(h.SlotCount==3,"all slots");
+ const uint64_t expected[]{1,3,2};
+ for(unsigned i=0;i<h.SlotCount;++i) {
+  Record out{};
+  TEST_REQUIRE(h.copyPublished(i,out)==expected[i]);
+  TEST_REQUIRE(out.q[3]==expected[i]);
+ }
+ Record out{};
+ out.q[3]=42;
+ h.recent[0].busy=1;
+ TEST_REQUIRE(!h.copyPublished(1,out));
+ TEST_REQUIRE(!h.copyPublished(h.SlotCount,out));
+ TEST_REQUIRE(!h.copyPublished(UINT32_MAX,out));
+ TEST_REQUIRE(out.q[3]==42);
+}
+
 int main() {
+ checkWireOrder();
  checkCaptureAdmission();
  checkScalarBounds();
  History<8,2> h{};Record r{},out{};
