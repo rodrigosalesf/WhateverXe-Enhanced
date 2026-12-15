@@ -158,6 +158,7 @@ def replay_jobs(args, root, output):
         ('tgl_reset_poll_native',('accelerator',),[args.accelerator]),
         ('tgl_ccs0_forcewake_native',('accelerator','x86_64_process'),[args.accelerator]),
         ('tgl_h264_surface_pitch',('accelerator','h264_va','x86_64_process'),[args.accelerator,args.h264_va]),
+        ('tgl_priority_binding_native',('accelerator','ioaccel','x86_64_process'),[args.accelerator,args.ioaccel]),
         ('tgl_recovery_native',('accelerator','ioaccel'),[args.accelerator,args.ioaccel])]:
         command=[sys.executable,str(root/'tests'/(name+'.py'))]+[str(v) for v in values if v is not None]
         jobs.append(Job(name,'binary-check',[('script',command)],requirements))

@@ -6,6 +6,14 @@ WhateverXe-Enhanced 0.9.0-RC1, based on CI829 (`964ef8aa`) and upstream
 0.9.0 (`6a928354`). Use with WhateverXe Graphics 0.4.6. Candidate awaiting
 physical validation; CI and CPU replays do not establish display or GPU behavior.
 
+### Host scheduler candidate after CI854
+
+- Keep the effective RCS priority paired with its native stamp index when an
+  idle wait prevents migration on the verified TGL Host Scheduler 5 donor.
+  This allows a later retry and prevents debiting an unowned binding on free.
+  Adapted from [91270/WhateverXe](https://github.com/b00t0x/WhateverXe/issues/319).
+  Display-off synchronization on hardware remains under investigation.
+
 ### Display and color
 
 - Integrate owned DisplayPort Alt Mode boot handoff, including closed-lid and

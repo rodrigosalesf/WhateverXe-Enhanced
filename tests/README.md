@@ -1955,3 +1955,22 @@ Every positive DP equalization case verifies installed-repair readiness before
 training. VDEnc observes converted surface format and walker width at submission;
 its geometry stream uses an explicit I slice. VDEnc and IRQ replays load one
 verified donor snapshot rather than reopening the unverified original path.
+
+### RCS binding and display idle
+
+The binding adapter and replay are adapted from 91270/WhateverXe commits
+dddda8270a6c30117a3b0c21045fcf121215545b and
+7936529f6f7506d8c3cee7fd8d17b01510862352 (upstream issue 319).
+Run the required CPU test with `python3 tools/test.py --only tgl_priority_binding`.
+CI also runs `python3 tests/tgl_priority_binding_native.py "$accelerator"` on
+the pinned x86_64 Tahoe donor. This mode models the base IOAccel setter only
+in addition to the kernel leaves. The distinct `tgl_priority_binding_native`
+runner mode requires both --accelerator and --ioaccel for the real setter.
+An original timeout must reproduce the leaked binding and wrong debit on
+free. The candidate must preserve the shared peer and allow the next idle
+migration. Successful migration, GuC and incompatible layouts are controls.
+The retained counter records suppressed publications, never GPU completions.
+The tgl_csb and tgl_csb_ndebug fixtures additionally interleave serialized
+Display13 lease changes and CSB intake over 4096 cycles. The synthetic
+producer and consumer test ordering and wraparound, not actual scanout,
+interrupt delivery, a native scheduler lock, or compositor progress.
