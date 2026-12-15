@@ -4,6 +4,11 @@ import argparse
 import json
 import sys
 
+if __package__:
+    from .capture_json import unique_object
+else:
+    from capture_json import unique_object
+
 LAYOUT = "intel-display12-13-dmc"
 MAX_INPUT = 65536
 # Linux v6.12 intel_dmc_regs.h and intel_dmc.c: entry event counts.
@@ -54,7 +59,7 @@ def main():
             raw = f.read(MAX_INPUT + 1)
         if len(raw) > MAX_INPUT:
             raise ValueError("input limit")
-        result = decode(json.loads(raw))
+        result = decode(json.loads(raw, object_pairs_hook=unique_object))
     except (OSError, ValueError, RecursionError):
         p.exit(2, "Invalid or unsupported DMC snapshot.\n")
     print(json.dumps(result, indent=2, sort_keys=True))

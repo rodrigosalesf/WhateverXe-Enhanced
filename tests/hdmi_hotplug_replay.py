@@ -80,16 +80,23 @@ class HotplugReplayTests(unittest.TestCase):
             path = Path(directory) / "events.json"
             path.write_text(json.dumps([event("connect"), sample(1)]))
             cmd = [sys.executable, tool.__file__, str(path)]
-            result = subprocess.run(cmd, capture_output=True)
+            result = subprocess.run(cmd, capture_output=True, check=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)["epoch"], 1)
             self.assertNotIn(VALID.encode(), result.stdout)
+            events = [event("connect"), event("suspend"), event("resume"),
+                      event("connect"), sample(4)]
+            path.write_text(json.dumps(events).replace('"epoch": 4', '"epoch": 1, "epoch": 4'))
+            result = subprocess.run(cmd, capture_output=True, check=False)
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse(result.stdout)
+            self.assertNotIn(VALID.encode(), result.stderr)
             path.write_text(json.dumps([{"event": "private-secret"}]))
-            result = subprocess.run(cmd, capture_output=True)
+            result = subprocess.run(cmd, capture_output=True, check=False)
             self.assertEqual(result.returncode, 2)
             self.assertNotIn(b"private-secret", result.stderr)
             path.write_bytes(b" " * (tool.MAX_INPUT + 1))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(subprocess.run(cmd, capture_output=True, check=False).returncode, 2)
 
 
 if __name__ == "__main__":

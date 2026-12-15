@@ -17858,15 +17858,17 @@ static void tglSubmitHistoryRecord(void *owner,void *streamer,uint32_t ordinal,u
 
 static void tglSubmitHistoryPublish() {
  if(!tglSubmitHistory.stopped())return;
- const uint64_t header[8] {1,sizeof(TGLSubmitHistory::Record),256,64,
+ using History=decltype(tglSubmitHistory);
+ static_assert(History::RecentCount==256 && History::EarlyCount==64,"submission history schema 1");
+ const uint64_t header[8] {1,sizeof(TGLSubmitHistory::Record),History::RecentCount,History::EarlyCount,
   __atomic_load_n(&tglSubmitHistory.attempts,__ATOMIC_ACQUIRE),
   __atomic_load_n(&tglSubmitHistory.drops,__ATOMIC_ACQUIRE),tglSubmitHistory.frozenAt,1};
- auto data=OSData::withCapacity(sizeof(header)+320*(sizeof(TGLSubmitHistory::Record)+8));
+ auto data=OSData::withCapacity(sizeof(header)+History::SlotCount*(sizeof(TGLSubmitHistory::Record)+sizeof(uint64_t)));
  if(!data)return;
  bool ok=data->appendBytes(header,sizeof(header));
- for(unsigned i=0;i<320 && ok;++i) {
+ for(unsigned i=0;i<History::SlotCount && ok;++i) {
   TGLSubmitHistory::Record record{};
-  const auto sequence=TGLSubmitHistory::History<>::copy(i<64?tglSubmitHistory.early[i]:tglSubmitHistory.recent[i-64],record);
+  const auto sequence=tglSubmitHistory.copyPublished(i,record);
   ok=data->appendBytes(&sequence,sizeof(sequence)) && data->appendBytes(&record,sizeof(record));
  }
  if(ok)IORegistryEntry::getRegistryRoot()->setProperty("TGLSubmitHistory0",data);

@@ -3,6 +3,7 @@
 import contextlib
 import copy
 import io
+import json
 import signal
 import plistlib
 from unittest.mock import patch
@@ -196,6 +197,39 @@ class Qualification(unittest.TestCase):
         b = copy.deepcopy(a)
         b["errors"] = [{"stage":"display"}]
         self.assertEqual(q.compare(a,b)["status"], "incomparable")
+
+    def test_ambiguous_ramp_cannot_pass_comparison(self):
+        clean = json.dumps(fixture())
+        ambiguous = clean.replace('"distinct_red": 256', '"distinct_red": 257, "distinct_red": 256', 1)
+        with tempfile.TemporaryDirectory() as directory:
+            paths = [Path(directory) / name for name in ("valid", "ambiguous")]
+            paths[0].write_text(clean)
+            paths[1].write_text(ambiguous)
+            for left, right in (paths, paths[::-1]):
+                argv = ["e6_qualification.py", "compare", str(left), str(right)]
+                with patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()) as output, \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(q.main(), 2)
+                    self.assertFalse(output.getvalue())
+
+    def test_invalid_benchmark_shape(self):
+        for value in (None, [], "invalid", 0):
+            b = fixture()
+            b["benchmark"]["report"]["results"][0]["rows"][0] = value
+            self.assertEqual(q.compare(fixture(), b)["status"], "incomparable")
+        b = fixture()
+        b["benchmark"]["exit_code"] = False
+        self.assertEqual(q.compare(fixture(), b)["status"], "incomparable")
+
+    def test_red_codes_limited_by_storage_and_ramp_width(self):
+        for index, limit in enumerate((256, 1024, 4096)):
+            a, b = fixture(), fixture()
+            row = b["benchmark"]["report"]["results"][index]["rows"][0]
+            row["distinct_red"] = limit
+            self.assertEqual(q.compare(a, b)["status"], "matched-offscreen-comparison")
+            row["distinct_red"] += 1
+            for left, right in ((a, b), (b, a)):
+                self.assertEqual(q.compare(left, right)["status"], "incomparable")
 
     def test_compare_rejects_invalid_metrics(self):
         a = fixture()

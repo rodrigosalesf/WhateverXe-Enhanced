@@ -6,6 +6,13 @@ WhateverXe-Enhanced 0.9.0-RC1, based on CI829 (`964ef8aa`) and upstream
 0.9.0 (`6a928354`). Use with WhateverXe Graphics 0.4.6. Candidate awaiting
 physical validation; CI and CPU replays do not establish display or GPU behavior.
 
+### Development after CI858
+
+- Keep incomplete pre-STOP reads out of TGL slot comparisons and bind the
+  frozen submission export to the schema dimensions. No RCS policy change.
+- Reject ambiguous power, memory and ELD inputs and impossible Metal ramp
+  counts. Report the longest run of consecutive long frame intervals.
+
 ### Host scheduler candidate after CI854
 
 - Keep the effective RCS priority paired with its native stamp index when an

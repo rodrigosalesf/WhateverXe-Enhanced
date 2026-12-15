@@ -7,6 +7,7 @@ and honors per-engine masks. Workloop timers, thread calls, gates and forcewake 
 this does not establish electrical IRQ behavior or GPU waiter recovery.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from pathlib import Path
 import signal
@@ -522,8 +523,10 @@ int main(int argc,char **argv) {
  printf("Checked donor dispatch and modeled retry lifecycle (%s)\n",failLoop?"thread call":"workloop");
 }
 '''.replace('GLUE', glue).replace('INSTALLER', installer).replace('LIFECYCLE', lifecycle)
-with tempfile.TemporaryDirectory() as directory:
-    directory = Path(directory)
+
+
+def adapter(temp, donor):
+    directory = Path(temp)
     cpp=directory/'test.cpp'
     cpp.write_text(code)
     subprocess.run([compiler,*compile_flags,'-I'+str(root/'WhateverXe'),str(cpp),'-o',str(directory/'test')],check=True)
@@ -661,5 +664,10 @@ def registration(donor, data):
             print(f'DETECTED {name}: {oracle}', flush=True)
 
 
-registration(donor, donor_data)
-donor_snapshot.cleanup()
+# Independent executables and include overlays. Both suites read the same
+# verified snapshot and must finish before its temporary directory goes away.
+with donor_snapshot, tempfile.TemporaryDirectory(prefix='xelp-video-adapter-') as temp:
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        adapter_result = pool.submit(adapter, temp, donor)
+        registration(donor, donor_data)
+        adapter_result.result()

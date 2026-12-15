@@ -595,6 +595,11 @@ restoration, stale readback, wrong donor windows and unsupported host layouts.
 Clean rollback permits a fresh attempt. The Sonoma and Tahoe bridge execution
 tests independently retain the native matrix and branch coverage.
 
+The native video IRQ adapter and full registrar build and run concurrently
+in separate temporary directories against one verified donor snapshot. Both
+suites must pass, including every semantic mutant. The stage deadline stays
+at 300 seconds. Compare detection sets independently of output order.
+
 `xelp_video_irq_native` exercises a fresh VCS or VECS timeout while a peer
 has reached 100 ms backoff. Both retry backends must schedule the new
 obligation at 1 ms, including when a late peer completion is consumed by
@@ -949,6 +954,9 @@ Its LOAD and submission scans use modeled publishers advancing the counters
 while readers select already published entries. `tgl_submit_history` checks
 that partial no-fault copies leave the receipt invalid, with no incomplete scalar or pointer traversal,
 and that render ACK cannot authorize a capture when MMIO returns all ones.
+The export checks cover early/ring order, busy slots and out-of-range indices.
+`tgl_hang_prestop` checks both passes for incomplete context pointers and
+dwords. Different unreadable prefixes must not alone mark a slot change.
 These checks model memory and callback leaves and do not reproduce a GPU hang.
 `display13_scanout_observer` runs the production read-only sampler with modeled
 MMIO and no-fault copying. Only complete samples whose GGTT translation still
@@ -1974,3 +1982,11 @@ The tgl_csb and tgl_csb_ndebug fixtures additionally interleave serialized
 Display13 lease changes and CSB intake over 4096 cycles. The synthetic
 producer and consumer test ordering and wraparound, not actual scanout,
 interrupt delivery, a native scheduler lock, or compositor progress.
+
+### Roadmap capture regressions
+
+The RC6, display power, frequency, memory and hotplug CLIs reject duplicate
+JSON keys at every depth before interpreting acquisition epochs or counters.
+Frame pacing reports the longest consecutive run above the same strict
+1.5-period threshold. E6 compares distinct red counts against both the
+component capacity and the 4096-pixel ramp. These are offline checks.

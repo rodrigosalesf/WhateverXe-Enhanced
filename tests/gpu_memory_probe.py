@@ -469,6 +469,12 @@ class MemoryTests(unittest.TestCase):
             path = Path(directory) / "memory.json"
             cmd = [sys.executable, probe.__file__, str(path)]
             path.write_text(json.dumps(snapshot()))
+            original = path.read_text()
+            path.write_text(original.replace('"bytes":', '"bytes": 999, "bytes":', 1))
+            ambiguous = subprocess.run(cmd, capture_output=True, check=False)
+            self.assertEqual(ambiguous.returncode, 2)
+            self.assertFalse(ambiguous.stdout)
+            path.write_text(original)
             r = subprocess.run(cmd, capture_output=True, check=True)
             self.assertEqual(json.loads(r.stdout)["bytes"]["shared"], 8192)
             self.assertNotIn(b"900001", r.stdout)

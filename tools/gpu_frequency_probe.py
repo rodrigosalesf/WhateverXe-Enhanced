@@ -4,6 +4,11 @@ import argparse
 import json
 import sys
 
+if __package__:
+    from .capture_json import unique_object
+else:
+    from capture_json import unique_object
+
 MAX_INPUT = 64 * 1024
 LAYOUT = "intel-xe-lp-gen12"
 # Layout facts: Linux v6.12 i915 intel_rps.c, intel_rps.h,
@@ -91,7 +96,7 @@ def main():
             data = f.read(MAX_INPUT + 1)
         if len(data) > MAX_INPUT:
             raise ValueError("input limit")
-        result = decode(json.loads(data))
+        result = decode(json.loads(data, object_pairs_hook=unique_object))
     except (OSError, ValueError, RecursionError):
         parser.exit(2, "Invalid or unsupported register snapshot.\n")
     print(json.dumps(result, indent=2, sort_keys=True))
