@@ -194,14 +194,23 @@ unsigned ddi,starts,attachments,enables,disables,logical,notifies,reads,baseCall
 bool comparing;
 unsigned sourceSamples,nativeComparisons;
 unsigned sampledAt;
-enum class Exit {Normal,DuringReset,BusyAfterReset,StuckAux,Suspend,OwnAux,OwnDDI,BootHealthLoss,ResumeHealthLoss,ResetHealthLoss,Unrestored};
+enum class Exit {Normal,DuringReset,BusyAfterReset,StuckAux,Suspend,OwnAux,OwnDDI,BootHealthLoss,ResumeHealthLoss,ResetHealthLoss,Unrestored,ReleaseReadback,ReleaseReadbackClaim};
 Exit exitCase;
 unsigned dropSample,bufferSamples;
+bool releaseReadbackArmed;
+unsigned releaseReadbackFailures;
 enum LinkOperation {Stop,Restart,Prepare,Handback};
 LinkOperation operation;
 bool watchLink;
 unsigned refsAtLoss,pllAtLoss;
 unsigned linkRead(unsigned r,unsigned value){
+ // Fail the first load after the teardown's own clear, independently of
+ // the software ownership flags. The RAM BAR already contains the clear.
+ if(releaseReadbackArmed && r==0x64000+256*ddi && !(value&64)){
+  assert(value==0x80);
+  releaseReadbackArmed=false;++releaseReadbackFailures;
+  return UINT32_MAX;
+ }
  if(watchLink && r==0x64000+256*ddi && ++bufferSamples==dropSample){
   assert(value&64);
   refsAtLoss=display13FBPower.bridge.nativeDDIRefs(ddi);
@@ -593,6 +602,7 @@ void prepareImage(){
 void run(unsigned port,unsigned index,Case test,unsigned pending=0,bool added=false,
          Peer peer=Peer::None,Fault failure=Fault::None) {
  fault=failure;writes.clear();witnessRead=false;
+ releaseReadbackArmed=false;releaseReadbackFailures=0;
  const bool mixed=peer!=Peer::None,retire=peer==Peer::Alt;
  sampledAt=sourceSamples=nativeComparisons=0;ddi=port;scenario=test;starts=attachments=enables=disables=logical=notifies=reads=baseCalls=0;
  auto &c=display13FBPower;c.~Context();new(&c)Context;
@@ -1023,6 +1033,56 @@ void run(unsigned port,unsigned index,Case test,unsigned pending=0,bool added=fa
    reg(phy.buffer)&=~64U;
    assert(!XE::wrapDisplay13TCMode(getPort(ddi),3) && !m.restorePending && !m.ownerLost);
   }
+  if(exitCase==Exit::ReleaseReadback || exitCase==Exit::ReleaseReadbackClaim){
+   const auto held=b.state;
+   const auto aux=m.auxLease.domains,access=m.accessLease.domains;
+   const auto owner=m.ownership.owner,identity=m.ownership.identity;
+   releaseReadbackArmed=true;
+   assert(XE::wrapDisplay13TCMode(getPort(ddi),0)==kIOReturnNotReady);
+   assert(releaseReadbackFailures==1 && !releaseReadbackArmed && reg(phy.buffer)==0x80);
+   assert(!m.auxLease.owner && !b.bootAuxRequest && reg(0x45444)==(pair&~request));
+   for(unsigned n=0;n<Display13Power::Count;++n)
+    assert(b.state.refs[n]==held.refs[n]-unsigned(bool(aux&(1U<<n))));
+   const auto retained=b.state;
+   const auto checkRetained=[&] {
+    assert(m.phase==Display13TC::Mode::Phase::Cleanup && m.disconnectPending && !m.ownerLost);
+    assert(m.controller==owner && m.object==identity && m.ownership.owner==owner &&
+           m.ownership.identity==identity && !m.ownership.active);
+    assert(m.accessLease.owner==&b.state && m.accessLease.domains==access && !m.auxLease.owner);
+    assert(c.tcObject[phy.tc]==getPort(ddi) && refs[f.port]==1);
+    assert(baseCalls==2 && !field<unsigned>(f.port,0x550));
+    assert(!b.nativeDDIRefs(ddi) && !b.nativeAUXRefs(ddi) && !b.state.faulted && !c.clockFaulted);
+    for(unsigned n=0;n<Display13Power::Count;++n)assert(b.state.refs[n]==retained.refs[n]);
+   };
+   checkRetained();
+   const bool claim=exitCase==Exit::ReleaseReadbackClaim;
+   if(claim)reg(phy.buffer)|=64;
+   // A returned claim cannot authorize work or be erased by the old Mode.
+   // Exercise the actual adapters and late native consumers while retained.
+   const auto buffer=reg(phy.buffer),pll=reg(phy.pll),clock=reg(0x46140);
+   assert(XE::wrapDisplay13TCMode(getPort(ddi),3)==kIOReturnNotReady);
+   assert(!stop.lanesPowered() && !stop.retainedHardwareOwner(phy.buffer));
+   assert(!XE::display13StopTranscoder(f.port));
+   XE::wrapDisplay13TCDisableClocks(f.ctl,f.port,nullptr);
+   assert(XE::selectBootMode(f.ctl,f.fb,f.path,params,timing,nullptr)==kIOReturnNotReady);
+   assert(reg(phy.buffer)==buffer && reg(phy.pll)==pll && reg(0x46140)==clock);
+   checkRetained();
+   if(claim){
+    assert(XE::wrapDisplay13TCMode(getPort(ddi),0)==kIOReturnNotReady);
+    assert(reg(phy.buffer)==0xc0);
+    checkRetained();
+    // The other owner returns its own claim. Cleanup may now finish by
+    // observing absence, without restarting the native mode or PHY.
+    reg(phy.buffer)&=~64U;
+   }
+   assert(!XE::wrapDisplay13TCMode(getPort(ddi),0) && baseCalls==2 && reg(phy.buffer)==0x80);
+   assert(m.phase==Display13TC::Mode::Phase::Idle && !m.ownerLost && !m.ownership.owner);
+   assert(!m.controller && !m.object && !m.auxLease.owner && !m.accessLease.owner);
+   assert(!refs[f.port] && !c.tcObject[phy.tc] && !b.state.faulted && !c.clockFaulted);
+   assert(b.putPG(powerIO,1).status==Status::Complete);
+   for(auto count:b.state.refs)assert(!count);
+   return;
+  }
   assert(!XE::wrapDisplay13TCMode(getPort(ddi),0) && baseCalls==2 && reg(phy.buffer)==0x80);
   assert(!m.auxLease.owner && !m.accessLease.owner && !refs[f.port]);
   assert(!b.bootAuxRequest && reg(0x45444)==(exitCase==Exit::Suspend?pair:(pair&~request)));
@@ -1072,6 +1132,11 @@ int main(int argc,char **argv){
   exitCase=e;
   run(3,1,Good);
  }
+ for(unsigned d:{3U,4U,5U,6U})for(auto e:{Exit::ReleaseReadback,Exit::ReleaseReadbackClaim}){
+  exitCase=e;
+  run(d,1,Good);
+ }
+ puts("PASS Alt release readback retry, returned claim and late callbacks on TC1-TC4");
  exitCase=Exit::Normal;
  // Four samples before PHY return. The readback after our own clear
  // must still succeed in the normal disconnect tests above.

@@ -126,11 +126,14 @@ struct Boot {
 // those later scopes here creates an inverted dependency on a cold port.
 // A matching owner identity is insufficient without that power witness.
 struct Ownership {
-    uintptr_t owner {},identity {};Port port;bool active {};
+    uintptr_t owner {},identity {};Port port;bool active {},releasePending {};
     Ownership()=default;Ownership(const Ownership&)=delete;Ownership& operator=(const Ownership&)=delete;
     template<class IO> Result acquire(IO &io,uintptr_t who,uintptr_t object,unsigned ddi,bool adopt=false,unsigned mode=4,bool continuing=false) {
         Result r;Port p;if(!who || !object || !Port::resolve(ddi,p))return r;
         if(owner && (owner!=who || identity!=object || port.ddi!=ddi)){r.status=Status::InUse;return r;}
+        // A failed final release read retains cleanup identity, not permission
+        // to acquire or use a claim which may now belong to another owner.
+        if(releasePending){r.status=Status::InUse;return r;}
         if(!io.powerHeld(who,object,ddi)){r.status=Status::NoPower;return r;}
         if(!io.readable(p.ready) || !io.readable(p.buffer)){r.status=Status::Unavailable;return r;}
         const auto initialReady=io.read(p.ready);
@@ -171,6 +174,7 @@ struct Ownership {
                                                     bool *ownerLost,Unblock unblock,bool requireAbsent=false) {
         Result r;
         if(!owner || owner!=who || identity!=object || port.ddi!=ddi)return r;
+        requireAbsent=requireAbsent || releasePending;
         if(!io.powerHeld(who,object,ddi)){r.status=Status::NoPower;return r;}
         if(!io.quiescent(who,object,ddi)){r.status=Status::InUse;return r;}
         if(!io.readable(port.buffer)){r.status=Status::Unavailable;return r;}
@@ -183,18 +187,24 @@ struct Ownership {
         }
         if(!unblock()){r.status=Status::NoPower;return r;}
         r.before=io.read(port.buffer);
-        if(r.before==UINT32_MAX){if(ownerLost)*ownerLost=true;r.status=Status::Unavailable;return r;}
+        if(r.before==UINT32_MAX){if(ownerLost && !requireAbsent)*ownerLost=true;r.status=Status::Unavailable;return r;}
         if(requireAbsent && (r.before&64)){r.status=Status::InUse;return r;}
         // Inherited Alt ownership must last until our own clear. A zero
         // before that write is a transfer, not a successful readback.
-        if(ownerLost && !(r.before&64)){*ownerLost=true;r.status=Status::Readback;return r;}
+        if(ownerLost && !requireAbsent && !(r.before&64)){*ownerLost=true;r.status=Status::Readback;return r;}
         // Never hand the PHY away while the DDI is physically enabled.
         if(r.before&0x80000000U){r.status=Status::InUse;return r;}
-        if(r.before&64){io.write(port.buffer,r.before&~64U);++r.writes;}
+        if(r.before&64) {
+            // Record intent before the write: its readback can fail after the
+            // claim was returned. Retry may only observe an absent claim;
+            // it must never clear a later owner's bit or authorize new work.
+            releasePending=true;active=false;
+            io.write(port.buffer,r.before&~64U);++r.writes;
+        }
         r.after=io.read(port.buffer);
         if(r.after==UINT32_MAX){r.status=Status::Unavailable;return r;}
         if(r.after!=(r.before&~64U)){r.status=Status::Readback;return r;}
-        owner=identity=0;port={};active=false;r.status=Status::Complete;return r;
+        owner=identity=0;port={};active=releasePending=false;r.status=Status::Complete;return r;
     }
 };
 // HAL's exact table retains PHY1 placeholders and a TGL PLL base. Resolve

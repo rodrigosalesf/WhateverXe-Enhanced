@@ -5330,14 +5330,16 @@ struct Display13FBTCAuxIO {
         // Restore reacquires ownership and cleanup explicitly returns it.
         if(tc<4 && r==0x64300+0x100*tc && (value==UINT32_MAX || !(value&64))) {
             auto &mode=display13FBPower.tcMode[tc];
-            if(mode.inheritedAlt && mode.phase==Display13TC::Mode::Phase::Active && !mode.restorePending)
+            if(mode.inheritedAlt && mode.phase==Display13TC::Mode::Phase::Active &&
+               !mode.restorePending && !mode.ownership.releasePending)
                 mode.ownerLost=true;
         }
         return value;
     }
     void write(uint32_t r,uint32_t v) {*reinterpret_cast<volatile uint32_t *>(map->getVirtualAddress()+r)=v;}
     bool lanesPowered() const {
-        if(!admitted(tc) || display13FBPower.tcMode[tc].ownerLost)return false;
+        if(!admitted(tc) || display13FBPower.tcMode[tc].ownerLost ||
+           display13FBPower.tcMode[tc].ownership.releasePending)return false;
         const auto pw=read(Display13Power::Driver),buffer=read(0x64300+0x100*tc),mode=read(0x161500+4*tc);
         // AUX also runs after PHY acquisition during boot/restore and
         // inside a native reset callback, outside the Active phase.
@@ -5459,6 +5461,7 @@ struct Display13FBTCIO : Display13FBTCAuxIO {
             retainedHardwareOwner(m.ownership.port.buffer);
     }
     bool retainedHardwareOwner(uint32_t reg) {
+        if(display13FBPower.tcMode[tc].ownership.releasePending)return false;
         const auto buffer=read(reg);
         if(buffer!=UINT32_MAX && (buffer&64))return true;
         auto &mode=display13FBPower.tcMode[tc];
@@ -7932,7 +7935,7 @@ uint32_t XE::selectBootMode(void *ctl,void *fb,void *path,void *params,const voi
         auto &mode=c.tcMode[ddi-3];
         mode.detached=true;
         Display13FBTCIO tc{port,ddi-3};
-        if(!tc.retainedOwned(ddi))mode.ownerLost=true;
+        if(!mode.ownership.releasePending && !tc.retainedOwned(ddi))mode.ownerLost=true;
         return kIOReturnNotReady;
     };
     if(!owned()) {
@@ -8670,7 +8673,11 @@ bool XE::display13StopTranscoder(void *port) {
  if(pipe>=3 || Display13FBMemory::field<void *>(path,0x3648)!=port)return false;
  IOLockLock(c.lock);auto p=display13SSTPort(port);Display13FBPowerIO power{c.map};bool ok=false;
  if(p && c.bridge.pipeHeld(power,pipe)) {
-  const auto ddi=Display13FBMemory::field<uint32_t>(port,0x120);Display13FBSSTIO io{c.map};
+  const auto ddi=Display13FBMemory::field<uint32_t>(port,0x120);
+  // Release has already stopped this port and returned its claim. Late stop
+  // callbacks cannot infer ownership from a newly set bit or change clocks.
+  if(ddi>=3 && c.tcMode[ddi-3].ownership.releasePending) {IOLockUnlock(c.lock);return false;}
+  Display13FBSSTIO io{c.map};
   const auto buffer=io.read(0x64000+0x100*ddi),conf=io.read(0x70008+0x1000*pipe),
    func=io.read(0x60400+0x1000*pipe),tp=io.read(0x60540+0x1000*pipe),clock=io.read(0x46140+4*pipe);
   // Both port shutdown and AGDC End can consume the deferred write.
@@ -9565,7 +9572,7 @@ static void abandonAltBoot() {
     if(mode.auxLease.owner && Display13Power::release(io,bridge.state,mode.auxLease).status!=Display13Power::Status::Complete)return;
     if(mode.accessLease.owner && Display13Power::release(io,bridge.state,mode.accessLease).status!=Display13Power::Status::Complete)return;
     // Drop software identity only. No hardware ownership write.
-    mode.ownership.active=false;
+    mode.ownership.active=mode.ownership.releasePending=false;
     mode.ownership.owner=mode.ownership.identity=0;
     mode.controller=mode.object=0;
     OSSafeReleaseNULL(c.tcObject[tc]);

@@ -114,13 +114,15 @@ struct Mode {
         // Its retained identity/leases still need teardown, but no continuous
         // bit witness exists until acquire succeeds again. A known loss or
         // a reacquired owner remains subject to the normal release checks.
-        const bool unrestored=restorePending && !ownership.active;
-        if(inheritedAlt && ownership.owner && (ownerLost || (!unrestored && (!ownership.active || !hasOwner(io))))) {
+        // Our own clear may also have completed before its readback failed.
+        // That intent permits absence-only cleanup, never a second clear.
+        const bool absentOnly=ownership.releasePending || (restorePending && !ownership.active);
+        if(inheritedAlt && ownership.owner && (ownerLost || (!absentOnly && (!ownership.active || !hasOwner(io))))) {
             ownerLost=true;r.status=Status::Readback;return r;
         }
         // An incomplete reacquisition may have written this bit, or another
         // owner may have set it. Preserve it and allow the former to retry.
-        if(inheritedAlt && ownership.owner && unrestored && hasOwner(io)){r.status=Status::InUse;return r;}
+        if(inheritedAlt && ownership.owner && absentOnly && hasOwner(io)){r.status=Status::InUse;return r;}
         phase=Phase::Cleanup;
         if(io.nativeMode()!=0) {
             r.native=io.nativeSetMode(0);
@@ -136,7 +138,7 @@ struct Mode {
         };
         if(!inheritedAlt && !unblock()){r.status=Status::NoPower;return r;}
         if(ownership.owner) {
-            r.phy=inheritedAlt ? ownership.release(io,owner,identity,d,unrestored?nullptr:&ownerLost,unblock,unrestored) :
+            r.phy=inheritedAlt ? ownership.release(io,owner,identity,d,absentOnly?nullptr:&ownerLost,unblock,absentOnly) :
                                  ownership.release(io,owner,identity,d);
             if(r.phy.status!=Status::Complete){r.status=r.phy.status;return r;}
         }

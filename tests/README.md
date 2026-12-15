@@ -1934,6 +1934,13 @@ claim in five teardown windows cannot be cleared without a new ownership proof.
 Existing owner loss and partial acquisition retain their own failure/retry rules.
 The offline busy-pipe case checks both access and AUX owners/reference counts.
 
+The TC release checks also inject a failed final read after the driver's own
+ownership clear. Cleanup retains its exact identity and access lease, while
+rejecting new work and preserving a claim set before retry. Only an absent claim
+permits completion. Direct PHY cases include a refused write; the Alt replay
+executes the actual mode wrapper, quiescence and ownership observers across all
+four ports. These are modeled failure/recovery checks, not physical TC tests.
+
 The boot AUX sweep requires a real injection after the retiring PLL's shutdown
 write and before PHY return. Retained wake must preserve both boot requests;
 power loss still clears them. TC boot protocol and deferred preparation are

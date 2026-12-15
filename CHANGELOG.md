@@ -16,6 +16,9 @@ physical validation; CI and CPU replays do not establish display or GPU behavior
 - Complete inherited DP Alt teardown after display power loss when no restore
   occurs, retaining native reset, power, quiescence and real ownership-loss checks.
   A newly observed ownership bit is preserved until its owner can be established.
+- Retain explicit PHY-release intent when the final readback fails. Cleanup can
+  retire an already-clear claim without treating our own release as owner loss;
+  a returning claim is preserved and cannot enable new work or a second clear.
 - Admit the optional internal panel only after the complete panel-path install.
   Failed or partial installation restores both owned native call sites before
   external-only startup. Preserve foreign bytes and refuse shared startup if a

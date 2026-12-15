@@ -44,6 +44,39 @@ obrigatórios exercitam o produtor real e a transação em normal/`NDEBUG`; resu
 GCC/UBSan locais são suplementares. Os resultados oficiais desta fonte devem ser
 consultados na matriz e no PR, sem reutilizar a aprovação CI844 para outro SHA.
 
+## Readback após liberação de TC
+
+A [revisão CodeRabbit 6345868761](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#pullrequestreview-6345868761)
+apontou uma falha de recuperação após o próprio clear de ownership. A reprodução
+independente em `9d1713246b1862a76c06913cff7c91efbf34d85d` percorreu o wrapper,
+o observador de leitura e a quiescência de produção nos quatro DDIs. Uma leitura
+indisponível após o clear deixava `active` retido; o próximo teardown marcava
+perda definitiva do proprietário. Se outro claim aparecesse antes do retry,
+o estado antigo ainda podia autorizar um segundo clear.
+
+A correção registra `releasePending` antes da escrita e encerra o testemunho
+ativo nesse ponto. O retry só conclui se o claim estiver ausente, com identidade,
+energia e quiescência ainda válidas. Um bit reaparecido é preservado; aquisição,
+AUX e callbacks tardios não usam esse bit como autorização. A identidade e a
+lease de acesso ficam retidas até a confirmação, sem transformar a liberação
+intencional em perda real. Falhas anteriores ao clear continuam bloqueantes.
+O contrato de restauração incompleta após perda de energia permanece intacto.
+
+Os controles diretos exercitam leitura final inválida, reaparecimento de claim
+e escrita não aceita nos quatro canais. O replay do caller real conserva os
+negativos existentes e verifica liberação das leases e da referência do objeto.
+Essa alteração funcional exige novos artefatos: os resultados CI843/844 e os
+da candidata anterior permanecem históricos, sem transferir aprovação de SHA.
+
+O outro apontamento TC dessa revisão, sobre timeout na adoção inicial, foi
+avaliado pelo caller completo, não apenas pelo core `Mode`. Nos quatro DDIs,
+o timeout de 500 ms mantém a recusa de startup e chama `abandonAltBoot`, que
+devolve as leases extras e a referência do objeto antes da transferência.
+O claim e as referências de energia originais do firmware são preservados.
+Não se corroborou o vazamento nesse percurso; portanto ele não recebeu uma
+alteração especulativa. A evidência registra o limite do caminho exercitado,
+sem classificar qualquer timeout possível como inofensivo.
+
 ## Correções das fixtures e da cobertura
 
 - O adaptador de scanout aceita os casos compartilhados da CI829 sem referenciar membros Alt inexistentes. Solicitações Alt incompatíveis falham explicitamente; `--shared-only` identifica a comparação limitada. A CI compila ambos os adaptadores com o SDK real. O replay completo continua bloqueado pelos donors originais indisponíveis.
