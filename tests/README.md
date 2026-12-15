@@ -1027,9 +1027,11 @@ The donor's embedded-panel role (type 2) and existing DP/HDMI role conversion
 are the independent routing basis: physical DDI0 alone does not prove absence.
 The job retains ordinary panel requests, external DP/HDMI on DDI0, every other
 DDI, alternate backends, null inputs, native arguments/results and pre/post
-observer payloads. Only the explicitly absent panel fails before transport or
-packet reads. Five semantic mutations check the DDI, opt-in, role, native path
-and failure result. Upper native power ownership is unchanged; the original
+observer payloads. All eight physical families use the real shared Profile;
+ADL-S and RPL-S must always delegate their shared AUX entry. Only the explicitly
+absent Tiger Lake panel fails before transport or packet reads. Six semantic
+mutations check the family, DDI, opt-in, role, native path and failure result.
+Upper native power ownership is unchanged; the original
 `tgl_aux_native_native` and TC-lifetime jobs protect that separate boundary.
 This CPU job does not measure boot delay or physical display behavior.
 

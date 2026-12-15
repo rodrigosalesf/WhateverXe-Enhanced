@@ -3,6 +3,9 @@
 
 Expectations come from the native panel/DP/HDMI connector roles and #218's
 absent-panel request. Native power ownership and every external route remain.
+The documented opt-in is Tiger Lake only. Exercise the shared production
+Profile across all eight families; ADL-S/RPL-S reuse the AUX wrapper but must
+delegate even with an embedded-panel role and the opt-in present.
 No hardware, Apple binary or test-only production branch is used.
 """
 from pathlib import Path
@@ -17,8 +20,9 @@ fixture=r'''
 #include <cstdio>
 #include <initializer_list>
 #include <sys/mman.h>
+#include "kern_xelp_platform.hpp"
 constexpr uint32_t kIOReturnNoDevice=0xe00002c0;
-struct XE { bool tglActive{},display13FramebufferRequested{}; uintptr_t orgTGLRunAUX{};
+struct XE { XELP::Profile xeProfile; bool tglActive{},display13FramebufferRequested{}; uintptr_t orgTGLRunAUX{};
  static uint32_t wrapTGLRunAUX(void*,uint32_t,uint32_t*,uint32_t,bool); } object,*callbackXE=&object;
 #define FunctionCast(f,p) reinterpret_cast<decltype(&f)>(p)
 bool requested;unsigned queries,nativeCalls,observerCalls,publications,powerRefs=5;
@@ -50,10 +54,13 @@ int main(){
  alignas(8) uint8_t port[0x600]{};uint32_t config[6]{};uint32_t packet[5]{};
  *reinterpret_cast<uint32_t**>(port+0x548)=config;object.orgTGLRunAUX=(uintptr_t)native;
  unsigned cases=0;
+ for(auto family:{XELP::Family::TigerLake,XELP::Family::AlderLakeS,XELP::Family::RaptorLakeS,
+                 XELP::Family::AlderLakeN,XELP::Family::RocketLake,XELP::Family::AlderLakeP,
+                 XELP::Family::RaptorLakeP,XELP::Family::Unknown})
  for(bool opt:{false,true})for(bool tgl:{false,true})for(bool d13:{false,true})
  for(unsigned ddi=0;ddi<9;ddi++)for(uint32_t role:{2u,0x400u,0x800u,0u})
  for(unsigned shape=0;shape<4;shape++)for(uint32_t result:{0u,0xe00002d6u,0xe00002d8u}) {
-  requested=opt;object.tglActive=tgl;object.display13FramebufferRequested=d13;
+  requested=opt;object.xeProfile.family=family;object.tglActive=tgl;object.display13FramebufferRequested=d13;
   config[0]=ddi;config[4]=role;config[1]=91;config[2]=77;config[3]=63;config[5]=0xDEADBEEF;
   *reinterpret_cast<uint32_t**>(port+0x548)=shape==2?nullptr:config;
   expectedPort=shape==3?nullptr:port;expectedPacket=shape==1?nullptr:packet;
@@ -61,7 +68,9 @@ int main(){
   packet[0]=0xFEDCBA98;originalHeader=expectedPacket?packet[0]:0;
   nativeResult=result;nativeCalls=observerCalls=publications=queries=0;
   const auto got=XE::wrapTGLRunAUX(expectedPort,expectedCommand,expectedPacket,expectedLength,expectedFlag);
-  const bool absentPanelRequest=opt&&tgl&&!d13&&ddi==0&&role==2&&shape<2;
+  if(family==XELP::Family::AlderLakeS || family==XELP::Family::RaptorLakeS)
+   assert(nativeCalls==1 && observerCalls==2 && !publications && got==result && "ADL-S/RPL-S must always delegate native AUX");
+  const bool absentPanelRequest=family==XELP::Family::TigerLake&&opt&&tgl&&!d13&&ddi==0&&role==2&&shape<2;
   if(absentPanelRequest){
    assert(got==kIOReturnNoDevice && "absent panel must fail before native AUX polling");
    assert(!nativeCalls&&!observerCalls&&publications==1&&packet[0]==0xFEDCBA98);
@@ -73,7 +82,7 @@ int main(){
  }
  // A valid absent-panel decision must not even inspect request bytes.
  auto inaccessible=static_cast<uint32_t*>(mmap(nullptr,4096,PROT_NONE,MAP_ANON|MAP_PRIVATE,-1,0));assert(inaccessible!=MAP_FAILED);
- requested=true;object.tglActive=true;object.display13FramebufferRequested=false;
+ requested=true;object.xeProfile.family=XELP::Family::TigerLake;object.tglActive=true;object.display13FramebufferRequested=false;
  config[0]=0;config[4]=2;*reinterpret_cast<uint32_t**>(port+0x548)=config;
  nativeCalls=observerCalls=publications=0;
  assert(XE::wrapTGLRunAUX(port,0,inaccessible,20,false)==kIOReturnNoDevice);
@@ -82,6 +91,7 @@ int main(){
 }
 '''
 mutations=[
+ ('lost_family_guard','callbackXE->xeProfile.family == XELP::Family::TigerLake','true'),
  ('wrong_ddi','config[0] == 0','config[0] == 3'),
  ('lost_opt_in','checkKernelArgument("-wex-no-edp")','true'),
  ('lost_panel_role','config[4] == 2','true'),
@@ -92,7 +102,7 @@ with tempfile.TemporaryDirectory(prefix='tgl-no-edp-') as directory:
  d=Path(directory)
  def exercise(name,text):
   cpp=d/(name+'.cpp');exe=d/name;cpp.write_text(fixture.replace('// PRODUCTION',text))
-  subprocess.run(['clang++','-std=c++14','-O1','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer',str(cpp),'-o',str(exe)],check=True)
+  subprocess.run(['clang++','-std=c++14','-O1','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer','-I'+str(repo/'WhateverXe'),str(cpp),'-o',str(exe)],check=True)
   return subprocess.run([str(exe)],capture_output=True,text=True)
  result=exercise('production',body)
  if result.returncode:print(result.stderr,end='');raise SystemExit(result.returncode)

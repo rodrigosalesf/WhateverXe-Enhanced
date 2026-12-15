@@ -17,6 +17,8 @@ physical validation; CI and CPU replays do not establish display or GPU behavior
   misses. Preserve explicit panel selection and verified EDID/backlight facts.
 - Retry transient DisplayPort equalization reads within the native budget and
   require interlane alignment on every active lane before accepting training.
+- Restrict explicit `-wex-no-edp` wiring to Tiger Lake only; shared ADL-S/RPL-S
+  backends keep native AUX behavior, covered by all-family negative regressions.
 - Propagate failed scanout allocation through mode completion and free unpublished
   logical buffers while preserving Enhanced publication, IRQ and ownership guards.
 - Preserve CI829 E6 ST1/ST2 reference precision for the exact CMN15F5/N156HGA-EA3
