@@ -1,5 +1,48 @@
 # E6 preservation review — CI829 to upstream 0.9.0
 
+## Source reconciliation after CI844
+
+The branch advanced to [`ce93817a1cebeaf2edb623c8df6b4c81efffa454`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/commit/ce93817a1cebeaf2edb623c8df6b4c81efffa454), preserving the [review corrections](REVIEW-CORRECTIONS.md). A fresh source comparison found the same **eight function bodies and sixteen selected files identical to CI829**, with the same Compat tree `75d88516e1b03fd8ad63e4c322b67549c55b77f6`. This is source evidence only; neither that revision nor a subsequent panel-transaction correction inherits CI843/CI844 approval.
+
+The strengthened gamma fixture in `ce93817a1` has **seven** semantic mutants per build, rather than the six in the historical CI844 evidence below. The newly added owner/register, RGB8 and watermark checks retain their own exact-source results. The [final report](FINAL-REPORT.md), [test matrix](TEST-MATRIX.md) and [artifact audit](ARTIFACTS.md) identify the candidate actually compiled and delivered. Physical validation remains pending.
+
+## Official qualification record — CI843 / CI844
+
+The reviewed source `dc5825b6af74cbba98bd9956e4feedb929987208` completed both [CI843, push](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472197044) and [CI844, pull request](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204153) successfully. Their results are retained under that exact source identity. Any production correction after this revision needs its own applicable CI and artifacts; the [final report](FINAL-REPORT.md), [test matrix](TEST-MATRIX.md) and [artifact audit](ARTIFACTS.md) identify the delivered candidate separately.
+
+The downloaded [CI844 Test-results artifact](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204153/artifacts/16848961102) contains the official CPU results and logs. The whole downloaded ZIP has SHA-256 `c472effbcc9c3a625e34342b9d579b4479b206b348a097588c25e52c72eb55cf`; its CRC check passed. Reviewing these existing results does not rerun the suites.
+
+| Evidence at `dc5825b6` | Confirmed result | Boundary |
+| --- | --- | --- |
+| Eight selected production function bodies | Exact SHA-256 match to CI829, independently recomputed during consolidation; all eight match the earlier JSON receipts. | Source preservation, not optical measurement. |
+| Sixteen selected production files | Exact Git blob identity to CI829; Compat tree remains `75d88516e1b03fd8ad63e4c322b67549c55b77f6`. | Preserves E6/color/WM/RPS, activation, shared contracts, data policy, SurfacePitch and Compat sources. |
+| `e6_color_pipeline` | Passed with `/usr/bin/clang++`, ASan and UBSan in normal and `NDEBUG`; seven semantic mutants detected in each build. | Production EDID/admission, ST1/ST2, pipe/DDI, transport-depth isolation and register-loss recovery with modeled OS/MMIO boundaries. |
+| `e6_gamma_pipeline` | Passed with `/usr/bin/clang++`, ASan and UBSan in normal and `NDEBUG`; six semantic mutants detected in each build. | Production gamma wrappers/consumer, nonlinear near-black LUT, 3.16 endpoints, receipts and owner isolation. |
+| Existing color/mode suites | `e6_display_quality`, `e6_display_quality_ndebug`, `display13_color`, `display13_wm` and `display13_boot_handoff` passed. | The mode planner and preserved color contracts; physical modes and HiDPI still need observation. |
+| Host diagnostics | `e6_display_probe`, `e6_qualification`, `e6_ui_probe`, `e6_visual_model` and `compat_bundle_version` passed all 59 unit tests. | Collector/parser/model/version behavior, not execution of those probes on the Acer. |
+| Boot arguments and Tiger Lake scope | `boot_arguments` passed (66 options, 63 removed spellings); `tgl_no_edp` passed 27,649 entries and all six negative mutants. | Existing Enhanced names/aliases retained; the additional `-wex-no-edp` is not an Acer requirement. |
+| Native display replay | CI843 and CI844 both passed the 13 selected replays; [fixture correction and negative controls](DISPLAY-REPLAY-FIX.md) preserved. | Pinned donor execution with modeled hardware leaves; unavailable original-input gates remain separate. |
+
+Thus the two E6 pipeline suites have **13 distinct semantic mutants and 26 expected detections in the CI844 logs**, with their specified diagnostics. This official Clang/macOS result closes the earlier pending status for `dc5825b6`; supplemental GCC results below remain historical evidence rather than a substitute.
+
+### What still needs the Acer
+
+| Requested visual property | Evidence already confirmed | Physical comparison still required |
+| --- | --- | --- |
+| Gradients and banding | Preserved color/gamma source, near-black interpolation and existing controlled-pattern generator. | Same ramps, profile, brightness and viewing conditions in A1/B1/A2; no new contouring or loss of shadow detail. |
+| ST1/ST2 and dithering | CI829 precision bit and mode words `0x01800154` / `0x01800158` retained; ST2 requires the existing ST1 path; no live pipe override. | Existing selected profile, conditional readback and visible image. A register encoding does not establish optical FRC or temporal behavior. |
+| Gamma/LUT and E6 precision | Eight matching function bodies, verified full tables/endpoints, rejection of stale/incomplete/nested/foreign uploads, retained-state refusal after color loss. | Correct color before/after modeset and return, same ICC and no new clipping or channel shift. |
+| N156HGA-EA3 | Exact PCI/internal-port/EDID/model/6-bpc admission retained. | Confirm the installed panel and loaded source; physical panel remains 6 bpc. |
+| HiDPI | Selected WM/color planners are unchanged and their CPU suites pass. | Native → existing HiDPI → native, correct geometry and preserved gamma on the physical display. |
+| Transparencies and acceleration | Activation and shared contracts preserved; existing renderer/replay evidence retained. | Same applications, completed GPU work and visible output; transparency quality and smoothness cannot be inferred from CI. |
+| Existing boot-args | Namespace and semantic admission tests passed. | Keep the same working configuration across A/B/A and identify the loaded UUID. |
+
+The [Acer A/B/A procedure](ACER-PHYSICAL-VALIDATION.md) keeps internal precision, framebuffer storage, link depth and panel capability distinct. No gradients, banding, transparency, physical HiDPI or hardware acceleration result is marked passed by this documentation review. The comparative WebGL failure in the paravirtualized runner remains a separate, unpassed gate in [WEBGL-QUALIFICATION.md](WEBGL-QUALIFICATION.md).
+
+## Earlier implementation and independent review evidence
+
+The sections below preserve the earlier findings, supplemental executions and unsuccessful local attempt descriptions with their original scope. They do not replace the source-specific official results above.
+
 ## Production findings
 
 The merged `prepareDisplay13RGBMode`, `e6SpatialDither`, `tglPanelDepthPort`, `cachePanelDepth`, all three gamma wrappers and `wrapDisplay13GMBusWrite` match their CI829 bodies exactly at review time. The companion JSON records SHA-256 for each body. No runtime E6 policy was replaced with upstream behavior.

@@ -201,5 +201,429 @@
       "baseline_names_and_aliases_preserved": true,
       "only_added_option": "-wex-no-edp"
     }
+  },
+  "initial_review_authoritative_ci_pending": true,
+  "consolidation_ci843_ci844": {
+    "review_date": "2026-12-15",
+    "candidate_commit": "dc5825b6af74cbba98bd9956e4feedb929987208",
+    "base_commit": "964ef8aa7017d3be99557d0f02ef5356c80413d6",
+    "source_preservation": {
+      "function_body_checks": [
+        {
+          "signature": "bool XE::prepareDisplay13RGBMode(",
+          "exact_base_match": true,
+          "base_sha256": "167a2cb2ad5a09fd4a6a30799aadc0eed69be99b240e0bd522b285a68764487a",
+          "candidate_sha256": "167a2cb2ad5a09fd4a6a30799aadc0eed69be99b240e0bd522b285a68764487a"
+        },
+        {
+          "signature": "bool XE::e6SpatialDither(",
+          "exact_base_match": true,
+          "base_sha256": "24fc77947eb8148e13dacf84bd1058809a90e07535208151a26208288f2547f1",
+          "candidate_sha256": "24fc77947eb8148e13dacf84bd1058809a90e07535208151a26208288f2547f1"
+        },
+        {
+          "signature": "uint32_t XE::tglPanelDepthPort(",
+          "exact_base_match": true,
+          "base_sha256": "cd380155e2f832504541b83377120cab8fb7ba3556476be6236f95231bdac933",
+          "candidate_sha256": "cd380155e2f832504541b83377120cab8fb7ba3556476be6236f95231bdac933"
+        },
+        {
+          "signature": "void XE::cachePanelDepth(",
+          "exact_base_match": true,
+          "base_sha256": "6b7812ae6c6579c517677f951dd8394a8f1b6ee567000ba98ec1e46630d90d1d",
+          "candidate_sha256": "6b7812ae6c6579c517677f951dd8394a8f1b6ee567000ba98ec1e46630d90d1d"
+        },
+        {
+          "signature": "void XE::wrapAlderLakeNPreGamma(",
+          "exact_base_match": true,
+          "base_sha256": "ceaf750e224db18a6bf8070906bc5db62fe4f156cf6d8ccb31bf7704c88ad5d8",
+          "candidate_sha256": "ceaf750e224db18a6bf8070906bc5db62fe4f156cf6d8ccb31bf7704c88ad5d8"
+        },
+        {
+          "signature": "void XE::wrapAlderLakeNGammaTable(",
+          "exact_base_match": true,
+          "base_sha256": "f57191317e63e0990e6d8066e4cf0a1e087c2be54932c1f09db9662fd8536c45",
+          "candidate_sha256": "f57191317e63e0990e6d8066e4cf0a1e087c2be54932c1f09db9662fd8536c45"
+        },
+        {
+          "signature": "void XE::wrapAlderLakeNGamma10(",
+          "exact_base_match": true,
+          "base_sha256": "b51c7b4ba5f29485f38ac06d7c8fd26e27a71e07a5c2c9f83bbdebe1271d933c",
+          "candidate_sha256": "b51c7b4ba5f29485f38ac06d7c8fd26e27a71e07a5c2c9f83bbdebe1271d933c"
+        },
+        {
+          "signature": "void XE::wrapDisplay13GMBusWrite(",
+          "exact_base_match": true,
+          "base_sha256": "240ee5b08aec199aa6f4b58a751d3228abf3d0849f77d1da318c182f69d11166",
+          "candidate_sha256": "240ee5b08aec199aa6f4b58a751d3228abf3d0849f77d1da318c182f69d11166"
+        }
+      ],
+      "file_checks": [
+        {
+          "path": "WhateverXe/kern_e6_display_quality.hpp",
+          "base_git_blob": "a0cf0cbdecf71fb3ad88bfea309d1ddada15a1bd",
+          "candidate_git_blob": "a0cf0cbdecf71fb3ad88bfea309d1ddada15a1bd",
+          "exact_base_match": true
+        },
+        {
+          "path": "WhateverXe/kern_display13_color.hpp",
+          "base_git_blob": "b345e2fa7453ec62c395c1be617bad05bd61e2b3",
+          "candidate_git_blob": "b345e2fa7453ec62c395c1be617bad05bd61e2b3",
+          "exact_base_match": true
+        },
+        {
+          "path": "WhateverXe/kern_display13_wm.hpp",
+          "base_git_blob": "83d8f7d2ede449a632e3be3108a71a53fd52e7ed",
+          "candidate_git_blob": "83d8f7d2ede449a632e3be3108a71a53fd52e7ed",
+          "exact_base_match": true
+        },
+        {
+          "path": "WhateverXe/kern_e6_rps.hpp",
+          "base_git_blob": "9f27c35ee890e4778ed2dabbeaf7ef913fded464",
+          "candidate_git_blob": "9f27c35ee890e4778ed2dabbeaf7ef913fded464",
+          "exact_base_match": true
+        },
+        {
+          "path": "WhateverXe/kern_graphics_activation.hpp",
+          "base_git_blob": "d0cceef6f683a5b1cdf9d98ae1ee27046e1171f1",
+          "candidate_git_blob": "d0cceef6f683a5b1cdf9d98ae1ee27046e1171f1",
+          "exact_base_match": true
+        },
+        {
+          "path": "WhateverXe/kern_xelp_device.hpp",
+          "base_git_blob": "82593ed0297700489d59f4e5ea2115c3e05b5e85",
+          "candidate_git_blob": "82593ed0297700489d59f4e5ea2115c3e05b5e85",
+          "exact_base_match": true
+        },
+        {
+          "path": "WhateverXe/kern_xelp_devices.hpp",
+          "base_git_blob": "b696dc5157f0a90d3ebf86efd29acb3b2a7d7aa9",
+          "candidate_git_blob": "b696dc5157f0a90d3ebf86efd29acb3b2a7d7aa9",
+          "exact_base_match": true
+        },
+        {
+          "path": "WhateverXe/kern_xelp_os.hpp",
+          "base_git_blob": "9ee4ca59de4bbb6c76886103a204f49d78ce8593",
+          "candidate_git_blob": "9ee4ca59de4bbb6c76886103a204f49d78ce8593",
+          "exact_base_match": true
+        },
+        {
+          "path": "WhateverXe/kern_xelp_platform.hpp",
+          "base_git_blob": "fc8a53d95fb70a064cf85254eca15c702ad62eee",
+          "candidate_git_blob": "fc8a53d95fb70a064cf85254eca15c702ad62eee",
+          "exact_base_match": true
+        },
+        {
+          "path": "WhateverXe/kern_xelp_probe.hpp",
+          "base_git_blob": "fdc5b1044842fbe91c238cdb398a5fbd83b2aebe",
+          "candidate_git_blob": "fdc5b1044842fbe91c238cdb398a5fbd83b2aebe",
+          "exact_base_match": true
+        },
+        {
+          "path": "WhateverXe/kern_xe_data_access.cpp",
+          "base_git_blob": "d6db1e965a4f8904bfa81f3e4667c5f619f4a31f",
+          "candidate_git_blob": "d6db1e965a4f8904bfa81f3e4667c5f619f4a31f",
+          "exact_base_match": true
+        },
+        {
+          "path": "WhateverXe/kern_xe_data_policy.hpp",
+          "base_git_blob": "2b6b739500e17402eb36e74e2486f0116b444c22",
+          "candidate_git_blob": "2b6b739500e17402eb36e74e2486f0116b444c22",
+          "exact_base_match": true
+        },
+        {
+          "path": "WhateverXe/kern_tgl_h264_surface_pitch.inc",
+          "base_git_blob": "5f08c750e7e98453993f7228fbd77aeae87454a9",
+          "candidate_git_blob": "5f08c750e7e98453993f7228fbd77aeae87454a9",
+          "exact_base_match": true
+        },
+        {
+          "path": "AppleIntelTGLCompat/AppleIntelTGLCompat.cpp",
+          "base_git_blob": "0a3d41df848dbf0eaee8680f58113f324430c217",
+          "candidate_git_blob": "0a3d41df848dbf0eaee8680f58113f324430c217",
+          "exact_base_match": true
+        },
+        {
+          "path": "AppleIntelTGLCompat/AppleIntelTGLCompatPortProbe.hpp",
+          "base_git_blob": "11f1e51e052a15977b94803ea7289075cf255b6b",
+          "candidate_git_blob": "11f1e51e052a15977b94803ea7289075cf255b6b",
+          "exact_base_match": true
+        },
+        {
+          "path": "AppleIntelTGLCompat/GraphicsPolicy.plist",
+          "base_git_blob": "e8cf2fe7dbfbea7870aaa0fad2b436569cf15241",
+          "candidate_git_blob": "e8cf2fe7dbfbea7870aaa0fad2b436569cf15241",
+          "exact_base_match": true
+        }
+      ],
+      "compat_tree": "75d88516e1b03fd8ad63e4c322b67549c55b77f6"
+    },
+    "runs": [
+      {
+        "number": 843,
+        "run_id": 49472197044,
+        "event": "push",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472197044"
+      },
+      {
+        "number": 844,
+        "run_id": 49472204153,
+        "event": "pull_request",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204153"
+      }
+    ],
+    "inspected_test_artifact": {
+      "artifact_id": 16848961102,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204153/artifacts/16848961102",
+      "zip_sha256": "c472effbcc9c3a625e34342b9d579b4479b206b348a097588c25e52c72eb55cf",
+      "zip_crc_check": "passed",
+      "results_member": "tests/run-n26rzxm_/results.json"
+    },
+    "selected_modes": {
+      "e6_color_pipeline": {
+        "status": "passed",
+        "log_member": "tests/run-n26rzxm_/e6_color_pipeline/test.log"
+      },
+      "e6_gamma_pipeline": {
+        "status": "passed",
+        "log_member": "tests/run-n26rzxm_/e6_gamma_pipeline/test.log"
+      },
+      "e6_display_quality": {
+        "status": "passed",
+        "log_member": "tests/run-n26rzxm_/e6_display_quality/test.log"
+      },
+      "e6_display_quality_ndebug": {
+        "status": "passed",
+        "log_member": "tests/run-n26rzxm_/e6_display_quality_ndebug/test.log"
+      },
+      "display13_color": {
+        "status": "passed",
+        "log_member": "tests/run-n26rzxm_/display13_color/test.log"
+      },
+      "display13_wm": {
+        "status": "passed",
+        "log_member": "tests/run-n26rzxm_/display13_wm/test.log"
+      },
+      "display13_boot_handoff": {
+        "status": "passed",
+        "log_member": "tests/run-n26rzxm_/display13_boot_handoff/test.log"
+      },
+      "boot_arguments": {
+        "status": "passed",
+        "log_member": "tests/run-n26rzxm_/boot_arguments/test.log"
+      },
+      "compat_bundle_version": {
+        "status": "passed",
+        "log_member": "tests/run-n26rzxm_/compat_bundle_version/test.log"
+      },
+      "e6_display_probe": {
+        "status": "passed",
+        "log_member": "tests/run-n26rzxm_/e6_display_probe/test.log"
+      },
+      "e6_qualification": {
+        "status": "passed",
+        "log_member": "tests/run-n26rzxm_/e6_qualification/test.log"
+      },
+      "e6_ui_probe": {
+        "status": "passed",
+        "log_member": "tests/run-n26rzxm_/e6_ui_probe/test.log"
+      },
+      "e6_visual_model": {
+        "status": "passed",
+        "log_member": "tests/run-n26rzxm_/e6_visual_model/test.log"
+      },
+      "tgl_no_edp": {
+        "status": "passed",
+        "log_member": "tests/run-n26rzxm_/tgl_no_edp/test.log"
+      }
+    },
+    "e6_pipelines": {
+      "compiler": "/usr/bin/clang++",
+      "sanitizers": [
+        "address",
+        "undefined"
+      ],
+      "builds": [
+        "normal",
+        "NDEBUG"
+      ],
+      "distinct_semantic_mutants": 13,
+      "expected_detections": 26,
+      "diagnostics_checked": true
+    },
+    "diagnostic_unit_tests": 59,
+    "tgl_no_edp": {
+      "entries": 27649,
+      "semantic_mutants_detected": 6
+    },
+    "local_suites_rerun_during_consolidation": false,
+    "hardware_validation": false,
+    "physical_plan": "ACER-PHYSICAL-VALIDATION.md",
+    "subsequent_source_corrections": "Require their own applicable CI and artifacts; see FINAL-REPORT.md and TEST-MATRIX.md. CI843/CI844 results are not transferred to later commits.",
+    "authoritative_ci_pending": false
+  },
+  "authoritative_ci_scope": "Current candidate including later production/fixture corrections; the completed CI843/CI844 ledger below applies only to dc5825b6af74cbba98bd9956e4feedb929987208.",
+  "source_reconciliation_ce93817": {
+    "review_date": "2026-12-15",
+    "candidate_commit": "ce93817a1cebeaf2edb623c8df6b4c81efffa454",
+    "base_commit": "964ef8aa7017d3be99557d0f02ef5356c80413d6",
+    "function_body_checks": [
+      {
+        "signature": "bool XE::prepareDisplay13RGBMode(",
+        "exact_base_match": true,
+        "base_sha256": "167a2cb2ad5a09fd4a6a30799aadc0eed69be99b240e0bd522b285a68764487a",
+        "candidate_sha256": "167a2cb2ad5a09fd4a6a30799aadc0eed69be99b240e0bd522b285a68764487a"
+      },
+      {
+        "signature": "bool XE::e6SpatialDither(",
+        "exact_base_match": true,
+        "base_sha256": "24fc77947eb8148e13dacf84bd1058809a90e07535208151a26208288f2547f1",
+        "candidate_sha256": "24fc77947eb8148e13dacf84bd1058809a90e07535208151a26208288f2547f1"
+      },
+      {
+        "signature": "uint32_t XE::tglPanelDepthPort(",
+        "exact_base_match": true,
+        "base_sha256": "cd380155e2f832504541b83377120cab8fb7ba3556476be6236f95231bdac933",
+        "candidate_sha256": "cd380155e2f832504541b83377120cab8fb7ba3556476be6236f95231bdac933"
+      },
+      {
+        "signature": "void XE::cachePanelDepth(",
+        "exact_base_match": true,
+        "base_sha256": "6b7812ae6c6579c517677f951dd8394a8f1b6ee567000ba98ec1e46630d90d1d",
+        "candidate_sha256": "6b7812ae6c6579c517677f951dd8394a8f1b6ee567000ba98ec1e46630d90d1d"
+      },
+      {
+        "signature": "void XE::wrapAlderLakeNPreGamma(",
+        "exact_base_match": true,
+        "base_sha256": "ceaf750e224db18a6bf8070906bc5db62fe4f156cf6d8ccb31bf7704c88ad5d8",
+        "candidate_sha256": "ceaf750e224db18a6bf8070906bc5db62fe4f156cf6d8ccb31bf7704c88ad5d8"
+      },
+      {
+        "signature": "void XE::wrapAlderLakeNGammaTable(",
+        "exact_base_match": true,
+        "base_sha256": "f57191317e63e0990e6d8066e4cf0a1e087c2be54932c1f09db9662fd8536c45",
+        "candidate_sha256": "f57191317e63e0990e6d8066e4cf0a1e087c2be54932c1f09db9662fd8536c45"
+      },
+      {
+        "signature": "void XE::wrapAlderLakeNGamma10(",
+        "exact_base_match": true,
+        "base_sha256": "b51c7b4ba5f29485f38ac06d7c8fd26e27a71e07a5c2c9f83bbdebe1271d933c",
+        "candidate_sha256": "b51c7b4ba5f29485f38ac06d7c8fd26e27a71e07a5c2c9f83bbdebe1271d933c"
+      },
+      {
+        "signature": "void XE::wrapDisplay13GMBusWrite(",
+        "exact_base_match": true,
+        "base_sha256": "240ee5b08aec199aa6f4b58a751d3228abf3d0849f77d1da318c182f69d11166",
+        "candidate_sha256": "240ee5b08aec199aa6f4b58a751d3228abf3d0849f77d1da318c182f69d11166"
+      }
+    ],
+    "file_checks": [
+      {
+        "path": "WhateverXe/kern_e6_display_quality.hpp",
+        "base_git_blob": "a0cf0cbdecf71fb3ad88bfea309d1ddada15a1bd",
+        "candidate_git_blob": "a0cf0cbdecf71fb3ad88bfea309d1ddada15a1bd",
+        "exact_base_match": true
+      },
+      {
+        "path": "WhateverXe/kern_display13_color.hpp",
+        "base_git_blob": "b345e2fa7453ec62c395c1be617bad05bd61e2b3",
+        "candidate_git_blob": "b345e2fa7453ec62c395c1be617bad05bd61e2b3",
+        "exact_base_match": true
+      },
+      {
+        "path": "WhateverXe/kern_display13_wm.hpp",
+        "base_git_blob": "83d8f7d2ede449a632e3be3108a71a53fd52e7ed",
+        "candidate_git_blob": "83d8f7d2ede449a632e3be3108a71a53fd52e7ed",
+        "exact_base_match": true
+      },
+      {
+        "path": "WhateverXe/kern_e6_rps.hpp",
+        "base_git_blob": "9f27c35ee890e4778ed2dabbeaf7ef913fded464",
+        "candidate_git_blob": "9f27c35ee890e4778ed2dabbeaf7ef913fded464",
+        "exact_base_match": true
+      },
+      {
+        "path": "WhateverXe/kern_graphics_activation.hpp",
+        "base_git_blob": "d0cceef6f683a5b1cdf9d98ae1ee27046e1171f1",
+        "candidate_git_blob": "d0cceef6f683a5b1cdf9d98ae1ee27046e1171f1",
+        "exact_base_match": true
+      },
+      {
+        "path": "WhateverXe/kern_xelp_device.hpp",
+        "base_git_blob": "82593ed0297700489d59f4e5ea2115c3e05b5e85",
+        "candidate_git_blob": "82593ed0297700489d59f4e5ea2115c3e05b5e85",
+        "exact_base_match": true
+      },
+      {
+        "path": "WhateverXe/kern_xelp_devices.hpp",
+        "base_git_blob": "b696dc5157f0a90d3ebf86efd29acb3b2a7d7aa9",
+        "candidate_git_blob": "b696dc5157f0a90d3ebf86efd29acb3b2a7d7aa9",
+        "exact_base_match": true
+      },
+      {
+        "path": "WhateverXe/kern_xelp_os.hpp",
+        "base_git_blob": "9ee4ca59de4bbb6c76886103a204f49d78ce8593",
+        "candidate_git_blob": "9ee4ca59de4bbb6c76886103a204f49d78ce8593",
+        "exact_base_match": true
+      },
+      {
+        "path": "WhateverXe/kern_xelp_platform.hpp",
+        "base_git_blob": "fc8a53d95fb70a064cf85254eca15c702ad62eee",
+        "candidate_git_blob": "fc8a53d95fb70a064cf85254eca15c702ad62eee",
+        "exact_base_match": true
+      },
+      {
+        "path": "WhateverXe/kern_xelp_probe.hpp",
+        "base_git_blob": "fdc5b1044842fbe91c238cdb398a5fbd83b2aebe",
+        "candidate_git_blob": "fdc5b1044842fbe91c238cdb398a5fbd83b2aebe",
+        "exact_base_match": true
+      },
+      {
+        "path": "WhateverXe/kern_xe_data_access.cpp",
+        "base_git_blob": "d6db1e965a4f8904bfa81f3e4667c5f619f4a31f",
+        "candidate_git_blob": "d6db1e965a4f8904bfa81f3e4667c5f619f4a31f",
+        "exact_base_match": true
+      },
+      {
+        "path": "WhateverXe/kern_xe_data_policy.hpp",
+        "base_git_blob": "2b6b739500e17402eb36e74e2486f0116b444c22",
+        "candidate_git_blob": "2b6b739500e17402eb36e74e2486f0116b444c22",
+        "exact_base_match": true
+      },
+      {
+        "path": "WhateverXe/kern_tgl_h264_surface_pitch.inc",
+        "base_git_blob": "5f08c750e7e98453993f7228fbd77aeae87454a9",
+        "candidate_git_blob": "5f08c750e7e98453993f7228fbd77aeae87454a9",
+        "exact_base_match": true
+      },
+      {
+        "path": "AppleIntelTGLCompat/AppleIntelTGLCompat.cpp",
+        "base_git_blob": "0a3d41df848dbf0eaee8680f58113f324430c217",
+        "candidate_git_blob": "0a3d41df848dbf0eaee8680f58113f324430c217",
+        "exact_base_match": true
+      },
+      {
+        "path": "AppleIntelTGLCompat/AppleIntelTGLCompatPortProbe.hpp",
+        "base_git_blob": "11f1e51e052a15977b94803ea7289075cf255b6b",
+        "candidate_git_blob": "11f1e51e052a15977b94803ea7289075cf255b6b",
+        "exact_base_match": true
+      },
+      {
+        "path": "AppleIntelTGLCompat/GraphicsPolicy.plist",
+        "base_git_blob": "e8cf2fe7dbfbea7870aaa0fad2b436569cf15241",
+        "candidate_git_blob": "e8cf2fe7dbfbea7870aaa0fad2b436569cf15241",
+        "exact_base_match": true
+      }
+    ],
+    "compat_tree": "75d88516e1b03fd8ad63e4c322b67549c55b77f6",
+    "source_preservation_confirmed": true,
+    "ci843_ci844_approval_transferred": false,
+    "hardware_validation": false,
+    "changed_gamma_fixture_mutants_per_build": 7,
+    "scope": "Source comparison only. Retains remote historical provenance and strengthened fixtures. Current production/fixture corrections require exact-source CI; see FINAL-REPORT.md and TEST-MATRIX.md."
   }
 }

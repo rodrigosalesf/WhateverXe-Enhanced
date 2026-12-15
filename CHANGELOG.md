@@ -17,7 +17,10 @@ physical validation; CI and CPU replays do not establish display or GPU behavior
   occurs, retaining native reset, power, quiescence and real ownership-loss checks.
   A newly observed ownership bit is preserved until its owner can be established.
 - Admit the optional internal panel only after the complete panel-path install.
-  Failed or partial installation retains external wiring and native path counts.
+  Failed or partial installation restores both owned native call sites before
+  external-only startup. Preserve foreign bytes and refuse shared startup if a
+  caller or the native lid entry cannot be restored; retain native path counts
+  and the existing boot panel when the optional path is unavailable.
 - Fall back to VBT panel profile zero only after a complete identity lookup
   misses. Preserve explicit panel selection and verified EDID/backlight facts.
 - Retry transient DisplayPort equalization reads within the native budget and

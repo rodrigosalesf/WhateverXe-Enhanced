@@ -6,6 +6,7 @@ bool XE::processDisplay13PanelPaths(KernelPatcher &patcher,size_t index,mach_vm_
         display13Selection.externalOnly(adlnOutputWiring);
         return false;
     };
+    if(display13SharedModePatchFaulted)return unavailable();
     auto external=adlnOutputWiring;
     if(!display13Selection.externalOnly(external) || display13DPImage!=address || !tglPathPoolLock)
         return unavailable();
@@ -22,16 +23,27 @@ bool XE::processDisplay13PanelPaths(KernelPatcher &patcher,size_t index,mach_vm_
        resolve("__ZN21AppleIntelDisplayPath13getPathByPipeEj")!=address+0x917C4)return unavailable();
     FramebufferTrainingNative::SinglePathCalls calls;
     if(!calls.prepare(address,reinterpret_cast<uintptr_t>(display13HasSinglePath)))return unavailable();
-    for(const auto &call:calls.sites) {
-        patcher.routeBlock(address+call.offset,call.bytes,sizeof(call.bytes));
+    const auto write=[&](uintptr_t target,const uint8_t *bytes,size_t length) {
+        patcher.routeBlock(target,bytes,length);
         const bool ok=patcher.getError()==KernelPatcher::Error::NoError &&
-            !memcmp(reinterpret_cast<void *>(address+call.offset),call.bytes,sizeof(call.bytes));
-        patcher.clearError();if(!ok)return unavailable();
-    }
-    KernelPatcher::RouteRequest lid(probe,wrapDisplay13LidProbe,orgDisplay13LidProbe);
-    const bool ready=patcher.routeMultipleShort(index,&lid,1,address,size);
-    patcher.clearError();
-    display13PanelPathsReady=ready && orgDisplay13LidProbe;
+            !memcmp(reinterpret_cast<void *>(target),bytes,length);
+        patcher.clearError();return ok;
+    };
+    const auto routeLid=[&]() {
+        KernelPatcher::RouteRequest lid(probe,wrapDisplay13LidProbe,orgDisplay13LidProbe);
+        const bool ok=patcher.routeMultipleShort(index,&lid,1,address,size) && orgDisplay13LidProbe;
+        patcher.clearError();
+        // A failed single-route operation normally leaves the entry untouched.
+        // If that boundary is violated, block shared startup as well: restoring
+        // the two call sites alone cannot establish a callable native probe.
+        if(!ok && memcmp(reinterpret_cast<void *>(address+0x2DDF0),entry,sizeof(entry)))
+            display13SharedModePatchFaulted=true;
+        return ok;
+    };
+    const auto result=calls.install(address,write,routeLid);
+    if(result==FramebufferTrainingNative::SinglePathCalls::Install::Faulted)
+        display13SharedModePatchFaulted=true;
+    display13PanelPathsReady=result==FramebufferTrainingNative::SinglePathCalls::Install::Complete;
     return display13PanelPathsReady || unavailable();
 }
 

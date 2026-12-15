@@ -1,22 +1,27 @@
-# WebGL — comparação Tahoe e roteiro A/B no Acer
+# WebGL — comparação Tahoe e roteiro A/B/A no Acer
 
 ## Conclusão e limite atual
 
-A falha de WebGL da [qualificação 12, run 49465121262](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49465121262), no commit `46a3dd929e02a2b98e6b84e18318400933377cf7`, reproduz uma falha anterior à integração. Os resultados de WebGL1 e WebGL2 são `context-lost`, erro `37442`, estágio `context`, antes de clear ou readback. Canvas 2D passa.
+A [qualificação 14, run 49472197150](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472197150), no commit `dc5825b6af74cbba98bd9956e4feedb929987208`, concluiu a comparação com a CI829 exata (`964ef8aa7017d3be99557d0f02ef5356c80413d6`) no mesmo runner. Os dois braços reproduzem WebGL1 e WebGL2 com `context-lost`, erro `37442`, estágio `context`, antes de clear ou readback. Canvas 2D passa. `webgl.stdout` e `summary.json` são idênticos byte a byte entre os braços.
 
-O [controle histórico, qualificação 7](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48453222499), usa um ancestral da CI829, o mesmo ambiente de VM e as mesmas fontes dos probes. Seu `webgl.stdout` é idêntico byte a byte ao da qualificação 12. Isso sustenta uma limitação preexistente da combinação VM/WebKit/probe; não identifica qual desses componentes provoca a perda de contexto. O workflow apenas compila e executa programas de usuário: não instala nem carrega WhateverXe ou AppleIntelTGLCompat. Não há execução da candidata no kernel à qual atribuir esse resultado.
+O resultado confirma os controles anteriores preservados abaixo: a [qualificação 12](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49465121262), em `46a3dd929e02a2b98e6b84e18318400933377cf7`, e o [controle histórico, qualificação 7](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48453222499), em um ancestral da CI829, já produziam o mesmo `webgl.stdout`; a qualificação 13 acrescentou o primeiro controle exato da CI829. Isso sustenta uma limitação preexistente da combinação VM/WebKit/probe; não identifica qual desses componentes provoca a perda de contexto. A VM apresenta `Apple Paravirtual device`. O workflow apenas compila e executa programas de usuário: não instala nem carrega WhateverXe ou AppleIntelTGLCompat. Não há execução da candidata no kernel à qual atribuir esse resultado.
 
 **WebGL continua reprovado nesse ambiente; o gate permanece ativo. A qualificação no Acer físico está pendente.** Nenhuma alteração no driver, nos critérios do probe ou nas proteções do sistema é justificada por essa observação de VM. Um resultado comum aos dois braços também não excluiria uma diferença física de comportamento ou de incidência.
+
+A fonte posterior `ce93817a1cebeaf2edb623c8df6b4c81efffa454` recebe qualificação própria nas CI845/CI846. O controle Tahoe14 abaixo continua identificado como evidência de `dc5825b6…` e da CI829 exata. Os resultados de uma revisão posterior devem ser registrados com sua própria identidade; a validação física A/B/A permanece necessária para a promoção da candidata.
 
 ## Evidência comparável
 
 | Referência | Fonte realmente executada | Ambiente e resultado |
 |---|---|---|
-| [CI829](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49422295913) | `964ef8aa7017d3be99557d0f02ef5356c80413d6` | CI de CPU/build em macOS 15.8.3/24H241. A consulta inicial pelo SHA exato retornou somente esse run; não existe nessa evidência uma qualificação Tahoe da CI829. |
+| [CI829](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49422295913) | `964ef8aa7017d3be99557d0f02ef5356c80413d6` | CI original de CPU/build em macOS 15.8.3/24H241. Os controles exatos em Tahoe foram executados posteriormente como checkouts separados nas qualificações 13 e 14. |
 | [Tahoe 7](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48453222499) | `863bdd4a47bd7c30ef742fd7c37d22e7f6dfb198`, ancestral da CI829 | Canvas 2D passa; WebGL1/2 perdem o contexto. Controle histórico com fontes equivalentes, não um run do SHA exato da CI829. |
 | [Tahoe 12](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49465121262) | `46a3dd929e02a2b98e6b84e18318400933377cf7` | Mesmo resultado WebGL do controle histórico. Job `152271550162`, tentativa 1, reprovado. |
+| [Tahoe 13](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49471164283) | `8cff4cb3b349e8865f6bf1771a92cd07fec40dee` e CI829 exata | Primeiro controle exato no mesmo runner; ambos reproduzem a perda de contexto. Job `152291621589`, tentativa 1, reprovado. |
+| [Tahoe 14](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472197150) | `dc5825b6af74cbba98bd9956e4feedb929987208` e CI829 exata | Controle concluído da fonte da CI843/CI844; ambos reproduzem a perda de contexto. Job `152295046153`, tentativa 1, reprovado. |
 
-As duas qualificações Tahoe registraram os mesmos valores:
+As qualificações históricas Tahoe 7 e 12 registraram os mesmos valores abaixo;
+os controles exatos 13 e 14 preservaram esse ambiente:
 
 | Condição | Valor observado |
 |---|---|
@@ -46,7 +51,7 @@ Artifacts originais, cujos ZIPs foram baixados e tiveram o digest conferido:
 | [Tahoe 12 — 16844257249](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49465121262/artifacts/16844257249) | `fbc942db66f03e61e88d6e4bf97185711323c39484cc8efc91c727bb0d3d8605` |
 | `webgl.stdout`, em ambos | `1e113650652dd800f88c1d2f4f4c7be22ab1a1135899c4fafc05f5a9e019c020` |
 
-`toolchain.txt`, `summary.json`, os stdout/stderr individuais e os logs dos jobs preservam o contexto da comparação. A [triagem anterior](STATIC-ANALYSIS.md#webgl-na-vm-falha-preservada-e-comparação-histórica) registra a mesma limitação nas candidatas anteriores; este relatório acrescenta a verificação da revisão `46a3dd9…`.
+`toolchain.txt`, `summary.json`, os stdout/stderr individuais e os logs dos jobs preservam o contexto da comparação. A [triagem anterior](STATIC-ANALYSIS.md#webgl-na-vm-falha-preservada-e-comparação-histórica) registra a mesma limitação nas candidatas anteriores. A evidência histórica da revisão `46a3dd9…` permanece preservada, e os controles exatos posteriores estão detalhados a seguir.
 
 ### O gate e os outros resultados
 
@@ -66,6 +71,31 @@ A [qualificação 13, run 49471164283](https://github.com/rodrigosalesf/Whatever
 | [CI829 — 16846802229](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49471164283/artifacts/16846802229) | `2c568ac6f68cc6401676da6b0c8536db4f45b6af0f131e893032133ef28b74e4` |
 
 Os demais contratos exigidos do coletor passaram em ambos os braços. As observações adicionais de `texture-getBytes` shared divergiram nos dois; a apresentação confirmou 88/90 frames na candidata e 89/90 na referência, dentro do alcance limitado preexistente. Essas contagens isoladas não medem uma mudança de desempenho. Este ensaio comprova repetibilidade dos probes nesse ambiente, não uma comparação entre duas kexts carregadas. O teste físico A/B/A continua pendente.
+
+### Controle concluído da fonte CI843/CI844 — qualificação 14
+
+A [qualificação 14](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472197150), tentativa 1, concluiu em 2026-12-15 com `failure`, preservando o gate. O [job `152295046153`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472197150/job/152295046153) executou `dc5825b6af74cbba98bd9956e4feedb929987208` e, depois, o checkout exato `964ef8aa7017d3be99557d0f02ef5356c80413d6` no runner `1000008215`. Ambos observaram o mesmo `Apple Paravirtual device`, registry ID `0x1000002ed`. A toolchain só difere na primeira linha, que identifica o SHA; OS, imagem, arquitetura, Xcode, SDK e Swift permanecem iguais.
+
+| Evidência da qualificação 14 | Resultado confirmado |
+|---|---|
+| Checkout, validação do ambiente, compilação e upload | Concluídos nos dois braços |
+| Canvas 2D | `pass` nos dois braços |
+| WebGL1 e WebGL2 | `context-lost`, erro `37442`, estágio `context`, nos dois braços |
+| `webgl.stdout` | Idêntico; SHA-256 `1e113650652dd800f88c1d2f4f4c7be22ab1a1135899c4fafc05f5a9e019c020` |
+| `summary.json` | Idêntico; SHA-256 `5a803d1ea3e6abba31ccd822d17ecad0eea5cae6c71d927d61c222155d35509e` |
+| Validador obrigatório | WebGL `incomplete`; os dois coletores retornaram 1, mantendo o workflow reprovado |
+| Demais contratos exigidos do coletor | `pass`, dentro do alcance limitado dos probes |
+
+Os ZIPs originais abaixo foram baixados, seus digests foram conferidos contra a API do GitHub e todos os membros passaram na verificação CRC:
+
+| Artifact da qualificação 14 | SHA-256 conferido |
+|---|---|
+| [Candidata — 16847278170](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472197150/artifacts/16847278170) | `61e417c0416fe20af51cdffbe82b398a39f7bfb2c63b887d8a723b214033b0bd` |
+| [CI829 — 16847782043](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472197150/artifacts/16847782043) | `fd86eb99a268cedf336a5cac6b6111f08de824ca83664cfc91ffa6adb818f670` |
+
+As duas observações adicionais de `texture-getBytes` em texturas shared divergiram nos dois braços, enquanto os readbacks obrigatórios passaram. A apresentação registrou `bounded-observation-not-qualification`, com 87/90 apresentações confirmadas na candidata e 89/90 no controle. Os primeiros eventos, cache e inicialização não são controlados por um desenho A/B/A nessa VM; essas contagens e os tempos isolados não qualificam desempenho nem uma regressão do driver. Os resultados foram preservados, sem alterar os critérios existentes.
+
+Esta conclusão aplica-se aos probes e ao ambiente observados. Ela não aprova WebGL na VM nem transfere aprovação física para o SHA da CI844 ou para revisões posteriores. Uma correção independente do driver deve ter seus próprios testes aplicáveis, sem usar esta falha de VM como evidência de causalidade. Não é necessário repetir a investigação WebGL para fechar a correção das fixtures de display.
 
 ## Teste A/B/A reproduzível no Acer físico
 

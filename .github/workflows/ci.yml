@@ -226,6 +226,10 @@ jobs:
           --require test_runner_contract
           --require display13_patch_contract
           --require display13_panel_paths
+          --require display13_panel_paths_ndebug
+          --require display13_panel_transaction
+          --require display13_panel_transaction_ndebug
+          --require display13_tiling
           --require tgl_heap_depth
           --require wxge_surface_pitch_receipt
           --require pvs_gate_test

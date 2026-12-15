@@ -1907,11 +1907,26 @@ scanout replay and does not substitute either donor.
 `display13_panel_paths` directly includes the production panel-path installer
 and single-path consumer. Seventeen installation cases vary symbol/call-site
 identity, reported and silent partial writes, lid-route failure and absent
-original delegate. Optional-panel admission requires a complete install;
+original delegate. Seven additional cases cover torn call displacements,
+failed lid-entry writes, refused rollback and foreign instructions; a retained
+shared fault prevents a fresh otherwise-admissible installation.
+Optional-panel admission requires a complete install;
 already-redirected calls keep the native count after failure. External routes,
 boot provenance and an active boot panel remain unchanged. Lilu routing,
 the native count function and pool locking are modeled leaves. The startup
 fixture independently rejects an unavailable panel-path capability.
+
+`display13_panel_transaction` exercises the production two-call transaction.
+Both installation sites are checked with every reported prefix length and every
+incomplete silent prefix, plus clean retry, lid failure, refused restoration and
+foreign bytes before or during rollback. The writer accepts only the two owned
+five-byte calls and each rollback has at most two attempts. A clean rollback
+restores the native target and neighboring condition/branch; an unverified call
+or changed native lid entry leaves the shared startup fault sticky. The direct
+installer and transaction modes are required in normal and `NDEBUG` builds;
+their checks remain active in both configurations. The startup mode remains
+required and preserves external peers and the retained eDP boot panel. These
+are CPU models of Lilu/MMIO boundaries, not proof of physical panel behavior.
 
 The inherited Alt mode tests include display-power collapse followed by missing
 HPD, native-reset retry, busy AUX and complete lease release. A reapplied PHY

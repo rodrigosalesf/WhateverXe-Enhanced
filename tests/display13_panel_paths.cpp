@@ -34,6 +34,8 @@ struct KernelPatcher {
     Error error=Error::NoError;
     unsigned solves{},badSymbol{},writes{},failedWrite{},missingWrite{},lidCalls{};
     bool failLid{},missingOriginal{},writeBeforeError{};
+    unsigned partialWrite {}, foreignWrite {};
+    bool reportPartial {}, alterLid {}, refuseRestore {};
     std::vector<uintptr_t> sites;
     template<class T> T solveSymbol(size_t,const char *name,uintptr_t base,size_t) {
         ++solves;
@@ -49,6 +51,22 @@ struct KernelPatcher {
     void routeBlock(uintptr_t address,const uint8_t *bytes,size_t length) {
         ++writes;sites.push_back(address);
         require(length==5,"single call width");
+        if (writes == partialWrite) {
+            // A torn displacement may reach neither the native callee nor the wrapper.
+            std::memcpy(reinterpret_cast<void *>(address), bytes, 3);
+            if (reportPartial)
+                error = Error::Failed;
+            return;
+        }
+        if (writes == foreignWrite) {
+            *reinterpret_cast<uint8_t *>(address) = 0xCC;
+            error = Error::Failed;
+            return;
+        }
+        if (refuseRestore && lidCalls) {
+            error = Error::Failed;
+            return;
+        }
         if(writes!=missingWrite && (writes!=failedWrite || writeBeforeError))
             std::memcpy(reinterpret_cast<void *>(address),bytes,length);
         if(writes==failedWrite)error=Error::Failed;
@@ -58,6 +76,8 @@ struct KernelPatcher {
         require(count==1 && writes==2,"lid route follows both call sites");
         require(std::strcmp(route->name,"__ZN21AppleIntelFramebuffer15connectionProbeEv")==0,"lid route owner");
         if(!missingOriginal)route->original=base+0x2DDF0;
+        if (alterLid)
+            *reinterpret_cast<uint8_t *>(base + 0x2DDF0) = 0xCC;
         if(failLid)error=Error::Failed;
         return !failLid;
     }
@@ -65,6 +85,7 @@ struct KernelPatcher {
 
 struct XE {
     bool display13PanelPathsReady{};
+    bool display13SharedModePatchFaulted{};
     Display13BootSelection display13Selection;
     Display13OutputWiring adlnOutputWiring;
     uintptr_t display13DPImage{},orgDisplay13LidProbe{};
@@ -114,6 +135,95 @@ static void observeCount(bool ready) {
     }
     instance.display13DPImage=base;
 }
+
+static void observeUnavailable(bool faulted) {
+    require(!instance.display13PanelPathsReady &&
+                instance.display13SharedModePatchFaulted == faulted,
+            "failed installation readiness and shared fault");
+    require(!instance.adlnOutputWiring.panel && instance.adlnOutputWiring.hdmi == 2 &&
+                instance.adlnOutputWiring.dp == 8 &&
+                instance.display13Selection.optionalPanel == 1 &&
+                instance.display13Selection.retained == 1,
+            "recovery preserves external routes and boot provenance");
+    observeCount(false);
+}
+
+static void recoveryChecks() {
+    // Readback must catch torn CALL operands. A clean rollback preserves the
+    // pinned native calls, including their adjacent test and branch, before
+    // the producer authorizes external-only startup. Lilu writes are modeled.
+    unsigned cases = 0;
+    for (unsigned site : {1U, 2U}) {
+        for (bool reported : {false, true}) {
+            initialize();
+            uint8_t before[2][8];
+            for (unsigned i = 0; i < 2; ++i)
+                std::memcpy(before[i], image + offsets[i], sizeof(before[i]));
+            KernelPatcher patcher;
+            patcher.partialWrite = site;
+            patcher.reportPartial = reported;
+            require(!instance.processDisplay13PanelPaths(
+                        patcher, 17, reinterpret_cast<uintptr_t>(image), sizeof(image)),
+                    "partial CALL write cannot complete installation");
+            require(!patcher.lidCalls, "partial CALL cannot reach lid installation");
+            for (unsigned i = 0; i < 2; ++i)
+                require(!std::memcmp(image + offsets[i], before[i], sizeof(before[i])),
+                        "partial CALL rollback restores native target and neighbors");
+            observeUnavailable(false);
+            ++cases;
+        }
+    }
+
+    // A damaged lid entry, failed restoration or a foreign instruction cannot
+    // authorize shared startup. Exercise the real producer's sticky flag and
+    // retry guard, separately from the transaction helper's prefix sweep.
+    enum class Fault { LidEntry, Restore, Foreign };
+    for (auto fault : {Fault::LidEntry, Fault::Restore, Fault::Foreign}) {
+        initialize();
+        uint8_t before[2][8], entry[7];
+        for (unsigned i = 0; i < 2; ++i)
+            std::memcpy(before[i], image + offsets[i], sizeof(before[i]));
+        std::memcpy(entry, image + 0x2DDF0, sizeof(entry));
+        KernelPatcher patcher;
+        patcher.failLid = fault != Fault::Foreign;
+        patcher.alterLid = fault == Fault::LidEntry;
+        patcher.refuseRestore = fault == Fault::Restore;
+        patcher.foreignWrite = fault == Fault::Foreign ? 2 : 0;
+        require(!instance.processDisplay13PanelPaths(
+                    patcher, 17, reinterpret_cast<uintptr_t>(image), sizeof(image)),
+                "unrecovered installation cannot complete");
+        observeUnavailable(true);
+        if (fault == Fault::LidEntry) {
+            require(image[0x2DDF0] == 0xCC, "failed lid entry remains untrusted");
+            for (unsigned i = 0; i < 2; ++i)
+                require(!std::memcmp(image + offsets[i], before[i], sizeof(before[i])),
+                        "lid failure restores both native callers");
+        } else if (fault == Fault::Restore) {
+            require(patcher.writes <= 6, "failed restoration is bounded");
+        } else {
+            require(image[offsets[1]] == 0xCC, "rollback preserves foreign instruction");
+            require(!std::memcmp(image + offsets[0], before[0], sizeof(before[0])),
+                    "foreign caller does not prevent independent owned rollback");
+        }
+
+        // Make the modeled image and optional topology admissible again, while
+        // retaining the fault. A missing sticky guard would now install routes.
+        for (unsigned i = 0; i < 2; ++i)
+            std::memcpy(image + offsets[i], before[i], sizeof(before[i]));
+        std::memcpy(image + 0x2DDF0, entry, sizeof(entry));
+        instance.adlnOutputWiring.panel = 1;
+        KernelPatcher retry;
+        require(!instance.processDisplay13PanelPaths(
+                    retry, 17, reinterpret_cast<uintptr_t>(image), sizeof(image)),
+                "shared fault blocks a fresh admissible retry");
+        require(!retry.solves && !retry.writes && !retry.lidCalls,
+                "sticky fault prevents all new installation operations");
+        observeUnavailable(true);
+        ++cases;
+    }
+    std::printf("PASS panel paths recovery: %u partial-write and sticky-fault cases\n", cases);
+}
+
 int main() {
     unsigned cases=0;
     for(unsigned failure=0;failure<17;++failure) {
@@ -147,4 +257,5 @@ int main() {
     require(!instance.processDisplay13PanelPaths(untouched,17,reinterpret_cast<uintptr_t>(image),sizeof(image)),"boot panel is not optional");
     require(instance.adlnOutputWiring.panel==1 && !untouched.writes && !untouched.lidCalls,"active boot panel changed");
     std::printf("PASS panel paths: %u installer cases, native pass-through, retained panel protection\n",cases);
+    recoveryChecks();
 }

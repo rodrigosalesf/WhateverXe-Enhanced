@@ -1,13 +1,139 @@
 # Análise estática e qualificação da integração 0.9.0
 
+## Consolidação e limites de qualificação por SHA
+
+A retomada confirmou a aprovação de `dc5825b6af74cbba98bd9956e4feedb929987208`
+nas [CI843](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472197044)
+e [CI844](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204153).
+Durante a revisão, a branch avançou para
+`ce93817a1cebeaf2edb623c8df6b4c81efffa454`. Suas correções e seus testes foram
+preservados, incluindo o teardown TC e a admissão do painel opcional. O
+complemento da transação de escrita do painel, descrito abaixo, exige um novo
+SHA e resultados próprios. O [relatório final](FINAL-REPORT.md) e a
+[matriz de testes](TEST-MATRIX.md) identificam a candidata efetivamente entregue;
+aprovações anteriores não certificam automaticamente essa fonte.
+
+### Instantâneo oficial de `ce93817a`, anterior ao complemento de painel
+
+Consulta aos workflows e checks do GitHub em 15 de dezembro de 2026. Esta
+seção preserva o estado observado antes da compilação do complemento; não
+substitui o resultado posterior do SHA registrado no relatório final.
+
+| Ferramenta / execução | Resultado verificado | Limite da conclusão |
+|---|---|---|
+| [Engineering Quality 753](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49476296355) e [754](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49476305048) | Sucesso nos seis jobs obrigatórios: CodeQL C++ e Python, Actionlint/Zizmor, Clang-Tidy/Cppcheck, benchmark e ThreadSanitizer. | Análise e execução no escopo de host; não são validação física de todas as rotas do kernel. |
+| [Qodana 72](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49476296369) | Job de análise e publicação SARIF aprovados. | Mantido o escopo limitado de unidades de host; sucesso não implica ausência de findings em toda a kext. |
+| [CI845](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49476296340) e [CI846](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49476304936) | Em andamento nessa consulta; auditorias HDMI já aprovadas. | Não se declara compilação final nem novo resultado Clang concluído com base nesse instantâneo. |
+| [DeepSource `d89a29c2`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/d89a29c2-eadc-4ddd-8195-f11ac40a7664/) | C/C++ e Python reprovados; Secrets aprovado. | Estados confirmados no GitHub; não foi obtida uma exportação integral nem uma nova contagem de ocorrências desse run. |
+| [CodeRabbit](https://github.com/rodrigosalesf/WhateverXe-Enhanced/runs/152311913188) | Neutral, com revisão limitada por rate limit. | Não constitui aprovação nem nova revisão completa. Os achados publicados antes foram conferidos individualmente. |
+| PVS-Studio e OpenSSF Scorecard | Não executados nos workflows 753/754. | Condições opt-in preexistentes preservadas; não são contabilizados como aprovados. |
+
+### Evidência confirmada de `dc5825b6`
+
+As CI843/CI844 aprovaram os 13 replays nativos de display e as demais etapas
+registradas em seus relatórios. [Engineering Quality 751](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472197037)
+e [752](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204087)
+aprovaram os seis jobs obrigatórios em cada execução.
+Os logs do [job Clang-Tidy/Cppcheck 752](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204087/job/152295064113)
+preservam os controles negativos de branch clone e null pointer, que falharam
+como exigido; não houve erro de projeto não suprimido nas oito unidades
+examinadas. [ThreadSanitizer 752](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204087/job/152295064222)
+aprovou os modos selecionados, incluindo `display13_surface_owner_tsan`.
+[Qodana 71](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472197034)
+registrou zero problemas, mantendo `--fail-threshold 0` e a publicação SARIF.
+Nenhuma dessas verificações de host representa cobertura integral do kernel.
+
+O [DeepSource de `dc5825b6`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/1a68c438-9633-4a5d-bbea-9be37620fed0/)
+manteve C/C++ e Python reprovados e Secrets aprovado. O histórico remoto
+preservado abaixo registra **6.035 ocorrências C/C++ e 48 Python**, com notas
+C/A/D/A/D. Essas contagens são atribuídas à observação registrada pelo
+responsável pela revisão anterior; a presente consolidação confirmou os
+estados dos checks e o [comentário oficial](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722748991),
+sem repetir a inspeção da UI nem obter exportação integral. Não são uma
+medição de regressões sobre a CI829 nem contagens do run de `ce93817a`.
+O [CodeRabbit nesse SHA](https://github.com/rodrigosalesf/WhateverXe-Enhanced/runs/152298406657)
+também terminou neutral por rate limit, sem constituir aprovação.
+
+### Conferência dos diagnósticos Clang: CI829, CI840 e CI844
+
+Os ZIPs foram conferidos por CRC e SHA-256. O artifact
+[Clang CI844](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204153/artifacts/16848596858)
+tem SHA-256 `306d145b87bfddc43b0843b1ee69cfba9835491687bf10adcc1d4cecf7f6ae7a`;
+o [CI840](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49465127570/artifacts/16845298130),
+`59a6ac5de5639bf52b7c089cd30ffb6ff60594f7e2091c6ff935c5b17327cda5`;
+o [CI829](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49422295913/artifacts/16827580471),
+`d890b84a8a7f6eceaed1920448318f738bbc6b02228cd3f00efd20d2d66257ad`.
+
+Os três plists internos da CI840 e da CI844 são byte a byte idênticos: dez
+diagnósticos em `kern_xe.cpp`, zero em `kern_host.cpp` e `kern_start.cpp`.
+A CI829 tem três diagnósticos e usa Apple Clang 17; CI840/CI844 usam Apple
+Clang 21. Um diagnóstico persiste pelo hash exato, outro pela mesma operação
+`Withdraw`; o antigo `EndSetup` não reaparece, e oito são recém-reportados.
+A mudança de toolchain impede atribuir a diferença de contagem diretamente
+à integração. A triagem individual permanece delimitada pelo caminho analisado:
+
+| Caminho reportado na CI844 | Origem e avaliação |
+|---|---|
+| `display13FBInspectMemory` / `core.CallAndMessage` | Mesmo hash da CI829. A referência capturada pertence ao contexto estático; não foi demonstrado valor local não inicializado no argumento indicado. |
+| `wrapAlderLakeNScanoutSetup` / retenção em `Withdraw` | Mesma operação reportada na base. O ramo retorna nulo, sem referência retida a liberar. |
+| `adlnFreeScanout` / retenção em `Withdraw` | Novo local reportado com o mesmo contrato do helper; não justifica inserir um release artificial. |
+| `trainTGLPanel` / `field` com port nulo | Caminho integrado; `tglTrainingPanel` recusa port nulo com sentinela 2 antes da indexação e das leituras. Não foi corroborado port nulo chegando ao consumidor. |
+| `wrapDisplay13TCMode` / config nulo | A seleção da topologia rejeita config nulo e o short circuit antecede `config[0]`. Não é o defeito concreto de teardown identificado pela revisão. |
+| `prepareDisplay13BootScanout` / deslocamento por `UINT32_MAX` | `display13PortReady` recusa o transporte inexistente da sentinela antes do deslocamento. O diagnóstico permanece registrado, sem supressão. |
+| `Display13FBIRQIO::read` / endereço fixo | MMIO condicionado à associação do controller, lock e base válida. O caminho abstrato não comprova base inválida alcançável. |
+| `processFramebufferCommon` / endereço fixo | Função idêntica à CI829, recém-reportada sob a toolchain nova; não atribuir a uma alteração dessa função. |
+| `processTGLAccelerator` / memcmp de probe | Bloco preexistente sem guarda local explícita contra wrap da soma do endereço. Alcançabilidade com kmod válido não demonstrada: pendência de validação, não falso positivo incondicional. |
+| `installDPChannelEqualization` / memcmp de imagem | Caminho integrado depende do endereço e tamanho válidos do kmod e da identidade dos símbolos/instruções. O analyzer propõe endereço que faz a soma resultar em zero; a alcançabilidade sob o contrato do loader não foi demonstrada. Não se declara ausência geral de erros de endereço. |
+
+### Correções preservadas e complemento necessário da transação de painel
+
+O teardown TC de `ce93817a` foi mantido integralmente. Quando a energia foi
+perdida e a restauração ainda não readquiriu o PHY, a liberação exige ausência
+do bit físico antes de devolver AUX e verifica novamente o estado depois.
+Um bit reaparecido antes ou durante o reset é preservado, com leases retidas.
+Os testes remotos cobrem cinco janelas de mudança, o retorno parcial de AUX e
+o retry correspondente. Não se impõe perda definitiva a todo bit reaparecido:
+uma tentativa de acquire pode ter escrito o próprio bit e falhado antes de
+`active=true`. A perda real previamente observada continua bloqueante; o
+retry válido da restauração permanece disponível. A proposta intermediária
+que poderia limpar um bit alheio foi rejeitada e sua contraprova preservada.
+
+A correção remota da admissão do painel opcional também foi preservada. A
+revisão adicional identificou um caso mais restrito: uma escrita parcial ou
+um retorno de sucesso sem os bytes completos pode deixar uma instrução de
+chamada inconsistente. Desarmar a capacidade lógica do painel não restaura
+essa instrução. O complemento de `SinglePathCalls::install` captura os bytes
+originais, verifica o readback das duas chamadas e restaura os pontos já
+tocados quando uma chamada ou a rota de lid falha. A restauração verifica a
+identidade dos bytes antes de cada tentativa; bytes estrangeiros ou rollback
+incompleto mantêm o startup compartilhado bloqueado. A entrada de lid também
+é verificada se a instalação da rota falhar.
+
+`display13_panel_transaction` exercita o helper de produção com apenas as
+folhas de escrita e rota modeladas: sucesso, falha declarada, escrita parcial
+silenciosa, falha de lid, bytes estrangeiros, rollback incompleto e novo retry.
+Os controles válidos e de recusa de `display13_panel_paths` permanecem. Os
+resultados locais e a qualificação Clang/macOS do novo SHA devem ser registrados
+separadamente na matriz; os artefatos da CI844 não contêm esse complemento.
+
+As demais correções e limitações estão em [REVIEW-CORRECTIONS](REVIEW-CORRECTIONS.md).
+WebGL mantém a falha observada na VM e o controle comparativo com CI829,
+conforme [WEBGL-QUALIFICATION](WEBGL-QUALIFICATION.md). Nenhum finding global
+foi transformado em aprovação por essa triagem, nenhuma supressão foi
+adicionada e nenhuma proteção do sistema foi flexibilizada. A validação física
+no Acer continua necessária para promover a candidata.
+
+## Histórico preservado das revisões anteriores
+
+
 ## Escopo e identificação da evidência
 
 Este arquivo mantém seções históricas identificadas por revisão; o resultado
 consolidado e os artefatos finais estão vinculados ao SHA publicado no PR #98.
 
-Os resultados da primeira seção pertencem à primeira candidata, commit `00a60f2669fcd6027dc4ecfba3bf62e1e92879f3`, e à base CI829, commit `964ef8aa7017d3be99557d0f02ef5356c80413d6`. Uma revisão posterior precisa de seus próprios resultados; estes runs não certificam automaticamente outro SHA.
+Os resultados desta seção histórica pertencem à primeira candidata, commit `00a60f2669fcd6027dc4ecfba3bf62e1e92879f3`, e à base CI829, commit `964ef8aa7017d3be99557d0f02ef5356c80413d6`. Uma revisão posterior precisa de seus próprios resultados; estes runs não certificam automaticamente outro SHA.
 
-Esta revisão não alterou fontes, exclusões de análise, severidades, resultados esperados ou critérios de aprovação. Os achados foram avaliados pelo caminho que realmente executa e pela consequência de uma falha. Ausência de findings em um escopo de host não significa ausência de problemas no kernel completo ou validação física.
+A primeira revisão histórica não alterou fontes, exclusões de análise, severidades, resultados esperados ou critérios de aprovação. Os achados foram avaliados pelo caminho que realmente executa e pela consequência de uma falha. Ausência de findings em um escopo de host não significa ausência de problemas no kernel completo ou validação física.
 
 | Ferramenta ou workflow | Resultado comprovado | Escopo e ressalvas |
 |---|---|---|
@@ -144,7 +270,7 @@ uma aprovação ou um total de uma revisão anterior.
 
 A [CI844](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204153)
 aprovou 290 modos da suíte principal, sem falhas nem omissões obrigatórias; 90
-modos opcionais não foram selecionados nessa invocação. Os replays adicionais
+modos opcionais ficaram ignorados por requisitos/insumos ausentes nessa invocação. Os replays adicionais
 têm relatórios próprios. Os 13 replays de display e o replay Media passaram,
 assim como DEBUG/RELEASE, stack e integridade dos pacotes. Clang manteve dez
 diagnósticos em `kern_xe.cpp` e zero nas duas outras unidades.

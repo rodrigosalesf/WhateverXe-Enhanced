@@ -15,6 +15,35 @@ A CI844, no segundo SHA, aprovou CPU, DEBUG/RELEASE, os 13 replays nativos de di
 
 As reproduções executaram a versão anterior e falharam nos efeitos esperados. A revisão independente também encontrou um caso que a primeira proposta de teardown não protegia: um bit de ownership reaparecido poderia ser apagado. Essa proposta foi descartada; a versão restrita exige ausência e conserva o bit em cinco janelas de mudança. Os testes permanecem na suíte, sem remoção de cenários válidos ou redução de assertions.
 
+## Complemento sobre o avanço concorrente `ce93817`
+
+A consolidação verificou o novo commit antes de publicar alterações. Foram
+preservados o teardown TC, seus cinco pontos de reaparecimento de ownership,
+o retry de aquisição incompleta, as melhorias de gamma/RGB8/watermark/AUX e as
+correções de identidade e plataforma das fixtures. Não se substitui a ausência
+comprovada do bit por uma exigência de perda sticky: uma aquisição incompleta
+pode precisar repetir a restauração, mantendo os guards remotos.
+
+Uma revisão técnica independente reproduziu dois casos ainda descobertos na
+instalação do painel: um prefixo de três bytes em qualquer uma das chamadas
+pode produzir um destino diferente tanto do nativo quanto do wrapper; uma rota
+de lid que falha após alterar o prólogo pode deixar o probe nativo inválido.
+O fallback de contagem só protege uma chamada integralmente redirecionada.
+
+O complemento torna as duas chamadas e a rota de lid uma única capacidade
+opcional. Uma falha restaura os bytes originais das chamadas reconhecidas como
+próprias, em ordem inversa e com no máximo duas tentativas por site. Bytes
+estrangeiros são preservados. Se a restauração não puder ser comprovada, ou a
+falha de lid tiver alterado sua entrada, `display13SharedModePatchFaulted`
+retira a capacidade compartilhada e impede startup/reinstalação pelo caminho
+normal. O controle positivo mantém a abertura do painel e o boot eDP existente.
+
+As reproduções, os controles independentes de startup e a identificação dos
+arquivos revisados acompanham o pacote de evidências da entrega. Os novos modos
+obrigatórios exercitam o produtor real e a transação em normal/`NDEBUG`; resultados
+GCC/UBSan locais são suplementares. Os resultados oficiais desta fonte devem ser
+consultados na matriz e no PR, sem reutilizar a aprovação CI844 para outro SHA.
+
 ## Correções das fixtures e da cobertura
 
 - O adaptador de scanout aceita os casos compartilhados da CI829 sem referenciar membros Alt inexistentes. Solicitações Alt incompatíveis falham explicitamente; `--shared-only` identifica a comparação limitada. A CI compila ambos os adaptadores com o SDK real. O replay completo continua bloqueado pelos donors originais indisponíveis.
