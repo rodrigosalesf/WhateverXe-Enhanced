@@ -672,6 +672,15 @@ int consumer() { return entry(); }
                     report = result['production_selection']
                     self.assertEqual(report['status'], expected)
                     self.assertEqual(result['status'], 'passed' if expected == 'matched' else 'failed')
+                    if expected == 'insufficient':
+                        evidence = directory/name/'production-selection.json'
+                        self.assertTrue(evidence.is_file())
+                        self.assertEqual(json.loads(evidence.read_text()), report)
+                        self.assertEqual(report['source'], str(selected_source.resolve()))
+                        self.assertEqual(report['comparisons'], [])
+                        self.assertEqual(
+                            report['detail'],
+                            f'No observed Clang object compilation of {selected_source.resolve()}')
                     if expected == 'different':
                         self.assertFalse((directory/(name+'-exe')).exists())
                         self.assertEqual(report['comparisons'][0]['functions'],

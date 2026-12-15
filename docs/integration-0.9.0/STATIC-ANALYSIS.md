@@ -1,5 +1,30 @@
 # Análise estática e qualificação da integração 0.9.0
 
+## Revisão complementar de `9791ff8`
+
+O [review 6357230303](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#pullrequestreview-6357230303),
+publicado pelo CodeRabbit em 15/12/2026, examinou `9791ff82db167e87904dbe1584d430c7dcbd6bfb`
+e terminou como `COMMENTED`, com três achados Minor. O sucesso do check indica
+a conclusão da revisão; não é aprovação sem ressalvas.
+
+- [4934313842](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#discussion_r4934313842):
+  o controle `insufficient` do observer agora exige o arquivo de evidência,
+  igualdade com o relatório consumido e os campos específicos da fonte não observada.
+  Um fallback em memória do runner não satisfaz essas assertions.
+- [4934313829](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#discussion_r4934313829):
+  [TEST-MATRIX.md](TEST-MATRIX.md#reproduzir-as-observações-do-csv) passa a identificar
+  os quatro ZIPs originais e o procedimento para recuperar suas 4.992 observações.
+- [4934313819](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#discussion_r4934313819):
+  os quatro registros históricos do DeepSource abaixo passam a citar os statuses
+  da revisão correspondente; o comentário geral mutável deixa de sustentar notas históricas.
+
+Essas correções afetam o teste e a documentação. Os resultados da CI854 abaixo
+continuam vinculados a `77e94e9`; a validação da correção posterior é registrada
+no [PR #98](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98) com seu próprio
+SHA e seus workflows. O modelo interno utilizado pelo serviço CodeRabbit não
+foi informado.
+
+
 ## Qualificação oficial da fonte `77e94e9`
 
 Esta seção se refere a `77e94e9217e7854c480b68229769d369e4f6367b`, árvore
@@ -14,6 +39,12 @@ execuções de `77e94e9`. A identidade da produção com o antecedente não foi
 usada para transferir aprovações entre SHAs. O sucesso dos jobs de host, o
 estado dos serviços externos e a validação física continuam separados.
 
+As referências DeepSource abaixo usam os statuses específicos de cada SHA e o
+run correspondente. O [comentário geral do bot no PR](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722748991)
+é mutável: na consulta de 15/12/2026, já indicava `964ef8a...9791ff8`.
+Seu texto atual não comprova os intervalos nem as notas das revisões históricas;
+por isso essas notas não são atribuídas aos quatro runs somente por esse comentário.
+
 | Ferramenta / execução | Resultado oficial de `77e94e9` | Escopo e limites |
 |---|---|---|
 | [Engineering Quality 761](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484650062) e [762](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658559) | Workflows aprovados, com seis jobs obrigatórios concluídos com sucesso em cada run. | CodeQL C++/Python, Actionlint/Zizmor, Clang-Tidy/Cppcheck, benchmark e ThreadSanitizer. Não equivalem à aprovação integral da kext ou do hardware. |
@@ -23,7 +54,7 @@ estado dos serviços externos e a validação física continuam separados.
 | [Qodana 76](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484650066) | Análise e publicação aprovadas; SARIF principal e oito unidades com zero resultados. Gate `--fail-threshold 0` confirmado no log. | QDCLC 2026.3.482; metadata interna contém o `revisionId` completo de `77e94e9`. Escopo de host, sem extrapolação para todo o driver. |
 | [CodeQL](https://github.com/rodrigosalesf/WhateverXe-Enhanced/runs/152336640292) | C++ e Python aprovados; o check publicado informa ausência de novos alertas no código alterado pelo PR. | `build-mode: none`. Não se declara zero findings em todo o repositório. |
 | [Artifact security da CI854](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16854054097) | Job aprovado; Trivy 0.76.2 não reportou findings no escopo executado. | Gate `vuln,misconfig` com severidades HIGH/CRITICAL. O JSON não contém `Results`; o SBOM tem zero componentes reconhecidos e zero vulnerabilidades listadas. Não constitui auditoria integral da kext ou de suas dependências. |
-| [DeepSource `d5c01f61`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/d5c01f61-b9c0-408e-868c-1c783956ee9c/) | **C/C++ e Python reprovados; Secrets aprovado.** O [comentário oficial](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722748991) identifica `964ef8a...77e94e9`, com notas C/A/D/A/D. | Não foi obtida exportação integral nem contagem global nova. Os totais históricos 6.035/48 e os comentários de `bc6e2ab` não são contagens deste run. |
+| [DeepSource `d5c01f61`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/d5c01f61-b9c0-408e-868c-1c783956ee9c/) | **C/C++ e Python reprovados; Secrets aprovado.** Os [statuses de `77e94e9`](https://api.github.com/repos/rodrigosalesf/WhateverXe-Enhanced/commits/77e94e9217e7854c480b68229769d369e4f6367b/status) vinculam estes três resultados ao SHA e ao run indicado. | Não foi obtida exportação integral nem contagem global nova. Os totais históricos 6.035/48 e os comentários de `bc6e2ab` não são contagens deste run. |
 | CodeRabbit de `77e94e9` | Nenhum check, review ou comentário inline de origem nessa revisão foi observado. | O PR permanece draft; o [aviso anterior do bot](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722730018) informa a ausência de revisão automática de drafts. O último review concluído é de `bc6e2ab`, com achados e estado `COMMENTED`, sem aprovação transferida. |
 | PVS-Studio e OpenSSF Scorecard | Não executados nas EQ761/762. | Condições opcionais existentes preservadas. Não são contabilizados como aprovados. |
 
@@ -187,7 +218,7 @@ continuam válidos para o escopo desta fonte.
 | [ThreadSanitizer 760](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49483618602/job/152332924770) | CSB/recorder e publicação de scanout aprovados; normal e NDEBUG passaram, com quatro detecções de mutantes semânticos. | GCC 13.3.0. O report do runner seleciona `display13_surface_owner_tsan`: um passed, 383 `not_selected`, zero falhas e zero omissões obrigatórias. |
 | [Qodana 75](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49483611161) | Análise e publicação aprovadas, zero resultados no SARIF principal e nos oito SARIFs de unidades; gate `--fail-threshold 0` preservado. | QDCLC 2026.3.482. A metadata interna confirma o `revisionId` completo de `660a5f2`; a análise continua limitada às oito unidades de host. |
 | [CodeQL](https://github.com/rodrigosalesf/WhateverXe-Enhanced/runs/152333245989) | C++ e Python aprovados; check publicado informa ausência de novos alertas no código alterado pelo PR. | Análise de fonte com `build-mode: none`, sem alegação de zero findings em todo o repositório ou de execução da kext. |
-| [DeepSource `05ef090d`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/05ef090d-5330-4066-9493-a005cc26effd/) | **C/C++ e Python reprovados; Secrets aprovado.** O [comentário oficial](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722748991) identifica `964ef8a...660a5f2`, com notas C/A/D/A/D. | Não foi obtida exportação integral ou nova contagem global. Os totais históricos e os comentários originados em outros SHAs não são contagens deste run. |
+| [DeepSource `05ef090d`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/05ef090d-5330-4066-9493-a005cc26effd/) | **C/C++ e Python reprovados; Secrets aprovado.** Os [statuses de `660a5f2`](https://api.github.com/repos/rodrigosalesf/WhateverXe-Enhanced/commits/660a5f2561040d6985144e6f47511271527a33f4/status) vinculam estes três resultados ao SHA e ao run indicado. | Não foi obtida exportação integral ou nova contagem global. Os totais históricos e os comentários originados em outros SHAs não são contagens deste run. |
 | CodeRabbit de `660a5f2` | Nenhum check ou review novo observado para esse SHA na consulta final dos gates. | O PR continua draft, e o [aviso do bot](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722730018), publicado anteriormente, informa que drafts não são revisados automaticamente. A última revisão concluída pertence a `bc6e2ab`; não foi convertida em aprovação de `660a5f2`. |
 
 O inventário de três reviews e 21 comentários inline foi conferido por revisão
@@ -264,7 +295,7 @@ qualificação.
 | [ThreadSanitizer 758](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49481270084/job/152325087495) | CSB/recorder e publicação de scanout aprovados nas variantes executadas; `display13_surface_owner_tsan` obrigatório passou em normal/NDEBUG, com quatro detecções de mutantes. | GCC 13.3.0 e folhas de host modeladas. O report seleciona um modo, com zero falhas e omissões obrigatórias; os outros 383 modos estão `not_selected` nessa invocação. |
 | [Qodana 74](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49481262889) | Zero resultados no SARIF principal e nos oito SARIFs de unidades; gate `--fail-threshold 0` e publicação aprovados. | QDCLC 2026.3.482. A metadata interna registra o `revisionId` exato `9d17132`; o escopo continua sendo oito unidades de host. |
 | [CodeQL](https://github.com/rodrigosalesf/WhateverXe-Enhanced/runs/152325454095) | C++ e Python aprovados; o check publicado informa ausência de novos alertas no código alterado pelo PR. | Não é uma declaração de zero findings em todo o repositório. |
-| [DeepSource `8560bd5f`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/8560bd5f-a24f-4630-9a8f-9f0636e32ef9/) | **C/C++ e Python reprovados; Secrets aprovado.** O [comentário oficial](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722748991) identifica `964ef8a...9d17132`, com notas C/A/D/A/D. | Sem exportação integral ou nova contagem global verificada. Os 12 comentários inline examinados em `bc6e2ab` e os totais históricos 6.035/48 não são contagens deste run. |
+| [DeepSource `8560bd5f`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/8560bd5f-a24f-4630-9a8f-9f0636e32ef9/) | **C/C++ e Python reprovados; Secrets aprovado.** Os [statuses de `9d17132`](https://api.github.com/repos/rodrigosalesf/WhateverXe-Enhanced/commits/9d1713246b1862a76c06913cff7c91efbf34d85d/status) vinculam estes três resultados ao SHA e ao run indicado. | Sem exportação integral ou nova contagem global verificada. Os 12 comentários inline examinados em `bc6e2ab` e os totais históricos 6.035/48 não são contagens deste run. |
 | CodeRabbit de `9d17132` | Nenhum novo check automático observado. O [comentário do bot](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722730018), atualizado após esse commit, informa que o PR draft não foi revisado automaticamente. | Não é aprovação nem falha de análise da nova revisão. O último review concluído pertence a `bc6e2ab` e contém achados, detalhados abaixo. |
 | PVS-Studio e OpenSSF Scorecard | Não executados nas EQ757/758. | Condições opcionais preexistentes mantidas; não contabilizados como aprovados. |
 
@@ -348,7 +379,7 @@ o próprio relatório Qodana registra esse `revisionId`.
 | [ThreadSanitizer 756](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49478599560/job/152316205279) | Concorrência de CSB/recorder em normal e NDEBUG concluída; `display13_surface_owner_tsan` obrigatório aprovado, com quatro detecções de mutantes semânticos nas duas variantes. | GCC 13.3.0; `TSAN_OPTIONS=halt_on_error=1` e `set -euo pipefail` preservados. Modelo de host, sem execução física da kext. |
 | [Qodana 73](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49478593571) | Zero resultados no SARIF principal e nos oito SARIFs de unidades. Gate `--fail-threshold 0`, análise e publicação aprovados. | QDCLC 2026.3.482; mesmas oito unidades de host. Zero resultados nesse escopo não significa ausência de problemas em toda a kext. |
 | [CodeQL](https://github.com/rodrigosalesf/WhateverXe-Enhanced/runs/152316558731) | Análises C++ e Python aprovadas; o check publicado informa ausência de novos alertas no código alterado pelo PR. | Não se converte essa conclusão em inventário global de zero findings. |
-| [DeepSource `dcf957dd`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/dcf957dd-5685-4914-8fd9-a3995cbcd97e/) | **C/C++ e Python reprovados; Secrets aprovado.** O [comentário oficial](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7722748991) identifica `964ef8a...bc6e2ab` e mantém notas C/A/D/A/D. | Não foi obtida exportação integral nem contagem final de ocorrências desse run. Não reutilizar 6.035/48 de `dc5825b6` como contagem desta candidata. |
+| [DeepSource `dcf957dd`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/dcf957dd-5685-4914-8fd9-a3995cbcd97e/) | **C/C++ e Python reprovados; Secrets aprovado.** Os [statuses de `bc6e2ab`](https://api.github.com/repos/rodrigosalesf/WhateverXe-Enhanced/commits/bc6e2ab25730dc0642bfabb0de71568c1df6ca6b/status) vinculam estes três resultados ao SHA e ao run indicado. | Não foi obtida exportação integral nem contagem final de ocorrências desse run. Não reutilizar 6.035/48 de `dc5825b6` como contagem desta candidata. |
 | [CodeRabbit](https://github.com/rodrigosalesf/WhateverXe-Enhanced/runs/152317713355) | Concluído com `success`; [review 6345868761](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#pullrequestreview-6345868761) publicado como `COMMENTED`, com seis comentários inline. | O sucesso é da execução da revisão, não a aprovação dos achados. Seus estados estão discriminados na seção de `9d17132` acima. |
 | PVS-Studio e OpenSSF Scorecard | Não executados na EQ756. | Condições opcionais preexistentes preservadas. PVS depende do opt-in e dos eventos/branches admitidos; Scorecard exige a branch padrão fora do PR. Não são contados como aprovados. |
 

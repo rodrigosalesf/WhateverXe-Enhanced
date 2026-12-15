@@ -1,6 +1,6 @@
 # Matriz de qualificação — WhateverXe-Enhanced 0.9.0-RC1
 
-## Fonte final e contagem consolidada
+## Fonte compilada na CI854 e contagem consolidada
 
 **Fonte compilada: `77e94e9217e7854c480b68229769d369e4f6367b`.** As [CI853](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484650140) e [CI854](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586) concluíram com sucesso. A matriz detalhada usa somente os artifacts da **CI854** e o artifact ThreadSanitizer da **Engineering Quality 762**, todos com esse mesmo SHA. A CI853 não é somada para duplicar a cobertura.
 
@@ -22,7 +22,143 @@ Os 90 skips da suíte principal não são apagados: 24 desses modos foram execut
 
 O CSV completo da entrega preserva **4.992 observações de modo** (13 inventários de 384), com SHA de fonte, workflow, artifact, relatório e hash, status, pré-requisitos, omissões, estágios, códigos de saída e duração. O JSON de qualificação e a evidência de proveniência registram os quatro artifacts selecionados. Relatórios históricos, mutantes locais e resultados de outros SHAs não foram incluídos nesses totais.
 
-## Relatórios da fonte final
+## Reproduzir as observações do CSV
+
+Baixe os quatro ZIPs originais abaixo para um mesmo diretório, preservando
+seus nomes. Salve o bloco Python desta seção em um arquivo temporário
+`gerar_matriz_ci854.py` e execute:
+
+```sh
+python3 gerar_matriz_ci854.py DIRETORIO_DOS_ZIPS matriz-ci854.csv
+```
+
+O programa usa somente a biblioteca padrão. Confere o SHA-256 dos quatro
+artifacts, lê os 13 caminhos fixados e exige o mesmo inventário de 384 modos
+em cada relatório. O CSV só é criado depois de validar as **4.992 observações**,
+**320 aprovações**, **318 modos distintos aprovados** e **66 modos sem execução**.
+O caminho de saída deve ser novo; arquivos existentes não são sobrescritos.
+
+Os campos ausentes são preservados como `null` nas colunas JSON;
+`job_json` conserva o registro completo de cada modo. `required_skip`
+reproduz `summary.required_skips`: o esquema original não registra um booleano
+de obrigatoriedade para cada modo aprovado. A comprovação dos 79/79 modos
+obrigatórios permanece vinculada ao comando e ao log da suíte principal.
+
+Esta geração reproduz as observações e sua proveniência. A ordem e a
+serialização são determinísticas neste procedimento, mas **não se declara
+igualdade com o SHA-256 do CSV histórico**. Os ZIPs e JSONs originais continuam
+identificados por seus próprios hashes.
+
+| Nome do ZIP | Origem fixa |
+| --- | --- |
+| `Test-results.zip` | [CI854 — artifact 16853783582](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853783582) |
+| `Native-replays-display.zip` | [CI854 — artifact 16853174900](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853174900) |
+| `Native-replays-media.zip` | [CI854 — artifact 16854686552](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16854686552) |
+| `thread-sanitizer.zip` | [Engineering Quality 762 — artifact 16852588425](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658559/artifacts/16852588425) |
+
+```python
+import csv
+import hashlib
+import io
+import json
+import sys
+import zipfile
+from collections import Counter
+from pathlib import Path
+
+SOURCE = "77e94e9217e7854c480b68229769d369e4f6367b"
+CI, EQ = 49484658586, 49484658559
+MAIN = """
+ccs-pixel-shader-replay ccs0-forcewake-replay
+media-irq-replay media-routing-replay media-surface-replay
+tests/run-5oxy1rph upstream087-h264-pitch
+upstream087-heap-monterey upstream087-heap-ventura upstream087-replays
+""".split()
+ARTIFACTS = [
+    (CI, 16853783582, "Test-results",
+     "ae3b263fdee95bea041c5952ce95d4c68b720d5f199a2c279fa35a56c1bf1221", MAIN),
+    (CI, 16853174900, "Native-replays-display",
+     "0cdadd54baf70846d66b50f4828b4cbb3a3264075db53ff0b3236fd7308c9ba5", ["replays"]),
+    (CI, 16854686552, "Native-replays-media",
+     "229a7827635e91f9caaaafefd064f28b27ac6d353e343536c42bfc3e156ac9d7", ["replays"]),
+    (EQ, 16852588425, "thread-sanitizer",
+     "77d3ca93cb93031185505a41d38d014fce871d0bed416edebf3d3cfd7f941193", ["scanout-tsan"]),
+]
+FIELDS = (
+    "index source_revision workflow_run_id artifact_id artifact_name report_id "
+    "source_report report_schema report_sha256 mode kind status requires_json "
+    "missing_json required_skip has_recorded_stages stages_json "
+    "return_codes_json failed_stage seconds job_json"
+).split()
+STATES = ("passed", "failed", "skipped", "not_selected")
+
+def check(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+def packed(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+check(len(sys.argv) == 3, "Usage: python3 gerar_matriz_ci854.py ZIP_DIR NEW.csv")
+source_dir, target = map(Path, sys.argv[1:])
+rows, seen, total = [], set(), Counter()
+passed, executed, inventory = set(), set(), None
+required_skip_count = 0
+for run_id, artifact_id, name, digest, folders in ARTIFACTS:
+    archive_bytes = (source_dir / (name + ".zip")).read_bytes()
+    check(hashlib.sha256(archive_bytes).hexdigest() == digest, f"Wrong ZIP: {name}")
+    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+        for folder in folders:
+            member = folder + "/results.json"
+            report_id = f"{artifact_id}:{member}"
+            check(archive.namelist().count(member) == 1, f"Missing/duplicate: {report_id}")
+            raw = archive.read(member)
+            report = json.loads(raw)
+            check(report["schema"] == 2, f"Wrong schema: {report_id}")
+            jobs, summary = report["jobs"], report["summary"]
+            check(isinstance(jobs, dict) and len(jobs) == 384, report_id)
+            if inventory is None:
+                inventory = set(jobs)
+            check(set(jobs) == inventory and report_id not in seen, report_id)
+            counts = Counter(job["status"] for job in jobs.values())
+            check(set(counts).issubset(STATES), f"Unknown status: {report_id}")
+            failed = {mode for mode, job in jobs.items() if job["status"] == "failed"}
+            skipped = {mode: job["missing"] for mode, job in jobs.items()
+                       if job["status"] == "skipped"}
+            check(counts["passed"] == summary["passed"]
+                  and counts["not_selected"] == summary["not_selected"]
+                  and failed == set(summary["failed"]) and skipped == summary["skipped"]
+                  and summary["fully_executed"] is False, f"Summary mismatch: {report_id}")
+            seen.add(report_id)
+            total.update(counts)
+            passed.update(mode for mode, job in jobs.items() if job["status"] == "passed")
+            executed.update(mode for mode, job in jobs.items() if job.get("stages"))
+            required_skip_count += len(summary["required_skips"])
+            meta = [SOURCE, run_id, artifact_id, name, report_id, member,
+                    report["schema"], hashlib.sha256(raw).hexdigest()]
+            for mode, job in sorted(jobs.items()):
+                stages = job.get("stages")
+                codes = None if stages is None else [s["returncode"] for s in stages]
+                rows.append([
+                    len(rows) + 1, *meta, mode, job["kind"], job["status"],
+                    packed(job.get("requires")), packed(job.get("missing")),
+                    mode in summary["required_skips"], bool(stages),
+                    packed(stages), packed(codes), job.get("failed_stage"),
+                    job.get("seconds"), packed(job),
+                ])
+
+check(len(seen) == 13 and len(rows) == 4992 and len(inventory) == 384, "Wrong inventory")
+check(tuple(total[state] for state in STATES) == (320, 0, 90, 4582)
+      and len(passed) == 318 and len(inventory - passed) == 66
+      and len(inventory - executed) == 66 and required_skip_count == 0, "Wrong totals")
+with target.open("x", encoding="utf-8", newline="") as stream:
+    writer = csv.writer(stream, lineterminator="\n")
+    writer.writerow(FIELDS)
+    writer.writerows(rows)
+print("13 reports; 4992 observations; 320 passes; 318 unique; 66 unexecuted")
+```
+
+## Relatórios da fonte compilada na CI854
 
 | Artifact / relatório | Passed | Failed | Skipped | Not selected | Required skips |
 | --- | ---: | ---: | ---: | ---: | ---: |
