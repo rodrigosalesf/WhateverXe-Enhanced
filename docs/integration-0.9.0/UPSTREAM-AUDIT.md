@@ -16,9 +16,9 @@ Cada patch de primeiro pai foi salvo em `patches/<sha>.patch`, com SHA-256 no JS
 |---|---:|
 | Já presente na Enhanced | 45 |
 | Equivalente funcional | 7 |
-| Portada integralmente | 52 |
+| Portada integralmente | 51 |
 | Incompatível, com justificativa técnica | 1 |
-| Adaptada à arquitetura Enhanced | 33 |
+| Adaptada à arquitetura Enhanced | 34 |
 | Dependente de validação física | 3 |
 
 ## Decisões funcionais que precisam permanecer na candidata
@@ -67,6 +67,7 @@ Compatibilidade estática e qualificação de símbolos não bastam para afirmar
 
 | Verificação | Resultado observado | Limite |
 |---|---|---|
+| `tests/tgl_no_edp.py`: escopo físico TigerLake | 27649 entradas offline e 6 mutantes detectados | CI e hardware pendentes; `tglActive` sozinho também inclui ADL-S/RPL-S |
 | Git merge-base e igualdade de árvore0.8.6/88c4895 | Passou; primeiros45 já presentes | Não é teste runtime |
 | Comparação AppleIntelTGLCompat | Nenhum delta de conteúdo | Carregamento físico não executado |
 | `tests/xelp_video_irq_host.cpp` com GCC+UBSan | Passou | Preliminar; compilador oficial Clang não disponível |
@@ -129,7 +130,7 @@ Nenhum teste existente foi excluído. As mudanças de expectativa em VDEnc refle
 | 44 | [172cdc21c2](https://github.com/b00t0x/WhateverXe/commit/172cdc21c2be668e5b48108164f7b0bcdf9f3226) — Derive Display13 RGB pipe output depth independently of dithering | Já presente na Enhanced | Profundidade de saída RGB separada da ativação de dithering já presente; preservar CI829 ST1/ST2. | Pendente |
 | 45 | [88c489522c](https://github.com/b00t0x/WhateverXe/commit/88c489522c0637a40f01aec36ec67bda84043f95) — Reconcile the development baseline with release 0.8.6 | Já presente na Enhanced | Árvore 88c4895 é exatamente igual à árvore da tag 0.8.6. Esta igualdade, e a ancestralidade de 0.8.6 em CI829, comprovam a inclusão material dos 45 itens anteriores. | Sem execução física própria |
 | 46 | [ac070caa9f](https://github.com/b00t0x/WhateverXe/commit/ac070caa9f9828c2b717ce3b41169e5157032937) — Fix selected heap texture depth resolve checks | Equivalente funcional | Heap depth resolve já portado à Enhanced antes de CI829, com qualificação de selected ResourceInfoEntry, escrita transacional, readback conjunto, rollback e admissão tardia. Preservar a versão Enhanced; não aplicar outro patch nos mesmos sites. | Pendente |
-| 47 | [9d6e67158d](https://github.com/b00t0x/WhateverXe/commit/9d6e67158d24cac57c41a8f5e1c8c16dbe70485e) — Skip absent TGL panel AUX on explicit no-eDP wiring | Portada integralmente | wrapTGLRunAUX rejeita a porta do painel explicitamente ausente quando o usuário seleciona a fiação no-eDP. Manter guarda TGL e opção explícita; não inferir ausência por AUX transitório. | Pendente |
+| 47 | [9d6e67158d](https://github.com/b00t0x/WhateverXe/commit/9d6e67158d24cac57c41a8f5e1c8c16dbe70485e) — Skip absent TGL panel AUX on explicit no-eDP wiring | Adaptada à arquitetura Enhanced | Adaptar -wex-no-edp à família física TigerLake em wrapTGLRunAUX: tglActive também inclui ADL-S/RPL-S e não basta como guarda de geração. Exigir TigerLake, opção explícita, controlador/porta e alvo AUX interno corretos; não bloquear AUX em Alder Lake/Raptor Lake nem inferir ausência por falha transitória. Teste offline com 27649 entradas e 6 mutantes detectados; CI e hardware ainda pendentes. | Pendente |
 | 48 | [c3efafc4f3](https://github.com/b00t0x/WhateverXe/commit/c3efafc4f306341f81bfe5ae4a3f2079ed5c6a3d) — Submit deferred rendering before native texture-copy decoding | Equivalente funcional | Texture-copy/replay nativo já presente na Enhanced. Manter limites exatos de comando, índices e entradas source/destination, contrato da fila, leitura síncrona e eliminação do replay vazio qualificado. | Pendente |
 | 49 | [c2011e4549](https://github.com/b00t0x/WhateverXe/commit/c2011e454900937400e571bd4f42dca6df74d2a7) — Validate texture-copy registration against pinned donor images | Equivalente funcional | Qualificação de texture-copy por donor fixo já presente, ampliada na Enhanced com short command, índices inválidos, entradas nulas e critérios de admissão independentes. | Sem execução física própria |
 | 50 | [3dff3cdcbb](https://github.com/b00t0x/WhateverXe/commit/3dff3cdcbba3ae649742554fffc61516bd7bde86) — Preserve scheduler backpressure while dependent GPU work advances | Incompatível, com justificativa técnica | A instalação incondicional do wrapper de scheduler upstream conflita com a política e boot-arg Enhanced: a vaga observada antes de reentrar no push nativo pode ser consumida por submissão concorrente. A API nativa não fornece reserva/sincronização que sustente a troca de espera. Preservar -wex-experimental-push-wait como auditoria ABI somente, Ready=false e sem RouteRequest concorrente. O helper de qualificação equivalente é preservado; o hook runtime específico é rejeitado. | Pendente |

@@ -18,9 +18,9 @@
     "classification_counts": {
       "Já presente na Enhanced": 45,
       "Equivalente funcional": 7,
-      "Portada integralmente": 52,
+      "Adaptada à arquitetura Enhanced": 34,
       "Incompatível, com justificativa técnica": 1,
-      "Adaptada à arquitetura Enhanced": 33,
+      "Portada integralmente": 51,
       "Dependente de validação física": 3
     },
     "baseline_ancestry_proof": "git merge-base upstream-0.8.6 CI829 = 30f6604585988a80a6cc5e469f17c8b4da1a27d2",
@@ -2187,8 +2187,8 @@
       "exact_enhanced_patch_commit": null,
       "source_patch_reverses_on_ci829": false,
       "same_source_file_blobs": [],
-      "classification": "Portada integralmente",
-      "reason": "wrapTGLRunAUX rejeita a porta do painel explicitamente ausente quando o usuário seleciona a fiação no-eDP. Manter guarda TGL e opção explícita; não inferir ausência por AUX transitório.",
+      "classification": "Adaptada à arquitetura Enhanced",
+      "reason": "Adaptar -wex-no-edp à família física TigerLake em wrapTGLRunAUX: tglActive também inclui ADL-S/RPL-S e não basta como guarda de geração. Exigir TigerLake, opção explícita, controlador/porta e alvo AUX interno corretos; não bloquear AUX em Alder Lake/Raptor Lake nem inferir ausência por falha transitória. Teste offline com 27649 entradas e 6 mutantes detectados; CI e hardware ainda pendentes.",
       "first_parent_patch_sha256": "1a84f70ca39aa670ccd6786a94d73d1dde2f9b7c31fe556bae7776b03d418e82",
       "patch_path": "patches/9d6e67158d24cac57c41a8f5e1c8c16dbe70485e.patch",
       "source_hunks": [
@@ -2204,7 +2204,7 @@
         "tests/tgl_no_edp.py"
       ],
       "physical_validation_required": true,
-      "validation_observed": "Auditoria de fonte/diff concluída. Execução final de CI, replay nativo e validação física pertencem à matriz de resultados da candidata.",
+      "validation_observed": "Teste offline de escopo no-eDP: 27649 entradas e 6 mutantes detectados. A guarda distingue a família TigerLake de tglActive em ADL-S/RPL-S. Nenhum resultado de CI ou hardware é atestado por esta atualização.",
       "integration_review_state": "Tratamento de fonte identificado; consolidação/commit/CI finais sob responsabilidade da integração principal"
     },
     {
