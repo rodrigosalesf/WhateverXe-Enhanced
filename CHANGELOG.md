@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.9.0
+
+WhateverXe-Enhanced 0.9.0-RC1, based on CI829 (`964ef8aa`) and upstream
+0.9.0 (`6a928354`). Use with WhateverXe Graphics 0.4.6. Candidate awaiting
+physical validation; CI and CPU replays do not establish display or GPU behavior.
+
+### Display and color
+
+- Integrate owned DisplayPort Alt Mode boot handoff, including closed-lid and
+  firmware-mirrored configurations, with per-port PHY loss tracking and bounded
+  AUX completion before returning ownership.
+- Select a free display path when opening the lid after external-display boot;
+  scope watermark updates and latch exclusion to the pipe being updated.
+- Fall back to VBT panel profile zero only after a complete identity lookup
+  misses. Preserve explicit panel selection and verified EDID/backlight facts.
+- Retry transient DisplayPort equalization reads within the native budget and
+  require interlane alignment on every active lane before accepting training.
+- Propagate failed scanout allocation through mode completion and free unpublished
+  logical buffers while preserving Enhanced publication, IRQ and ownership guards.
+- Preserve CI829 E6 ST1/ST2 reference precision for the exact CMN15F5/N156HGA-EA3
+  6-bpc panel, internal framebuffer precision, gamma/LUT validation and full/partial
+  modeset restoration. Do not apply this panel profile to other displays.
+- Preserve Enhanced HiDPI watermarks, 2-PPC CDCLK checks, MBUS slice grouping,
+  contiguous backing inspection and power-reference optimizations.
+
+### Accelerator and media
+
+- Integrate upstream Gen12 low-latency AVC VDEnc packet adaptation and native Media
+  context routing. This does not qualify Alder Lake-H session creation or add codecs.
+- Keep transactional heap-depth, texture-copy, IOSurface and opt-in H.264 pitch
+  recovery, CSB/RPS policies and the earliest outstanding media IRQ retry deadline.
+- Retain the existing audit-only meaning of `-wex-experimental-push-wait`; the
+  unreserved upstream scheduler pre-wait wrapper is not enabled by this integration.
+- Keep Tiger Lake table-rate/eDP retention changes scoped to that backend; its
+  experimental sleep behavior is not enabled on Alder Lake.
+- Preserve AppleIntelTGLCompat 0.8.1 and its 0.5.0 compatible ABI floor. Graphics
+  0.4.6, EFI, audio extensions and system protections are unchanged.
+
+### Qualification
+
+- Preserve all Enhanced test modes and add upstream production/donor replays for
+  DP Alt boot, VBT fallback, AUX/equalization, scanout failure and VDEnc routing.
+- Require E6 color producer/consumer and gamma/LUT regressions in the integration
+  CI, with negative cases and semantic mutation controls.
+- Run the integration branch on Tahoe Intel with DEBUG/RELEASE, package/stack
+  audits, Engineering Quality and Qodana. Hardware remains the release gate.
+
 ## Enhanced v1.0.11 — unreleased
 
 - Analyze 3–10 matched presentation captures with `tools/e6_ui_probe.py --repeat`; report per-run ranges and reject incomplete or incompatible evidence. Offline analysis only; no driver change or performance claim.

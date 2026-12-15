@@ -1,0 +1,91 @@
+{
+  "base_commit": "964ef8aa7017d3be99557d0f02ef5356c80413d6",
+  "upstream_commit": "6a928354b034fa6f43eafba795d0293a6d8ea37c",
+  "production_preservation": [
+    {
+      "signature": "bool XE::prepareDisplay13RGBMode(",
+      "exact_base_match": true,
+      "base_sha256": "167a2cb2ad5a09fd4a6a30799aadc0eed69be99b240e0bd522b285a68764487a",
+      "candidate_sha256": "167a2cb2ad5a09fd4a6a30799aadc0eed69be99b240e0bd522b285a68764487a"
+    },
+    {
+      "signature": "bool XE::e6SpatialDither(",
+      "exact_base_match": true,
+      "base_sha256": "24fc77947eb8148e13dacf84bd1058809a90e07535208151a26208288f2547f1",
+      "candidate_sha256": "24fc77947eb8148e13dacf84bd1058809a90e07535208151a26208288f2547f1"
+    },
+    {
+      "signature": "uint32_t XE::tglPanelDepthPort(",
+      "exact_base_match": true,
+      "base_sha256": "cd380155e2f832504541b83377120cab8fb7ba3556476be6236f95231bdac933",
+      "candidate_sha256": "cd380155e2f832504541b83377120cab8fb7ba3556476be6236f95231bdac933"
+    },
+    {
+      "signature": "void XE::cachePanelDepth(",
+      "exact_base_match": true,
+      "base_sha256": "6b7812ae6c6579c517677f951dd8394a8f1b6ee567000ba98ec1e46630d90d1d",
+      "candidate_sha256": "6b7812ae6c6579c517677f951dd8394a8f1b6ee567000ba98ec1e46630d90d1d"
+    },
+    {
+      "signature": "void XE::wrapAlderLakeNPreGamma(",
+      "exact_base_match": true,
+      "base_sha256": "ceaf750e224db18a6bf8070906bc5db62fe4f156cf6d8ccb31bf7704c88ad5d8",
+      "candidate_sha256": "ceaf750e224db18a6bf8070906bc5db62fe4f156cf6d8ccb31bf7704c88ad5d8"
+    },
+    {
+      "signature": "void XE::wrapAlderLakeNGammaTable(",
+      "exact_base_match": true,
+      "base_sha256": "f57191317e63e0990e6d8066e4cf0a1e087c2be54932c1f09db9662fd8536c45",
+      "candidate_sha256": "f57191317e63e0990e6d8066e4cf0a1e087c2be54932c1f09db9662fd8536c45"
+    },
+    {
+      "signature": "void XE::wrapAlderLakeNGamma10(",
+      "exact_base_match": true,
+      "base_sha256": "b51c7b4ba5f29485f38ac06d7c8fd26e27a71e07a5c2c9f83bbdebe1271d933c",
+      "candidate_sha256": "b51c7b4ba5f29485f38ac06d7c8fd26e27a71e07a5c2c9f83bbdebe1271d933c"
+    },
+    {
+      "signature": "void XE::wrapDisplay13GMBusWrite(",
+      "exact_base_match": true,
+      "base_sha256": "240ee5b08aec199aa6f4b58a751d3228abf3d0849f77d1da318c182f69d11166",
+      "candidate_sha256": "240ee5b08aec199aa6f4b58a751d3228abf3d0849f77d1da318c182f69d11166"
+    }
+  ],
+  "tests": [
+    {
+      "mode": "e6_color_pipeline",
+      "compiler": "GCC 14",
+      "sanitizer": "UBSan",
+      "builds": [
+        "normal",
+        "NDEBUG"
+      ],
+      "result": "passed",
+      "distinct_semantic_mutants": 7,
+      "mutant_detections": 14
+    },
+    {
+      "mode": "e6_gamma_pipeline",
+      "compiler": "GCC 14",
+      "sanitizer": "UBSan",
+      "builds": [
+        "normal",
+        "NDEBUG"
+      ],
+      "result": "passed",
+      "distinct_semantic_mutants": 6,
+      "mutant_detections": 12
+    },
+    {
+      "mode": "display13_boot_handoff",
+      "compiler": "GCC 14.2.0",
+      "sanitizer": "UBSan",
+      "result": "passed",
+      "scope": "Supplemental host compilation of the unchanged Python suite via transient compiler substitution. ASan omitted only in this supplemental invocation because local LeakSanitizer cannot run under ptrace. CI defaults unchanged."
+    }
+  ],
+  "authoritative_ci_pending": true,
+  "native_donor_replay_executed_locally": false,
+  "hardware_validation": false,
+  "scope": "Source extraction tests execute actual production functions; native object storage, MMIO, OS locks/thread identity, boot arguments and table-generation leaves are modeled. No optical or physical GPU claims."
+}
