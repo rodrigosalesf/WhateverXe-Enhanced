@@ -1,7 +1,7 @@
 name: Qodana Community
 on:
   pull_request:
-    branches: [fix/gpu-idle-render-synchronization, integration/whateverxe-enhanced-0.9.0, main, base/ci486, codex/ama-media-irq-mask-efficiency, codex/ama-media-lifecycle-efficiency, codex/ama-runtime-memory-power]
+    branches: [development/v1.0-roadmap-original, fix/gpu-idle-render-synchronization, integration/whateverxe-enhanced-0.9.0, main, base/ci486, codex/ama-media-irq-mask-efficiency, codex/ama-media-lifecycle-efficiency, codex/ama-runtime-memory-power]
   push:
     branches: [main, codex/tahoe-intel-development, codex/ama-4k-next-generation-codecs, codex/ama-phase-v, codex/native-codec-acceleration-4k60, integration/whateverxe-enhanced-0.9.0]
   workflow_dispatch:

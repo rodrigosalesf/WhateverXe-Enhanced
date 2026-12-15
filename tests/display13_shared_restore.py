@@ -22,10 +22,12 @@ code=r'''
 #include <new>
 struct IOWorkLoop {};
 struct Map {std::vector<uint32_t> regs=std::vector<uint32_t>(0x400000);uintptr_t getVirtualAddress(){return reinterpret_cast<uintptr_t>(regs.data());}};
+unsigned bankReads=0;
 bool reject=false,rejectAllOnes=false;unsigned enables=0;
 struct Display13FBBootIO {
  Map *map;bool readable(uint32_t r){return r<0x1000000;}
  uint32_t read(uint32_t r){
+  for(auto reg:Display13DBUF::regs)if(r==reg)++bankReads;
   const auto v=map->regs[r/4];
   if(r==0x42084 && rejectAllOnes && (v&(1U<<30)))return UINT32_MAX;
   return reject && r==0x42084 ? v&~(1U<<30):v;
@@ -120,10 +122,14 @@ int main(){
    map.regs[Display13DBUF::regs[0]/4]=0;
    map.regs[Display13DBUF::regs[2]/4]=UINT32_MAX;
   }
+  // Count only through the modeled engine entry. Its real tracker
+  // independently validates all banks and may still reject unreadable IO.
+  bankReads=0;
   const auto ready=xe.restoreDisplay13ResourcesLocked(power,true);
   assert(!c.bridge.bootLinkRequest && !c.bridge.bootAuxRequest);
   if(state==6)assert(map.regs[0x4438c/4]==UINT32_MAX && map.regs[0x42084/4]==initial);
   if(state==6)map.regs[0x4438c/4]=0;
+  assert(bankReads==(active?0U:state==7?2U:state==8?1U:0U));
   if(state>=7){
    assert(c.dbuf.owned==(active||state==7?(state==7?5U:1U):0U));
    for(unsigned i:{0U,2U})map.regs[Display13DBUF::regs[i]/4]=0xc041c000;
