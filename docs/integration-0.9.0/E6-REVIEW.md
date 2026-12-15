@@ -21,3 +21,21 @@ Both new suites passed using GCC 14.2.0 and UBSan in normal and NDEBUG builds. A
 The actual committed scripts continue to default to qualified Clang with ASan and UBSan. Those authoritative invocations are registered and required by CI. This host lacks Clang and ruff; local Python compilation and git diff whitespace checks passed. A supplemental ASan attempt on the boot suite was blocked by the local LeakSanitizer ptrace limitation; no CI sanitizer settings were weakened.
 
 These tests compose production functions while modeling OS object storage, lock/thread primitives, boot argument delivery and MMIO responses at test boundaries. They are not physical display validation. Native donor replay, optical gradients, real panel transitions, macOS graphics and hardware qualification remain separate gates.
+
+## Independent preservation check at `46a3dd9`
+
+The comparison was repeated against CI829 at candidate `46a3dd929e02a2b98e6b84e18318400933377cf7`. All eight function hashes above still match. Sixteen selected production files also match CI829 byte for byte, including the E6 policy, gamma/LUT, HiDPI watermark planner, RPS policy, Graphics activation and Compat sources. The Compat tree remains `75d88516e1b03fd8ad63e4c322b67549c55b77f6`; release `0.8.1` and compatible ABI floor `0.5.0` remain distinct. The changed boot selector still prepares the color plan before native comparison and validates retained color before either successful handoff path.
+
+Supplemental GCC 14.2.0/UBSan executions passed for both E6 pipeline suites in normal and `NDEBUG` builds, with all 13 existing semantic mutants detected in both builds. The unchanged `e6_display_quality` normal/`NDEBUG`, `display13_color`, `display13_wm` and host `display13_boot_handoff` suites also passed. These invocations do not substitute for the registered Clang/ASan/UBSan CI runs or original-donor execution.
+
+Independent temporary controls exercised the same production functions with expectations fixed separately from the policy helpers:
+
+- 1,344 combinations of boot-argument arms, native precision/truncation, four stream depths, three pipes and both internal DDIs retained valid admission. ST2 without ST1 did not activate ST1; conflicting experimental arms retained their documented fallback. Panel timing and framebuffer storage stayed separate from the color plan.
+- 1,056 live color-state mismatches required the full native mode path without writing the running pipe. Twelve port-replacement sequences rejected stale EDID ownership, admitted a freshly qualified replacement, preserved a valid base receipt across an extension-block error and recovered after a failed base read.
+- Eighteen nonlinear RGB tables, nine nonmonotonic pre-CSC curves and six endpoint/register-pair controls preserved channel identity, near-black rounding and full extended-range values. An in-range endpoint different from its own table remained unconverted; a matching retry recovered normally.
+
+Each set passed in normal and `NDEBUG` builds. Three further semantic mutants—ST2 activating ST1 implicitly, stale-port EDID reuse and conversion without endpoint identity—failed at their intended assertions in both builds. Compiler or sanitizer failures were not counted as detections.
+
+The five required host diagnostic modes (`e6_display_probe`, `e6_qualification`, `e6_ui_probe`, `e6_visual_model`, `compat_bundle_version`) passed all 59 unit tests with pinned `defusedxml==0.7.1`. An initial run without that dependency failed the first two imports; that failure is retained separately from the successful complete rerun. No visual production code or previous fixture expectations were changed by this review.
+
+These results preserve source and modeled behavior, including the HiDPI planner. They do not measure panel banding, transparency, animation smoothness, ColorSync behavior, physical restoration or USB-C/video output. The reference N156HGA-EA3 remains a physical 6-bpc panel; precision in the internal pipeline and ST1/ST2 register policy do not establish physical 8/10-bpc output or FRC. macOS native replay, the final CI artifacts and matched CI829 hardware observations remain separate evidence.

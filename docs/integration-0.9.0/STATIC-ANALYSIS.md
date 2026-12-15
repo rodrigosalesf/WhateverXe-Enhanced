@@ -75,3 +75,32 @@ A UI pública do [DeepSource nesse SHA](https://app.deepsource.com/gh/rodrigosal
 Os exemplos visíveis incluíram recomendações sobre arrays C (`CXX-W2066`), estado global mutável de fixtures (`CXX-W2009`) e conversões de ponteiros/inteiros em condições booleanas (`CXX-W2065`). Sua existência não demonstra defeito de execução no kernel, nem permite classificar todos os milhares de apontamentos como falsos positivos. A triagem manual não foi exaustiva. O comando de cópia do relatório na UI falhou; portanto não se declara exportação integral dos apontamentos. Nenhuma exclusão, severidade ou status externo foi alterado para produzir aprovação.
 
 A CI principal do precursor foi interrompida durante a preparação do LLVM porque o core mutável do Homebrew passou a exigir CMake 4.5.1, sem bottle Intel, e iniciou compilação da fonte apesar do CMake 4.4.3 instalado. A correção de infraestrutura fixa o snapshot oficial do core e exige bottle verificado no fallback de CMake; não remove dependências nem análises. A confirmação do plano real e da compilação pertence ao próximo workflow.
+
+
+## Retomada RC1 em `46a3dd9`: achados efetivos e correções
+
+O painel público do run `d82c750b-a283-458a-ba5e-e17ece09fa98` foi consultado
+na retomada. Mostrou 6.036 ocorrências C/C++, 49 Python, zero Secrets,
+zero C/C++ no filtro Critical e 2.478 no filtro Bug risk. O relatório geral
+continuava C (Segurança A, Confiabilidade D, Complexidade A e Higiene D).
+O aviso de baseline da branch pai permanece: esses totais não são uma contagem
+confiável de defeitos novos contra a CI829. A exportação Copy as Markdown
+falhou na UI; a triagem abaixo é delimitada, não uma exportação ou revisão
+exaustiva de todas as ocorrências.
+
+| Ocorrência | Classificação e evidência | Tratamento na correção final |
+|---|---|---|
+| `PYL-W0612`, `count` ignorado em `display13_scanout.Replay.patch` | Lacuna real da fixture importada: poderia aceitar silenciosamente um pedido com cardinalidade fora do contrato modelado. Não é defeito confirmado no patcher do driver. | Exigir `count == 1` e `0 < n <= size` antes de ler payload/target; seis testes independentes preservam match válido, limites, vizinhos e ausência de mutação na recusa. O novo modo é obrigatório na CI. |
+| Falha `-11` em `tgl_combo_aux_firmware_native` e `dp_channel_equalization_native` | Incompatibilidade da fixture upstream com a publicação Enhanced de `WEXEnhancedFramebufferGate`: faltava a sobrecarga string de `IORegistryEntry::setProperty`. O binário exato da CI840 chama o slot 0x270; a tabela antiga provoca SIGSEGV, e o callback correto preserva os retornos e valores nos controles diagnósticos. | Acrescentar o slot derivado do SDK e callback que registra o valor real. Nenhum caminho do driver, hash de donor ou assertion anterior é removido. Os 13 replays completos devem passar na nova CI antes de declarar a correção qualificada. |
+| `PYL-W0231`, construtor base de `FirmwareReplay` não chamado | A inicialização própria é deliberada e todos os helpers herdados usados foram examinados. O defeito concreto acima estava na cobertura do vtable, não na ausência de `super().__init__`. | Corrigir a fronteira faltante; não instalar o modelo de treinamento do construtor base sobre o modelo de firmware. |
+| `PTC-W0063`, `next` em seleção de alvos/objetos de build | Ausência de alvo ou unidade produz falha explícita do processo, nunca PASS nem reutilização de binário anterior. O esgotamento do gerador de locks também termina a fixture com código 96. | Preservado; nenhum default que esconderia a ausência foi introduzido. |
+| `PYL-W1510` em detecção `xcrun` de `test_runner_contract.py` | `returncode` é examinado imediatamente; indisponibilidade declara skip e o contrato requerido continua aplicável. | Sem erro ignorado demonstrado; preservado. |
+| `CXX-W2066` e `CXX-W2009` em `display13_alt_boot_fixture.cpp` | Arrays de layout e estado mutável de uma simulação sequencial: exemplos visíveis não demonstram corrupção nem concorrência no kernel. Não se generaliza essa avaliação para os 6.036 achados. | Sem reescrita de ABI/layout para reduzir contagem. |
+| `CXX-W2065` no mesmo fixture (`r % 4`, máscaras PLL, ponteiro de owner) | Conversões para bool intencionais, com guardas de limites/alinhamento e expectativa independente nos testes; não foi demonstrado defeito funcional nos pontos amostrados. | Mantidas; os testes continuam exercitando recusas e controles válidos. |
+| Métricas de complexidade em replays e suítes E6 | Dívida de manutenção; não demonstra por si só falha do comportamento. | Refatoração ampla permanece fora da correção RC1. |
+
+Os três diagnósticos Clang preexistentes permanecem classificados pela análise
+de caminho acima; sua presença ou ausência deve ser conferida no artifact final.
+Nenhum filtro, checker, severidade ou configuração de supressão foi alterado.
+C/C++ e Python do DeepSource permanecem pendências externas enquanto seus gates
+reprovarem; a triagem dos exemplos não transforma o resultado global em aprovado.

@@ -42,6 +42,13 @@ physical validation; CI and CPU replays do not establish display or GPU behavior
 
 ### Qualification
 
+- Correct the native AUX/equalization replay boundary for the real string-valued
+  framebuffer diagnostic, preserving the production call and existing cases.
+- Reject unsupported patch cardinality/length in the scanout fixture before any
+  memory access, with required independent positive and negative contract tests.
+- Run exact CI829 graphics probes after the candidate on the same Tahoe Intel VM,
+  retaining both WebGL gates and separate evidence for each checkout.
+
 - Preserve all Enhanced test modes and add upstream production/donor replays for
   DP Alt boot, VBT fallback, AUX/equalization, scanout failure and VDEnc routing.
 - Require E6 color producer/consumer and gamma/LUT regressions in the integration

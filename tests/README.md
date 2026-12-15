@@ -1845,3 +1845,20 @@ acknowledgements are modeled boundaries. The existing
 `display13_boot_handoff_native` separately executes the exact donor pipe
 writer. These host tests do not establish optical gradients, ColorSync/ICC
 calibration, real display power transitions or physical scanout.
+
+
+### RC1 replay boundary qualification
+
+`display13_patch_contract` calls the scanout replay patch leaf without loading
+Apple instructions or the kext. Single-match patches preserve neighboring bytes
+and later matches; a match ending exactly at the admitted span remains valid.
+Missing or out-of-span matches do not write. Unsupported cardinality, zero
+length and an oversized pattern are rejected before reading payload or target
+pointers. These six tests exercise fixture fidelity only; they do not replace
+`display13_scanout_native` or its unchanged original-input hashes.
+
+The AUX firmware and DP equalization native replays bind the string-valued
+`IORegistryEntry::setProperty` slot from the pinned SDK in addition to their
+existing property overloads. They retain the production framebuffer diagnostic
+publication and check its value. This prevents a missing fixture vtable entry
+from crashing before the firmware and training assertions can execute.

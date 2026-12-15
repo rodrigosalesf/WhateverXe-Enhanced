@@ -87,5 +87,107 @@
   "authoritative_ci_pending": true,
   "native_donor_replay_executed_locally": false,
   "hardware_validation": false,
-  "scope": "Source extraction tests execute actual production functions; native object storage, MMIO, OS locks/thread identity, boot arguments and table-generation leaves are modeled. No optical or physical GPU claims."
+  "scope": "Source extraction tests execute actual production functions; native object storage, MMIO, OS locks/thread identity, boot arguments and table-generation leaves are modeled. No optical or physical GPU claims.",
+  "independent_review": {
+    "candidate_commit": "46a3dd929e02a2b98e6b84e18318400933377cf7",
+    "base_commit": "964ef8aa7017d3be99557d0f02ef5356c80413d6",
+    "exact_function_body_matches": 8,
+    "exact_selected_file_matches": 16,
+    "preserved_files": [
+      "WhateverXe/kern_e6_display_quality.hpp",
+      "WhateverXe/kern_display13_color.hpp",
+      "WhateverXe/kern_display13_wm.hpp",
+      "WhateverXe/kern_e6_rps.hpp",
+      "WhateverXe/kern_graphics_activation.hpp",
+      "WhateverXe/kern_xelp_device.hpp",
+      "WhateverXe/kern_xelp_devices.hpp",
+      "WhateverXe/kern_xelp_os.hpp",
+      "WhateverXe/kern_xelp_platform.hpp",
+      "WhateverXe/kern_xelp_probe.hpp",
+      "WhateverXe/kern_xe_data_access.cpp",
+      "WhateverXe/kern_xe_data_policy.hpp",
+      "WhateverXe/kern_tgl_h264_surface_pitch.inc",
+      "AppleIntelTGLCompat/AppleIntelTGLCompat.cpp",
+      "AppleIntelTGLCompat/AppleIntelTGLCompatPortProbe.hpp",
+      "AppleIntelTGLCompat/GraphicsPolicy.plist"
+    ],
+    "compat_tree": "75d88516e1b03fd8ad63e4c322b67549c55b77f6",
+    "compat_release": "0.8.1",
+    "compat_abi_floor": "0.5.0",
+    "supplemental_compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+    "supplemental_sanitizer": "UBSan",
+    "rerun_modes_passed": [
+      "e6_color_pipeline (normal/NDEBUG)",
+      "e6_gamma_pipeline (normal/NDEBUG)",
+      "e6_display_quality",
+      "e6_display_quality_ndebug",
+      "display13_color",
+      "display13_wm",
+      "display13_boot_handoff (host only)",
+      "boot_arguments (supplemental GCC/UBSan)"
+    ],
+    "existing_distinct_semantic_mutants": 13,
+    "existing_mutant_detections": 26,
+    "independent_controls": {
+      "builds": [
+        "normal",
+        "NDEBUG"
+      ],
+      "result": "passed",
+      "counts_per_build": {
+        "color_plans": 1344,
+        "retained_color_losses": 1056,
+        "port_replacement_and_retry_sequences": 12,
+        "nonlinear_rgb_tables": 18,
+        "nonmonotonic_pre_csc_curves": 9,
+        "endpoint_and_register_pair_controls": 6
+      },
+      "distinct_semantic_mutants": [
+        "orphan ST2 implicitly activates ST1",
+        "EDID cache accepts a replacement port without a fresh receipt",
+        "in-range gamma endpoint converted without matching its channel table"
+      ],
+      "mutant_detections": 6,
+      "reproducer_sha256": "d658abe87e291423ea882292e89de08a0dc77c044c39e57c9cdfd15ce29b68ce",
+      "scope": "Temporary independent review harness, not a new registered CI mode. Executes extracted production functions with the existing modeled boundaries and fixed literal or exact-rational expected values."
+    },
+    "registered_host_diagnostics": {
+      "modes": [
+        "e6_display_probe",
+        "e6_qualification",
+        "e6_ui_probe",
+        "e6_visual_model",
+        "compat_bundle_version"
+      ],
+      "all_selected_modes_required": true,
+      "result": "passed",
+      "unit_tests": 59,
+      "pinned_dependency": "defusedxml==0.7.1",
+      "initial_attempt": {
+        "result": "failed",
+        "modes": [
+          "e6_display_probe",
+          "e6_qualification"
+        ],
+        "reason": "ModuleNotFoundError: defusedxml before installing the pinned diagnostics dependency"
+      },
+      "complete_rerun_after_dependency": "all five modes passed; initial failure evidence retained"
+    },
+    "canonical_clang_asan_run_executed_locally": false,
+    "native_donor_replay_executed_locally": false,
+    "hardware_validation": false,
+    "visual_production_changed_by_review": false,
+    "limits": [
+      "No optical gradient/banding, transparency or animation measurement",
+      "No physical HiDPI, display restoration or USB-C/video qualification",
+      "Internal precision, transport depth, framebuffer storage and physical 6-bpc panel remain separate contracts",
+      "Final CI artifacts and matching hardware baseline are separate evidence"
+    ],
+    "boot_argument_namespace": {
+      "options": 66,
+      "removed_spellings": 63,
+      "baseline_names_and_aliases_preserved": true,
+      "only_added_option": "-wex-no-edp"
+    }
+  }
 }

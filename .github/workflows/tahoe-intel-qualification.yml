@@ -16,7 +16,7 @@ jobs:
   graphics:
     if: github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' || github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration'
     runs-on: macos-26-intel
-    timeout-minutes: 18
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -45,5 +45,42 @@ jobs:
         with:
           name: Tahoe-Intel-graphics-evidence
           path: build/tahoe-evidence/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Check out the exact CI829 control on the same runner
+        if: ${{ always() && github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          ref: 964ef8aa7017d3be99557d0f02ef5356c80413d6
+          path: build/ci829-reference
+      - name: Record and validate the CI829 control environment
+        if: ${{ always() && github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/tahoe-ci829-evidence
+          test "$(git -C build/ci829-reference rev-parse HEAD)" = '964ef8aa7017d3be99557d0f02ef5356c80413d6'
+          {
+            git -C build/ci829-reference rev-parse HEAD
+            uname -m
+            sw_vers
+            xcodebuild -version
+            xcrun --sdk macosx --show-sdk-version
+            xcrun swiftc --version
+          } | tee build/tahoe-ci829-evidence/toolchain.txt
+          test "$(uname -m)" = x86_64
+          [[ "$(sw_vers -productVersion)" == 26.* ]]
+          [[ "$(xcrun --sdk macosx --show-sdk-version)" == 26.* ]]
+      - name: Run the unchanged CI829 probes on the same runner
+        if: ${{ always() && github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' }}
+        working-directory: build/ci829-reference
+        run: python3 tools/ci/tahoe_graphics.py ../tahoe-ci829-evidence
+      - name: Upload the CI829 control evidence
+        if: ${{ always() && github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Tahoe-CI829-control-evidence
+          path: build/tahoe-ci829-evidence/
           if-no-files-found: error
           retention-days: 14

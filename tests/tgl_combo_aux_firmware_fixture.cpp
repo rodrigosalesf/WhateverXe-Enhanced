@@ -21,6 +21,7 @@ extern "C" size_t fixtureFirmwareSlot(unsigned member) {
     case 7: return slot(static_cast<bool (IORegistryEntry::*)(const char *,OSObject *)>(&IORegistryEntry::setProperty));
     case 8: return slot(static_cast<bool (IORegistryEntry::*)(const char *,bool)>(&IORegistryEntry::setProperty));
     case 9: return slot(static_cast<bool (IORegistryEntry::*)(const char *,unsigned long long,unsigned)>(&IORegistryEntry::setProperty));
+    case 10: return slot(static_cast<bool (IORegistryEntry::*)(const char *,const char *)>(&IORegistryEntry::setProperty));
     default: return 0;
     }
 }

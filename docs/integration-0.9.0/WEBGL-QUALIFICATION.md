@@ -1,0 +1,156 @@
+# WebGL — comparação Tahoe e roteiro A/B no Acer
+
+## Conclusão e limite atual
+
+A falha de WebGL da [qualificação 12, run 49465121262](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49465121262), no commit `46a3dd929e02a2b98e6b84e18318400933377cf7`, reproduz uma falha anterior à integração. Os resultados de WebGL1 e WebGL2 são `context-lost`, erro `37442`, estágio `context`, antes de clear ou readback. Canvas 2D passa.
+
+O [controle histórico, qualificação 7](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48453222499), usa um ancestral da CI829, o mesmo ambiente de VM e as mesmas fontes dos probes. Seu `webgl.stdout` é idêntico byte a byte ao da qualificação 12. Isso sustenta uma limitação preexistente da combinação VM/WebKit/probe; não identifica qual desses componentes provoca a perda de contexto. O workflow apenas compila e executa programas de usuário: não instala nem carrega WhateverXe ou AppleIntelTGLCompat. Não há execução da candidata no kernel à qual atribuir esse resultado.
+
+**WebGL continua reprovado nesse ambiente; o gate permanece ativo. A qualificação no Acer físico está pendente.** Nenhuma alteração no driver, nos critérios do probe ou nas proteções do sistema é justificada por essa observação de VM. Um resultado comum aos dois braços também não excluiria uma diferença física de comportamento ou de incidência.
+
+## Evidência comparável
+
+| Referência | Fonte realmente executada | Ambiente e resultado |
+|---|---|---|
+| [CI829](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49422295913) | `964ef8aa7017d3be99557d0f02ef5356c80413d6` | CI de CPU/build em macOS 15.8.3/24H241. A consulta inicial pelo SHA exato retornou somente esse run; não existe nessa evidência uma qualificação Tahoe da CI829. |
+| [Tahoe 7](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48453222499) | `863bdd4a47bd7c30ef742fd7c37d22e7f6dfb198`, ancestral da CI829 | Canvas 2D passa; WebGL1/2 perdem o contexto. Controle histórico com fontes equivalentes, não um run do SHA exato da CI829. |
+| [Tahoe 12](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49465121262) | `46a3dd929e02a2b98e6b84e18318400933377cf7` | Mesmo resultado WebGL do controle histórico. Job `152271550162`, tentativa 1, reprovado. |
+
+As duas qualificações Tahoe registraram os mesmos valores:
+
+| Condição | Valor observado |
+|---|---|
+| Runner / imagem | `macos-26-intel` / `macos-26`, imagem `20261208.0923.1` |
+| Arquitetura | `x86_64` |
+| macOS | `26.7.3`, build `25G342` |
+| Xcode / SDK | `26.6` (`17F113`) / macOS SDK `26.5` |
+| Swift | `6.3.3`, `swiftlang-6.3.3.1.3`, `clang-2100.1.1.101` |
+| Device visto por Metal | `Apple Paravirtual device`; identificadores de registro específicos de cada VM |
+
+Arquivos auditados em `863bdd4a…`, CI829 e `46a3dd9…` são idênticos:
+
+| Arquivo | SHA-256 nas três revisões |
+|---|---|
+| `tools/ci/tahoe_graphics.py` | `a1edefdeacd294cdecbfb405d56d9d40ac6efeb261d150f5b3c665d42f725436` |
+| `tools/webgl_probe.swift` | `3449b30953e93f90b47f49323cf72ad2029e8fd3468d75d2f61691ba17f030fc` |
+| `tools/webgl_probe.js` | `b4170afe3e29fab35fb807ede7be1b2adbd470f3cfbf1d25c4ee084ef9310434` |
+| `tests/webgl_probe.js` | `c589730230e696d5e5c32c1f78f61d979e568ba70e0b9cc4bf53ed23de574d6d` |
+
+Também foram comparados, sem diferenças, os probes Metal, image integrity, apresentação Swift/analisador Python, coleta de memória, `plist_safe.py` e `checked_exec.py`. A diferença entre os workflows da CI829 e `46a3dd9…` é a inclusão da branch de integração no trigger e na condição do job; runner, comandos, limites e critério WebGL são os mesmos. Os valores acima podem ser reproduzidos com `git show REVISAO:CAMINHO` e SHA-256 dos bytes resultantes.
+
+Artifacts originais, cujos ZIPs foram baixados e tiveram o digest conferido:
+
+| Artifact | SHA-256 |
+|---|---|
+| [Tahoe 7 — 16356194477](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48453222499/artifacts/16356194477) | `30b131d952806bca3541adaeb617118e472bbe3ebfca69521e466ec1fceded11` |
+| [Tahoe 12 — 16844257249](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49465121262/artifacts/16844257249) | `fbc942db66f03e61e88d6e4bf97185711323c39484cc8efc91c727bb0d3d8605` |
+| `webgl.stdout`, em ambos | `1e113650652dd800f88c1d2f4f4c7be22ab1a1135899c4fafc05f5a9e019c020` |
+
+`toolchain.txt`, `summary.json`, os stdout/stderr individuais e os logs dos jobs preservam o contexto da comparação. A [triagem anterior](STATIC-ANALYSIS.md#webgl-na-vm-falha-preservada-e-comparação-histórica) registra a mesma limitação nas candidatas anteriores; este relatório acrescenta a verificação da revisão `46a3dd9…`.
+
+### O gate e os outros resultados
+
+O executável Swift retorna zero quando consegue **observar** um relatório JSON. Esse retorno não aprova WebGL. O [validador existente](../../tools/ci/tahoe_graphics.py) exige `pass` de `canvas2d`, `webgl1` e `webgl2`, converte a observação acima em `incomplete` e termina o workflow com código 1. Reaplicar esse validador aos dois artifacts reproduziu a rejeição. O self-test `node tests/webgl_probe.js` passou; ele verifica classificações e coordenadas com fixtures de CPU, não cria um contexto WebGL real.
+
+Na qualificação 12, compilação dos quatro probes, Metal, imagens, apresentação, análise de apresentação e coleta de memória terminaram com os retornos exigidos. O alcance continua restrito: duas observações adicionais de `texture-getBytes` em texturas shared tiveram divergência em `(0,0)`, admitida pelo contrato preexistente; os readbacks obrigatórios passaram. A apresentação declara `bounded-observation-not-qualification`, com 89 apresentações confirmadas de 90 submissões, e a coleta de memória não prova ownership ou ausência de vazamento. Esses resultados não certificam a GPU Intel do Acer.
+
+### Controle exato da CI829 no mesmo runner
+
+O próximo run da qualificação executará a candidata e depois um checkout separado de `964ef8aa7017d3be99557d0f02ef5356c80413d6`, no mesmo runner. O resultado da candidata continua obrigatório; a execução do controle mesmo após uma falha não transforma essa falha em sucesso. Cada braço terá toolchain, fonte efetiva e artifact próprios. O SHA que define o workflow e o SHA feito checkout para o controle são identidades diferentes e devem constar na evidência.
+
+**Estado deste registro: aguardando o run do controle exato.** Registrar aqui run/tentativa, ordem candidata→CI829, SHA de cada checkout, imagem/OS/SDK, device, resultados e digests. Se os braços divergirem, repetir com ordem invertida antes de atribuir a diferença à fonte: o mesmo runner reduz variáveis de ambiente, mas não elimina estado de processos ou efeito de ordem.
+
+## Teste A/B/A reproduzível no Acer físico
+
+Este roteiro está preparado para execução após a liberação técnica e a auditoria dos artifacts; não foi executado nesta revisão. Reutiliza [o coletor existente](../../tools/ci/tahoe_graphics.py), [o probe WKWebView](../../tools/webgl_probe.swift), [o JavaScript existente](../../tools/webgl_probe.js) e [a verificação de UUID/E6](../../tools/e6_qualification.py).
+
+### Identidades e fatores fixos
+
+| Braço | Kext a inicializar | Comparação |
+|---|---|---|
+| A1 | CI829, commit `964ef8aa7017d3be99557d0f02ef5356c80413d6`, artifact auditado | Primeira captura de referência |
+| B1 | Candidata final aprovada, identificada por commit, ZIP, hash e UUID próprios | Alterar somente a kext prevista pela comparação |
+| A2 | O mesmo artifact de A1, após novo boot | Verificar se a condição inicial retorna |
+
+Conservar o mesmo Acer e GPU física `8086:46A3`, instalação/build do Tahoe, payload completo do Graphics/Compat, Lilu/AMFIAnchor, EFI, argumentos de boot, BIOS/DVMT/RAM, topologia de telas, resolução/escala, refresh, ICC, brilho e condição de alimentação. Usar sessão gráfica local iniciada e o mesmo conjunto de processos. Não alterar flags E6 ou opções do Safari para tentar obter PASS. Se a candidata exigir outra dependência, tratar essa mudança como outro fator, com controle próprio; não chamar a comparação de troca isolada de WhateverXe.
+
+Manter o boot de recuperação existente. Conferir os manifests, hashes e UUIDs do binário e dSYM antes de cada boot. A versão nominal ou um arquivo no EFI não prova o que foi carregado: o UUID esperado deve vir do artifact auditado, e `e6_qualification.py` deve encontrar esse mesmo UUID em `kmutil showloaded`. Registrar também as versões/identidades carregadas dos componentes compartilhados. O ZIP RELEASE da CI829 auditado em [BASELINE-CI829](BASELINE-CI829.md) tem SHA-256 `e9dc3f8a86eab3055d2b4974c22cfcf449814ccd6a9884980ff2f31e01de99a1`.
+
+### Preparar uma única cópia dos probes
+
+Executar todos os braços com a mesma cópia de ferramentas. O commit abaixo contém os probes idênticos à CI829. O commit da ferramenta é independente do commit da kext carregada.
+
+```sh
+git worktree add --detach ../wex-webgl-harness 46a3dd929e02a2b98e6b84e18318400933377cf7
+cd ../wex-webgl-harness
+python3 -m venv .venv
+.venv/bin/python -m pip install --only-binary=:all: --no-deps -r requirements-diagnostics.txt
+```
+
+### Capturar cada braço
+
+Após o boot correspondente, preencher os quatro valores abaixo com o braço real. `WEX_E6_ARM` é o nome aceito pelo coletor que corresponde às flags **já presentes**: por exemplo, `e6-off`, `e6-st1` ou `e6-st2`. Não mudar as flags entre A1, B1 e A2. Criar diretórios novos; conservar falhas e tentativas incompletas.
+
+```sh
+set -euo pipefail
+WEX_WEBGL_CASE='../webgl-acer/A1'
+WEX_DRIVER_SHA='964ef8aa7017d3be99557d0f02ef5356c80413d6'
+WEX_EXPECTED_UUID='SUBSTITUIR-PELO-UUID-DO-ARTIFACT-AUDITADO'
+WEX_E6_ARM='SUBSTITUIR-PELO-BRACO-E6-ATUAL'
+
+mkdir -p ../webgl-acer
+mkdir "$WEX_WEBGL_CASE"
+printf '%s\n' "$WEX_DRIVER_SHA" > "$WEX_WEBGL_CASE/driver-source-declared.txt"
+git rev-parse HEAD > "$WEX_WEBGL_CASE/probe-source.txt"
+/usr/bin/sw_vers > "$WEX_WEBGL_CASE/os.txt"
+/usr/bin/xcodebuild -version > "$WEX_WEBGL_CASE/xcode.txt"
+/usr/bin/xcrun --sdk macosx --show-sdk-version > "$WEX_WEBGL_CASE/sdk.txt"
+/usr/bin/xcrun swiftc --version > "$WEX_WEBGL_CASE/swift.txt"
+/usr/sbin/sysctl -n kern.bootsessionuuid > "$WEX_WEBGL_CASE/boot-session.local.txt"
+/usr/sbin/sysctl -n kern.bootargs > "$WEX_WEBGL_CASE/boot-args.local.txt"
+/usr/bin/kmutil showloaded > "$WEX_WEBGL_CASE/loaded-kexts.local.txt"
+/usr/sbin/system_profiler SPDisplaysDataType -json > "$WEX_WEBGL_CASE/displays.local.json"
+
+.venv/bin/python tools/e6_qualification.py collect \
+  --expected-uuid "$WEX_EXPECTED_UUID" --arm "$WEX_E6_ARM" \
+  --out "$WEX_WEBGL_CASE/identity"
+
+.venv/bin/python - "$WEX_WEBGL_CASE" <<'PY'
+import json
+from pathlib import Path
+import sys
+import tempfile
+
+from tools.ci import tahoe_graphics
+
+output = Path(sys.argv[1]).resolve() / "graphics"
+output.mkdir(exist_ok=False)
+with tempfile.TemporaryDirectory(prefix="wex-acer-probes-") as directory:
+    results = tahoe_graphics.collect(output, Path(directory))
+report = {
+    "scope": "Acer physical; bounded public graphics probes",
+    "results": results,
+    "physical_release_qualification": "not-established-by-this-probe",
+}
+text = json.dumps(report, indent=2) + "\n"
+(output / "summary.json").write_text(text)
+print(text, end="")
+raise SystemExit(int(any(row["status"] != "pass" for row in results.values())))
+PY
+```
+
+O coletor mantém compilação limitada a 90 segundos e execução de cada probe limitada a 120 segundos; o WKWebView tem ainda prazo interno de 25 segundos. A chamada direta a `collect` conserva todos os mesmos probes e critérios de CI, mas grava o alcance correto, **Acer físico**, em vez do rótulo fixo de VM do `main` de CI. A captura de identidade não solicita o benchmark E6 opcional. Os arquivos `.local` ficam locais; antes de publicar evidência, remover identificadores pessoais e confirmar que cada receipt ainda corresponde ao braço documentado.
+
+Interromper a sequência ao primeiro panic, congelamento ou corrupção visível; preservar o caso, horário e relatório correspondente. Um timeout, reboot, arquivo ausente ou coleta interrompida não é PASS. Um panic confirmado é uma falha física mesmo que o processo não tenha conseguido gravar o resumo. Não substituir a primeira falha por uma tentativa posterior bem-sucedida.
+
+### Leitura dos resultados
+
+| Resultado observado | Decisão sustentada |
+|---|---|
+| A1 e A2 passam; B1 falha, com identidades e condições conferidas | Sinal de regressão física associada à candidata; investigar antes da promoção. Uma execução por braço não mede a incidência. |
+| A1/B1 falham da mesma maneira | Falha comum que exige diagnóstico; não aprova nenhum braço nem prova equivalência completa. |
+| A1/B1/A2 passam | Aprova somente o clear/readback observado de Canvas 2D, WebGL1 e WebGL2 e os demais contratos limitados do coletor nesse conjunto de artifacts. |
+| Ambos os braços da VM falham e os braços físicos passam | Sustenta o alcance de VM da falha retida, sem dispensar futuras observações do gate. |
+| UUID, OS/build, Graphics/Compat, flags, perfil ou modo diferem; evidência falta | Comparação inconclusiva; corrigir a identificação ou repetir a condição, preservando a tentativa original. |
+
+O probe WebGL usa uma imagem 8×8, clear com scissor e dois pixels de referência. Não é suíte de conformidade, teste de shaders/texturas complexas, estabilidade prolongada, Sleep/Wake, scanout do painel, streaming, DRM ou sessão completa do Safari. Uma observação do Safari deve ser registrada separadamente, com versão e mesma condição A/B; um PASS do WKWebView não a substitui. O roteiro também não substitui a qualificação E6 de gradientes, gamma e modeset nem os demais gates da integração.

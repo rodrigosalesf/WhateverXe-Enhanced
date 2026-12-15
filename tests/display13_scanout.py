@@ -107,6 +107,10 @@ class Replay:
 
     def patch(self, _, patch, dest, size):
         _, before, after, n, count = (Q*5).from_address(patch)
+        # This replay models the single-match patches used by its installer.
+        # Refuse unsupported requests before reading or changing the target.
+        if count != 1 or not 0 < n <= size:
+            raise ValueError('unsupported single-match patch request')
         data = C.string_at(dest, size)
         found = data.find(C.string_at(before, n))
         if found >= 0:

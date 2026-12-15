@@ -50,6 +50,7 @@ class FirmwareReplay(Replay):
         self.reacquire = reacquire
         self.properties = {}
         self.boolean_properties = {}
+        self.string_properties = {}
         self.controller, self.power = bytearray(0x2000), bytearray(0x100)
         self.access, self.port, self.config = bytearray(0x100), bytearray(0x800), bytearray(0x40)
         self.port_methods = (U64 * 64)()
@@ -83,6 +84,7 @@ class FirmwareReplay(Replay):
             io_slot(9): self.callback(C.c_bool, (), lambda: True),
             io_slot(6): self.callback(C.c_bool, (PTR, C.c_char_p, PTR, U32), self.publish),
             io_slot(7): self.callback(C.c_bool, (), lambda: True),
+            io_slot(10): self.callback(C.c_bool, (PTR, C.c_char_p, C.c_char_p), self.publish_string),
         }
         self.registry = self.object(prop_slots)
         self.pci = self.object(prop_slots)
@@ -152,6 +154,9 @@ class FirmwareReplay(Replay):
         ready = install(17, self.native.base, len(self.native.mem), address(self.controller))
         self.check_callbacks()
         assert ready and {ENABLE, DISABLE, REG_READ}.issubset(self.installed), self.installed
+        # This focused model omits common native-start prerequisites. The AUX
+        # and training hooks must retain that refusal in the installer report.
+        assert self.string_properties.get('WEXEnhancedFramebufferGate') == 'common-failed', self.string_properties
         capture = self.shim.function('_fixtureCaptureFirmware', None, PTR)
         capture(self.pci)
         self.online = False
@@ -174,6 +179,10 @@ class FirmwareReplay(Replay):
 
     def publish_bool(self, _, key, value):
         self.boolean_properties[key.decode()] = value
+        return True
+
+    def publish_string(self, _, key, value):
+        self.string_properties[key.decode()] = value.decode()
         return True
 
     def read_asls(self, _, offset):

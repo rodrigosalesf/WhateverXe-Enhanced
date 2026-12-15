@@ -166,6 +166,7 @@ jobs:
           build/quality-venv/bin/ruff check tools/e6_qualification.py tests/e6_qualification.py
           build/quality-venv/bin/ruff check tools/e6_ui_probe.py tests/e6_ui_probe.py
           build/quality-venv/bin/ruff check tests/e6_color_pipeline.py tests/e6_gamma_pipeline.py
+          build/quality-venv/bin/ruff check tests/display13_scanout.py tests/display13_patch_contract.py tests/tgl_combo_aux_firmware.py
           python3 tools/q6_checkpoint.py self-test
           mkdir -p build/quality-bin
           # Use the exact upstream Intel macOS release instead of assuming Go is installed.
@@ -223,6 +224,7 @@ jobs:
           --require checked_exec
           --require plist_safe
           --require test_runner_contract
+          --require display13_patch_contract
           --require tgl_heap_depth
           --require wxge_surface_pitch_receipt
           --require pvs_gate_test
