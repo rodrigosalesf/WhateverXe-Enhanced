@@ -1977,3 +1977,11 @@ The tgl_csb and tgl_csb_ndebug fixtures additionally interleave serialized
 Display13 lease changes and CSB intake over 4096 cycles. The synthetic
 producer and consumer test ordering and wraparound, not actual scanout,
 interrupt delivery, a native scheduler lock, or compositor progress.
+
+### Roadmap capture regressions
+
+The RC6, display power, frequency, memory and hotplug CLIs reject duplicate
+JSON keys at every depth before interpreting acquisition epochs or counters.
+Frame pacing reports the longest consecutive run above the same strict
+1.5-period threshold. E6 compares distinct red counts against both the
+component capacity and the 4096-pixel ramp. These are offline checks.
