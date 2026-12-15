@@ -44,6 +44,12 @@ tc = section('struct Display13FBTCAuxIO {', 'void write(')
 assert tc.count(raw) == 1 and code.count(tc) == 1
 code = code.replace(tc, tc.replace(raw, 'linkRead(r,'+raw+')'))
 code = code.replace("// SST_IO", section("struct Display13FBSSTIO {","struct Display13FBDBUFIO {"))
+proof = re.search(r'enum class Display13FBScanoutProof \{[^}]*\};', s)[0]
+code = code.replace('// SCANOUT_PROOF', proof + '\n' +
+                    function('static IOService *display13FBUpdateScanoutProof(') + '\n' +
+                    function('static uintptr_t dsiLogicalSurface('))
+cache = re.search(r'struct TGLPanelDepthCache .*?static TGLPanelDepthCache tglPanelDepthCache\[2\];', s, re.S)[0]
+code = code.replace('// PANEL_DEPTH_CACHE', cache)
 code = code.replace('// INSPECT', inspect)
 methods = [
     'bool XE::xelpBindProbe(', 'uint32_t XE::wrapDisplay13ProbeMode(',
@@ -55,6 +61,7 @@ methods = [
     'bool XE::display13DeferClock(', 'bool XE::display13HDMIPort(', 'bool XE::display13MainLinkAUX(',
     'uint32_t XE::wrapDisplay13DisablePort(', 'void XE::wrapDisplay13TCDisableClocks(',
     'bool XE::display13StopTranscoder(', 'uint8_t *XE::display13SSTPort(', 'bool XE::prepareDisplay13RGBMode(',
+    'uint32_t XE::tglPanelDepthPort(', 'bool XE::e6SpatialDither(',
     'bool XE::display13AUXReady(', 'uint32_t XE::readDisplay13AUX(', 'uint32_t XE::wrapDisplay13RunAUX(',
     'uint32_t XE::wrapBootModeCompare(', 'uint32_t XE::selectBootMode(',
     'uint32_t XE::wrapDisplay13TCSetMode(', 'void *XE::wrapBootResourceInit(',

@@ -156,7 +156,7 @@ class RunnerContract(unittest.TestCase):
     def test_macos_host_requirements_are_explicit(self):
         jobs = {j.name: j for j in runner.make_jobs(self.args(), ROOT, Path('unused'))}
         self.assertEqual({n for n,j in jobs.items() if 'macos' in j.requires},
-                         set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter tgl_heap_depth_native tgl_blit_copy_native tgl_push_wait_native'.split()))
+                         set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter tgl_heap_depth_native tgl_blit_copy_native tgl_push_wait_native tgl_vdenc tgl_vdenc_native'.split()))
         with patch.object(runner.sys, 'platform', 'linux'):
             self.assertEqual(runner.missing_inputs(jobs['tgl_ccs'], self.args()), ['macos'])
             self.assertEqual(runner.missing_inputs(jobs['tgl_csb'], self.args()), [])
@@ -176,6 +176,62 @@ class RunnerContract(unittest.TestCase):
                 self.assertEqual(runner.missing_inputs(heap,args), expected)
         self.assertNotIn('x86_64_process', jobs['tgl_blit_copy_native'].requires)
         self.assertNotIn('x86_64_process', jobs['tgl_push_wait_native'].requires)
+
+    def test_vdenc_requires_macos_intel_and_native_donor(self):
+        args = self.args()
+        jobs = {job.name: job for job in runner.make_jobs(args, ROOT, Path('unused'))}
+        modes = [
+            ('tgl_vdenc', ('macos', 'x86_64_process'), []),
+            ('tgl_vdenc_native', ('accelerator', 'macos', 'x86_64_process'), ['accelerator']),
+        ]
+        platforms = [
+            ('darwin', 'x86_64', []),
+            ('darwin', 'arm64', ['x86_64_process']),
+            ('linux', 'x86_64', ['macos']),
+            ('linux', 'arm64', ['macos', 'x86_64_process']),
+        ]
+        for name, requirements, donor_missing in modes:
+            self.assertEqual(jobs[name].requires, requirements)
+            for system, machine, host_missing in platforms:
+                for donor in (None, Path('accelerator')):
+                    args.accelerator = donor
+                    with (self.subTest(mode=name, system=system, machine=machine, donor=donor),
+                          patch.object(runner.sys, 'platform', system),
+                          patch.object(runner.platform, 'machine', return_value=machine)):
+                        expected = ([] if donor else donor_missing) + host_missing
+                        self.assertEqual(runner.missing_inputs(jobs[name], args), expected)
+
+    def test_required_vdenc_without_prerequisites_never_launches_or_passes(self):
+        cases = [
+            ('tgl_vdenc', 'linux', 'x86_64', True, ['macos']),
+            ('tgl_vdenc', 'darwin', 'arm64', True, ['x86_64_process']),
+            ('tgl_vdenc_native', 'linux', 'x86_64', True, ['macos']),
+            ('tgl_vdenc_native', 'darwin', 'arm64', True, ['x86_64_process']),
+            ('tgl_vdenc_native', 'darwin', 'x86_64', False, ['accelerator']),
+        ]
+        for name, system, machine, has_donor, missing in cases:
+            with (self.subTest(mode=name, system=system, machine=machine, donor=has_donor),
+                  tempfile.TemporaryDirectory() as tmp,
+                  contextlib.redirect_stdout(io.StringIO())):
+                output = Path(tmp)/'run'
+                command = ['--only', name, '--require', name, '--output', str(output)]
+                if has_donor:
+                    donor = Path(tmp)/'donor'
+                    donor.touch()
+                    command += ['--accelerator', str(donor)]
+                with (patch.object(runner.sys, 'platform', system),
+                      patch.object(runner.platform, 'machine', return_value=machine),
+                      patch.object(runner.checked_exec, '_run') as launch):
+                    rc = runner.main(command)
+                launch.assert_not_called()
+                report = json.loads((output/'results.json').read_text())
+                self.assertEqual(rc, 1)
+                self.assertEqual(report['jobs'][name]['status'], 'skipped')
+                self.assertEqual(report['jobs'][name]['missing'], missing)
+                self.assertEqual(report['summary']['required_skips'], [name])
+                self.assertEqual(report['summary']['passed'], 0)
+                self.assertEqual(report['summary']['failed'], [])
+                self.assertFalse(report['summary']['fully_executed'])
 
     def test_h264_replay_requires_both_donors_and_intel_execution(self):
         args = self.args()

@@ -2,6 +2,7 @@
 #include <map>
 #include <vector>
 #include <fstream>
+#include <algorithm>
 #include <sys/mman.h>
 #include "kern_display13_boot.hpp"
 #include "kern_display13_firmware.hpp"
@@ -18,6 +19,7 @@
 #include "kern_xelp_sst_route.hpp"
 #include "kern_xelp_display_contract.hpp"
 #include "kern_dsi_boot.hpp"
+#include "kern_e6_display_quality.hpp"
 // OBJECTS
 using C=XELP::DisplayContract;
 using Display13FBMemory::field;
@@ -35,6 +37,10 @@ void IOLockLock(void*){assert(!locked);locked=true;}
 void IOLockUnlock(void*){assert(locked);locked=false;}
 struct IOSimpleLock {} simple;
 IOSimpleLock *IOSimpleLockAlloc(){return &simple;}
+IOSimpleLock *tglAUXLock=&simple;
+bool auxLocked=false;
+void IOSimpleLockLock(IOSimpleLock *lock){assert(lock==tglAUXLock && !auxLocked);auxLocked=true;}
+void IOSimpleLockUnlock(IOSimpleLock *lock){assert(lock==tglAUXLock && auxLocked);auxLocked=false;}
 unsigned IOSimpleLockLockDisableInterrupt(void*){return 0;}
 void IOSimpleLockUnlockEnableInterrupt(void*,unsigned){}
 std::map<const void*,unsigned> refs;
@@ -107,6 +113,7 @@ bool memoryAvailable(){return fault!=Fault::Mapper;}
 bool checkKernelArgument(const char*){return false;}
 bool adlnFixedSysMemEnabled=false,display13Offline=false;
 struct {void *lock=&simple,*retireLock=&simple;} display13FBSysMem;
+namespace IRQModel { using Display13FBIRQ::Status; }
 // IRQ_MODEL
 struct {IOService *controller;IOSimpleLock *lock;uintptr_t base;unsigned admittedPipes;
  Display13FBIRQ::State state;} display13FBIRQ;
@@ -132,7 +139,13 @@ struct Context {
  Display13Power::NativeBridge bridge;Display13Power::MainLinkAUX mainLink[2];
  Display13TC::Mode tcMode[4];OSObject *tcObject[4]{},*firmwareLink=nullptr;
  unsigned tcBusy[4]{},tcDPLink[4]{},clippedDSIBootSize=0;bool tcSignalReady[4]{};
- struct {IOService *memoryFramebuffer=nullptr;bool destroyingPath=false;Display13FBMemory::Readout memory;} pipe[3];
+ struct {
+  IOService *memoryFramebuffer=nullptr;bool destroyingPath=false;
+  Display13FBMemory::Readout memory;Display13FBMemory::SurfaceReadout scanout;
+  uintptr_t publishedScanout=0,scanoutIRQFramebuffer=0,scanoutIRQRecord=0,scanoutSetupOwner=0,scanoutSetupToken=0;
+  uint64_t scanoutIRQBase=0;uint32_t scanoutIRQSlot=0;bool scanoutIRQValid=false;
+ } pipe[3];
+ uint32_t nativeScanoutBlocked=0;
  Display13FBMemory::Readout firmwarePlane;AlderLakeN::DisplayReadout displayScratch;
  Display13Transcoder::Bindings transcoders;XELP::DSI::Readout bootDSI;
 } display13FBPower;
@@ -141,6 +154,10 @@ unsigned bootRead(unsigned,unsigned);
 unsigned linkRead(unsigned,unsigned);
 // POWER_IO
 // SST_IO
+// This fixture has no DSI mode owner. Keep the real owner lookup over modeled
+// storage, and the real IRQ proof producer over the modeled pipe/lock objects.
+struct {IOService *framebuffer=nullptr;uintptr_t logical=0;} dsiFixedMode;
+// SCANOUT_PROOF
 // INSPECT
 
 struct KernelPatcher {
@@ -237,7 +254,9 @@ struct XE {
  bool display13TrainingReady=true,display13FramingReady=true,display13ClockOrderReady=true;
  bool tglPanelPowerPropertyReady=true,tglEDPTranscoderReady=true,tglPanelDepthReady=true,tglPanelTimingReady=true,display13PanelPWMReady=true;
  bool adlnNativeReady=false;
+ uint16_t tglDeviceId=0x46A6;
  XELP::Profile xeProfile=XELP::identify(0x46A68086,1);
+ XELP::VBT::Ports firmwarePorts;
  XELP::DSI::Boot dsiBoot;
  unsigned display13AltDDI=UINT32_MAX,display13PreparedDDI=UINT32_MAX;
  void *tglObservationController=nullptr,*adlnTopologyController=nullptr,*adlnPlatform=nullptr,*tglPlatformCopy=nullptr,*currentFramebuffer=nullptr;
@@ -302,6 +321,8 @@ struct XE {
  static uint32_t wrapBootModeCompare(void*,void*,void*,void*,const void*,void*);
  static uint32_t selectBootMode(void*,void*,void*,void*,const void*,void*);
  static bool prepareDisplay13RGBMode(void*,void*,void*,uint32_t*,const void*,bool);
+ static uint32_t tglPanelDepthPort(void*);
+ bool e6SpatialDither(void*,unsigned,unsigned,uint32_t&,bool,bool*,unsigned*);
  static void *wrapBootResourceInit(void*,unsigned,void*);
  static void wrapAlderLakeNPowerInit(void*,void*);
  static void wrapAlderLakeNSetupWorkLoop(IOService*,IOWorkLoop*);
@@ -366,6 +387,9 @@ struct XE {
   // BOOTSTRAP
  }
 } state,*callbackXE=&state;
+// No E6 opt-in or EDID acquisition is modeled here. The production cache and
+// admission still execute; the E6 pipeline suites cover qualified panels.
+// PANEL_DEPTH_CACHE
 // METHODS
 Fixture *fixture;
 void *lookup(void *port){assert(port==fixture->port);return fixture->path;}
@@ -592,6 +616,7 @@ void run(unsigned port,unsigned index,Case test,unsigned pending=0,bool added=fa
    p.valid=p.backlightValid=p.pwmPresent=true;p.ddi=0;p.backlightType=2;p.pwmHz=200;
   }
   state.xeProfile=XELP::identify(index?0x46a38086:0x46d38086,0);
+  state.tglDeviceId=index?0x46A3:0x46D3;
   state.adlpDisplaySelected=index;
   assert(XELP::VBT::ddi(state.xeProfile.family,v.port[ddi].dvo)==ddi);
   board=XELP::VBT::display13Fixed(v,Display13OutputWiring::Physical,state.xeProfile.family);

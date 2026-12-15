@@ -4,7 +4,8 @@ from pathlib import Path
 import re, subprocess, tempfile
 r=Path(__file__).resolve().parents[1]
 s=(r/'WhateverXe/kern_xe.cpp').read_text()
-body=re.search(r'void XE::adlnWMSetup\(.*?\n\}',s,re.S).group()
+body=re.search(r'static uint64_t display13BasePipePixelHz\(.*?\n\}',s,re.S).group()
+body+='\n'+re.search(r'void XE::adlnWMSetup\(.*?\n\}',s,re.S).group()
 body+='\n'+re.search(r'void XE::adlnWMEnable\(.*?\n\}',s,re.S).group()
 for method in ('adlnVerifyWMLatch','display13WMArmUpdate'):
     body+='\n'+re.search(r'(?:void|Display13WM::Latch) XE::'+method+r'\(.*?\n\}',s,re.S).group()

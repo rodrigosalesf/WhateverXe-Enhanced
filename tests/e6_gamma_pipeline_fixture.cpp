@@ -73,7 +73,7 @@ enum class Fault {
     LateTable, Nested, ForeignThread, ForeignAccess, ForeignPipe, WrongEndpoint
 };
 Fault fault = Fault::None;
-std::array<uint16_t, 3072> gamma;
+std::array<uint16_t, 3072> postGammaSource;
 std::array<uint32_t, 35> preGamma;
 void *foreignAccess {};
 bool nested = false;
@@ -86,9 +86,9 @@ void nativePost(void *path, void *, uint32_t control) {
     auto index = field<uint32_t>(path, 0x14);
     auto data = field<uint32_t>(path, 0x18);
     if (fault != Fault::MissingTable && fault != Fault::LateTable)
-        XE::wrapAlderLakeNGammaTable(path, gamma.data());
+        XE::wrapAlderLakeNGammaTable(path, postGammaSource.data());
     if (fault == Fault::DoubleTable)
-        XE::wrapAlderLakeNGammaTable(path, gamma.data());
+        XE::wrapAlderLakeNGammaTable(path, postGammaSource.data());
     if (fault == Fault::Nested && !nested) {
         nested = true;
         XE::wrapAlderLakeNGamma10(path, nullptr, 99);
@@ -101,17 +101,17 @@ void nativePost(void *path, void *, uint32_t control) {
     const auto count = fault == Fault::MissingWrite ? 1023U : fault == Fault::ExcessWrite ? 1025U : 1024U;
     for (unsigned i = 0; i < count; ++i) {
         const unsigned at = i % 1024;
-        uint32_t packed = (uint32_t(gamma[at]) << 20) |
-                          (uint32_t(gamma[1024 + at]) << 10) | gamma[2048 + at];
+        uint32_t packed = (uint32_t(postGammaSource[at]) << 20) |
+                          (uint32_t(postGammaSource[1024 + at]) << 10) | postGammaSource[2048 + at];
         if (fault == Fault::MismatchedWrite && i == 511) packed ^= 1;
         XE::wrapDisplay13GMBusWrite(access, data, packed);
     }
     if (fault == Fault::LateTable)
-        XE::wrapAlderLakeNGammaTable(path, gamma.data());
+        XE::wrapAlderLakeNGammaTable(path, postGammaSource.data());
     for (unsigned group = 0; group < 2; ++group)
         for (unsigned channel = 0; channel < 3; ++channel) {
             const auto endpoint = index + (group ? 0x30 : 0x20) + 4 * channel;
-            const auto value = fault == Fault::WrongEndpoint ? 1024U : gamma[1024 * channel + 1023];
+            const auto value = fault == Fault::WrongEndpoint ? 1024U : postGammaSource[1024 * channel + 1023];
             XE::wrapDisplay13GMBusWrite(access, endpoint, value);
         }
     threadIdentity = 1;
@@ -148,9 +148,9 @@ struct Fixture {
         put(path, 0x18, 0x4A404U + 0x800 * pipe);
         framebuffer[0x4232] = 6;
         for (unsigned i = 0; i < 1024; ++i) {
-            gamma[i] = uint16_t(i);
-            gamma[1024 + i] = uint16_t((i + 1) / 2);
-            gamma[2048 + i] = uint16_t((i + 3) / 4);
+            postGammaSource[i] = uint16_t(i);
+            postGammaSource[1024 + i] = uint16_t((i + 1) / 2);
+            postGammaSource[2048 + i] = uint16_t((i + 3) / 4);
         }
         for (unsigned i = 0; i < 33; ++i) preGamma[i] = i * i * 61;
         preGamma[33] = 3 * 65536;
@@ -170,14 +170,14 @@ static void postCase(unsigned pipe, Fault selected, bool userGamma = true) {
     const uint32_t expected[] = {65536, 32800, 16400};
     for (unsigned i = 0; i < 6; ++i) {
         const auto wanted = selected == Fault::WrongEndpoint ? 1024U :
-            selected == Fault::None && userGamma ? expected[i % 3] : gamma[(i % 3) * 1024 + 1023];
+            selected == Fault::None && userGamma ? expected[i % 3] : postGammaSource[(i % 3) * 1024 + 1023];
         require(writes[1 + count + i].value == wanted,
                 selected == Fault::None ? "valid endpoint units changed" : "incomplete upload changed endpoint units");
     }
     for (unsigned i = 0; i < count; ++i) {
         const auto at = i % 1024;
-        auto expectedWord = (uint32_t(gamma[at]) << 20) |
-                            (uint32_t(gamma[1024 + at]) << 10) | gamma[2048 + at];
+        auto expectedWord = (uint32_t(postGammaSource[at]) << 20) |
+                            (uint32_t(postGammaSource[1024 + at]) << 10) | postGammaSource[2048 + at];
         if (selected == Fault::MismatchedWrite && i == 511) expectedWord ^= 1;
         require(writes[1 + i].value == expectedWord, "post-gamma altered color channel precision");
     }

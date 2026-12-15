@@ -1,6 +1,7 @@
 #include "kern_display13_fb_memory.hpp"
 #include "kern_display13_dbuf.hpp"
 #include "kern_display13_wm.hpp"
+#include "kern_sleepable_delay.hpp"
 #include <cassert>
 #include <map>
 #include <string>
@@ -99,6 +100,7 @@ void IOSleep(unsigned ms){
  r[0x71040/4]++;
  if(mode!=2)r[0x70040/4]++;
 }
+void IODelay(unsigned us){assert(locks);elapsed+=us;}
 bool display13FBAssociations(void*,unsigned,void*,unsigned,unsigned){return true;}
 auto adlnInspectPathBinding(void*,void*,void*,unsigned){return TGLFBBinding::inspect({},nullptr,0);}
 void adlnPublishMemory(const char*,unsigned,void*,unsigned,bool=false){}
@@ -184,8 +186,13 @@ static void concurrentCursor(){
 // two slices. The old B range and its pending extension both stay powered.
 // Modes: serial, concurrent, peer-only frame, delayed live, stale WM, self busy.
 static void concurrentLatch(){
- for(mode=0;mode<6;mode++){
+ // Keep the original fallback and replay the same physical clock as either
+ // a 1-PPC or 2-PPC donor rate through the extracted production helper.
+ for(unsigned clockSource=0;clockSource<3;++clockSource)for(mode=0;mode<6;mode++){
   Map map;setup(map,0,0x10000027,64);
+  put(path,0x118,clockSource ? uint64_t(135255000)/(clockSource==2?2:1) : uint64_t(0));
+  put(fb,0x425C,uint8_t(clockSource==2));
+  assert(display13BasePipePixelHz(fb,path)==(clockSource?135255000U:0U));
   auto &c=display13FBPower;auto &s=c.dbuf;auto &r=map.mmio;
   r.resize(0x1000000/4);
   for(auto pair:map.r)r[pair.first/4]=pair.second;
