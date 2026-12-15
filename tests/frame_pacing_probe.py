@@ -20,6 +20,12 @@ def trace(gaps, n=60, d=1, source="synthetic", start=0):
 
 
 class FramePacingTests(unittest.TestCase):
+    def test_stutter_bursts_in_capture_order(self):
+        for gaps, longest in (([25, 25], 0), ([26, 25, 26], 1),
+                              ([26, 26, 25], 2), ([26, 25, 26, 27, 28], 3)):
+            report = probe.analyze(trace([gap * 10**6 for gap in gaps]))
+            self.assertEqual(report["max_consecutive_long_gaps"], longest)
+
     def test_statistics_and_long_gaps(self):
         r = probe.analyze(trace([10_000_000, 20_000_000, 30_000_000, 40_000_000]))
         self.assertEqual(r["interval_ms"], {"min": 10, "median": 25, "p95": 40, "p99": 40, "max": 40})
