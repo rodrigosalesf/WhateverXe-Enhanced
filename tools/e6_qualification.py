@@ -2,7 +2,6 @@
 """Consolidated, read-only physical E6 collection and matched-arm comparison."""
 import argparse
 import json
-import math
 from pathlib import Path
 import re
 import checked_exec
@@ -227,7 +226,9 @@ def compare(before, after):
         return {"status": "incomparable", "reason": "RPS response configuration mismatch"}
     if (FLAGS[8] in before.get("flags", [])) != (FLAGS[8] in after.get("flags", [])):
         return {"status": "incomparable", "reason": "CSB posting-read configuration mismatch"}
-    expected = {(f, p) for f in ("rgba8Unorm", "rgb10a2Unorm", "rgba16Float")
+    # One red component per pixel in the Swift benchmark's 4096-pixel ramp.
+    code_limits = {"rgba8Unorm": 256, "rgb10a2Unorm": 1024, "rgba16Float": 4096}
+    expected = {(f, p) for f in code_limits
                 for p in ("gray", "dark-gray", "mixed-rgb", "alpha-blend")}
 
     def metrics(report):
@@ -242,9 +243,8 @@ def compare(before, after):
                 key = (item.get("format"), row.get("pattern"))
                 rmse, codes = row.get("rmse"), row.get("distinct_red")
                 if (key not in expected or key in rows or
-                        type(rmse) not in (float, int) or not math.isfinite(rmse) or
-                        not 0 <= rmse <= 1 or type(codes) is not int or
-                        not 1 <= codes <= 4096):
+                        type(rmse) not in (float, int) or not 0 <= rmse <= 1 or type(codes) is not int or
+                        not 1 <= codes <= code_limits[key[0]]):
                     return {}
                 rows[key] = row
         return rows

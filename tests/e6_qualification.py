@@ -197,6 +197,16 @@ class Qualification(unittest.TestCase):
         b["errors"] = [{"stage":"display"}]
         self.assertEqual(q.compare(a,b)["status"], "incomparable")
 
+    def test_red_codes_limited_by_storage_and_ramp_width(self):
+        for index, limit in enumerate((256, 1024, 4096)):
+            a, b = fixture(), fixture()
+            row = b["benchmark"]["report"]["results"][index]["rows"][0]
+            row["distinct_red"] = limit
+            self.assertEqual(q.compare(a, b)["status"], "matched-offscreen-comparison")
+            row["distinct_red"] += 1
+            for left, right in ((a, b), (b, a)):
+                self.assertEqual(q.compare(left, right)["status"], "incomparable")
+
     def test_compare_rejects_invalid_metrics(self):
         a = fixture()
         for value in (float("nan"), float("inf"), -0.1, True):
