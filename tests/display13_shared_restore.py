@@ -88,7 +88,7 @@ RETAINED
 METHOD
 bool inGate(const IOWorkLoop*){return true;}bool tryGate(IOWorkLoop*){return true;}void openGate(IOWorkLoop*){}
 int main(){
- for(unsigned binding:{UINT32_MAX,0U,1U,2U})for(unsigned state=0;state<6;++state)for(bool active:{false,true}) {
+ for(unsigned binding:{UINT32_MAX,0U,1U,2U})for(unsigned state=0;state<7;++state)for(bool active:{false,true}) {
   Map map;IOWorkLoop loop;XE xe;callbackXE=&xe;
   alignas(8) uint8_t ctl[0x1c20]{},power[0x80]{};
   *reinterpret_cast<void**>(ctl+0xe00)=&loop;
@@ -111,8 +111,12 @@ int main(){
   map.regs[c.transcoders.control(pipe)/4]=active?0xc0000000:0;
   if(binding<3)map.regs[0x6B400/4]=((pipe?pipe+4:0)<<12)|(active?0x80000000:0);
   reject=state==3;rejectAllOnes=state==5;enables=0;
+  // Inaccessible MBUS cannot authorize a write.
+  if(state==6)map.regs[0x4438c/4]=UINT32_MAX;
   const auto ready=xe.restoreDisplay13ResourcesLocked(power,true);
   assert(!c.bridge.bootLinkRequest && !c.bridge.bootAuxRequest);
+  if(state==6)assert(map.regs[0x4438c/4]==UINT32_MAX && map.regs[0x42084/4]==initial);
+  if(state==6)map.regs[0x4438c/4]=0;
   const bool expected=!active && state<2;
   assert(ready==expected && enables==unsigned(expected) && c.restorePending==!expected);
   if(expected)assert(map.regs[0x42084/4]==0x40000123 && display13FBIRQ.powerLost && display13FBIRQ.rearmPending);

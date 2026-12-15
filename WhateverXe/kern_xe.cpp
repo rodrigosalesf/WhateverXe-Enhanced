@@ -11887,10 +11887,10 @@ bool XE::restoreDisplay13ResourcesLocked(void *power,bool waking) {
         if(!Display13FBIRQ::consumersStopped(io,7,c.transcoders))result.status=Display13Power::Status::NotReady;
         else {
             cold[4]=io.read(0x4438C);
-            if(cold[4]!=c.dbuf.mbus)
+            if(cold[4]!=UINT32_MAX && c.dbuf.mbus!=UINT32_MAX && cold[4]!=c.dbuf.mbus)
                 *reinterpret_cast<volatile uint32_t *>(c.map->getVirtualAddress()+0x4438C)=c.dbuf.mbus;
             cold[5]=io.read(0x4438C);
-            if(cold[5]!=c.dbuf.mbus || !Display13Power::restoreGGTT(
+            if(cold[4]==UINT32_MAX || cold[5]==UINT32_MAX || cold[5]!=c.dbuf.mbus || !Display13Power::restoreGGTT(
                 [&](uint32_t r){return io.read(r);},
                 [&](uint32_t r,uint32_t v){*reinterpret_cast<volatile uint32_t *>(c.map->getVirtualAddress()+r)=v;}))
                 result.status=Display13Power::Status::NotReady;
