@@ -11894,8 +11894,19 @@ bool XE::restoreDisplay13ResourcesLocked(void *power,bool waking) {
                 [&](uint32_t r){return io.read(r);},
                 [&](uint32_t r,uint32_t v){*reinterpret_cast<volatile uint32_t *>(c.map->getVirtualAddress()+r)=v;}))
                 result.status=Display13Power::Status::NotReady;
-            else for(unsigned i=0;i<4;++i)
-                if(!(io.read(Display13DBUF::regs[i])&Display13DBUF::Request))c.dbuf.owned&=~(1U<<i);
+            else {
+                // Reconcile only our requests. Keep the entire previous mask
+                // for retry if any owned bank cannot be observed.
+                auto retained=c.dbuf.owned;
+                for(unsigned i=0;i<4;++i) {
+                    const auto bit=1U<<i;
+                    if(!(retained&bit))continue;
+                    const auto value=io.read(Display13DBUF::regs[i]);
+                    if(value==UINT32_MAX){result.status=Display13Power::Status::NotReady;break;}
+                    if(!(value&Display13DBUF::Request))retained&=~bit;
+                }
+                if(result.status==Display13Power::Status::Complete)c.dbuf.owned=retained;
+            }
         }
     }
     if(result.status==Display13Power::Status::Complete &&

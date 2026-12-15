@@ -88,7 +88,7 @@ RETAINED
 METHOD
 bool inGate(const IOWorkLoop*){return true;}bool tryGate(IOWorkLoop*){return true;}void openGate(IOWorkLoop*){}
 int main(){
- for(unsigned binding:{UINT32_MAX,0U,1U,2U})for(unsigned state=0;state<7;++state)for(bool active:{false,true}) {
+ for(unsigned binding:{UINT32_MAX,0U,1U,2U})for(unsigned state=0;state<9;++state)for(bool active:{false,true}) {
   Map map;IOWorkLoop loop;XE xe;callbackXE=&xe;
   alignas(8) uint8_t ctl[0x1c20]{},power[0x80]{};
   *reinterpret_cast<void**>(ctl+0xe00)=&loop;
@@ -113,11 +113,22 @@ int main(){
   reject=state==3;rejectAllOnes=state==5;enables=0;
   // Inaccessible MBUS cannot authorize a write.
   if(state==6)map.regs[0x4438c/4]=UINT32_MAX;
+  // Only owned banks need reconciliation. Lose bank 0 and make
+  // bank 2 unreadable after it, with and without ownership of bank 2.
+  if(state>=7){
+   c.dbuf.owned=state==7?5:1;
+   map.regs[Display13DBUF::regs[0]/4]=0;
+   map.regs[Display13DBUF::regs[2]/4]=UINT32_MAX;
+  }
   const auto ready=xe.restoreDisplay13ResourcesLocked(power,true);
   assert(!c.bridge.bootLinkRequest && !c.bridge.bootAuxRequest);
   if(state==6)assert(map.regs[0x4438c/4]==UINT32_MAX && map.regs[0x42084/4]==initial);
   if(state==6)map.regs[0x4438c/4]=0;
-  const bool expected=!active && state<2;
+  if(state>=7){
+   assert(c.dbuf.owned==(active||state==7?(state==7?5U:1U):0U));
+   for(unsigned i:{0U,2U})map.regs[Display13DBUF::regs[i]/4]=0xc041c000;
+  }
+  const bool expected=!active && (state<2 || state==8);
   assert(ready==expected && enables==unsigned(expected) && c.restorePending==!expected);
   if(expected)assert(map.regs[0x42084/4]==0x40000123 && display13FBIRQ.powerLost && display13FBIRQ.rearmPending);
   // A pre-write value whose requested result is all-ones must stay untouched.
