@@ -471,7 +471,7 @@ class MemoryTests(unittest.TestCase):
             path.write_text(json.dumps(snapshot()))
             original = path.read_text()
             path.write_text(original.replace('"bytes":', '"bytes": 999, "bytes":', 1))
-            ambiguous = subprocess.run(cmd, capture_output=True)
+            ambiguous = subprocess.run(cmd, capture_output=True, check=False)
             self.assertEqual(ambiguous.returncode, 2)
             self.assertFalse(ambiguous.stdout)
             path.write_text(original)

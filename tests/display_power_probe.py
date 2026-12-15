@@ -60,19 +60,19 @@ class DisplayPowerTests(unittest.TestCase):
             path.write_text(json.dumps(pair({"dc5": 0}, {"dc5": 1})))
             original = path.read_text()
             path.write_text(original.replace('"dc5":', '"dc5": 999, "dc5":', 1))
-            ambiguous = subprocess.run(cmd, capture_output=True)
+            ambiguous = subprocess.run(cmd, capture_output=True, check=False)
             self.assertEqual(ambiguous.returncode, 2)
             self.assertFalse(ambiguous.stdout)
             path.write_text(original)
-            result = subprocess.run(cmd, capture_output=True)
+            result = subprocess.run(cmd, capture_output=True, check=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)["counters"]["dc5"]["entry_count_delta"], 1)
             path.write_text(json.dumps({"private": "SECRET"}))
-            result = subprocess.run(cmd, capture_output=True)
+            result = subprocess.run(cmd, capture_output=True, check=False)
             self.assertEqual(result.returncode, 2)
             self.assertNotIn(b"SECRET", result.stderr)
             path.write_bytes(b" " * (probe.MAX_INPUT + 1))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(subprocess.run(cmd, capture_output=True, check=False).returncode, 2)
 
 
 if __name__ == "__main__":
