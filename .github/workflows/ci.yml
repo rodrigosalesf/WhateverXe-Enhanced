@@ -219,6 +219,17 @@ jobs:
           build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require tgl_heap_depth_native --only tgl_heap_depth_native --output "$PWD/build/upstream087-heap-monterey"
           fetch_donor Ventura c92abe1b69c2d562433102fb2f03b74a8a1ad774
           build/quality-venv/bin/python tools/test.py --accelerator "$donor" --require tgl_heap_depth_native --only tgl_heap_depth_native --output "$PWD/build/upstream087-heap-ventura"
+      - name: Report native video IRQ replay duration and stage return codes
+        if: always() && hashFiles('build/media-irq-replay/results.json') != ''
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path('build/media-irq-replay/results.json').read_text())
+          job = report['jobs']['xelp_video_irq_native']
+          print(json.dumps({key: job[key] for key in ('status', 'seconds', 'stages')}))
+          PYTHON
       - name: CPU tests
         run: >-
           build/quality-venv/bin/python tools/test.py

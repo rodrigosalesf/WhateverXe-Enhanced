@@ -595,6 +595,11 @@ restoration, stale readback, wrong donor windows and unsupported host layouts.
 Clean rollback permits a fresh attempt. The Sonoma and Tahoe bridge execution
 tests independently retain the native matrix and branch coverage.
 
+The native video IRQ adapter and full registrar build and run concurrently
+in separate temporary directories against one verified donor snapshot. Both
+suites must pass, including every semantic mutant. The stage deadline stays
+at 300 seconds. Compare detection sets independently of output order.
+
 `xelp_video_irq_native` exercises a fresh VCS or VECS timeout while a peer
 has reached 100 ms backoff. Both retry backends must schedule the new
 obligation at 1 ms, including when a late peer completion is consumed by
