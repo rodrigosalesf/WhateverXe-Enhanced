@@ -1,7 +1,11 @@
 # Display native replay fixture boundary
 
-**Status:** fixture correction implemented; full macOS replay on the corrected
-candidate is pending. CPU replay does not establish physical display operation.
+**Status:** the correction passed all 13 selected native display replays in
+[CI844](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204153),
+commit `dc5825b6af74cbba98bd9956e4feedb929987208`. The two former failures passed;
+the eleven retained test logs match CI840 byte for byte. Later production fixes
+require their own exact-SHA qualification. CPU replay does not establish
+physical display operation.
 
 ## Cause and retained contract
 
@@ -33,8 +37,9 @@ the report. This diagnostic assertion applies to the Enhanced product contract;
 historical upstream products without the Enhanced diagnostic require their own
 matching fixture.
 
-The driver, donor admission hashes, AUX lifetime cases, training responses,
-poll limits, native guard mutations and existing assertions remain unchanged.
+This fixture repair left the driver, donor admission hashes, AUX lifetime cases,
+training responses, poll limits, native guard mutations and existing assertions
+unchanged. Later review corrections are described in [REVIEW-CORRECTIONS](REVIEW-CORRECTIONS.md).
 
 ## Fixed inputs and comparison
 
@@ -60,8 +65,13 @@ symbol lookup, routing and registry leaves. The same binary inputs produced:
 
 These controls isolate the fixture API failure and verify diagnostic retention.
 They do not run the complete firmware, AUX or equalization replay. Diagnostic
-scripts and per-run evidence remain outside the repository. The complete
-corrected macOS modes and all retained controls still require CI execution.
+scripts and per-run evidence remain outside the repository. CI844 subsequently
+ran the complete corrected macOS modes: ten AUX cases, ten equalization cases
+and three native guard mutations passed. The replay product SHA-256
+`40971e1acbcedf72d79bb4509dddc2db0d9bd685db2ded3cc63a7d14693e1f14`
+matches the RELEASE manifest and native-job receipt. The source, toolchain and
+13 logs are retained in the run
+[display artifact](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204153/artifacts/16849346206).
 
 ## Reproduce the complete modes on macOS
 

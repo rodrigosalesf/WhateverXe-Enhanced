@@ -1,5 +1,6 @@
 #include <IOKit/graphics/IOGraphicsTypes.h>
 #include "kern_tgl_edp_handoff.hpp"
+#include "kern_e6_display_quality.hpp"
 #include "test_check.hpp"
 #include <algorithm>
 #include <iterator>
@@ -18,23 +19,48 @@ struct IORegistryEntry {
     void setProperty(const char*,void*,size_t) {}
 };
 static unsigned fault;
+static uintptr_t caller = 1;
 struct XE {
     void *tglObservationController;
+    void *tglPlatformCopy {};
+    uintptr_t tglRetainedModeCaller = 1;
     Compare orgTGLRetainedMode;
     bool orgTGLReadAUX=true;
     uint32_t (*orgTGLRegisterRead)(void*,uint32_t);
+    void (*orgTGLRegisterWrite)(void*,uint32_t,uint32_t);
     static unsigned tglPanelDepthPort(void*) { return 0; }
     static unsigned wrapTGLReadAUX(void*,unsigned,void*,unsigned);
-    // This fixture exercises boot adoption's publication boundary. The
-    // retained-depth suite exercises the actual register transaction.
-    static bool prepareDisplay12RGBMode(void*,void*,uint32_t*,bool) {return fault==13;}
+    // Port discovery is a boundary: this fixture supplies an admitted DDI A.
+    // The real prepare/retained wrappers own plan and live-register decisions.
+    bool tglDPSSTMode(unsigned,unsigned) const {return false;}
+    bool e6SpatialDither(void*,unsigned ddi,unsigned code,uint32_t &plan) {
+        return E6DisplayQuality::spatialPlan(fault==13,ddi==0,6,code,plan,false);
+    }
+    static bool prepareDisplay12RGBMode(void*,void*,uint32_t*,bool);
     static bool keepTGLBootLink(void*,void*,void*,void*,const void*,void*);
+    static bool wrapTGLRetainedMode(void*,void*,void*,void*,const void*,void*);
 } self,*callbackXE=&self;
 #define FunctionCast(fn,p) (p)
+#define __builtin_return_address(n) caller
 // PRODUCTION_DECISION
+// PRODUCTION_RETAINED
 
 static std::map<uint32_t,uint32_t> registers;
+static std::vector<std::pair<uint32_t,uint32_t>> registerWrites;
 static uint32_t reg(void*,uint32_t r) {return registers.at(r);}
+static void writeReg(void*,uint32_t r,uint32_t value) {
+    registerWrites.emplace_back(r,value);registers.at(r)=value;
+}
+static bool boundedCompare(void*,void*,void *path,void *request,const void*,void*) {
+    using Display13FBMemory::field;
+    const auto mode=static_cast<uint32_t *>(request);
+    // The CPU-only comparator models the donor's link, raster and dither
+    // target decision. The optional original donor still owns native proof.
+    if(fault==3 || mode[1]!=field<uint32_t>(path,0x12c) ||
+       ((mode[12]^field<uint32_t>(path,0x158))&0xe0U))return true;
+    for(unsigned i=4;i<=10;++i)if(mode[i]!=field<uint32_t>(path,0x128+4*i))return true;
+    return false;
+}
 unsigned XE::wrapTGLReadAUX(void*,unsigned r,void *data,unsigned len) {
     auto out=static_cast<uint8_t*>(data); memset(out,0,len);
     switch(r) {
@@ -85,7 +111,8 @@ int main(int argc,char **argv) {
             {0x78000,0},{0x78004,0},{0x164280,0},{0x46010,0xcc000000},{0x51004,0},
             {0x164284,337|(16384<<10)},{0x164288,(2<<2)|(1<<6)},
             {0x6001c,3199U<<16|1999U},{0x60030,27},{0x60034,40},
-            {0x60040,6},{0x60044,5},{0x70030,0x01000050},{0x60410,1}};
+            {0x60040,6},{0x60044,5},{0x70030,fault==13?0x01000040U:0x01000050U},{0x60410,1}};
+        registerWrites.clear();
         for(unsigned i=0;i<6;++i)registers[0x60000+4*i]=0x10203040+i;
         const bool l13=fault==14; // L13's observed HBR code and single lane.
         if(l13) {
@@ -104,10 +131,9 @@ int main(int argc,char **argv) {
         put(fb,0x1d0,ctl+0);put(ctl,0xc40,ctl+0);put(path,0x3644,2U);
         put(path,0x3648,port+0);put(port,0x548,cfg+0);
         self.tglObservationController=ctl;self.orgTGLRegisterRead=reg;
+        self.orgTGLRegisterWrite=writeReg;
         self.orgTGLRetainedMode=donor ? reinterpret_cast<Compare>(donor+0x4f044) :
-            +[](void*,void*,void *p,void *request,const void*,void*) {
-                return fault==3 || static_cast<uint32_t*>(request)[1]!=Display13FBMemory::field<uint32_t>(p,0x12c);
-            };
+            boundedCompare;
         if(donor)put(donor,0x138c50+0x120,uintptr_t(fault==3));
         IODetailedTimingInformationV2 timing{}; timing.pixelEncoding=1;timing.bitsPerColorComponent=2;
         timing.pixelClock=l13?90000000:648000000;timing.dynamicRange=fault==4?2:1;
@@ -167,7 +193,6 @@ int main(int argc,char **argv) {
         memcpy(plan,old,sizeof(plan));
         TEST_REQUIRE(!XE::keepTGLBootLink(ctl,fb,path,plan,&timing,nullptr) && !memcmp(old,plan,sizeof(plan)));
     }
-    if (!donor) return 0;
     fault=0;
     // Model an ordinary running 8-bpc GOP at 2560x1440@80, 4 lanes of HBR2.
     registers={{0x45404,5},{0x70008,0xc0000000},{0x60400,0x8a030006},{0x60404,0},
@@ -194,8 +219,9 @@ int main(int argc,char **argv) {
     put(fb,0x1d0,ctl+0); put(ctl,0xc40,ctl+0); put(path,0x3644,2U);
     put(path,0x3648,port+0); put(port,0x548,cfg+0);
     self.tglObservationController=ctl; self.orgTGLRegisterRead=reg;
-    self.orgTGLRetainedMode=reinterpret_cast<Compare>(donor+0x4f044);
-    put(donor,0x138c50+0x120,uintptr_t(0));
+    self.orgTGLRegisterWrite=writeReg;
+    self.orgTGLRetainedMode=donor ? reinterpret_cast<Compare>(donor+0x4f044) : boundedCompare;
+    if(donor)put(donor,0x138c50+0x120,uintptr_t(0));
 
     uint32_t existing[60]{},desired[60]{},returned[60]{};
     existing[1]=registers.at(0x60400); existing[3]=0x21; existing[12]=0x01000010;
@@ -207,8 +233,9 @@ int main(int argc,char **argv) {
     desired[16]=9; desired[17]=16;  // 9.72 Gbit/s of 17.28 Gbit/s payload.
     for (unsigned attempt=0; attempt<2; ++attempt) {
         memcpy(returned,desired,sizeof(returned));
-        bool full=self.orgTGLRetainedMode(ctl,fb,path,returned,&timing,nullptr);
-        TEST_REQUIRE(full && !XE::keepTGLBootLink(ctl,fb,path,returned,&timing,nullptr));
+        registerWrites.clear();const auto live=registers;
+        bool full=XE::wrapTGLRetainedMode(ctl,fb,path,returned,&timing,nullptr);
+        TEST_REQUIRE(full && registerWrites.empty() && registers==live);
         TEST_REQUIRE(!memcmp(returned,desired,sizeof(returned)));
     }
 
@@ -225,25 +252,47 @@ int main(int argc,char **argv) {
 
     memcpy(returned,desired,sizeof(returned));
     TEST_REQUIRE(self.orgTGLRetainedMode(ctl,fb,path,returned,&timing,nullptr));
-    TEST_REQUIRE(XE::keepTGLBootLink(ctl,fb,path,returned,&timing,nullptr));
+    registerWrites.clear();auto live=registers;
+    TEST_REQUIRE(!XE::wrapTGLRetainedMode(ctl,fb,path,returned,&timing,nullptr));
     TEST_REQUIRE(returned[1]==existing[1] && returned[12]==0x01800040 && returned[16]==18);
     TEST_REQUIRE(Display13FBMemory::field<uint64_t>(fb,0x4358)==540000000);
+    TEST_REQUIRE(registerWrites.empty() && registers==live);
 
     // Change only the inactive dither target on the live stream. The donor
     // compares against the old target, while the partial copy must use RGB8.
     registers[0x70030]=0x01000000;
     memcpy(returned,desired,sizeof(returned));
-    TEST_REQUIRE(XE::keepTGLBootLink(ctl,fb,path,returned,&timing,nullptr));
+    live=registers;
+    TEST_REQUIRE(!XE::wrapTGLRetainedMode(ctl,fb,path,returned,&timing,nullptr));
     TEST_REQUIRE(returned[12]==0x01800000 && returned[16]==18);
+    TEST_REQUIRE(Display13FBMemory::field<uint64_t>(fb,0x4358)==540000000);
+    TEST_REQUIRE(registerWrites.empty() && registers==live);
 
     // Logical mode information can change while the owned pipe and raster
     // stay constant. A changed raster must still go to the full modeset.
     put(fb,0x4250,0x80002000U);
     ++timing.horizontalScaledInset;
     memcpy(returned,desired,sizeof(returned));
-    TEST_REQUIRE(XE::keepTGLBootLink(ctl,fb,path,returned,&timing,nullptr));
+    TEST_REQUIRE(!XE::wrapTGLRetainedMode(ctl,fb,path,returned,&timing,nullptr));
+    TEST_REQUIRE(registerWrites.empty() && registers==live);
+
+    // An ordinary native partial result still reaches the real retained
+    // consumer: repair only a stale RGB8 notification, never live dithering
+    // or the port clock already owned by that native path.
+    put(fb,0x4250,0U);--timing.horizontalScaledInset;
+    const uint64_t linkClock=123456789;put(fb,0x4358,linkClock);
+    registers[0x60410]=1;memcpy(returned,existing,sizeof(returned));
+    TEST_REQUIRE(!XE::wrapTGLRetainedMode(ctl,fb,path,returned,&timing,nullptr));
+    TEST_REQUIRE(registerWrites.size()==1 && registerWrites[0].first==0x60410 && registerWrites[0].second==0x21);
+    TEST_REQUIRE(registers==live && returned[3]==0x21 && returned[12]==existing[12]);
+    TEST_REQUIRE(Display13FBMemory::field<uint64_t>(fb,0x4358)==linkClock);
+
     ++desired[4];
     memcpy(returned,desired,sizeof(returned));
-    TEST_REQUIRE(!XE::keepTGLBootLink(ctl,fb,path,returned,&timing,nullptr));
+    registerWrites.clear();
+    TEST_REQUIRE(XE::wrapTGLRetainedMode(ctl,fb,path,returned,&timing,nullptr));
     TEST_REQUIRE(!memcmp(returned,desired,sizeof(returned)));
+    TEST_REQUIRE(Display13FBMemory::field<uint64_t>(fb,0x4358)==linkClock);
+    TEST_REQUIRE(registerWrites.empty() && registers==live);
+    std::puts("production retained wrapper: full/partial RGB depth, live dither and link-clock ownership passed");
 }

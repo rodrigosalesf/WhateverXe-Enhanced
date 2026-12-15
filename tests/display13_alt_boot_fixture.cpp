@@ -26,7 +26,7 @@ using Display13FBMemory::field;
 using mach_vm_address_t=uintptr_t;
 using IOByteCount=size_t;
 using IOInterruptState=unsigned;
-constexpr unsigned kIOReturnNotReady=0xe00002d8,kIOReturnSuccess=0,kIOMapInhibitCache=1;
+constexpr unsigned kIOReturnNotReady=0xe00002d8,kIOReturnError=0xe00002bc,kIOReturnSuccess=0,kIOMapInhibitCache=1;
 #define FunctionCast(f,p) reinterpret_cast<decltype(&f)>(p)
 #define OSDynamicCast(T,p) reinterpret_cast<T*>(p)
 #define OSSafeReleaseNULL(p) do{if(p)(p)->release();(p)=nullptr;}while(0)
@@ -188,13 +188,13 @@ struct KernelPatcher {
  void clearError(){}
 };
 enum Case {Good,NoOwner,WrongMode,BadPTE,Busy,Narrow,ExitDuringMode,MissingPort,Unbound,BeforeTransfer,
-           AfterTransfer,Changed,ReadError,Unplug,Lost,NoBase,WrongSource,PowerFailure,NewAux,NoRepresentative,InFlight,NoMode,NoLoop,LostAgain,LostFinal,InvalidFinal,RateChange,LostMode,LostFirst,InvalidFirst};
+           AfterTransfer,Changed,ReadError,Unplug,Lost,NoBase,WrongSource,PowerFailure,NewAux,NoRepresentative,InFlight,NoMode,NoLoop,LostAgain,LostFinal,InvalidFinal,RateChange,LostMode,LostFirst,InvalidFirst,ModeError};
 Case scenario;
 unsigned ddi,starts,attachments,enables,disables,logical,notifies,reads,baseCalls;
 bool comparing;
 unsigned sourceSamples,nativeComparisons;
 unsigned sampledAt;
-enum class Exit {Normal,DuringReset,BusyAfterReset,StuckAux,Suspend,OwnAux,OwnDDI,BootHealthLoss,ResumeHealthLoss,ResetHealthLoss};
+enum class Exit {Normal,DuringReset,BusyAfterReset,StuckAux,Suspend,OwnAux,OwnDDI,BootHealthLoss,ResumeHealthLoss,ResetHealthLoss,Unrestored};
 Exit exitCase;
 unsigned dropSample,bufferSamples;
 enum LinkOperation {Stop,Restart,Prepare,Handback};
@@ -245,6 +245,8 @@ struct XE {
  bool display13FBTopologyHooksReady=true,display13TCProbeReady=true,display13FBTCHooksReady=false;
  bool display13TCDPProbeReady=true,display13FBSSTHooksReady=true,display13FBAUXHooksReady=true;
  bool display13DPAltProbeReady=true,display13PanelProbeReady=true,display13PanelPowerReady=true;
+ // Panel path installation is a modeled prerequisite of this start adapter.
+ bool display13PanelPathsReady=true;
  bool framebufferDonorRuntimeReady=true,display13FBPowerReferencesReady=true,display13FBEngineEnableHookReady=true;
  bool display13FBLifecycleHooksReady=true,display13FBDBUFHooksReady=true,display13FBWatermarkHooksReady=true;
  bool display13FBClockReadoutHooksReady=true,display13FBClockSetHookReady=true,display13FBMemoryHooksReady=true;
@@ -435,7 +437,7 @@ void setupLoop(IOService *ctl,IOWorkLoop *l){put(ctl,0xe00,l);put(ctl,0xe20,&irq
 unsigned baseMode(OSObject *p,unsigned mode) {
  assert(!locked);++baseCalls;
  if(!mode && baseCalls==2){
-  assert(reg(0x45444)&(2U<<(2*ddi)));
+  assert(bool(reg(0x45444)&(2U<<(2*ddi)))==(exitCase!=Exit::Unrestored));
   if(exitCase==Exit::DuringReset || exitCase==Exit::ResetHealthLoss){
    auto &c=display13FBPower;Display13FBPowerIO io{c.map};
    IOLockLock(c.lock);
@@ -507,6 +509,7 @@ unsigned setMode(void *ctl,void *fb,const void *timing) {
  if(image)branch=reinterpret_cast<decltype(&XE::wrapBootModeCompare)>(image+0x695a3)(ctl,fb,path,params,timing,nullptr);
  else branch=XE::selectBootMode(ctl,fb,path,params,timing,nullptr);
  if(branch>1)return branch;
+ if(scenario==ModeError){assert(!display13FBPower.altRejected);return kIOReturnError;}
  notify(ctl,fb,1);return 0;
 }
 unsigned setDisplay(void *fb,int,int) {
@@ -515,7 +518,8 @@ unsigned setDisplay(void *fb,int,int) {
  alignas(8) uint8_t timing[0xa0]{};
  put(timing,0x28,uint64_t(135000000));put(timing,0x88,uint16_t(1));put(timing,0x8a,uint16_t(2));
  if(image)return reinterpret_cast<decltype(&setMode)>(image+0x31188)(f.ctl,fb,timing);
- XE::wrapDisplay13TCSetMode(f.ctl,fb,timing);
+ const auto status=XE::wrapDisplay13TCSetMode(f.ctl,fb,timing);
+ if(status)return status;
  XE::wrapAltLogicalBuffer(fb);
  return 0;
 }
@@ -778,7 +782,7 @@ void run(unsigned port,unsigned index,Case test,unsigned pending=0,bool added=fa
   return;
  }
  const bool lost=test==Lost || test==LostAgain || test==LostFinal || test==InvalidFinal || test==LostMode || test==LostFirst || test==InvalidFirst;
- const bool success=test==Good || test==Changed || test==RateChange || test==ReadError || test==Unplug || lost;
+ const bool success=test==Good || test==Changed || test==RateChange || test==ReadError || test==Unplug || test==ModeError || lost;
  const bool attached=success || test==BeforeTransfer || test==AfterTransfer || test==InFlight;
  assert(started==success && !locked);
  assert(starts==unsigned(test!=WrongSource && test!=NoBase));
@@ -840,15 +844,16 @@ void run(unsigned port,unsigned index,Case test,unsigned pending=0,bool added=fa
  const bool early=test==LostFirst || test==InvalidFirst;
  const bool final=test==LostFinal || test==InvalidFinal || test==RateChange;
  assert(sampledAt==(early?1U:final?2U:0U));
- if(final || test==Good)assert(reads==6 && nativeComparisons==1 && sourceSamples==2);
+ if(final || test==Good || test==ModeError)assert(reads==6 && nativeComparisons==1 && sourceSamples==2);
  if(test==ReadError)assert(reads==1 && !nativeComparisons);
  if(test==Changed)assert(reads==3 && nativeComparisons==1);
  assert((c.altRejected==f.fb)==interrupted);
+ if(test==ModeError)assert(!c.altRejected && status==kIOReturnError && !logical);
  if(image)assert(unlocks==unsigned(interrupted) && failures==unlocks && f.fb[0x4229]==!interrupted);
- assert(bool(reads)==(test!=LostMode && !early) && notifies==2 && logical==unsigned(!interrupted));
- assert(status==(interrupted?kIOReturnNotReady:0));
- assert(branch==(interrupted?kIOReturnNotReady:test==Good?0:1));
- assert(bool(c.firmwareLink)==(test==Good));
+ assert(bool(reads)==(test!=LostMode && !early) && notifies==2 && logical==unsigned(!interrupted && test!=ModeError));
+ assert(status==(test==ModeError?kIOReturnError:interrupted?kIOReturnNotReady:0));
+ assert(branch==(interrupted?kIOReturnNotReady:(test==Good || test==ModeError)?0:1));
+ assert(bool(c.firmwareLink)==(test==Good || test==ModeError));
  if(interrupted) {
   assert(m.detached && m.ownerLost==(test!=Unplug));
   reg(phy.buffer)|=64;reg(0x44470)=1U<<(16+phy.tc);
@@ -972,6 +977,36 @@ void run(unsigned port,unsigned index,Case test,unsigned pending=0,bool added=fa
    else reg(0x64010+256*ddi)=0;
    assert(reg(0x45444)==pair);
   }
+  if(exitCase==Exit::Unrestored){
+   assert(b.suspend(powerIO).status==Status::Complete && !b.bootAuxRequest);
+   // Collapse removes requests and the owner bit. RAM supplies restored
+   // shared-well ACKs, but HPD stays absent and the TC AUX leaf is deferred.
+   reg(0x45404)&=0x5555;reg(0x45454)&=~request;reg(0x45444)&=~request;
+   reg(phy.buffer)&=~64U;reg(0x44470)=0;m.notePowerLoss();
+   assert(Display13Power::restore(powerIO,b.state,true).status==Status::Complete);
+   assert(m.restorePending && !m.ownership.active && !m.ownerLost && field<unsigned>(f.port,0x550)==3);
+   assert(b.state.deferredTC&Display13Power::auxDomain(ddi));
+   const auto held=b.state;const auto access=m.accessLease.domains,aux=m.auxLease.domains;
+   // Mode 0 bypasses the connection admission check, but never a busy AUX.
+   reg(0x64010+256*ddi)=0x80000000;
+   assert(XE::wrapDisplay13TCMode(getPort(ddi),0)!=0 && baseCalls==1 && m.disconnectPending);
+   assert(m.accessLease.owner==&b.state && m.accessLease.domains==access &&
+          m.auxLease.owner==&b.state && m.auxLease.domains==aux && refs[f.port]==1);
+   for(unsigned n=0;n<Display13Power::Count;++n)assert(b.state.refs[n]==held.refs[n]);
+   reg(0x64010+256*ddi)=0;
+   assert(!XE::wrapDisplay13TCMode(getPort(ddi),0) && baseCalls==2 && reg(phy.buffer)==0x80);
+   assert(m.phase==Display13TC::Mode::Phase::Idle && !m.restorePending && !m.ownerLost && !m.ownership.owner);
+   assert(!m.auxLease.owner && !m.accessLease.owner && !refs[f.port] && !c.tcObject[phy.tc]);
+   assert(!field<unsigned>(f.port,0x550) && !(reg(0x45444)&request) && !b.state.deferredTC);
+   assert(b.putPG(powerIO,1).status==Status::Complete);
+   for(auto count:b.state.refs)assert(!count);
+   state.display13AltBootReady=false;reg(0x44470)=1U<<(16+phy.tc);
+   reg(phy.laneAssignment())=15U<<(8*(phy.tc&1));reg(phy.pinAssignment())=3U<<(4*(phy.tc&1));
+   assert(!XE::wrapDisplay13TCMode(getPort(ddi),3) && m.lanes.mask==15 && !m.inheritedAlt);
+   assert(!XE::wrapDisplay13TCMode(getPort(ddi),0) && !refs[f.port]);
+   for(auto count:b.state.refs)assert(!count);
+   return;
+  }
   if(exitCase==Exit::Suspend || exitCase==Exit::ResumeHealthLoss){
    assert(b.suspend(powerIO).status==Status::Complete && reg(0x45444)==pair && !b.bootAuxRequest);
    m.notePowerLoss();
@@ -1016,7 +1051,7 @@ int main(int argc,char **argv){
  }
  for(unsigned d:{3U,4U,5U,6U})for(unsigned i:{0U,1U})
   for(auto t:{Good,NoOwner,WrongMode,BadPTE,Busy,Narrow,ExitDuringMode,MissingPort,Unbound,
-              BeforeTransfer,AfterTransfer,Changed,ReadError,Unplug,Lost,NoBase,WrongSource,PowerFailure,NewAux,NoRepresentative,InFlight,NoMode,NoLoop,LostAgain,LostFinal,InvalidFinal,RateChange,LostMode,LostFirst,InvalidFirst})run(d,i,t);
+              BeforeTransfer,AfterTransfer,Changed,ReadError,Unplug,Lost,NoBase,WrongSource,PowerFailure,NewAux,NoRepresentative,InFlight,NoMode,NoLoop,LostAgain,LostFinal,InvalidFinal,RateChange,LostMode,LostFirst,InvalidFirst,ModeError})run(d,i,t);
  for(unsigned d:{3U,6U})for(unsigned i:{0U,1U})for(auto peer:{Peer::HDMI,Peer::Alt}){
   for(auto test:{Good,NoOwner,WrongMode,BadPTE})run(d,i,test,0,false,peer);
   for(auto fault:{Fault::Mapper,Fault::Reservation,Fault::Drain,Fault::Source,Fault::Plane})
@@ -1033,7 +1068,7 @@ int main(int argc,char **argv){
  puts("PASS VBT Alt/HDMI in both pipe orders, peer stop, boot transfer and HPD re-acquisition");
  if(image)for(unsigned d:{3U,4U,5U,6U})for(unsigned n:{4U,5U,19U,20U})
   for(bool added:{false,true})run(d,1,Changed,n,added);
- for(auto e:{Exit::DuringReset,Exit::BusyAfterReset,Exit::StuckAux,Exit::Suspend,Exit::OwnAux,Exit::OwnDDI,Exit::BootHealthLoss,Exit::ResumeHealthLoss,Exit::ResetHealthLoss}){
+ for(auto e:{Exit::DuringReset,Exit::BusyAfterReset,Exit::StuckAux,Exit::Suspend,Exit::OwnAux,Exit::OwnDDI,Exit::BootHealthLoss,Exit::ResumeHealthLoss,Exit::ResetHealthLoss,Exit::Unrestored}){
   exitCase=e;
   run(3,1,Good);
  }

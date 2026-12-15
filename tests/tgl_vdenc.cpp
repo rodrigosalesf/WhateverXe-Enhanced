@@ -26,6 +26,7 @@ static Words fixture(unsigned width,unsigned slices) {
  append(v,0x70850021,35);v.back()=0x06404000;
  for(unsigned i=0;i<slices;i++) {
   append(v,0x71030009,11,0xabc00000+i*16);
+  v[v.size()-10]=2; // Intel MFX_AVC_SLICE_STATE DW1: I slice, no reference list.
   append(v,0x70870002,4);v[v.size()-3]=i*12;v[v.size()-2]=(i+1)*12;v.back()=5;
   append(v,0x77800000,2);v.back()=0x0002001a;
   append(v,0x13000003,5); // Keep valid QWord NoWrite flush length.

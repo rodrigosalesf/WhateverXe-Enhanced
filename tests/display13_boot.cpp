@@ -617,27 +617,30 @@ static void panelAndExternalGOP() {
             for(auto x:io.writes)if(x.offset==0x64300)assert(x.value&64);
         }
     }
-    // Arm the current port on each possible read of its peer after PLL
-    // shutdown. Sweep the window instead of relying on a fixed read count.
+    // Arm the retiring port at each AUX sample after its PLL shutdown write
+    // and before PHY return. At least one pre-release injection must run.
     struct PairIO : IO {
         unsigned inject{},samples{};
-        bool triggered{},afterRelease{};
+        bool triggered{},afterRelease{},pllStopped{};
         void write(uint32_t reg,uint32_t value) {
             IO::write(reg,value);
+            if(reg==0x46040 && !(regs[reg]&0xCC000000U))pllStopped=true;
             if(afterRelease && reg==0x64400 && !(value&64)) {
                 regs[0x64410]=1U<<31;
                 triggered=true;
             }
         }
         uint32_t read(uint32_t reg) {
-            if(reg==0x64610 && !regs[0x46040] && (regs[0x64400]&64) && ++samples==inject) {
+            if(reg==0x64410 && pllStopped && (regs[0x64400]&64) && ++samples==inject) {
                 regs[0x64410]=1U<<31;
                 triggered=true;
             }
             return IO::read(reg);
         }
     };
-    for(bool panel:{false,true})for(unsigned n=0;;++n) {
+    for(bool panel:{false,true}) {
+      unsigned injections=0;
+      for(unsigned n=0;;++n) {
         PairIO io;io.inject=n;io.afterRelease=!n;
         const unsigned ports[]={1,4,6};
         auto w=multiGOP(io,ports,3,1U<<6);
@@ -648,11 +651,13 @@ static void panelAndExternalGOP() {
             continue;
         }
         if(!io.triggered) {
-            assert(r.status==Display13Boot::Status::Complete && r.after==1);
+            assert(injections && r.status==Display13Boot::Status::Complete && r.after==1);
             break;
         }
+        ++injections;
         assert(r.status!=Display13Boot::Status::Complete && (io.regs[0x64400]&64));
         for(auto x:io.writes)if(x.offset==0x64400)assert(x.value&64);
+      }
     }
     // Exercise both sides of the first write. Port 3 is wired but not
     // driving a GOP. Its ownership is released only after HDMI stops.

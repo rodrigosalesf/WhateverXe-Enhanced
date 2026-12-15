@@ -60,9 +60,13 @@
         "normal",
         "NDEBUG"
       ],
-      "result": "passed",
+      "result": "historical_unpinned_pass_reported",
       "distinct_semantic_mutants": 7,
-      "mutant_detections": 14
+      "mutant_detections": 14,
+      "tested_commit": null,
+      "working_tree_changes": "not recorded by the historical run",
+      "candidate_qualification": false,
+      "provenance_note": "Historical supplemental observation; not attributable to the current candidate. Use the pinned independent_review and exact-SHA CI results."
     },
     {
       "mode": "e6_gamma_pipeline",
@@ -72,16 +76,24 @@
         "normal",
         "NDEBUG"
       ],
-      "result": "passed",
+      "result": "historical_unpinned_pass_reported",
       "distinct_semantic_mutants": 6,
-      "mutant_detections": 12
+      "mutant_detections": 12,
+      "tested_commit": null,
+      "working_tree_changes": "not recorded by the historical run",
+      "candidate_qualification": false,
+      "provenance_note": "Historical supplemental observation; not attributable to the current candidate. Use the pinned independent_review and exact-SHA CI results."
     },
     {
       "mode": "display13_boot_handoff",
       "compiler": "GCC 14.2.0",
       "sanitizer": "UBSan",
-      "result": "passed",
-      "scope": "Supplemental host compilation of the unchanged Python suite via transient compiler substitution. ASan omitted only in this supplemental invocation because local LeakSanitizer cannot run under ptrace. CI defaults unchanged."
+      "result": "historical_unpinned_pass_reported",
+      "scope": "Supplemental host compilation of the unchanged Python suite via transient compiler substitution. ASan omitted only in this supplemental invocation because local LeakSanitizer cannot run under ptrace. CI defaults unchanged.",
+      "tested_commit": null,
+      "working_tree_changes": "not recorded by the historical run",
+      "candidate_qualification": false,
+      "provenance_note": "Historical supplemental observation; not attributable to the current candidate. Use the pinned independent_review and exact-SHA CI results."
     }
   ],
   "authoritative_ci_pending": true,

@@ -118,7 +118,10 @@ def driver_jobs(args, root):
         if args.donor:
             command.append(str(args.donor))
         label = name if name in {'dsi_apple_timing_native','adls_ddi_power_native'} else name+'_native'
-        jobs.append(Job(label, 'binary-check', [('script', command)], ('donor',)))
+        requirements = ('donor',)
+        if name in {'tgl_edp_training_rate', 'display13_tc_preparation'}:
+            requirements += ('macos', 'x86_64_process')
+        jobs.append(Job(label, 'binary-check', [('script', command)], requirements))
     for name in ACCELERATOR_TESTS:
         command = [sys.executable,str(root/'tests'/(name+'.py'))]
         if args.accelerator:
@@ -137,12 +140,12 @@ def replay_jobs(args, root, output):
     # Replays with additional evidence or a distinct original input. Their
     # dependencies are visible even when these modes cannot be selected yet.
     for name, requirements, values in [
-        ('tgl_combo_aux_firmware',('donor','wex_release'),[args.donor,'--product',args.wex_release]),
-        ('dp_channel_equalization',('donor','wex_release'),[args.donor,'--product',args.wex_release]),
+        ('tgl_combo_aux_firmware',('donor','wex_release','macos','x86_64_process'),[args.donor,'--product',args.wex_release]),
+        ('dp_channel_equalization',('donor','wex_release','macos','x86_64_process'),[args.donor,'--product',args.wex_release]),
         ('tgl_ccs_alignment',('accelerator','ccs_records'),[args.accelerator,args.ccs_records]),
         ('tgl_outer_flush',('accelerator',),[args.accelerator,args.outer_source or root/'WhateverXe/kern_xe.cpp']),
         ('tgl_dkl_signal',('donor','linux_tables'),[args.donor,'--linux-tables',args.linux_tables]),
-        ('display13_scanout',('donor','accelerator','wex_release'),[args.donor,args.accelerator,'--product',args.wex_release]),
+        ('display13_scanout',('donor','accelerator','wex_release','macos','x86_64_process'),[args.donor,args.accelerator,'--product',args.wex_release]),
         ('display13_boot_resource',('donor','accelerator'),[args.donor,args.accelerator]),
         ('tgl_pcode_edram',('pcode_donor',),[args.pcode_donor,'--audit-copy',output/'tgl_pcode_edram_native/audit-copy'])]:
         command = [sys.executable,str(root/'tests'/(('display13_boot_handoff' if name=='display13_boot_resource' else name)+'.py'))]+[str(v) for v in values if v is not None]

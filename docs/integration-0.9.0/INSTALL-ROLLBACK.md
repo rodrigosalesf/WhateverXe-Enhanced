@@ -12,7 +12,7 @@ O procedimento abaixo pressupõe que a CI829 já inicia corretamente e que Whate
 
 1. Mantenha uma cópia completa da EFI que inicia a CI829, em local que continue acessível se o macOS não iniciar. Preserve também uma mídia de inicialização que permita selecionar essa configuração.
 2. Guarde a `WhateverXe.kext` atualmente em uso. Registre qual partição EFI é realmente utilizada pelo OpenCore, para evitar substituir a cópia de outro disco.
-3. Compare o SHA-256 do ZIP recebido com `SHA256SUMS.txt` da mesma entrega. No macOS, `shasum -a 256 nome-do-arquivo.zip` apenas calcula esse hash.
+3. Compare o SHA-256 do ZIP recebido com `SHA256SUMS` incluído no artefato `Artifacts` da CI. A entrega consolidada na Library também fornece um arquivo terminado em `SHA256SUMS.txt`; use o manifesto que acompanha os mesmos nomes de ZIP. No macOS, `shasum -a 256 nome-do-arquivo.zip` apenas calcula esse hash.
 4. Extraia o ZIP e confirme `CFBundleIdentifier=org.b00t0x.WhateverXe` e `CFBundleVersion=0.9.0` no `Contents/Info.plist` da kext. Verifique também o commit e o workflow no relatório; a versão numérica isolada não identifica uma candidata específica.
 
 ## Substituição em uma instalação CI829 funcional

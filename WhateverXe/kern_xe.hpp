@@ -445,6 +445,7 @@ private:
     mach_vm_address_t orgDisplay13FBEnable {},orgAlderLakeNConnectionAttr {},orgAlderLakeNPortDDC {},orgDisplay13FBDDC {};
     static uint32_t wrapDisplay13FBEnable(IOService *fb);
     mach_vm_address_t orgDisplay13LidProbe {};
+    bool display13PanelPathsReady {};
     void *display13OpeningThread {};
     static uint32_t wrapDisplay13LidProbe(IOService *fb);
     static void *display13OptionalPanelFB(unsigned &ddi);

@@ -11,14 +11,18 @@ Panel admission remains exact: physical 46A3, qualified internal DDI, explicit s
 ## Regression additions
 
 - `tests/e6_color_pipeline.py` and its fixture execute actual production cache, admission, E6 policy, RGB mode preparation and real power-bridge transitions. They cover three pipes and both internal DDIs, twenty identity/path rejection classes, precision and truncation loss, safe retained-mode refusal, native output-depth preservation and seven semantic mutants.
-- `tests/e6_gamma_pipeline.py` and its fixture execute actual pre/post gamma wrappers, receipt verification and the write consumer. Independent curves check near-black interpolation, extended-range knots and three unequal RGB endpoint conversions. They reject incomplete, duplicate, stale, nested and foreign uploads. Six semantic mutants cover precision and receipt defects.
+- `tests/e6_gamma_pipeline.py` and its fixture execute actual pre/post gamma wrappers, receipt verification and the write consumer. Independent curves check near-black interpolation, extended-range knots and three unequal RGB endpoint conversions. They reject incomplete, duplicate, stale, nested and foreign uploads. Seven semantic mutants cover precision, receipt and write-owner defects.
 - The `display13_boot_handoff.py` merge retains both Enhanced E6 cases and upstream 0.9.0 boot/Alt Mode cases; neither side was removed.
 
-## Results and scope
+## Initial historical results and scope
+
+The initial supplemental observations below did not record a candidate SHA;
+`e6-review.json` labels them historical/unpinned, not qualification of the current
+candidate. The later independent review and CI results carry explicit identities.
 
 Both new suites passed using GCC 14.2.0 and UBSan in normal and NDEBUG builds. All 13 distinct semantic mutants were detected in each build, for 26 expected runtime aborts with their specified diagnostics. Compiler or sanitizer failure does not qualify as detection. The resolved display13_boot_handoff suite also passed a supplemental GCC/UBSan execution.
 
-The actual committed scripts continue to default to qualified Clang with ASan and UBSan. Those authoritative invocations are registered and required by CI. This host lacks Clang and ruff; local Python compilation and git diff whitespace checks passed. A supplemental ASan attempt on the boot suite was blocked by the local LeakSanitizer ptrace limitation; no CI sanitizer settings were weakened.
+The actual committed scripts continue to default to qualified Clang with ASan and UBSan. Those authoritative invocations are registered and required by CI. That initial host lacked Clang and ruff; local Python compilation and git diff whitespace checks passed. A supplemental ASan attempt on the boot suite was blocked by the local LeakSanitizer ptrace limitation; no CI sanitizer settings were weakened.
 
 These tests compose production functions while modeling OS object storage, lock/thread primitives, boot argument delivery and MMIO responses at test boundaries. They are not physical display validation. Native donor replay, optical gradients, real panel transitions, macOS graphics and hardware qualification remain separate gates.
 
@@ -39,3 +43,16 @@ Each set passed in normal and `NDEBUG` builds. Three further semantic mutants—
 The five required host diagnostic modes (`e6_display_probe`, `e6_qualification`, `e6_ui_probe`, `e6_visual_model`, `compat_bundle_version`) passed all 59 unit tests with pinned `defusedxml==0.7.1`. An initial run without that dependency failed the first two imports; that failure is retained separately from the successful complete rerun. No visual production code or previous fixture expectations were changed by this review.
 
 These results preserve source and modeled behavior, including the HiDPI planner. They do not measure panel banding, transparency, animation smoothness, ColorSync behavior, physical restoration or USB-C/video output. The reference N156HGA-EA3 remains a physical 6-bpc panel; precision in the internal pipeline and ST1/ST2 register policy do not establish physical 8/10-bpc output or FRC. macOS native replay, the final CI artifacts and matched CI829 hardware observations remain separate evidence.
+
+## Final review boundary corrections
+
+The [review corrections](REVIEW-CORRECTIONS.md) add independent owner/register
+checks to gamma, compose the actual retained RGB8 wrapper/consumer, and use
+real watermark binding with fixed expected values. The previous gamma-owner
+and watermark-bias mutants survived the old fixtures and fail the strengthened
+ones. Gamma now detects seven semantic mutants in each build. Boot and cursor
+have two focused negative controls each, with normal and `NDEBUG` observations.
+These supplemental controls do not replace the exact-SHA Clang/macOS CI.
+The eight E6 production bodies and the HiDPI watermark planner remain identical
+to CI829 after the TC and optional-panel corrections. Physical visual quality
+still requires the matched Acer comparison.

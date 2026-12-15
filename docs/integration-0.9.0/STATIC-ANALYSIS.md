@@ -2,7 +2,10 @@
 
 ## Escopo e identificação da evidência
 
-Os resultados abaixo pertencem à primeira candidata, commit `00a60f2669fcd6027dc4ecfba3bf62e1e92879f3`, e à base CI829, commit `964ef8aa7017d3be99557d0f02ef5356c80413d6`. Uma revisão posterior precisa de seus próprios resultados; estes runs não certificam automaticamente outro SHA.
+Este arquivo mantém seções históricas identificadas por revisão; o resultado
+consolidado e os artefatos finais estão vinculados ao SHA publicado no PR #98.
+
+Os resultados da primeira seção pertencem à primeira candidata, commit `00a60f2669fcd6027dc4ecfba3bf62e1e92879f3`, e à base CI829, commit `964ef8aa7017d3be99557d0f02ef5356c80413d6`. Uma revisão posterior precisa de seus próprios resultados; estes runs não certificam automaticamente outro SHA.
 
 Esta revisão não alterou fontes, exclusões de análise, severidades, resultados esperados ou critérios de aprovação. Os achados foram avaliados pelo caminho que realmente executa e pela consequência de uma falha. Ausência de findings em um escopo de host não significa ausência de problemas no kernel completo ou validação física.
 
@@ -136,3 +139,37 @@ O total C/C++ continua uma pendência global não revisada exaustivamente; a
 variação de dois apontamentos não foi tratada como prova de dois defeitos de
 execução. A reanálise posterior precisa confirmar o novo SHA, sem reutilizar
 uma aprovação ou um total de uma revisão anterior.
+
+## Reanálise intermediária de `dc5825b` e correções da revisão
+
+A [CI844](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204153)
+aprovou 290 modos da suíte principal, sem falhas nem omissões obrigatórias; 90
+modos opcionais não foram selecionados nessa invocação. Os replays adicionais
+têm relatórios próprios. Os 13 replays de display e o replay Media passaram,
+assim como DEBUG/RELEASE, stack e integridade dos pacotes. Clang manteve dez
+diagnósticos em `kern_xe.cpp` e zero nas duas outras unidades.
+
+[Engineering Quality 752](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472204087)
+e [Qodana 71](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472197034)
+passaram nesse SHA. Os seis jobs obrigatórios de qualidade concluíram; PVS e
+Scorecard permaneceram nas omissões opcionais preexistentes. Qodana e o relatório
+real Cppcheck tiveram zero resultados no escopo selecionado.
+
+O [DeepSource de `dc5825b`](https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/1a68c438-9633-4a5d-bbea-9be37620fed0/)
+concluiu com 6.035 ocorrências C/C++, 48 Python e zero Secrets, mantendo C/A/D/A/D.
+A redução de Python acompanha a correção do helper estático. A oscilação C/C++
+entre revisões sem mudança de C++ não prova correções funcionais; o inventário
+global continua pendente de triagem completa, sem suppressões.
+
+A [qualificação Tahoe 14](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49472197150)
+confirmou novamente WebGL1/2 `context-lost` tanto na candidata quanto na CI829
+exata no mesmo job/VM. Os outros contratos obrigatórios passaram nos dois braços.
+A falha permanece visível; essa comparação não carrega a kext nem prova WebGL no
+Acer. Veja [WEBGL-QUALIFICATION](WEBGL-QUALIFICATION.md).
+
+A revisão CodeRabbit retornou depois dessa compilação e revelou dois defeitos
+funcionais de integração: teardown Alt não restaurado e admissão de painel
+com instalação parcial. Ambos foram reproduzidos e corrigidos, além das lacunas
+de fixtures descritas em [REVIEW-CORRECTIONS](REVIEW-CORRECTIONS.md). A CI844 não
+qualifica essas alterações posteriores: a nova candidata exige todos os gates
+novamente, com resultados e limitações separados no relatório final.

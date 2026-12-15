@@ -54,6 +54,10 @@ def main():
          "near-black gamma precision was truncated"),
         ("null_pre_owner_admitted", "methods", "const bool associated=p && fb && display13FBPower.access &&",
          "const bool associated=p && fb &&", "missing access owner authorized LUT conversion"),
+        ("post_owner_redirected", "methods",
+         "FunctionCast(wrapDisplay13GMBusWrite,callbackXE->orgDisplay13GMBusWrite)(access,reg,value);",
+         "FunctionCast(wrapDisplay13GMBusWrite,callbackXE->orgDisplay13GMBusWrite)(display13FBPower.access,reg,value);",
+         "post-gamma index destination or value changed"),
     )
     variants = [("production", header, methods, None)]
     for name, target, old, new, diagnostic in mutations:

@@ -72,7 +72,7 @@ methods = [
 code = code.replace('// METHODS', section('struct Display13DeferredClock {', 'bool XE::display13DeferClock(') + '\n'.join(map(function, methods)))
 code = code.replace('// REGISTER', section('    if(display13FBOutputHooksReady && (!adlnOutputWiring.dsi',
                                           '    if(adlnOutputWiring.panel)processDisplay13Panel') +
-                    section('    display13FBTCHooksReady=processDisplay13FramebufferTC(', '    if(processDisplay13Training('))
+                    section('    display13FBTCHooksReady=processDisplay13FramebufferTC(', '    const bool trainingReady=processDisplay13Training('))
 with tempfile.TemporaryDirectory(prefix='alt-boot-') as d:
     tmp = Path(d)
     args = []

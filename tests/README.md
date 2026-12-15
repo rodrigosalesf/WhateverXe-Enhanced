@@ -61,6 +61,11 @@ a stale target through the proposed plan while the partial copy records
 the live value. A real raster or refresh change, receiver lane loss,
 native forced modeset, HDR, DSC or VSC still goes to the native full modeset.
 Explicit stop and invalidation retire the boot handoff.
+The RGB8 cases enter `wrapTGLRetainedMode` and the real retained RGB consumer,
+checking the selected full/partial result, live dither value, link clock and
+register writes. The bounded host comparator is a model; the original-donor
+mode retains the native comparator. A changed raster remains a full-modeset
+control. Both builds keep active checks under `NDEBUG` where exercised.
 The one-lane HBR input preserves the standard `0x0a` case observed on Tiger Lake.
 The physical takeover and subsequent scanout require a separate hardware run.
 
@@ -579,7 +584,7 @@ validates Swift style, hardware behavior, native ABI execution or Metal 3.
 Do not claim CodeQL, SwiftLint, Cppcheck, or other tooling is enabled until
 its own configured workflow actually executes.
 
-## Maintaining test contracts
+## ABI and installation regression contracts
 
 `tgl_iosurface_abi_install` exercises the production IOSurface ABI installer
 with modeled Lilu writes in normal and `NDEBUG` builds. The accelerator's
@@ -1110,8 +1115,12 @@ surface remains. A successfully published logical buffer stays live until
 the next mode releases it. Timing queries, path stop and removal are modeled.
 
 For comparison, run `python3 tests/display13_scanout.py "$FB" "$GPU"
---product "$WEX" --source-root "$SOURCE" --case ok --case gpu` against
-each matching build. Swapping the two private publication and setup thread
+--product "$WEX" --source-root "$SOURCE" --case ok --case gpu --shared-only`
+against each matching build when comparing CI829, which has no
+Alt-specific state. `--case gpu` alone also selects only shared cases. An Alt
+request against a source without that capability is rejected, not counted as
+a pass. Without `--shared-only`, current-source runs retain all Alt cases.
+Swapping the two private publication and setup thread
 fields should preserve both results. Forcing setup to report success after
 failed GPU allocation should let mode and transaction run and fail the
 counter check. The original unchecked exchange also selects and stores a
@@ -1216,7 +1225,7 @@ calls use the production bridge without the kernel gate. This replay
 cannot establish physical power removal, panel visibility, asynchronous
 progress or recovery from a hang.
 
-## Maintaining test contracts
+## Media conversion and scheduling contracts
 
 `tgl_vdenc_cpp` checks legacy AVC VDEnc conversion within a padded native-owned
 segment against Intel media-driver 20.1.1 Gen9 KBL/Gen12 packet definitions and
@@ -1280,10 +1289,10 @@ pass loads the current shared CPython library in the sanitizer host. The
 packet-only `tgl_vdenc_cpp` job separately exercises converter inputs under
 ASan and UBSan.
 
-`tgl_push_wait` executes the production scheduler wrapper and native-layout
+`tgl_push_wait` executes the header scheduling policy and native-layout
 reader through a modeled address space and an independent queue consumer. A
-test-only recorder wraps the real policy call and preserves its arguments and
-result; the production wrapper publishes readiness and carries no live wait trace. The
+test-only recorder preserves the policy arguments and result. Production performs
+an ABI audit, leaves `TGLSchedulerPushWaitReady=false` and installs no live wait route. The
 fixed TGL donor uses a 512-entry per-stamp queue, 25,000 sleeps of 100 microseconds,
 and native enqueue/reference/notify ownership. Under saturation, forward
 retirement or the same wait head's unfinished dependency may keep making
@@ -1296,8 +1305,9 @@ fixture covers wrap, ownership changes, native arguments/results, timeout and
 semantic counterexamples. Native getStamps, sleeping and enqueue bodies are
 recording leaves. `tgl_push_wait_native` requires `--accelerator`, runs the
 production registration against a pinned image, and checks all guarded queue,
-retry, stamp-stride and dependency-consumer bytes, symbol failures and both
-partial-route outcomes. The two external call operands are BRANCH relocations:
+retry, stamp-stride and dependency-consumer bytes and symbol failures. It
+asserts that no scheduler route is installed; it does not qualify partial-route
+recovery or an active production wait wrapper. The two external call operands are BRANCH relocations:
 replay KXLD's signed displacements before registration and vary image and KPI
 placement. A kernel collection can bind through a single RIP-relative import
 stub and slot outside the kext. Confirm the opcode, the complete bounded reads,
@@ -1419,6 +1429,8 @@ delivery, diagnostic report publication, idle accounting, DMA and normal
 scheduler enqueue capacity remain modeled. An observer bounds the native
 pending-wait case in a child. A permanently missing stamp can leave callers
 waiting. The retained state does not establish recovery, safe teardown or idle.
+
+## Maintaining test contracts
 
 Apply these rules to implementation changes and test additions, corrections,
 merges and removals. An existing passing test is not an approved specification.
@@ -1661,7 +1673,11 @@ only peers updating, and no writes during a same-pipe update. Exercise
 primary and cursor flush through latch and retirement while a peer expands
 its primary. Advancing only the peer frame, withholding the live surface,
 changing the watermark or updating the target must prevent retirement.
-Clock, binding, frame progression and native flush are modeled.
+Clock, frame progression and native flush are modeled. The path-binding
+decision uses the production association and binding helpers with independent
+FB/pipe/DDI identities. Eight invalid binding classes on all three pipes must
+prevent writes and retirement. The 27 size/update transitions use fixed expected
+watermark words and observe the plan-object stores, with active `NDEBUG` checks.
 `display13_dbuf` checks that one frame ACK preserves a peer's pending
 allocation and power. Real overlapping callbacks require hardware evidence.
 
@@ -1833,7 +1849,9 @@ RGB writes and convert independently known channel endpoints to
 65536/32800/16400 only after a complete, single, value-verified upload. Missing,
 late, duplicated, partial, excessive, mismatched, nested or foreign uploads
 cannot authorize that conversion. Dirty slot reuse, all three pipes, missing
-access ownership and slot retirement are covered. Six semantic mutants must
+access ownership and slot retirement are covered. Index, packed-data and endpoint
+writes retain the supplied access owner and registers, including foreign-owner
+and shifted-pipe controls. Seven semantic mutants must
 fail for their exact diagnostics; compilation or sanitizer failure does not
 qualify as mutant detection.
 
@@ -1862,3 +1880,50 @@ The AUX firmware and DP equalization native replays bind the string-valued
 existing property overloads. They retain the production framebuffer diagnostic
 publication and check its value. This prevents a missing fixture vtable entry
 from crashing before the firmware and training assertions can execute.
+
+The native `tgl_edp_training_rate`, `tgl_combo_aux_firmware`,
+`dp_channel_equalization`, `display13_tc_preparation` and `display13_scanout`
+modes require macOS and an x86-64 Python process in addition to their declared
+inputs. Optional missing prerequisites are reported as skips; selecting a
+missing prerequisite with `--require` fails. The scanout entry also rejects
+`-O`/`PYTHONOPTIMIZE` and unavailable `xcrun` before loading inputs. Importing
+its patch leaf remains possible for the independent CPU contract tests.
+
+`display13_tc_preparation_native` requires the original framebuffer SHA-256
+`c004fc1ac9ee4157e2e12736f40fa6639bde025a279326beeb9dd48c9b445731`:
+
+```sh
+python3 tools/test.py --only display13_tc_preparation_native \
+  --require display13_tc_preparation_native --donor "$FB"
+```
+
+It executes the pinned native base-mode leaf with the production mode-entry,
+selector, GOP and ownership decisions. Power, PHY and IOKit remain modeled.
+The no-donor `display13_tc_preparation` sanitizer job is unchanged. CI also
+compiles the scanout layout adapter against the candidate and exact CI829,
+recording their Alt capabilities; this is not execution of the blocked original
+scanout replay and does not substitute either donor.
+
+`display13_panel_paths` directly includes the production panel-path installer
+and single-path consumer. Seventeen installation cases vary symbol/call-site
+identity, reported and silent partial writes, lid-route failure and absent
+original delegate. Optional-panel admission requires a complete install;
+already-redirected calls keep the native count after failure. External routes,
+boot provenance and an active boot panel remain unchanged. Lilu routing,
+the native count function and pool locking are modeled leaves. The startup
+fixture independently rejects an unavailable panel-path capability.
+
+The inherited Alt mode tests include display-power collapse followed by missing
+HPD, native-reset retry, busy AUX and complete lease release. A reapplied PHY
+claim in five teardown windows cannot be cleared without a new ownership proof.
+Existing owner loss and partial acquisition retain their own failure/retry rules.
+The offline busy-pipe case checks both access and AUX owners/reference counts.
+
+The boot AUX sweep requires a real injection after the retiring PLL's shutdown
+write and before PHY return. Retained wake must preserve both boot requests;
+power loss still clears them. TC boot protocol and deferred preparation are
+checked against named fixture cases, independently of the production policy.
+Every positive DP equalization case verifies installed-repair readiness before
+training. VDEnc observes converted surface format and walker width at submission;
+its geometry stream uses an explicit I slice. VDEnc and IRQ replays load one
+verified donor snapshot rather than reopening the unverified original path.

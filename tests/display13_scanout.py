@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import struct
 import subprocess
 import sys
@@ -19,13 +20,24 @@ ROOT = Path(__file__).resolve().parents[1]
 P, I, Q, S = C.c_void_p, C.c_uint32, C.c_uint64, C.c_char_p
 FB = 'c004fc1ac9ee4157e2e12736f40fa6639bde025a279326beeb9dd48c9b445731'
 GPU = 'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0'
+XCRUN = '/usr/bin/xcrun'
 INSTALL = '__ZN2XE27processDisplay13FramebufferER13KernelPatchermym'
 # Complete leading instructions before the first RIP-relative access.
 ROUTES = {0x67e8e: 5, 0x68fbc: 5, 0x67cdc: 6, 0x68c92: 6, 0x56e76: 6, 0x570a6: 6,
           0x30f10: 6, 0x31726: 6}
 
 
+def require_native_environment():
+    if not __debug__:
+        raise RuntimeError('native scanout replay requires active Python assertions; omit -O and PYTHONOPTIMIZE')
+    if sys.platform != 'darwin' or platform.machine() != 'x86_64':
+        raise RuntimeError('native scanout replay requires macOS and an x86_64 Python process')
+    if not os.access(XCRUN, os.X_OK):
+        raise RuntimeError('native scanout replay requires executable /usr/bin/xcrun')
+
+
 def compile_layout(out, source):
+    require_native_environment()
     sys.path.insert(0, str(ROOT/'tools'))
     from build import compile_targets
     _, _, commands = next(compile_targets((ROOT/'MacKernelSDK').resolve(),
@@ -35,7 +47,7 @@ def compile_layout(out, source):
     cmd = [fixture if a == src else out/'layout.o' if a == obj else
            '-I'+str(source/'WhateverXe') if a == '-I'+str(src.parent) else a for a in cmd]
     subprocess.run(cmd+['-fno-access-control'], cwd=ROOT, check=True)
-    subprocess.run(['xcrun','ld','-arch','x86_64','-kext','-undefined','dynamic_lookup',
+    subprocess.run([XCRUN,'ld','-arch','x86_64','-kext','-undefined','dynamic_lookup',
                     '-no_fixup_chains','-macos_version_min','10.6','-dead_strip',
                     '-exported_symbol','_fixture*','-o',out/'layout',out/'layout.o'], check=True)
     return out/'layout'
@@ -128,6 +140,7 @@ class Replay:
             assert self.locks[self.watch[7]] <= 1
 
     def __init__(self, args, layout, fault=None, alt=False, single=False, dsi=False):
+        require_native_environment()
         self.fault = fault
         self.single = single
         self.product, self.fb, self.layout = Image(args.product), Image(args.donor), Image(layout)
@@ -225,8 +238,10 @@ class Replay:
         if isinstance(fault,tuple):
             self.fb.mem[fault[0]] ^= 1
         patcher = bytearray(4096)
-        assert self.product.function(INSTALL,I,P,P,Q,Q,Q)(
-            self.xe,address(patcher),17,self.fb.base,len(self.fb.mem)) & 1
+        installed = self.product.function(INSTALL,I,P,P,Q,Q,Q)(
+            self.xe,address(patcher),17,self.fb.base,len(self.fb.mem))
+        if not installed & 1:
+            raise AssertionError('Display13 framebuffer installer rejected the replay')
         if fault:
             key = 'N97FBLifecycleHooksReady' if fault == 0x68c92 else 'N97FBMemoryHooksReady'
             assert not self.props[key], fault
@@ -547,6 +562,7 @@ PEER = {'slot','empty','partial','inspect','occupied'}
 REVERSE = PEER | {'reverse','irq','gate','stop','running'}
 RETAIN = {'gate','running','irq'}
 FORWARD = ['record','allocate','gpu','map']
+ALT_CASES = ('ok','map','lost')
 
 
 def run_mode(r, case, single, alt):
@@ -813,14 +829,17 @@ class LogicalLifetime(Replay):
 
 def verify_inputs(args):
     digest = lambda path:hashlib.sha256(path.read_bytes()).hexdigest()
-    assert digest(args.donor) == FB and digest(args.accelerator) == GPU
+    if digest(args.donor) != FB or digest(args.accelerator) != GPU:
+        raise ValueError('scanout replay requires the pinned framebuffer and graphics donors')
     manifest = json.loads((args.product.parents[3]/'build-manifest.json').read_text())
     product = manifest['WhateverXe']
-    assert product['configuration'] == 'RELEASE' and product['sha256'] == digest(args.product)
+    if product['configuration'] != 'RELEASE' or product['sha256'] != digest(args.product):
+        raise ValueError('scanout RELEASE executable does not match its build manifest')
     for group in (product['source_sha256'],manifest['headers']):
         for name,expected in group.items():
             if name.startswith('WhateverXe/'):
-                assert digest(args.source_root/name) == expected, name
+                if digest(args.source_root/name) != expected:
+                    raise ValueError('scanout build source does not match its manifest: '+name)
     print('RELEASE',product['sha256'],flush=True)
 
 
@@ -831,7 +850,15 @@ def main():
     parser.add_argument('--product',type=Path,required=True)
     parser.add_argument('--source-root',type=Path,default=ROOT)
     parser.add_argument('--case',action='append',choices=[*CASES,'dsi','initial','lifetime'])
+    parser.add_argument('--shared-only',action='store_true',
+                        help='explicitly exclude Alt variants when comparing shared scanout cases')
     args = parser.parse_args()
+    if args.shared_only and 'lost' in (args.case or ()):
+        parser.error('the lost case requires Alt and cannot be used with --shared-only')
+    try:
+        require_native_environment()
+    except RuntimeError as error:
+        parser.error(str(error))
     verify_inputs(args)
     with tempfile.TemporaryDirectory() as tmp:
         layout = compile_layout(Path(tmp),args.source_root.resolve())
@@ -839,6 +866,13 @@ def main():
 
 
 def run(args, layout):
+    require_native_environment()
+    if args.shared_only:
+        print('SCOPE shared scanout cases; Alt explicitly excluded',flush=True)
+    elif not args.case or set(ALT_CASES).intersection(args.case):
+        adapter = Image(layout)
+        if not adapter.function('_fixtureSupportsAlt',C.c_bool)():
+            raise ValueError('selected source has no Alt scanout state; use --shared-only for shared cases')
     if not args.case or 'lifetime' in args.case:
         for single in (False,True):
             for case in ('logical','logicalNoGPU','logicalNoMap','invalidTiming','logicalOK','otherOwner'):
@@ -855,8 +889,10 @@ def run(args, layout):
             del replay
             gc.collect()
     groups = [('multi',[case for case in CASES if case != 'lost']),('single',['ok','busy','reverse','verify']),
-              ('alt',['ok','map','lost']),('dsi',['dsi'])]
+              ('alt',ALT_CASES),('dsi',['dsi'])]
     for group,cases in groups:
+        if group == 'alt' and args.shared_only:
+            continue
         for case in cases:
             if args.case and case not in args.case:
                 continue
@@ -871,7 +907,8 @@ def run(args, layout):
                       (0x3117b,),(0x31189,),(0x31199,),(0x31007,)):
             Replay(args,layout,fault=fault)
             gc.collect()
-        print('PASS Display13 scanout routes, native exchange and mode exit')
+        scope = 'shared ' if args.shared_only else ''
+        print('PASS Display13 '+scope+'scanout routes, native exchange and mode exit')
 
 
 if __name__ == '__main__':

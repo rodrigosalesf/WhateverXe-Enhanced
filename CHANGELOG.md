@@ -13,6 +13,11 @@ physical validation; CI and CPU replays do not establish display or GPU behavior
   AUX completion before returning ownership.
 - Select a free display path when opening the lid after external-display boot;
   scope watermark updates and latch exclusion to the pipe being updated.
+- Complete inherited DP Alt teardown after display power loss when no restore
+  occurs, retaining native reset, power, quiescence and real ownership-loss checks.
+  A newly observed ownership bit is preserved until its owner can be established.
+- Admit the optional internal panel only after the complete panel-path install.
+  Failed or partial installation retains external wiring and native path counts.
 - Fall back to VBT panel profile zero only after a complete identity lookup
   misses. Preserve explicit panel selection and verified EDID/backlight facts.
 - Retry transient DisplayPort equalization reads within the native budget and
@@ -48,7 +53,13 @@ physical validation; CI and CPU replays do not establish display or GPU behavior
   memory access, with required independent positive and negative contract tests.
 - Run exact CI829 graphics probes after the candidate on the same Tahoe Intel VM,
   retaining both WebGL gates and separate evidence for each checkout.
-
+- Compile the scanout layout adapter against both the candidate and CI829;
+  unavailable original-input replays remain explicitly unexecuted.
+- Strengthen gamma destinations, retained RGB8 decisions, watermark binding,
+  boot AUX release, retained wake, DP readiness and submitted VDEnc payload checks.
+  Native media replays use the same donor bytes that passed identity verification.
+- Declare native host/process prerequisites and reject optimized scanout replay
+  execution before inputs are loaded; required omissions remain failures.
 - Preserve all Enhanced test modes and add upstream production/donor replays for
   DP Alt boot, VBT fallback, AUX/equalization, scanout failure and VDEnc routing.
 - Require E6 color producer/consumer and gamma/LUT regressions in the integration

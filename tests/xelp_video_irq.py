@@ -29,11 +29,19 @@ donor = args.donor.resolve()
 compiler = args.compiler or checked_exec.find_compiler()
 compile_flags = ['-std=c++17', '-O1', '-g', '-fno-omit-frame-pointer',
                  '-fsanitize=' + args.sanitizer]
-assert hashlib.sha256(donor.read_bytes()).hexdigest() in {
+donor_data = donor.read_bytes()
+DONORS = {
     '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449',  # Graphics 0.4.6 Tahoe
     'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0',
     'b4893d74f6a52ba01bcf7c18b019445c61f39b754a7cfab62d9d97ff5b5338a0',
 }
+if hashlib.sha256(donor_data).hexdigest() not in DONORS:
+    raise SystemExit('unexpected accelerator SHA-256')
+# Every native subprocess and the symbol reader use the same verified
+# snapshot. The private directory is also cleaned on interpreter exit.
+donor_snapshot = tempfile.TemporaryDirectory(prefix='xelp-video-irq-donor-')
+donor = Path(donor_snapshot.name) / 'verified-donor'
+donor.write_bytes(donor_data)
 source = (root/'WhateverXe/kern_tgl_host_irq.inc').read_text()
 a = source.index('namespace {')
 b = source.index('\n// Qualify the parent reader', a)
@@ -590,13 +598,6 @@ BANK = 'kern_xelp_video_irq.hpp'
 OWNER = 'kern_tgl_host_irq.inc'
 ATTACHMENT_FAILURE = 'fail-attachment'
 
-DONORS = {
-    '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449',  # Graphics 0.4.6 Tahoe
-    'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0',
-    'b4893d74f6a52ba01bcf7c18b019445c61f39b754a7cfab62d9d97ff5b5338a0',
-}
-
-
 def build_registration(output, *includes):
     command = [compiler, *compile_flags, '-pthread']
     for include in includes:
@@ -604,9 +605,8 @@ def build_registration(output, *includes):
     subprocess.run(command + [str(FIXTURE), '-o', str(output)], check=True)
 
 
-def registration(donor):
-    assert hashlib.sha256(donor.read_bytes()).hexdigest() in DONORS
-    image = Image(donor)
+def registration(donor, data):
+    image = Image(data)
     with tempfile.TemporaryDirectory(prefix='xelp-video-irq-') as temp:
         directory = Path(temp)
         symbols = directory / 'symbols'
@@ -661,4 +661,5 @@ def registration(donor):
             print(f'DETECTED {name}: {oracle}', flush=True)
 
 
-registration(donor)
+registration(donor, donor_data)
+donor_snapshot.cleanup()

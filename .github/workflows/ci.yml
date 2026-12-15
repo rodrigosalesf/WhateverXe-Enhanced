@@ -225,6 +225,7 @@ jobs:
           --require plist_safe
           --require test_runner_contract
           --require display13_patch_contract
+          --require display13_panel_paths
           --require tgl_heap_depth
           --require wxge_surface_pitch_receipt
           --require pvs_gate_test
@@ -495,6 +496,48 @@ jobs:
                   },
               },
           }, indent=2) + '\n')
+          PY
+      - name: Check out CI829 sources for the shared scanout adapter
+        if: matrix.suite == 'display'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 964ef8aa7017d3be99557d0f02ef5356c80413d6
+          path: build/replay-baseline-ci829
+          persist-credentials: false
+      - name: Compile scanout layout adapters for candidate and CI829
+        if: matrix.suite == 'display'
+        shell: bash
+        run: |
+          set -euo pipefail
+          build/replay-venv/bin/python - <<'PY'
+          import ctypes, hashlib, json, subprocess, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path('tests').resolve()))
+          from display13_scanout import compile_layout
+          from native_macho import Image
+          baseline = '964ef8aa7017d3be99557d0f02ef5356c80413d6'
+          records = []
+          for label, source, expected_alt in (
+              ('candidate', Path('.').resolve(), True),
+              ('ci829', Path('build/replay-baseline-ci829').resolve(), False),
+          ):
+              revision = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
+              if label == 'ci829' and revision != baseline:
+                  raise SystemExit('unexpected baseline source revision')
+              output = Path('build/scanout-layout') / label
+              output.mkdir(parents=True, exist_ok=True)
+              layout = compile_layout(output.resolve(), source)
+              image = Image(layout)
+              supports_alt = image.function('_fixtureSupportsAlt', ctypes.c_bool)()
+              if supports_alt != expected_alt:
+                  raise SystemExit('scanout adapter capability mismatch: ' + label)
+              records.append({'source_revision': revision, 'source': label,
+                  'layout_sha256': hashlib.sha256(layout.read_bytes()).hexdigest(),
+                  'supports_alt': supports_alt, 'compiled': True,
+                  'native_scanout_replay_executed': False, 'hardware_execution': False})
+          Path('build/native-evidence/scanout-layout-comparison.json').write_text(
+              json.dumps({'boundary': 'layout compilation and capability query only; original donors remain unavailable',
+                          'results': records}, indent=2) + '\n')
           PY
       - name: Fetch exact Graphics 0.4.6 Tahoe replay inputs
         shell: bash

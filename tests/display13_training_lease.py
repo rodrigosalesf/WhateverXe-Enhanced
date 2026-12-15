@@ -5,8 +5,9 @@ Power/PHY/sink boundaries are mocks. This detects integration and ownership
 regressions; it does not establish hardware readiness or requirement coverage.
 """
 from pathlib import Path
+from production_source import read_source
 import hashlib,re,struct,subprocess,sys,tempfile
-r=Path(__file__).resolve().parents[1];s=(r/'WhateverXe/kern_xe.cpp').read_text();h=(r/'WhateverXe/kern_xe.hpp').read_text()
+r=Path(__file__).resolve().parents[1];s=read_source(r/'WhateverXe/kern_xe.cpp');h=(r/'WhateverXe/kern_xe.hpp').read_text()
 fields=h[h.index('\tstruct TGLTrainingLease {'):h.index('\tmach_vm_address_t orgTGLGetOSInformation')]
 body=s[s.index('XE::TGLTrainingLease *XE::tglTrainingLeaseForDDI'):s.index('void XE::tglObserveActivation(')]
 adopt=s[s.index('bool XE::wrapTGLAllocatePathResources'):s.index('void *XE::wrapTGLAddPath')]
@@ -17,6 +18,7 @@ f=f.replace('// LEASE_FIELDS',fields).replace('// LEASE_FUNCTIONS',body+adopt)
 # publication. The simulated clamshell callback is the entry to that chain.
 add=s[s.index('void *XE::wrapTGLAddPath('):s.index('// Path lifecycle and actual port training')]
 lid=s[s.index('uint32_t XE::wrapDisplay13LidProbe('):s.index('uint32_t XE::wrapDisplay13FBEnable(')]
+lid+=re.search(r'uint32_t XE::display13HasSinglePath\(.*?\n\}',s,re.S).group()
 f=f.replace('struct IOService {};','struct IOService { IOService *getMetaClass(){return this;} unsigned getClassSize(){return 0x4b90;} };')
 f=f.replace('struct XE {',"""
 #include "kern_display13_fb_memory.hpp"
@@ -24,6 +26,7 @@ f=f.replace('struct XE {',"""
 #include "kern_display13_output_wiring.hpp"
 struct XE {
  bool display13FramebufferRequested {};
+ bool display13PanelPathsReady=true; // Successful installer is the modeled prerequisite here.
  Display13BootSelection display13Selection;
  Display13OutputWiring adlnOutputWiring;
  void *display13OpeningThread {},*adlnTopologyController {};

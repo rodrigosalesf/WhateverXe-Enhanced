@@ -156,7 +156,7 @@ class RunnerContract(unittest.TestCase):
     def test_macos_host_requirements_are_explicit(self):
         jobs = {j.name: j for j in runner.make_jobs(self.args(), ROOT, Path('unused'))}
         self.assertEqual({n for n,j in jobs.items() if 'macos' in j.requires},
-                         set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter tgl_heap_depth_native tgl_blit_copy_native tgl_push_wait_native tgl_vdenc tgl_vdenc_native'.split()))
+                         set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter tgl_heap_depth_native tgl_blit_copy_native tgl_push_wait_native tgl_vdenc tgl_vdenc_native tgl_edp_training_rate_native tgl_combo_aux_firmware_native dp_channel_equalization_native display13_tc_preparation_native display13_scanout_native'.split()))
         with patch.object(runner.sys, 'platform', 'linux'):
             self.assertEqual(runner.missing_inputs(jobs['tgl_ccs'], self.args()), ['macos'])
             self.assertEqual(runner.missing_inputs(jobs['tgl_csb'], self.args()), [])
@@ -176,6 +176,86 @@ class RunnerContract(unittest.TestCase):
                 self.assertEqual(runner.missing_inputs(heap,args), expected)
         self.assertNotIn('x86_64_process', jobs['tgl_blit_copy_native'].requires)
         self.assertNotIn('x86_64_process', jobs['tgl_push_wait_native'].requires)
+
+    def test_display_replays_require_macos_intel_and_their_original_inputs(self):
+        modes = {
+            'tgl_edp_training_rate_native': ('donor',),
+            'tgl_combo_aux_firmware_native': ('donor', 'wex_release'),
+            'dp_channel_equalization_native': ('donor', 'wex_release'),
+            'display13_tc_preparation_native': ('donor',),
+            'display13_scanout_native': ('donor', 'accelerator', 'wex_release'),
+        }
+        platforms = [
+            ('darwin', 'x86_64', []),
+            ('darwin', 'arm64', ['x86_64_process']),
+            ('linux', 'x86_64', ['macos']),
+            ('linux', 'arm64', ['macos', 'x86_64_process']),
+        ]
+        for name, inputs in modes.items():
+            for supplied in (False, True):
+                args = self.args()
+                if supplied:
+                    for key in inputs:
+                        setattr(args, key, Path(key))
+                jobs = {job.name: job for job in runner.make_jobs(args, ROOT, Path('unused'))}
+                self.assertEqual(jobs[name].requires, (*inputs, 'macos', 'x86_64_process'))
+                for system, machine, host_missing in platforms:
+                    with (
+                        self.subTest(mode=name, system=system, machine=machine, supplied=supplied),
+                        patch.object(runner.sys, 'platform', system),
+                        patch.object(runner.platform, 'machine', return_value=machine),
+                    ):
+                        self.assertEqual(
+                            runner.missing_inputs(jobs[name], args),
+                            ([] if supplied else list(inputs)) + host_missing,
+                        )
+        # Adding native prerequisites must not change the separate host fixture.
+        self.assertEqual(jobs['display13_tc_preparation'].requires, ())
+
+    def test_display_replay_omissions_never_launch_and_required_modes_fail(self):
+        modes = {
+            'tgl_edp_training_rate_native': ('donor',),
+            'tgl_combo_aux_firmware_native': ('donor', 'wex_release'),
+            'dp_channel_equalization_native': ('donor', 'wex_release'),
+            'display13_tc_preparation_native': ('donor',),
+            'display13_scanout_native': ('donor', 'accelerator', 'wex_release'),
+        }
+        platforms = [
+            ('linux', 'x86_64', True, ['macos']),
+            ('darwin', 'arm64', True, ['x86_64_process']),
+            ('darwin', 'x86_64', False, None),
+        ]
+        for name, inputs in modes.items():
+            for system, machine, supplied, host_missing in platforms:
+                for required in (False, True):
+                    with (
+                        self.subTest(mode=name, system=system, machine=machine, required=required),
+                        tempfile.TemporaryDirectory() as tmp,
+                        contextlib.redirect_stdout(io.StringIO()),
+                    ):
+                        output = Path(tmp) / 'run'
+                        command = ['--only', name, '--output', str(output)]
+                        if required:
+                            command += ['--require', name]
+                        if supplied:
+                            for key in inputs:
+                                path = Path(tmp) / key
+                                path.touch()
+                                command += ['--' + key.replace('_', '-'), str(path)]
+                        with (
+                            patch.object(runner.sys, 'platform', system),
+                            patch.object(runner.platform, 'machine', return_value=machine),
+                            patch.object(runner.checked_exec, '_run') as launch,
+                        ):
+                            rc = runner.main(command)
+                        launch.assert_not_called()
+                        report = json.loads((output / 'results.json').read_text())
+                        self.assertEqual(rc, int(required))
+                        self.assertEqual(report['jobs'][name]['status'], 'skipped')
+                        self.assertEqual(report['jobs'][name]['missing'], host_missing or list(inputs))
+                        self.assertEqual(report['summary']['required_skips'], [name] if required else [])
+                        self.assertEqual(report['summary']['passed'], 0)
+                        self.assertFalse(report['summary']['fully_executed'])
 
     def test_vdenc_requires_macos_intel_and_native_donor(self):
         args = self.args()

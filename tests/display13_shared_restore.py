@@ -130,7 +130,9 @@ int main(){
   map.regs[c.transcoders.control(pipe)/4]=0xc0000000;
   if(binding<3)map.regs[0x6B400/4]|=0x80000000;
   map.regs[0x42084/4]=0x123;const auto oldEnables=enables;reject=true;
+  c.bridge.bootLinkRequest=c.bridge.bootAuxRequest=true;
   assert(xe.restoreDisplay13ResourcesLocked(power,true));
+  assert(c.bridge.bootLinkRequest && c.bridge.bootAuxRequest);
   assert(enables==oldEnables && map.regs[0x42084/4]==0x123 && c.restoreEpoch==epoch);
   auto &pll=map.regs[Display13Clock::PLL/4];auto &slice=map.regs[Display13DBUF::regs[2]/4];
   pll=0x22;slice=0x0041c000;

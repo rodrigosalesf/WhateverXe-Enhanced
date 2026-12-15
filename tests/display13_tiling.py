@@ -86,7 +86,8 @@ namespace AlderLakeN {
 namespace Display13TC {
  struct Boot {
   template<class IO> static Boot source(IO &,bool admitted,unsigned ddi,bool dp,bool alt,bool initial){
-   assert(initial && alt==board.alt(ddi));if(admitted){assert(ddi>=3);++tcCaptures;}return {};
+   assert(initial && alt==board.alt(ddi));
+   if(admitted){assert(ddi>=3 && dp==bool(board.dp&(1U<<ddi)));++tcCaptures;}return {};
   }
  };
 }
@@ -110,6 +111,7 @@ bool xelpDisplay13Device(IOPCIDevice *){return true;}
 bool xelpMemoryMatches(IOPCIDevice *){return true;}
 struct XE {
  bool display13FramebufferRequested=true,display13BootReady=true,tglActive=true,adlpDisplaySelected=true;
+ bool display13PanelPathsReady=true; // Installer outcome is varied independently below.
  bool dsiFreePlane=true,dsiFreeScaler=true,dsiDetachPath=true,dsiRemovePath=true,dsiPipeMap=true;
  bool display13DSIModeHooksReady=true,dsiNativeWriterHooksReady=true,dsiBootProbeReady=true,dsiCacheHooksReady=true;
  bool adlnScanoutDisableFB=true,orgAlderLakeNSysMemAllocate=true,orgAlderLakeNSysMemFree=true;
@@ -147,7 +149,7 @@ void check(bool oldFeatures,bool oldKey,uint32_t keyValue,unsigned failure,bool 
  assert(oldKey ? data==&key && data->value==keyValue : data->value==1);
 }
 void externalStart(){
- for(bool match:{false,true})for(bool mobile:{false,true})for(unsigned fault=0;fault<10;++fault){
+ for(bool match:{false,true})for(bool mobile:{false,true})for(unsigned fault=0;fault<11;++fault){
   PanelFixture::Input f;
   if(!match){f.op[0x1c0c]^=1;f.edidChecksum();}
   auto family=mobile?XELP::Family::AlderLakeP:XELP::Family::AlderLakeN;
@@ -155,18 +157,23 @@ void externalStart(){
   board=XELP::VBT::display13Fixed(ports,0x7b,family);
   assert(board.panel==1 && board.hdmi==2);
   IOService that;IOPCIDevice pci;handoff=XE{};handoff.adlpDisplaySelected=mobile;
-  if(fault==3 || fault==4){board.dp=8;board.typeC=8;}
+  const bool tcBoard=fault==3 || fault==4;
+  if(tcBoard){board.dp=8;board.typeC=8;}
   const bool panelBoot=fault==5;
   if(panelBoot)pci.trans=0x8a000000;
   const unsigned ddi=Display13FBTopology::bootstrapDDI(board,true,1,1,pci.trans,true);
   handoff.adlnOutputWiring=board;
   const auto early=handoff.display13Selection.select(board,ddi);
   assert(early.panel==unsigned(panelBoot));
-  const bool deferred=Display13FBTopology::deferredBootPrepare(early,mobile);
+  // The Combo-only external GOP on ADL-N is already prepared. Mobile,
+  // internal-panel and TC-board cases perform preparation at startup.
+  const bool deferred=mobile || panelBoot || tcBoard;
+  assert(Display13FBTopology::deferredBootPrepare(early,mobile)==deferred);
   if(!deferred)handoff.display13PreparedDDI=ddi;
   if(fault==1 || fault==4 || fault==5)handoff.adlnScanoutDisableFB=false;
   if(fault==2 || fault==3)handoff.installed&=~C::PanelTiming;
   if(fault==6)handoff.installed&=~C::IRQ13;
+  if(fault==10)handoff.display13PanelPathsReady=false;
   if(fault==7 && deferred)pci.trans=0x8a000000;
   if(fault==8 || fault==9) {
    assert(handoff.display13Selection.singleExternal(handoff.adlnOutputWiring));

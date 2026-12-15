@@ -167,14 +167,24 @@ static void postCase(unsigned pipe, Fault selected, bool userGamma = true) {
     XE::wrapAlderLakeNGamma10(f.path, nullptr, 6);
     const unsigned count = fault == Fault::MissingWrite ? 1023 : fault == Fault::ExcessWrite ? 1025 : 1024;
     require(writes.size() == 1 + count + 6, "post-gamma changed native write count");
+    // Foreign traffic must retain the native destination as well as its data.
+    const auto expectedAccess = selected == Fault::ForeignAccess ? f.otherAccess : f.access;
+    const auto expectedIndex = 0x4A400U + 0x800 * (pipe + (selected == Fault::ForeignPipe ? 1U : 0U));
+    require(writes[0].access == expectedAccess && writes[0].reg == expectedIndex && writes[0].value == 0,
+            "post-gamma index destination or value changed");
     const uint32_t expected[] = {65536, 32800, 16400};
     for (unsigned i = 0; i < 6; ++i) {
+        const auto endpoint = expectedIndex + (i < 3 ? 0x20 : 0x30) + 4 * (i % 3);
+        require(writes[1 + count + i].access == expectedAccess && writes[1 + count + i].reg == endpoint,
+                "post-gamma endpoint changed pipe or owner");
         const auto wanted = selected == Fault::WrongEndpoint ? 1024U :
             selected == Fault::None && userGamma ? expected[i % 3] : postGammaSource[(i % 3) * 1024 + 1023];
         require(writes[1 + count + i].value == wanted,
                 selected == Fault::None ? "valid endpoint units changed" : "incomplete upload changed endpoint units");
     }
     for (unsigned i = 0; i < count; ++i) {
+        require(writes[1 + i].access == expectedAccess && writes[1 + i].reg == expectedIndex + 4,
+                "post-gamma packed data changed pipe or owner");
         const auto at = i % 1024;
         auto expectedWord = (uint32_t(postGammaSource[at]) << 20) |
                             (uint32_t(postGammaSource[1024 + at]) << 10) | postGammaSource[2048 + at];

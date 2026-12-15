@@ -7,14 +7,12 @@
 0.9.0 (`6a928354b034fa6f43eafba795d0293a6d8ea37c`). The CI829 E6 color pipeline,
 exact CMN15F5/N156HGA-EA3 panel qualification and Enhanced media/power safeguards
 remain part of the candidate. Physical validation on the reference Acer is pending.
-The upstream hardware tables below are not independent qualification of this fork.
+The upstream [hardware coverage](#tested-features-and-known-issues) is not independent qualification of this fork.
 
-For an existing CI829 installation with WhateverXe Graphics 0.4.6, replace only
-`WhateverXe.kext` after backing up the working copy. Preserve existing boot arguments,
-EFI configuration, AppleIntelTGLCompat, audio extensions and system protections.
-The upstream fresh-install instructions below do not prescribe changes for this
-candidate upgrade. Keep a bootable CI829 rollback. Metal 3/4, Vulkan and MoltenVK
-experiments remain suspended. Historical evidence is retained in [STATUS](STATUS.md),
+See the [candidate qualification and rollback procedure](docs/integration-0.9.0/INSTALL-ROLLBACK.md).
+Metal 3/4, MPS, Vulkan, MoltenVK and advanced media research remain available
+for separate development; this candidate does not claim experimental support.
+Historical evidence is retained in [STATUS](STATUS.md),
 [E6 development](docs/E6-DEVELOPMENT.md) and the existing research directories.
 
 WhateverXe is a Lilu plugin, derived from WhateverGreen, that adapts Apple graphics drivers for selected Intel Xe-LP integrated GPUs.

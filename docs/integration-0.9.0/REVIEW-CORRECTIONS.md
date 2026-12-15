@@ -1,0 +1,42 @@
+# RC1 — correções da revisão final
+
+## Revisões de referência
+
+A [revisão CodeRabbit 6345160526](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#pullrequestreview-6345160526) avaliou a integração entre a CI829 e `46a3dd929e02a2b98e6b84e18318400933377cf7`. Os achados foram conferidos contra `dc5825b6af74cbba98bd9956e4feedb929987208`, que ainda tinha a mesma produção gráfica. O [comentário complementar](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98#issuecomment-7724920663) contém os nove achados que excederam o resumo da revisão.
+
+A CI844, no segundo SHA, aprovou CPU, DEBUG/RELEASE, os 13 replays nativos de display, o replay de multimídia e a auditoria dos pacotes. Essa execução confirma a correção da sobrecarga de string ausente nas fixtures AUX/equalização; não inclui as correções funcionais abaixo. A revisão posterior deve ter sua própria qualificação integral, vinculada ao SHA dos artefatos no PR #98.
+
+## Defeitos funcionais confirmados e corrigidos
+
+| Defeito introduzido pela integração | Correção e limites preservados |
+| --- | --- |
+| Encerramento de DP Alt herdado após perda de energia, sem restauração por ausência de HPD, marcava perda definitiva de ownership e retinha o modo/leases. | O estado pendente e ainda não readquirido permite descartar uma reivindicação comprovadamente ausente. Identidade, energia, quiescência, reset nativo e readback continuam obrigatórios. Um bit de ownership reaparecido é preservado, inclusive durante reset e retorno do AUX; uma perda real previamente registrada continua bloqueante. |
+| Falha do hook de abertura do painel não impedia sua admissão; os pontos de chamada já redirecionados podiam alterar a contagem nativa após instalação parcial. | Uma capacidade explícita só fica pronta após todas as chamadas e o hook com delegate original. Falha mantém as saídas externas e faz os pontos redirecionados devolverem a contagem nativa, sem consultar a política de reutilização. O painel que já dirige o boot não é removido. |
+
+As reproduções executaram a versão anterior e falharam nos efeitos esperados. A revisão independente também encontrou um caso que a primeira proposta de teardown não protegia: um bit de ownership reaparecido poderia ser apagado. Essa proposta foi descartada; a versão restrita exige ausência e conserva o bit em cinco janelas de mudança. Os testes permanecem na suíte, sem remoção de cenários válidos ou redução de assertions.
+
+## Correções das fixtures e da cobertura
+
+- O adaptador de scanout aceita os casos compartilhados da CI829 sem referenciar membros Alt inexistentes. Solicitações Alt incompatíveis falham explicitamente; `--shared-only` identifica a comparação limitada. A CI compila ambos os adaptadores com o SDK real. O replay completo continua bloqueado pelos donors originais indisponíveis.
+- Os replays nativos declaram plataforma e arquitetura necessárias. O scanout não pode omitir verificações nem a instalação de patches por causa de `-O` ou `PYTHONOPTIMIZE`. O contrato CPU do patch continua importável e executável com otimização.
+- O teste de gamma verifica proprietário e registrador de índice, dados e endpoints, incluindo acesso estrangeiro e outro pipe. A alteração proposital do proprietário, que sobrevivia antes, passa a ser detectada.
+- RGB8 percorre o wrapper real de modoset e seu consumidor de precisão. As decisões parcial/completa, dither vivo, clock e escritas são observados; raster alterado continua exigindo modeset completo.
+- Watermark usa o binding de produção, identidades distintas e valores esperados independentes. As 27 transições existentes são preservadas; 24 recusas de associação cobrem oito classes nos três pipes.
+- O modelo do caller Alt propaga erro de modo antes do buffer lógico, inclusive sem marcador de rejeição. O caso de pipe ocupado conserva explicitamente owners e referências de ambas as leases.
+- O teste de boot exige uma injeção AUX antes da devolução do PHY; a restauração retida preserva os dois pedidos de boot. Protocolo TC e preparação adiada têm expectativas independentes da implementação.
+- Todas as execuções positivas de equalização verificam a instalação da correção. VDEnc verifica formato e largura no buffer efetivamente submetido e usa I slice explícito na fixture geométrica.
+- VDEnc e IRQ utilizam os mesmos bytes que passaram pela verificação de identidade. O teste `tgl_no_edp` distingue seu marcador semântico de erros de compilação/sanitizer, sem depender da mensagem da libc.
+
+Os resultados GCC/UBSan ou ASan suplementares no ambiente Linux não substituem os modos oficiais Clang/macOS, nem significam execução física. Os relatórios consolidados preservam as falhas anteriores, as detecções de mutantes e as limitações de cada execução.
+
+## Documentação e auditoria
+
+Foram corrigidos links de evidências da CI829, nomes dos arquivos da auditoria, interpretação de `patch_path` como saída intermediária não distribuída, nome do manifesto de checksums, link único das regras de testes, descrição audit-only de push-wait e a divergência de tradução entre resume e reconexão. Observações históricas GCC sem SHA deixam de aparecer como qualificação da candidata. As 141 classificações upstream, seus hashes e justificativas permanecem preservados.
+
+A migração detalhada fica no [procedimento de instalação e rollback](INSTALL-ROLLBACK.md), mantendo as duas versões do README sincronizadas. As sugestões editoriais para retirar a auditoria, a matriz Acer e os limites de validação não foram aplicadas: esses documentos são parte explícita da entrega solicitada. Nenhum finding funcional foi encerrado apenas por preferência editorial.
+
+Metal 3/4, MPS, Vulkan, MoltenVK e multimídia avançada permanecem como pesquisa futura isolada, conforme o [roadmap do PR #97](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/97). Esta revisão não introduz essas experiências na RC1.
+
+## Estado de qualificação
+
+A matriz definitiva, os links das execuções e os ZIPs/SHA-256 pertencem ao [PR #98](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98) e ao relatório da entrega, vinculados ao commit efetivamente compilado. DeepSource global, Clang e a limitação WebGL da VM mantêm classificações próprias; sucesso de uma suíte não encerra outro gate. A validação física do Acer continua pendente e a candidata não é promovida automaticamente a estável.

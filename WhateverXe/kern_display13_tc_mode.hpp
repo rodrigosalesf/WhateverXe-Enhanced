@@ -110,9 +110,17 @@ struct Mode {
         if(owner!=controller || identity!=object || d!=ddi){r.status=Status::InUse;return r;}
         disconnectPending=true;
         if(!io.quiescent(owner,identity,d)){r.status=Status::InUse;return r;}
-        if(inheritedAlt && ownership.owner && (ownerLost || !ownership.active || !hasOwner(io))) {
+        // A collapsed PHY may never be restored when HPD stays absent.
+        // Its retained identity/leases still need teardown, but no continuous
+        // bit witness exists until acquire succeeds again. A known loss or
+        // a reacquired owner remains subject to the normal release checks.
+        const bool unrestored=restorePending && !ownership.active;
+        if(inheritedAlt && ownership.owner && (ownerLost || (!unrestored && (!ownership.active || !hasOwner(io))))) {
             ownerLost=true;r.status=Status::Readback;return r;
         }
+        // An incomplete reacquisition may have written this bit, or another
+        // owner may have set it. Preserve it and allow the former to retry.
+        if(inheritedAlt && ownership.owner && unrestored && hasOwner(io)){r.status=Status::InUse;return r;}
         phase=Phase::Cleanup;
         if(io.nativeMode()!=0) {
             r.native=io.nativeSetMode(0);
@@ -128,7 +136,7 @@ struct Mode {
         };
         if(!inheritedAlt && !unblock()){r.status=Status::NoPower;return r;}
         if(ownership.owner) {
-            r.phy=inheritedAlt ? ownership.release(io,owner,identity,d,&ownerLost,unblock) :
+            r.phy=inheritedAlt ? ownership.release(io,owner,identity,d,unrestored?nullptr:&ownerLost,unblock,unrestored) :
                                  ownership.release(io,owner,identity,d);
             if(r.phy.status!=Status::Complete){r.status=r.phy.status;return r;}
         }

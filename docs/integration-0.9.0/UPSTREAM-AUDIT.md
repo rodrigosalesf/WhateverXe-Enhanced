@@ -6,7 +6,7 @@ Auditoria dos **141 commits** de `upstream-0.8.6..upstream-0.9.0`: 58 no interva
 
 **A primeira reconciliação importa:** `88c489522c0637a40f01aec36ec67bda84043f95` e a tag 0.8.6 possuem a mesma árvore `7fe901a52e278ae8598de4565b1aeec101a925c1`. `git merge-base` confirma 0.8.6 como ancestral da CI829. Por isso os primeiros 45 commits da enumeração, embora reapareçam na história de desenvolvimento upstream, já estão materialmente na base. Reaplicá-los não adiciona funcionalidade.
 
-Cada patch de primeiro pai foi salvo em `patches/<sha>.patch`, com SHA-256 no JSON/CSV. Commits de merge estão incluídos, mas não são contados como novas funcionalidades além de seus pais. O JSON registra os arquivos e hunks de produção, os testes introduzidos pelo commit e a justificativa de cada decisão.
+Cada patch de primeiro pai recebeu um nome intermediário `patches/<sha>.patch`, com SHA-256 no JSON/CSV. Esses arquivos não são distribuídos na árvore do repositório; o nome é um destino de reprodução, conforme o procedimento ao final. Commits de merge estão incluídos, mas não são contados como novas funcionalidades além de seus pais. O JSON registra os arquivos e hunks de produção, os testes introduzidos pelo commit e a justificativa de cada decisão.
 
 **Estado dos resultados:** as classificações abaixo descrevem a decisão e integração de fonte. Elas não afirmam que o kernel foi compilado neste ambiente, que a CI final passou ou que os monitores/engines funcionaram em hardware. Esses resultados devem ser acrescentados ao relatório consolidado após a execução correspondente.
 
@@ -228,6 +228,19 @@ Nenhum teste existente foi excluído. As mudanças de expectativa em VDEnc refle
 
 ## Arquivos e reprodução da auditoria
 
-`upstream-0.9.0-audit.json` contém todos os arquivos/hunks, hashes dos patches e o campo de validação por commit; `upstream-0.9.0-audit.csv` fornece a matriz importável. `upstream-final-source.diff`, `baseline-exclusive-source.diff` e `integration-comparison.diff` registram as três comparações de código. Os arquivos `patches/` são evidência intermediária e não precisam ser distribuídos no ZIP da kext.
+[upstream-audit.json](upstream-audit.json) contém os arquivos/hunks, hashes dos patches e o campo de validação por commit; [upstream-audit.csv](upstream-audit.csv) fornece a matriz importável. As 141 classificações e seus hashes permanecem preservados.
+
+Os nomes `patches/<sha>.patch`, `upstream-final-source.diff`, `baseline-exclusive-source.diff` e `integration-comparison.diff` identificam saídas intermediárias não distribuídas no repositório. Para obter novamente o patch de um registro, use os objetos públicos do [upstream](https://github.com/b00t0x/WhateverXe), execute `git diff --no-ext-diff --no-color <parents[0]> <sha>` e compare o SHA-256 com `first_parent_patch_sha256` antes de utilizar a saída. Mantenha prefixos Git padrão, contexto de três linhas e a formatação original do diff; uma divergência de serialização não autoriza modificar o hash registrado.
+
+Para reproduzir as comparações líquidas de produção, registre primeiro o SHA exato da candidata selecionada e compare, com `git diff -- WhateverXe AppleIntelTGLCompat`, os pares de revisões:
+
+| Comparação | Origem | Destino |
+| --- | --- | --- |
+| Delta upstream auditado | `30f6604585988a80a6cc5e469f17c8b4da1a27d2` | `6a928354b034fa6f43eafba795d0293a6d8ea37c` |
+| Trabalho exclusivo na base Enhanced | `30f6604585988a80a6cc5e469f17c8b4da1a27d2` | `964ef8aa7017d3be99557d0f02ef5356c80413d6` |
+| Integração Enhanced | `964ef8aa7017d3be99557d0f02ef5356c80413d6` | SHA exato da candidata no relatório final |
+
+Passe os dois SHAs antes de `--` no comando. Esses diffs reconstituem a comparação; não são arquivos já presentes nesta pasta.
+
 
 A matriz deve ser vinculada ao SHA final da candidata e aos resultados do workflow após a consolidação da integração. Não foi usado CI827 como base e nenhum resultado físico foi inferido do sucesso das fixtures.

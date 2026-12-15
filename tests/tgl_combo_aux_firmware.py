@@ -4,6 +4,7 @@ import argparse
 import ctypes as C
 import hashlib
 from pathlib import Path
+import platform
 import struct
 import subprocess
 import sys
@@ -39,8 +40,16 @@ SOLVE = OBSERVATIONS | {START, ENABLE, DISABLE, REG_READ, '_gController',
 AUX_POWER, DDI_IO, DDI_BUFFER = 0x45444, 0x45454, 0x64000
 
 
+def require_native_environment():
+    if not __debug__:
+        raise RuntimeError('native AUX replay requires active Python assertions')
+    if sys.platform != 'darwin' or platform.machine() != 'x86_64':
+        raise RuntimeError('native AUX replay requires macOS and an x86_64 Python process')
+
+
 class FirmwareReplay(Replay):
     def __init__(self, build, donor, firmware, opregion, *, reacquire=False, native_delay=None):
+        require_native_environment()
         self.product, self.shim, self.native = (Image(path) for path in (*build, donor))
         self.callbacks_error = None
         self.registers = {AUX_POWER: 0, DDI_IO: 3, DDI_BUFFER: 0x80}
@@ -267,6 +276,7 @@ class FirmwareReplay(Replay):
 
 
 def build_fixture(directory, product_source_root):
+    require_native_environment()
     sys.path.insert(0, str(ROOT/'tools'))
     from build import compile_targets
     (directory/'WhateverXe').mkdir()
@@ -350,6 +360,10 @@ def main():
              'other-index', 'wrong-port', 'wrong-register', 'snapshot-upgrade')
     parser.add_argument('--case', choices=cases)
     args = parser.parse_args()
+    try:
+        require_native_environment()
+    except RuntimeError as error:
+        parser.error(str(error))
     assert hashlib.sha256(args.donor.read_bytes()).hexdigest() in FRAMEBUFFER_DONORS
     if bool(args.vbt) != bool(args.opregion):
         parser.error('--vbt and --opregion are supplied together')

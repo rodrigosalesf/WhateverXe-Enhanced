@@ -7,15 +7,13 @@
 （`6a928354b034fa6f43eafba795d0293a6d8ea37c`）を機能単位で統合しています。
 CI829のE6色精度処理、CMN15F5/N156HGA-EA3専用のパネル判定、およびEnhancedの
 メディア・電源保護を維持します。基準となるAcer実機での検証は未完了です。
-以下のupstream動作確認表は、この候補の実機検証結果ではありません。
+upstreamの[動作確認範囲](#動作確認済みの機能と既知の問題)は、この候補の実機検証結果ではありません。
 
-CI829とWhateverXe Graphics 0.4.6が稼働している環境では、動作中のコピーを
-バックアップしたうえで`WhateverXe.kext`のみを交換してください。既存のboot-arg、
-EFI設定、AppleIntelTGLCompat、オーディオ拡張、システム保護を維持してください。
-以下のupstream新規導入手順は、この候補への更新に追加変更を要求するものでは
-ありません。CI829で起動できるロールバック手段を保持してください。Metal 3/4、
-Vulkan、MoltenVKの実験は引き続き停止しています。過去の証拠は[STATUS](STATUS.md)、
-[E6開発記録](docs/E6-DEVELOPMENT.md)、既存の調査ディレクトリに保持しています。
+[候補の検証とロールバック手順](docs/integration-0.9.0/INSTALL-ROLLBACK.md)を参照してください。
+Metal 3/4、MPS、Vulkan、MoltenVKおよび高度なメディア処理の研究は、候補の修正とは
+分離して継続できます。この候補は実験的な機能のサポートを保証しません。
+過去の証拠は[STATUS](STATUS.md)、[E6開発記録](docs/E6-DEVELOPMENT.md)、
+既存の調査ディレクトリに保持しています。
 
 WhateverXeは、WhateverGreenを基に開発した、一部のIntel Xe-LP内蔵GPU向けにAppleのグラフィックスドライバーを適応させるLiluプラグインです。
 [WhateverXe](https://github.com/b00t0x/WhateverXe/releases)と[WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases)は両方とも最新版を使用してください。変更点は[CHANGELOG](CHANGELOG.md)を参照してください。
@@ -126,7 +124,7 @@ MIPI DSI対応は**試験的**で、検証したGPD MicroPC 2・CHUWI MiniBook X
 ### 既知の問題と制限
 
 - USB-C接続のディスプレイは、ケーブルを抜き差しすると映らなくなることがあります。
-- DisplayPortの再接続で黒画面・停止が起きる場合があります。Alder Lake-SではDisplayPortの表示開始・再接続に時間がかかる場合があります。
+- DisplayPortの再接続で黒画面・停止が起きる場合があります。Alder Lake-SではDisplayPortの表示開始・スリープからの復帰に時間がかかる場合があります。
 - 一部の画像変換でアプリがクラッシュすることがあります。
 - 一部のCompute負荷や動画の並列処理でGPUが停止する問題が残っています。
 - Big Surの低遅延ハードウェアH.264エンコードでは、フレームが欠落する場合があります。

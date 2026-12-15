@@ -30,7 +30,8 @@
     "physical_hardware_executed": false,
     "macos_build_executed_by_this_audit": false,
     "status_semantics": "classificação descreve tratamento de fonte; não é certificação de hardware ou sinal verde de CI. Resultados finais pertencem ao relatório consolidado da candidata.",
-    "donor_tahoe_sha256": "6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449"
+    "donor_tahoe_sha256": "6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449",
+    "patch_path_semantics": "Unshipped intermediate filenames, not repository paths. Recreate each first-parent patch from its public parents[0] and sha; verify first_parent_patch_sha256 before using it. See UPSTREAM-AUDIT.md#arquivos-e-reprodução-da-auditoria."
   },
   "commits": [
     {

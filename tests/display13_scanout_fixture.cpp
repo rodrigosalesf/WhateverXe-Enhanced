@@ -2,6 +2,29 @@
 // binary. Its private object addresses are supplied by the RAM loader.
 #include "kern_xe.cpp"
 
+template<class Owner, class Power>
+static auto supportsAlt(int) -> decltype(&Owner::display13AltDDI, &Power::altRejected, bool()) {
+    return true;
+}
+template<class, class> static bool supportsAlt(...) { return false; }
+
+template<class Owner>
+static auto setAltDDI(Owner &owner,unsigned ddi,int) -> decltype(owner.display13AltDDI=ddi,bool()) {
+    owner.display13AltDDI=ddi;
+    return true;
+}
+template<class Owner> static bool setAltDDI(Owner &,unsigned,...) { return false; }
+
+template<class Power>
+static auto altRejectedAddress(Power *power,int) -> decltype(&power->altRejected,uintptr_t()) {
+    return reinterpret_cast<uintptr_t>(&power->altRejected);
+}
+template<class Power> static uintptr_t altRejectedAddress(Power *,...) { return 0; }
+
+extern "C" bool fixtureSupportsAlt() {
+    return supportsAlt<XE,Display13FBPowerContext>(0);
+}
+
 template<class Method> static size_t slot(Method method) {
     uintptr_t words[2];
     __builtin_memcpy(words,&method,sizeof(words));
@@ -29,6 +52,9 @@ static XE instance;
 static KernelPatcher::KextInfo info;
 extern "C" XE *fixtureStart(XELPMemory::Layout *memory,uint16_t *ggc,XELP::Profile *profile,
                             unsigned wiring) {
+    // CI829 has the shared scanout contract but no Alt-specific state.
+    // Refuse Alt instead of substituting a synthetic field or successful setup.
+    if(wiring==2 && !fixtureSupportsAlt())return nullptr;
     *ggc=0x03C1;
     *memory=XELPMemory::decode(*ggc,0x7A800001,0);
     if(!XELPMemory::reservation(*memory,0x80000000))return nullptr;
@@ -40,7 +66,10 @@ extern "C" XE *fixtureStart(XELPMemory::Layout *memory,uint16_t *ggc,XELP::Profi
     xe.xeProfile=*profile;
     auto &w=xe.adlnOutputWiring;
     w={};w.valid=true;w.hdmi=2;w.ddc[1]=2;
-    if(wiring==2) {w.typeC=w.dp=8;xe.display13AltDDI=3;}
+    if(wiring==2) {
+        if(!setAltDDI(xe,3,0))return nullptr;
+        w.typeC=w.dp=8;
+    }
     else if(wiring==3)w.dsi=1;
     else if(!wiring) {w.hdmi|=1;w.ddc[0]=1;}
     return &xe;
@@ -84,7 +113,7 @@ extern "C" uintptr_t fixtureBind(Display13FBPowerContext *c,Display13FBIRQContex
     *watch++=reinterpret_cast<uintptr_t>(&sys->slot[1].buffer);
     *watch++=reinterpret_cast<uintptr_t>(&irq->quiescing);
     *watch++=reinterpret_cast<uintptr_t>(&irq->blockedPipes);
-    *watch++=reinterpret_cast<uintptr_t>(&c->altRejected);
+    *watch++=altRejectedAddress(c,0);
     *watch++=reinterpret_cast<uintptr_t>(c->lock);
     return reinterpret_cast<uintptr_t>(xe.adlnPlatform)+0x20+24;
 }

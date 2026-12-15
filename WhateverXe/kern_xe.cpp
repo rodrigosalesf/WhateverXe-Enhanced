@@ -6130,9 +6130,10 @@ bool XE::processDisplay13Framebuffer(KernelPatcher &patcher,size_t index,mach_vm
     if(adlnOutputWiring.panel)processDisplay13Panel(patcher,index,address,size);
     display13FBTCHooksReady=processDisplay13FramebufferTC(patcher,index,address,size);
     display13AltBootReady=processDisplay13AltBoot(patcher,index,address,size);
-    if(processDisplay13Training(patcher,index,address,size) &&
-       display13Selection.optionalPanel && adlnOutputWiring.panel) {
-        const bool ready=processDisplay13PanelPaths(patcher,index,address,size);
+    const bool trainingReady=processDisplay13Training(patcher,index,address,size);
+    if(display13Selection.optionalPanel && adlnOutputWiring.panel) {
+        const bool ready=trainingReady && processDisplay13PanelPaths(patcher,index,address,size);
+        if(!ready)display13Selection.externalOnly(adlnOutputWiring);
         IORegistryEntry::getRegistryRoot()->setProperty("WEXLidProbeReady",ready);
     }
     IORegistryEntry::getRegistryRoot()->setProperty("WEXDisplay13TCHooksReady",display13FBTCHooksReady);
@@ -9415,32 +9416,7 @@ uint32_t XE::wrapFramebufferAGDCCallback(IOService *controller,uint32_t event,un
     return result;
 }
 
-// Install only for an optional panel. Keep the two-path and joined
-// admission calls, the global path count and getBuiltInPort unchanged.
-bool XE::processDisplay13PanelPaths(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size) {
-    const auto resolve=[&](const char *name) {
-        const auto fn=patcher.solveSymbol<mach_vm_address_t>(index,name,address,size);
-        patcher.clearError();return fn;
-    };
-    const char *probe="__ZN21AppleIntelFramebuffer15connectionProbeEv";
-    const uint8_t entry[]={0x55,0x48,0x89,0xe5,0x41,0x56,0x53};
-    if(size<=0x917D4 || resolve(probe)!=address+0x2DDF0 ||
-       memcmp(reinterpret_cast<void *>(address+0x2DDF0),entry,sizeof(entry)) ||
-       resolve("__ZN31AppleIntelFramebufferController28testResourceConfigurationSetEP30AGDCResourceConfigurationSet_tS1_")!=address+0x6B7DC ||
-       resolve("__ZN21AppleIntelDisplayPath16getFreePathCountEv")!=address+0x91672 ||
-       resolve("__ZN21AppleIntelDisplayPath13getPathByPipeEj")!=address+0x917C4)return false;
-    FramebufferTrainingNative::SinglePathCalls calls;
-    if(!calls.prepare(address,reinterpret_cast<uintptr_t>(display13HasSinglePath)))return false;
-    for(const auto &call:calls.sites) {
-        patcher.routeBlock(address+call.offset,call.bytes,sizeof(call.bytes));
-        const bool ok=patcher.getError()==KernelPatcher::Error::NoError &&
-            !memcmp(reinterpret_cast<void *>(address+call.offset),call.bytes,sizeof(call.bytes));
-        patcher.clearError();if(!ok)return false;
-    }
-    KernelPatcher::RouteRequest lid(probe,wrapDisplay13LidProbe,orgDisplay13LidProbe);
-    const bool ready=patcher.routeMultipleShort(index,&lid,1,address,size);
-    patcher.clearError();return ready;
-}
+#include "kern_display13_panel_paths.inc"
 
 uint32_t XE::wrapDisplay13LidProbe(IOService *fb) {
     auto s=callbackXE;
@@ -9490,18 +9466,6 @@ bool XE::display13CanReusePipeA() {
     if(pipe!=1 && pipe!=2)return false;
     auto first=reinterpret_cast<void *(*)(unsigned)>(s->display13DPImage+0x917C4)(0);
     return first && field<uint32_t>(first,0x3640)==0 && !field<uint32_t>(first,0x3644);
-}
-
-// The donor uses only zero/nonzero at these single-path call sites.
-// Predict eligibility under the same pool lock as allocation, without
-// reserving a path or changing the number of joinable paths.
-uint32_t XE::display13HasSinglePath() {
-    auto s=callbackXE;
-    IORecursiveLockLock(s->tglPathPoolLock);
-    auto count=reinterpret_cast<uint32_t (*)()>(s->display13DPImage+0x91672)();
-    if(!count && display13CanReusePipeA())count=1;
-    IORecursiveLockUnlock(s->tglPathPoolLock);
-    return count;
 }
 
 uint32_t XE::wrapDisplay13FBEnable(IOService *fb) {
@@ -9635,7 +9599,8 @@ bool XE::wrapDisplay13FramebufferStart(IOService *that,IOService *provider) {
     // Do not suppress a missing controller operation or remove an active
     // panel. A missing optional panel must not cost external hotplug paths.
     if(s->display13Selection.optionalPanel && s->adlnOutputWiring.panel) {
-        if(!XELP::DisplayContract::display13Port(s->display13Available(),XELP::DisplayContract::Port13::Panel).ready())
+        if(!s->display13PanelPathsReady ||
+           !XELP::DisplayContract::display13Port(s->display13Available(),XELP::DisplayContract::Port13::Panel).ready())
             s->display13Selection.externalOnly(s->adlnOutputWiring);
         else if(!dualReady)s->display13Selection.singleExternal(s->adlnOutputWiring);
     }

@@ -184,9 +184,10 @@ class SyntheticDriver:
 
 
 def fixed_driver(path):
-    require(hashlib.sha256(path.read_bytes()).hexdigest() == DONOR_SHA256,
+    data = path.read_bytes()
+    require(hashlib.sha256(data).hexdigest() == DONOR_SHA256,
             'unexpected Tahoe accelerator SHA-256')
-    image = Image(path)
+    image = Image(data)
     for method, vtable in FINALIZER_SLOTS.items():
         slot = image.symbols[vtable] + 0xa48
         require(get(image.mem, slot, 'Q') == image.ptr(method),
@@ -443,9 +444,14 @@ def check_submission(replay, owner, stream, variant, converted):
         require(mode == 0x70800004, f'{label} consumer: submitted mode {mode:#010x}, expected 0x70800004 (Gen12)')
         # The fixture expands to mode, surface, pipe, walker and MMIO store.
         at = stream.start + 6
+        require(submitted[at + 3] == 0x20000003,
+                f'{label} consumer: converted surface format changed')
         for header, length in ((0x70810004, 6), (0x70840045, 71), (0x70870019, 27)):
             require(submitted[at] == header,
                     f'{label} consumer: unexpected Gen12 packet at dword {at - stream.start}')
+            if header == 0x70870019:
+                require(submitted[at + 5] == 1279,
+                        f'{label} consumer: converted walker width changed')
             at += length
         store = (0x12080002, 0x8a0, 0xabcde018, 0x12345678)
         require(submitted[at:at + 4] == store, f'{label} consumer: adapted MMIO store missing at packet boundary')

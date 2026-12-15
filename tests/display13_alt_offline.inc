@@ -200,7 +200,12 @@ void run(Fixture &f,Display13TC::Port phy,unsigned busyReads,bool added){
  if(pending==20){
   assert(display13DeferredClocks[1].pending && reg(0x46144)==(ddi+3)<<28);
   assert(reg(phy.pll)==0xcc000000 && b.nativeDDIRefs(ddi)==1);
+  const auto held=b.state;const auto access=mode.accessLease.domains,aux=mode.auxLease.domains;
+  assert(mode.accessLease.owner==&b.state && mode.auxLease.owner==&b.state);
   assert(XE::wrapDisplay13TCMode(getPort(ddi),0)!=0 && mode.disconnectPending);
+  assert(mode.accessLease.owner==&b.state && mode.accessLease.domains==access &&
+         mode.auxLease.owner==&b.state && mode.auxLease.domains==aux);
+  for(unsigned n=0;n<Display13Power::Count;++n)assert(b.state.refs[n]==held.refs[n]);
   display13DeferredClocks[1]={};
  }else{
   assert(!display13DeferredClocks[1].pending && !reg(0x46144));

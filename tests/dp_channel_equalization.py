@@ -191,6 +191,7 @@ def main():
         for name in ([args.case] if args.case else cases):
             lanes,replies,external,eq_pattern,request,expected,phase,polls = cases[name]
             replay = TrainingReplay(build,args.donor,firmware,opregion)
+            assert replay.boolean_properties.get(EQ_READY), 'production loader did not apply the repair'
             result = replay.train_link(lanes,replies,external=external,eq_pattern=eq_pattern,request=request)
             print(f'{name}: result={result[0]:#010x}, phase={result[1]}, EQ polls={replay.eq_polls}, '
                   f'AGDC={replay.agdc}, installed={replay.boolean_properties.get(EQ_READY)}',flush=True)
@@ -199,7 +200,6 @@ def main():
             assert replay.agdc == ([] if request else [(0xb,0,0)]), 'incorrect native failure notification'
             replay.check_eq_steps()
         if args.case is None:
-            assert replay.boolean_properties.get(EQ_READY), 'production loader did not apply the repair'
             check_native_guards(build, args.donor, firmware, opregion)
 
 
