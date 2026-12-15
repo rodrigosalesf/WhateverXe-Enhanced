@@ -8,6 +8,7 @@ import checked_exec
 import sys
 import tempfile
 
+from capture_json import unique_object
 import e6_display_probe as probe
 
 UUID = re.compile(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}")
@@ -143,7 +144,7 @@ def swift(name, directory):
     if name not in ("e6_color_profile", "e6_color_benchmark"):
         raise ValueError("unknown Swift probe")
     run = checked_exec.swift_probe(name, directory)
-    data = json.loads(run.stdout)
+    data = json.loads(run.stdout, object_pairs_hook=unique_object)
     if not isinstance(data, dict):
         raise ValueError("invalid Swift report")
     return {"exit_code": run.returncode, "report": data}
@@ -198,10 +199,17 @@ def collect(expected, arm, output, *, run_offscreen=False):
     return report
 
 
+def successful_report(report, name):
+    section = report.get(name) if isinstance(report, dict) else None
+    if not isinstance(section, dict) or type(section.get("exit_code")) is not int or section["exit_code"] != 0:
+        return {}
+    payload = section.get("report")
+    return payload if isinstance(payload, dict) else {}
+
+
 def profile_signature(report):
-    profile = report.get("profile", {})
-    rows = profile.get("report", {}).get("displays")
-    if profile.get("exit_code") != 0 or not isinstance(rows, list) or not rows:
+    rows = successful_report(report, "profile").get("displays")
+    if not isinstance(rows, list) or not rows:
         return None
     keys = ("built_in", "vendor", "product", "width", "height",
             "pixel_width", "pixel_height", "refresh_hz", "icc_sha256")
@@ -209,6 +217,42 @@ def profile_signature(report):
            or not row["icc_sha256"] for row in rows):
         return None
     return sorted(json.dumps({key: row[key] for key in keys}, sort_keys=True) for row in rows)
+
+
+# One red component per pixel in the Swift benchmark's 4096-pixel ramp.
+RED_LIMITS = {"rgba8Unorm": 256, "rgb10a2Unorm": 1024, "rgba16Float": 4096}
+PATTERNS = ("gray", "dark-gray", "mixed-rgb", "alpha-blend")
+
+
+def valid_ramp(row, limit):
+    if not isinstance(row, dict) or row.get("pattern") not in PATTERNS:
+        return False
+    rmse, codes = row.get("rmse"), row.get("distinct_red")
+    return (type(rmse) in (float, int) and 0 <= rmse <= 1 and
+            type(codes) is int and 1 <= codes <= limit)
+
+
+def benchmark_metrics(report):
+    payload = successful_report(report, "benchmark")
+    gpu, results = payload.get("device"), payload.get("results")
+    if not isinstance(gpu, str) or not gpu or not isinstance(results, list):
+        return None, {}
+    rows = {}
+    for item in results:
+        if not isinstance(item, dict) or item.get("status") != "measured-offscreen":
+            return gpu, {}
+        fmt, samples = item.get("format"), item.get("rows")
+        if not isinstance(fmt, str) or fmt not in RED_LIMITS or not isinstance(samples, list):
+            return gpu, {}
+        for row in samples:
+            if not valid_ramp(row, RED_LIMITS[fmt]):
+                return gpu, {}
+            key = (fmt, row["pattern"])
+            if key in rows:
+                return gpu, {}
+            rows[key] = row
+    # Only known, unique (format, pattern) pairs were admitted.
+    return gpu, rows if len(rows) == len(RED_LIMITS) * len(PATTERNS) else {}
 
 
 def compare(before, after):
@@ -226,34 +270,11 @@ def compare(before, after):
         return {"status": "incomparable", "reason": "RPS response configuration mismatch"}
     if (FLAGS[8] in before.get("flags", [])) != (FLAGS[8] in after.get("flags", [])):
         return {"status": "incomparable", "reason": "CSB posting-read configuration mismatch"}
-    # One red component per pixel in the Swift benchmark's 4096-pixel ramp.
-    code_limits = {"rgba8Unorm": 256, "rgb10a2Unorm": 1024, "rgba16Float": 4096}
-    expected = {(f, p) for f in code_limits
-                for p in ("gray", "dark-gray", "mixed-rgb", "alpha-blend")}
-
-    def metrics(report):
-        benchmark = report.get("benchmark", {})
-        if benchmark.get("exit_code") != 0:
-            return {}
-        rows = {}
-        for item in benchmark.get("report", {}).get("results", []):
-            if item.get("status") != "measured-offscreen":
-                return {}
-            for row in item.get("rows", []):
-                key = (item.get("format"), row.get("pattern"))
-                rmse, codes = row.get("rmse"), row.get("distinct_red")
-                if (key not in expected or key in rows or
-                        type(rmse) not in (float, int) or not 0 <= rmse <= 1 or type(codes) is not int or
-                        not 1 <= codes <= code_limits[key[0]]):
-                    return {}
-                rows[key] = row
-        return rows
-    gpu_a = before.get("benchmark", {}).get("report", {}).get("device")
-    gpu_b = after.get("benchmark", {}).get("report", {}).get("device")
+    gpu_a, old = benchmark_metrics(before)
+    gpu_b, new = benchmark_metrics(after)
     if not gpu_a or gpu_a != gpu_b:
         return {"status": "incomparable", "reason": "different or missing GPU identity"}
-    old, new = metrics(before), metrics(after)
-    if set(old) != expected or set(new) != expected:
+    if not old or not new:
         return {"status": "incomparable", "reason": "missing benchmark rows"}
     return {"status": "matched-offscreen-comparison", "before_uuid": before["uuid"],
             "after_uuid": after["uuid"], "visual_status": "manual-comparison-pending",
@@ -281,13 +302,14 @@ def main():
             report = collect(args.expected_uuid, args.arm, args.out, run_offscreen=args.run_offscreen)
             print(f"Report: {args.out/'report.json'}")
             return 1 if report["errors"] else 0
-        report = compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()))
+        report = compare(json.loads(args.before.read_text(), object_pairs_hook=unique_object),
+                         json.loads(args.after.read_text(), object_pairs_hook=unique_object))
         print(json.dumps(report, indent=2, allow_nan=False))
         return 0 if report["status"] == "matched-offscreen-comparison" else 1
     except checked_exec.Cancelled as exc:
         print(f"E6 qualification cancelled by signal {exc.signum}", file=sys.stderr)
         return 128 + exc.signum
-    except (ValueError, OSError, checked_exec.SubprocessError, KeyError, TypeError) as exc:
+    except (ValueError, OSError, checked_exec.SubprocessError, KeyError, TypeError, RecursionError) as exc:
         print(f"E6 qualification stopped: {type(exc).__name__}", file=sys.stderr)
         return 2
 
