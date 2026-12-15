@@ -13,7 +13,7 @@ binding=fn('static TGLFBBinding::Readout adlnInspectPathBinding(')
 native=(r/'tests/tgl_fb_binding.cpp').read_text().split('int main()')[0].replace('port[0x580]','port[0x700]')
 code=(r/'tests/display13_sst_fixture.cpp').read_text().split('int main(')[0]
 code=code.replace('// NATIVE_OBJECTS',native).replace('// BINDING',binding)
-code=code.replace('struct Context {','struct Context { struct {bool inheritedAlt=false,ownerLost=false;} tcMode[4]; bool bootPanelDSCCheckPending=false;')
+code=code.replace('struct Context {','struct Context { Display13TC::Mode tcMode[4]; bool bootPanelDSCCheckPending=false;')
 lease=re.search(r'\tstruct TGLTrainingLease \{.*?\n\t\};',h,re.S).group()
 code=code.replace('struct XE {','''struct XE {
  LEASE
@@ -31,6 +31,7 @@ code=code.replace('// FUNCTIONS',re.search(r'struct Display13DeferredClock .*?st
 prefix='''#include <mutex>
 #include <cassert>
 #include <cstdint>
+#include "kern_display13_tc_mode.hpp"
 using IORecursiveLock=std::recursive_mutex;
 void IORecursiveLockLock(IORecursiveLock*p){p->lock();}void IORecursiveLockUnlock(IORecursiveLock*p){p->unlock();}
 void *current_thread(){return (void*)1;}unsigned delayUs=0;void IODelay(unsigned n){delayUs+=n;}
@@ -69,6 +70,20 @@ int main(){IORecursiveLock pool;
   map.regs[0x70008+0x1000*pipe]=0;map.regs[0x64000+0x100*ddi]=0x80000000;
   assert(!XE::display13StopTranscoder(f.port)&&map.regs[clock]==((ddi+(ddi>=3?3:1))<<28));
   map.regs[0x64000+0x100*ddi]=0x80;map.regs[0x60540+0x1000*pipe]&=~0x80000000U;
+  if(ddi>=3){
+   // display13_alt_boot exercises the producer through the real release.
+   // Model only its pending cleanup state at this late stop consumer.
+   auto &mode=display13FBPower.tcMode[ddi-3];
+   const auto queued=display13DeferredClocks[pipe];
+   const auto registers=map.regs;const auto writes=map.writes.size();
+   mode.ownership.releasePending=true;
+   assert(!XE::display13StopTranscoder(f.port) && "pending TC release must retain deferred stop");
+   assert(map.regs==registers && map.writes.size()==writes);
+   assert(display13DeferredClocks[pipe].pending==queued.pending &&
+          display13DeferredClocks[pipe].port==queued.port && display13DeferredClocks[pipe].value==queued.value);
+   assert(!mode.ownerLost && !display13FBPower.clockFaulted && !display13FBPower.bridge.state.faulted);
+   mode.ownership.releasePending=false;
+  }
   assert(XE::display13StopTranscoder(f.port)&&map.regs[clock]==0&&!display13DeferredClocks[pipe].pending);
  }
  puts("PASS production Display13 pre-plane reservation binding, sink framing and DDI-before-transcoder-clock stop; mock MMIO only");
@@ -88,3 +103,13 @@ with tempfile.TemporaryDirectory(prefix='display13-training-front-') as d:
   result=subprocess.run([str(p/'fault')],capture_output=True,text=True)
   assert result.returncode == -6 and 'assertion' in result.stderr.lower() and 'failed' in result.stderr.lower()
   print('PASS rejected semantic fault: repeated deferred stop faults')
+
+ # A pending release must not consume a late stop's deferred clock write.
+ guard='if(ddi>=3 && c.tcMode[ddi-3].ownership.releasePending) {IOLockUnlock(c.lock);return false;}'
+ assert code.count(guard)==1
+ with tempfile.TemporaryDirectory(prefix='display13-release-stop-fault-') as d:
+  p=Path(d);(p/'fault.cpp').write_text(prefix+code.replace(guard,'')+extra)
+  subprocess.run(['clang++','-std=c++17','-O1','-I'+str(r/'WhateverXe'),str(p/'fault.cpp'),'-o',str(p/'fault')],check=True)
+  result=subprocess.run([str(p/'fault')],capture_output=True,text=True)
+  assert result.returncode == -6 and 'pending TC release must retain deferred stop' in result.stderr
+  print('PASS rejected semantic fault: pending TC release consumes deferred stop')

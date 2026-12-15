@@ -1941,6 +1941,12 @@ permits completion. Direct PHY cases include a refused write; the Alt replay
 executes the actual mode wrapper, quiescence and ownership observers across all
 four ports. These are modeled failure/recovery checks, not physical TC tests.
 
+The training frontend uses the production `Display13TC::Mode` type rather than
+a partial field stub. Its 48 TC combinations retain the deferred clock request
+while release is pending, with no MMIO/clock/fault change, then preserve the
+normal stop control. Removing only the pending-release guard must compile and
+fail that behavior assertion; the repeated-deferred-request mutant remains.
+
 The boot AUX sweep requires a real injection after the retiring PLL's shutdown
 write and before PHY return. Retained wake must preserve both boot requests;
 power loss still clears them. TC boot protocol and deferred preparation are

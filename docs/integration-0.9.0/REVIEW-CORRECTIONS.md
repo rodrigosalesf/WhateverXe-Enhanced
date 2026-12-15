@@ -79,6 +79,7 @@ sem classificar qualquer timeout possível como inofensivo.
 
 ## Correções das fixtures e da cobertura
 
+- O frontend de treinamento usa `Display13TC::Mode` real em lugar de uma estrutura parcial de dois campos. A inclusão do estado de liberação no consumidor expôs essa incompatibilidade de compilação da fixture. Os casos anteriores permanecem; 48 combinações TC verificam que a liberação pendente preserva clock/deferred/fault, seguidas pelo controle positivo. O mutante que remove somente essa recusa compila e falha na assertion de comportamento. Nenhum código de produção é alterado por esse complemento.
 - O adaptador de scanout aceita os casos compartilhados da CI829 sem referenciar membros Alt inexistentes. Solicitações Alt incompatíveis falham explicitamente; `--shared-only` identifica a comparação limitada. A CI compila ambos os adaptadores com o SDK real. O replay completo continua bloqueado pelos donors originais indisponíveis.
 - Os replays nativos declaram plataforma e arquitetura necessárias. O scanout não pode omitir verificações nem a instalação de patches por causa de `-O` ou `PYTHONOPTIMIZE`. O contrato CPU do patch continua importável e executável com otimização.
 - O teste de gamma verifica proprietário e registrador de índice, dados e endpoints, incluindo acesso estrangeiro e outro pipe. A alteração proposital do proprietário, que sobrevivia antes, passa a ser detectada.
