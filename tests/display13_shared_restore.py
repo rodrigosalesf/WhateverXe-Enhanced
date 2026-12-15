@@ -94,6 +94,7 @@ int main(){
   *reinterpret_cast<void**>(ctl+0xe00)=&loop;
   *reinterpret_cast<void**>(ctl+0xc40)=power;*reinterpret_cast<void**>(ctl+0xc8)=power;*reinterpret_cast<void**>(power+0x10)=ctl;
   auto &c=display13FBPower;c.~Context();new(&c)Context;c.controller=ctl;c.power=power;c.map=&map;c.workLoop=&loop;
+  c.bridge.bootLinkRequest=c.bridge.bootAuxRequest=true; // outstanding link obligation on entry to power loss
   c.bridge.begun=true;c.bridge.state.suspended=true;c.transcoders.dsi0Pipe=binding;
   xe.adlnWorkLoopInGate=reinterpret_cast<uintptr_t>(inGate);xe.adlnWorkLoopTryClose=reinterpret_cast<uintptr_t>(tryGate);xe.adlnWorkLoopOpen=reinterpret_cast<uintptr_t>(openGate);
   c.bridge.state.allowed=c.bridge.state.borrowed=1;c.bridge.state.refs[0]=1;c.bridge.state.ready=true;
@@ -111,6 +112,7 @@ int main(){
   if(binding<3)map.regs[0x6B400/4]=((pipe?pipe+4:0)<<12)|(active?0x80000000:0);
   reject=state==3;rejectAllOnes=state==5;enables=0;
   const auto ready=xe.restoreDisplay13ResourcesLocked(power,true);
+  assert(!c.bridge.bootLinkRequest && !c.bridge.bootAuxRequest);
   const bool expected=!active && state<2;
   assert(ready==expected && enables==unsigned(expected) && c.restorePending==!expected);
   if(expected)assert(map.regs[0x42084/4]==0x40000123 && display13FBIRQ.powerLost && display13FBIRQ.rearmPending);
@@ -128,7 +130,9 @@ int main(){
   map.regs[c.transcoders.control(pipe)/4]=0xc0000000;
   if(binding<3)map.regs[0x6B400/4]|=0x80000000;
   map.regs[0x42084/4]=0x123;const auto oldEnables=enables;reject=true;
+  c.bridge.bootLinkRequest=c.bridge.bootAuxRequest=true;
   assert(xe.restoreDisplay13ResourcesLocked(power,true));
+  assert(c.bridge.bootLinkRequest && c.bridge.bootAuxRequest);
   assert(enables==oldEnables && map.regs[0x42084/4]==0x123 && c.restoreEpoch==epoch);
   auto &pll=map.regs[Display13Clock::PLL/4];auto &slice=map.regs[Display13DBUF::regs[2]/4];
   pll=0x22;slice=0x0041c000;

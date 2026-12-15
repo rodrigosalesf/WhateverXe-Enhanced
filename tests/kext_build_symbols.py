@@ -21,6 +21,26 @@ COMPAT = Path("/output/AppleIntelTGLCompat")
 
 
 class BuildSymbolsTests(unittest.TestCase):
+    def test_exported_compile_commands_keep_the_kernel_abi_and_source_receipt(self):
+        revision = '1234567890abcdef1234567890abcdef12345678'
+        sdk, lilu, out = Path('/sdk'), Path('/lilu'), Path('/output')
+        for release in (False, True):
+            targets = list(build.compile_targets(sdk, lilu, out, release, revision=revision))
+            self.assertEqual([(name, version) for name, version, _ in targets],
+                             [('WhateverXe', '0.9.0'), ('AppleIntelTGLCompat', '0.8.1')])
+            for name, _, commands in targets:
+                for source, obj, command in commands:
+                    self.assertEqual(command[:2], ['/usr/bin/xcrun', 'clang++'])
+                    self.assertEqual(command[-4:], ['-c', source, '-o', obj])
+                    for flag in ('-fapple-kext', '-fno-stack-protector', '-fno-builtin',
+                                 '-mno-red-zone', '-fstack-usage', '-nostdinc'):
+                        self.assertIn(flag, command)
+                    self.assertEqual('-DDEBUG=1' in command, not release)
+                    self.assertEqual('-mkernel' in command, name == 'AppleIntelTGLCompat')
+                    self.assertIn('-mmacosx-version-min='+('10.6' if name == 'WhateverXe' else '10.15'), command)
+                    self.assertEqual('-DWEX_GIT_REVISION="'+revision+'"' in command,
+                                     name == 'WhateverXe' and source.name == 'kern_start.cpp')
+
     def test_revision_is_specific_to_clean_driver_sources(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

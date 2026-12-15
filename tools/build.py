@@ -76,6 +76,27 @@ def build_in_output(args, output):
         build(args, output, receipt)
 
 
+def compile_targets(sdk, lilu, out, release, revision=None):
+ """Yield each target and the compile commands used to build it."""
+ base=[XCRUN,'clang++','-arch','x86_64','-std=c++17',('-O2' if release else '-O0'),'-g','-mkernel','-fapple-kext','-fno-exceptions','-fno-rtti','-fno-stack-protector','-fno-builtin','-fno-asynchronous-unwind-tables','-mno-red-zone','-fstack-usage','-nostdinc','-DKERNEL','-DKERNEL_PRIVATE','-D__APPLE__','-D__MACH__','-I'+str(sdk/'Headers'),'-I'+str(lilu),'-I'+str(ROOT/'WhateverXe'),'-mmacosx-version-min=10.15','-Wall','-Wextra','-Wno-unused-parameter','-Wno-deprecated-declarations','-Wno-vla','-Wno-ossharedptr-misuse']
+ # Keep build-machine paths out of distributed binaries and debug symbols.
+ base+=['-fdebug-compilation-dir=.', '-ffile-prefix-map='+str(ROOT)+'=/WhateverXe',
+        '-ffile-prefix-map='+str(sdk)+'=/MacKernelSDK', '-ffile-prefix-map='+str(lilu)+'=/Lilu']
+ for name,version,sources in [('WhateverXe','0.9.0',sorted((ROOT/'WhateverXe').glob('*.cpp'))+[lilu/'Library/plugin_start.cpp']),('AppleIntelTGLCompat','0.8.1',[ROOT/'AppleIntelTGLCompat/AppleIntelTGLCompat.cpp'])]:
+  commands=[]
+  for source in sources:
+   obj=out/name/(source.stem+'.o');cmd=base+['-DPRODUCT_NAME='+name,'-DMODULE_VERSION='+version]
+   if name=='WhateverXe':
+    # Preserve the known WEG/Lilu kernel C++ ABI. A modern deployment target
+    # introduces DriverKit vtable slots and userspace stack/fortify imports.
+    cmd=[x for x in cmd if x not in ['-mkernel','-mmacosx-version-min=10.15']]
+    cmd+=['-mmacosx-version-min=10.6','-DAPPLE_KEXT_ASSERTIONS=1','-DDRIVER_PRIVATE','-DAPPLE','-DNeXT','-fno-common','-fasm-blocks','-mmmx','-msse','-msse2','-msse3','-mssse3','-mfpmath=sse','-ftree-vectorize','-fno-non-call-exceptions']
+    if revision and source.name=='kern_start.cpp':cmd+=['-DWEX_GIT_REVISION="'+revision+'"']
+   if not release:cmd+=['-DDEBUG=1']
+   commands.append((source,obj,cmd+['-c',source,'-o',obj]))
+  yield name,version,commands
+
+
 def main():
  p=argparse.ArgumentParser(description=__doc__)
  p.add_argument('--sdk',type=Path,default=ROOT/'MacKernelSDK')
@@ -89,37 +110,26 @@ def main():
 
 def build(a, out, receipt):
  sdk=a.sdk.resolve();lilu=a.lilu.resolve()/'Contents/Resources'
- base=[XCRUN,'clang++','-arch','x86_64','-std=c++17',('-O2' if a.release else '-O0'),'-g','-mkernel','-fapple-kext','-fno-exceptions','-fno-rtti','-fno-stack-protector','-fno-builtin','-fno-asynchronous-unwind-tables','-mno-red-zone','-fstack-usage','-nostdinc','-DKERNEL','-DKERNEL_PRIVATE','-D__APPLE__','-D__MACH__','-I'+str(sdk/'Headers'),'-I'+str(lilu),'-I'+str(ROOT/'WhateverXe'),'-mmacosx-version-min=10.15','-Wall','-Wextra','-Wno-unused-parameter','-Wno-deprecated-declarations','-Wno-vla','-Wno-ossharedptr-misuse']
- # Keep build-machine paths out of distributed binaries and debug symbols.
- base+=['-fdebug-compilation-dir=.', '-ffile-prefix-map='+str(ROOT)+'=/WhateverXe',
-        '-ffile-prefix-map='+str(sdk)+'=/MacKernelSDK', '-ffile-prefix-map='+str(lilu)+'=/Lilu']
  manifest={}
  analysis={}
  revision=source_revision(ROOT)
- for name,version,sources in [('WhateverXe','0.8.7',sorted((ROOT/'WhateverXe').glob('*.cpp'))+[lilu/'Library/plugin_start.cpp']),('AppleIntelTGLCompat','0.8.1',[ROOT/'AppleIntelTGLCompat/AppleIntelTGLCompat.cpp'])]:
-  bundle=out/(name+'.kext')/'Contents';(bundle/'MacOS').mkdir(parents=True,exist_ok=True);objdir=out/name;objdir.mkdir(exist_ok=True)
-  objects=[]
-  for source in sources:
-   obj=objdir/(source.stem+'.o');cmd=base+['-DPRODUCT_NAME='+name,'-DMODULE_VERSION='+version]
-   if name=='WhateverXe':
-    # Preserve the known WEG/Lilu kernel C++ ABI. A modern deployment target
-    # introduces DriverKit vtable slots and userspace stack/fortify imports.
-    cmd=[x for x in cmd if x not in ['-mkernel','-mmacosx-version-min=10.15']]
-    cmd+=['-mmacosx-version-min=10.6','-DAPPLE_KEXT_ASSERTIONS=1','-DDRIVER_PRIVATE','-DAPPLE','-DNeXT','-fno-common','-fasm-blocks','-mmmx','-msse','-msse2','-msse3','-mssse3','-mfpmath=sse','-ftree-vectorize','-fno-non-call-exceptions']
-    if revision and source.name=='kern_start.cpp':cmd+=['-DWEX_GIT_REVISION="'+revision+'"']
-   if not a.release:cmd+=['-DDEBUG=1']
+ for name,version,commands in compile_targets(sdk,lilu,out,a.release,revision=revision):
+  bundle=out/(name+'.kext')/'Contents';(bundle/'MacOS').mkdir(parents=True,exist_ok=True);(out/name).mkdir(exist_ok=True)
+  sources=[];objects=[]
+  for source,obj,command in commands:
+   sources.append(source)
    if a.analyze_only:
     if name=='WhateverXe' and source.name in {'kern_xe.cpp','kern_host.cpp','kern_start.cpp'}:
      report=out/(source.stem+'.plist')
      report.unlink(missing_ok=True)
-     analyzer=[x for x in cmd if x!='-fstack-usage']
+     analyzer=[x for x in command[:-4] if x!='-fstack-usage']
      run(analyzer+['--analyze','-Xanalyzer','-analyzer-output=plist-multi-file','-o',report,source])
      diagnostics=plistlib.loads(report.read_bytes()).get('diagnostics')
      if not isinstance(diagnostics,list):raise ValueError('invalid Clang analyzer report')
      analysis[source.name]=len(diagnostics)
     continue
    obj.with_suffix('.su').unlink(missing_ok=True)
-   run(cmd+['-c',source,'-o',obj]);objects.append(obj)
+   run(command);objects.append(obj)
   if a.analyze_only:continue
   if name=='WhateverXe':
    (out/'boot-stack.json').write_text(json.dumps(check_boot_stack(objects),indent=2)+'\n')

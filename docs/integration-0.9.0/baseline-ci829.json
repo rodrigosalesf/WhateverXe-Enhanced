@@ -1,0 +1,1728 @@
+{
+  "successful_executions": 294,
+  "distinct_passed_modes": 292,
+  "passed_modes": [
+    "accelerator_resources",
+    "adlp_fb_candidate",
+    "adlp_load_only",
+    "adlp_resources",
+    "adlp_video_route_install",
+    "adlp_video_route_native",
+    "adls_aux_parent",
+    "adls_boot",
+    "adls_boot_runtime",
+    "adls_clock_guard",
+    "adls_clock_runtime",
+    "adls_lane_power",
+    "adls_panel_pwm",
+    "alderlake_n",
+    "alderlake_s",
+    "backlight_adapter",
+    "backlight_profile",
+    "bigsur_pmap",
+    "boot_arguments",
+    "boot_stack_limits",
+    "checked_exec",
+    "compat_bundle_version",
+    "compat_exports",
+    "compat_producer",
+    "device_selection",
+    "display13_agdc",
+    "display13_aux",
+    "display13_boot",
+    "display13_boot_aux",
+    "display13_boot_handoff",
+    "display13_clock",
+    "display13_clock_runtime",
+    "display13_clock_set",
+    "display13_color",
+    "display13_combo_clock",
+    "display13_cursor",
+    "display13_cursor_resize",
+    "display13_dbuf",
+    "display13_dbuf_efficiency",
+    "display13_dbuf_efficiency_ndebug",
+    "display13_dbuf_setup",
+    "display13_ddc",
+    "display13_dp_alt_probe",
+    "display13_dsi_trial",
+    "display13_fb_gtt",
+    "display13_fb_irq",
+    "display13_fb_memory",
+    "display13_fb_surface",
+    "display13_fb_surface_ndebug",
+    "display13_fb_sysmem",
+    "display13_fb_topology",
+    "display13_hdmi_wiring",
+    "display13_irq_rearm",
+    "display13_linear_dp",
+    "display13_offline",
+    "display13_panel",
+    "display13_panel_runtime",
+    "display13_port_wait",
+    "display13_power",
+    "display13_power_bridge",
+    "display13_power_dispatch",
+    "display13_power_efficiency",
+    "display13_power_efficiency_ndebug",
+    "display13_power_release",
+    "display13_receiver_validation",
+    "display13_retirement",
+    "display13_scanout_observer",
+    "display13_shared_registration",
+    "display13_shared_restore",
+    "display13_shutdown",
+    "display13_sst",
+    "display13_surface_owner",
+    "display13_tc",
+    "display13_tc_aux",
+    "display13_tc_boot",
+    "display13_tc_clock",
+    "display13_tc_disconnect",
+    "display13_tc_lightup",
+    "display13_tc_mode",
+    "display13_tc_native",
+    "display13_tc_preparation",
+    "display13_tiling",
+    "display13_training_frontend",
+    "display13_trial_retirement",
+    "display13_wake_notifications",
+    "display13_wm",
+    "display13_wm_arm",
+    "display_backend_dispatch",
+    "display_contract_adapter",
+    "display_power_probe",
+    "dsi_aperture_adapter",
+    "dsi_apple_adapter",
+    "dsi_apple_timing",
+    "dsi_backing_adapter",
+    "dsi_backlight",
+    "dsi_backlight_adapter",
+    "dsi_boot",
+    "dsi_boot_adapter",
+    "dsi_boot_adoption",
+    "dsi_boot_probe",
+    "dsi_clock",
+    "dsi_command_adapter",
+    "dsi_commands",
+    "dsi_ggtt",
+    "dsi_host",
+    "dsi_irq_live",
+    "dsi_lifecycle_dispatch",
+    "dsi_native_backing",
+    "dsi_native_cache",
+    "dsi_native_mode",
+    "dsi_panel",
+    "dsi_path_disposal",
+    "dsi_port_adapter",
+    "dsi_presentation",
+    "dsi_profile",
+    "dsi_quiesce",
+    "dsi_quiesce_adapter",
+    "dsi_readout",
+    "dsi_resources",
+    "dsi_restart",
+    "dsi_sequence",
+    "dsi_session",
+    "dsi_surface",
+    "dsi_surface_adapter",
+    "dsi_update_dispatch",
+    "dvmt",
+    "e51_qualification",
+    "e6_display_probe",
+    "e6_display_quality",
+    "e6_display_quality_ndebug",
+    "e6_qualification",
+    "e6_ui_probe",
+    "e6_visual_model",
+    "edp_aux_backlight_validation",
+    "fatal_log_storage",
+    "firmware_panel_identity",
+    "firmware_ports",
+    "firmware_readout",
+    "frame_pacing_probe",
+    "framebuffer_common",
+    "framebuffer_donor",
+    "framebuffer_donor_runtime",
+    "framebuffer_training_registration",
+    "gpu_frequency_probe",
+    "gpu_memory_probe",
+    "gpu_rc6_probe",
+    "gpu_telemetry_probe",
+    "hdmi_audio_abi",
+    "hdmi_audio_payload",
+    "hdmi_audio_probe",
+    "hdmi_hotplug_replay",
+    "host_console_framebuffer",
+    "host_publication",
+    "install_preflight",
+    "kernel_os_updates",
+    "kext_build_symbols",
+    "kext_package",
+    "monterey_pmap",
+    "native_placement",
+    "native_surface",
+    "plist_safe",
+    "profile_admission",
+    "provider_binding",
+    "pvs_gate_test",
+    "released_physical_admission",
+    "released_topology",
+    "sequoia_pmap",
+    "sleepable_delay",
+    "small_gt_urb",
+    "sonoma_iosurface",
+    "sonoma_pmap",
+    "tahoe_iosurface",
+    "tahoe_pmap",
+    "test_runner_contract",
+    "tgl_agdc_aux_observer",
+    "tgl_agdc_port_status",
+    "tgl_aux_call",
+    "tgl_aux_live",
+    "tgl_aux_observer",
+    "tgl_aux_parent",
+    "tgl_blit_copy",
+    "tgl_blit_copy_native",
+    "tgl_boot_depth",
+    "tgl_boot_readout",
+    "tgl_bootstrap_aux",
+    "tgl_bootstrap_host",
+    "tgl_ccs",
+    "tgl_ccs0_forcewake_native",
+    "tgl_ccs_native",
+    "tgl_clock_order",
+    "tgl_combo_aux_gate",
+    "tgl_combo_aux_lifetime",
+    "tgl_combo_dp",
+    "tgl_combo_pll",
+    "tgl_combo_pll_write",
+    "tgl_combo_signal",
+    "tgl_combo_signal_guard",
+    "tgl_context_cache",
+    "tgl_copy_routing",
+    "tgl_csb",
+    "tgl_csb_guard_mutants",
+    "tgl_csb_integration",
+    "tgl_csb_ndebug",
+    "tgl_display_observers",
+    "tgl_dp_alt_fia",
+    "tgl_dp_mode_replace",
+    "tgl_edp_transcoder",
+    "tgl_fb_binding",
+    "tgl_fia",
+    "tgl_gmbus",
+    "tgl_gsync",
+    "tgl_gt2_urb",
+    "tgl_h264_pitch_install",
+    "tgl_h264_surface_pitch",
+    "tgl_hang_detail",
+    "tgl_hang_ggtt",
+    "tgl_hang_graph",
+    "tgl_hang_pending",
+    "tgl_hang_prestop",
+    "tgl_hang_select",
+    "tgl_hdmi_wiring",
+    "tgl_heap_depth",
+    "tgl_heap_depth_native",
+    "tgl_host_map_overlap",
+    "tgl_host_map_overlap_ndebug",
+    "tgl_iosurface_abi_install",
+    "tgl_iosurface_compression",
+    "tgl_iosurface_compression_native",
+    "tgl_iosurface_install",
+    "tgl_load_observation",
+    "tgl_panel_depth",
+    "tgl_panel_depth_route",
+    "tgl_panel_power",
+    "tgl_panel_timing",
+    "tgl_pcode_gate",
+    "tgl_phy_clock_gating",
+    "tgl_port_map",
+    "tgl_port_use",
+    "tgl_power_fuses",
+    "tgl_probe",
+    "tgl_push_wait",
+    "tgl_push_wait_native",
+    "tgl_recovery",
+    "tgl_reset_poll",
+    "tgl_retained_depth",
+    "tgl_rpcs",
+    "tgl_rps_notify",
+    "tgl_same_tail",
+    "tgl_sink_framing",
+    "tgl_start_order",
+    "tgl_start_order_cpp",
+    "tgl_stream_ack",
+    "tgl_submit_capture",
+    "tgl_submit_history",
+    "tgl_tc_cold",
+    "tgl_training_leases",
+    "tgl_training_pattern",
+    "tgl_transition_live",
+    "tgl_transmitter_observer",
+    "tgl_vm",
+    "tgl_wiring",
+    "ventura_pmap",
+    "wex_patch_preflight",
+    "wxge_surface_pitch_receipt",
+    "xe_data_access",
+    "xe_data_policy",
+    "xelp_call_target",
+    "xelp_combo_clock",
+    "xelp_combo_clock_guard",
+    "xelp_combo_policy",
+    "xelp_display_contract",
+    "xelp_display_resources",
+    "xelp_flight_recorder",
+    "xelp_flight_recorder_mutants",
+    "xelp_flight_recorder_ndebug",
+    "xelp_forcewake_irq",
+    "xelp_forcewake_irq_cpp",
+    "xelp_geometry",
+    "xelp_memory_layout",
+    "xelp_mmio_bar",
+    "xelp_panel_power",
+    "xelp_panel_pwm",
+    "xelp_platform",
+    "xelp_queue_memory",
+    "xelp_queue_memory_ndebug",
+    "xelp_queue_trace",
+    "xelp_queue_trace_ndebug",
+    "xelp_sst_program",
+    "xelp_sst_route",
+    "xelp_video_irq_host",
+    "xelp_video_irq_host_ndebug",
+    "xelp_video_irq_native"
+  ],
+  "reports": [
+    {
+      "path": "tests/ccs-pixel-shader-replay/results.json",
+      "summary": {
+        "passed": 1,
+        "failed": [],
+        "skipped": {},
+        "required_skips": [],
+        "fully_executed": false,
+        "not_selected": 366
+      },
+      "status_counts": {
+        "not_selected": 366,
+        "passed": 1
+      },
+      "top_keys": [
+        "schema",
+        "summary",
+        "jobs"
+      ],
+      "passed_modes": [
+        "tgl_ccs_native"
+      ]
+    },
+    {
+      "path": "tests/ccs0-forcewake-replay/results.json",
+      "summary": {
+        "passed": 1,
+        "failed": [],
+        "skipped": {},
+        "required_skips": [],
+        "fully_executed": false,
+        "not_selected": 366
+      },
+      "status_counts": {
+        "not_selected": 366,
+        "passed": 1
+      },
+      "top_keys": [
+        "schema",
+        "summary",
+        "jobs"
+      ],
+      "passed_modes": [
+        "tgl_ccs0_forcewake_native"
+      ]
+    },
+    {
+      "path": "tests/media-irq-replay/results.json",
+      "summary": {
+        "passed": 1,
+        "failed": [],
+        "skipped": {},
+        "required_skips": [],
+        "fully_executed": false,
+        "not_selected": 366
+      },
+      "status_counts": {
+        "not_selected": 366,
+        "passed": 1
+      },
+      "top_keys": [
+        "schema",
+        "summary",
+        "jobs"
+      ],
+      "passed_modes": [
+        "xelp_video_irq_native"
+      ]
+    },
+    {
+      "path": "tests/media-routing-replay/results.json",
+      "summary": {
+        "passed": 1,
+        "failed": [],
+        "skipped": {},
+        "required_skips": [],
+        "fully_executed": false,
+        "not_selected": 366
+      },
+      "status_counts": {
+        "not_selected": 366,
+        "passed": 1
+      },
+      "top_keys": [
+        "schema",
+        "summary",
+        "jobs"
+      ],
+      "passed_modes": [
+        "adlp_video_route_native"
+      ]
+    },
+    {
+      "path": "tests/media-surface-replay/results.json",
+      "summary": {
+        "passed": 1,
+        "failed": [],
+        "skipped": {},
+        "required_skips": [],
+        "fully_executed": false,
+        "not_selected": 366
+      },
+      "status_counts": {
+        "not_selected": 366,
+        "passed": 1
+      },
+      "top_keys": [
+        "schema",
+        "summary",
+        "jobs"
+      ],
+      "passed_modes": [
+        "tgl_iosurface_compression_native"
+      ]
+    },
+    {
+      "path": "tests/tests/run-d_a8wcnj/results.json",
+      "summary": {
+        "passed": 283,
+        "failed": [],
+        "skipped": {
+          "display13_surface_owner_tsan": [
+            "linux",
+            "thread_sanitizer"
+          ],
+          "dsi_aperture_adapter_native": [
+            "donor"
+          ],
+          "display13_boot_handoff_native": [
+            "donor"
+          ],
+          "tgl_aux_native_native": [
+            "donor"
+          ],
+          "tgl_boot_power_native": [
+            "donor"
+          ],
+          "tgl_disable_native_native": [
+            "donor"
+          ],
+          "display13_agdc_native": [
+            "donor"
+          ],
+          "display13_shutdown_native": [
+            "donor"
+          ],
+          "dsi_update_dispatch_native": [
+            "donor"
+          ],
+          "dsi_path_disposal_native": [
+            "donor"
+          ],
+          "dsi_surface_native": [
+            "donor"
+          ],
+          "dsi_native_cache_native": [
+            "donor"
+          ],
+          "dsi_native_mode_native": [
+            "donor"
+          ],
+          "dsi_boot_probe_native": [
+            "donor"
+          ],
+          "dsi_port_adapter_native": [
+            "donor"
+          ],
+          "dsi_apple_adapter_native": [
+            "donor"
+          ],
+          "dsi_apple_timing_native": [
+            "donor"
+          ],
+          "adls_ddi_power_native": [
+            "donor"
+          ],
+          "display13_tc_preparation_native": [
+            "donor"
+          ],
+          "display13_retirement_native": [
+            "donor"
+          ],
+          "display13_port_wait_native": [
+            "donor"
+          ],
+          "framebuffer_training_registration_native": [
+            "donor"
+          ],
+          "framebuffer_common_native": [
+            "donor"
+          ],
+          "tgl_hdmi_wiring_native": [
+            "donor"
+          ],
+          "framebuffer_donor_runtime_native": [
+            "donor"
+          ],
+          "display13_training_lease_native": [
+            "donor"
+          ],
+          "display13_tc_native_native": [
+            "donor"
+          ],
+          "display13_ddc_native": [
+            "donor"
+          ],
+          "tgl_power_fuses_native": [
+            "donor"
+          ],
+          "display13_aux_native": [
+            "donor"
+          ],
+          "display13_sst_native": [
+            "donor"
+          ],
+          "display13_combo_clock_native": [
+            "donor"
+          ],
+          "adls_panel_pwm_native": [
+            "donor"
+          ],
+          "display13_panel_runtime_native": [
+            "donor"
+          ],
+          "tgl_panel_timing_native": [
+            "donor"
+          ],
+          "tgl_agdc_port_status_native": [
+            "donor"
+          ],
+          "tgl_tc_native_native": [
+            "donor"
+          ],
+          "tgl_tc_mode_native": [
+            "donor"
+          ],
+          "tgl_mode_native_native": [
+            "donor"
+          ],
+          "tgl_panel_depth_route_native": [
+            "donor"
+          ],
+          "tgl_retained_depth_native": [
+            "donor"
+          ],
+          "tgl_boot_depth_native": [
+            "donor"
+          ],
+          "adls_donor_native": [
+            "donor"
+          ],
+          "adls_clock_native_native": [
+            "donor"
+          ],
+          "dp_training_interval_native": [
+            "donor"
+          ],
+          "tgl_display_retention_native": [
+            "donor"
+          ],
+          "xelp_video_irq_native": [
+            "accelerator"
+          ],
+          "adlp_video_route_native": [
+            "accelerator"
+          ],
+          "tgl_ccs_native": [
+            "accelerator"
+          ],
+          "tgl_completion_cache_native": [
+            "accelerator"
+          ],
+          "tgl_cps_color_pipe_native": [
+            "accelerator"
+          ],
+          "tgl_ff_dop_native": [
+            "accelerator"
+          ],
+          "tgl_ff_mode_native": [
+            "accelerator"
+          ],
+          "tgl_object_preemption_native": [
+            "accelerator"
+          ],
+          "tgl_object_selector_native": [
+            "accelerator"
+          ],
+          "tgl_render_flush_native": [
+            "accelerator"
+          ],
+          "dsi_backing_adapter_native": [
+            "accelerator"
+          ],
+          "dsi_backing_native": [
+            "accelerator"
+          ],
+          "tgl_rpcs_native": [
+            "accelerator"
+          ],
+          "small_gt_urb_native": [
+            "accelerator"
+          ],
+          "tgl_tlb_preparser_native": [
+            "accelerator"
+          ],
+          "tgl_semaphore_tlb_native": [
+            "accelerator"
+          ],
+          "tgl_iosurface_compression_native": [
+            "accelerator"
+          ],
+          "tgl_gt2_urb_native": [
+            "accelerator"
+          ],
+          "tgl_heap_depth_native": [
+            "accelerator"
+          ],
+          "tgl_blit_copy_native": [
+            "accelerator"
+          ],
+          "tgl_push_wait_native": [
+            "accelerator"
+          ],
+          "tgl_ccs_alignment_native": [
+            "accelerator",
+            "ccs_records"
+          ],
+          "tgl_outer_flush_native": [
+            "accelerator"
+          ],
+          "tgl_dkl_signal_native": [
+            "donor",
+            "linux_tables"
+          ],
+          "display13_boot_resource_native": [
+            "donor",
+            "accelerator"
+          ],
+          "tgl_pcode_edram_native": [
+            "pcode_donor"
+          ],
+          "xelp_forcewake_irq_native": [
+            "accelerator"
+          ],
+          "tgl_reset_poll_native": [
+            "accelerator"
+          ],
+          "tgl_ccs0_forcewake_native": [
+            "accelerator"
+          ],
+          "tgl_h264_surface_pitch": [
+            "accelerator",
+            "h264_va"
+          ],
+          "tgl_recovery_native": [
+            "accelerator",
+            "ioaccel"
+          ],
+          "bigsur_pmap_native": [
+            "BigSur",
+            "hde_source"
+          ],
+          "monterey_pmap_native": [
+            "Monterey",
+            "hde_source"
+          ],
+          "ventura_pmap_native": [
+            "Ventura",
+            "hde_source"
+          ],
+          "sonoma_pmap_native": [
+            "Sonoma",
+            "hde_source"
+          ],
+          "sequoia_pmap_native": [
+            "Sequoia",
+            "hde_source"
+          ],
+          "tahoe_pmap_native": [
+            "Tahoe",
+            "hde_source"
+          ],
+          "host_power_native": [
+            "host",
+            "hde_source"
+          ]
+        },
+        "required_skips": [],
+        "fully_executed": false,
+        "not_selected": 0
+      },
+      "status_counts": {
+        "passed": 283,
+        "skipped": 84
+      },
+      "top_keys": [
+        "schema",
+        "summary",
+        "jobs"
+      ],
+      "passed_modes": [
+        "accelerator_resources",
+        "adlp_fb_candidate",
+        "adlp_load_only",
+        "adlp_resources",
+        "adlp_video_route_install",
+        "adls_aux_parent",
+        "adls_boot",
+        "adls_boot_runtime",
+        "adls_clock_guard",
+        "adls_clock_runtime",
+        "adls_lane_power",
+        "adls_panel_pwm",
+        "alderlake_n",
+        "alderlake_s",
+        "backlight_adapter",
+        "backlight_profile",
+        "bigsur_pmap",
+        "boot_arguments",
+        "boot_stack_limits",
+        "checked_exec",
+        "compat_bundle_version",
+        "compat_exports",
+        "compat_producer",
+        "device_selection",
+        "display13_agdc",
+        "display13_aux",
+        "display13_boot",
+        "display13_boot_aux",
+        "display13_boot_handoff",
+        "display13_clock",
+        "display13_clock_runtime",
+        "display13_clock_set",
+        "display13_color",
+        "display13_combo_clock",
+        "display13_cursor",
+        "display13_cursor_resize",
+        "display13_dbuf",
+        "display13_dbuf_efficiency",
+        "display13_dbuf_efficiency_ndebug",
+        "display13_dbuf_setup",
+        "display13_ddc",
+        "display13_dp_alt_probe",
+        "display13_dsi_trial",
+        "display13_fb_gtt",
+        "display13_fb_irq",
+        "display13_fb_memory",
+        "display13_fb_surface",
+        "display13_fb_surface_ndebug",
+        "display13_fb_sysmem",
+        "display13_fb_topology",
+        "display13_hdmi_wiring",
+        "display13_irq_rearm",
+        "display13_linear_dp",
+        "display13_offline",
+        "display13_panel",
+        "display13_panel_runtime",
+        "display13_port_wait",
+        "display13_power",
+        "display13_power_bridge",
+        "display13_power_dispatch",
+        "display13_power_efficiency",
+        "display13_power_efficiency_ndebug",
+        "display13_power_release",
+        "display13_receiver_validation",
+        "display13_retirement",
+        "display13_scanout_observer",
+        "display13_shared_registration",
+        "display13_shared_restore",
+        "display13_shutdown",
+        "display13_sst",
+        "display13_surface_owner",
+        "display13_tc",
+        "display13_tc_aux",
+        "display13_tc_boot",
+        "display13_tc_clock",
+        "display13_tc_disconnect",
+        "display13_tc_lightup",
+        "display13_tc_mode",
+        "display13_tc_native",
+        "display13_tc_preparation",
+        "display13_tiling",
+        "display13_training_frontend",
+        "display13_trial_retirement",
+        "display13_wake_notifications",
+        "display13_wm",
+        "display13_wm_arm",
+        "display_backend_dispatch",
+        "display_contract_adapter",
+        "display_power_probe",
+        "dsi_aperture_adapter",
+        "dsi_apple_adapter",
+        "dsi_apple_timing",
+        "dsi_backing_adapter",
+        "dsi_backlight",
+        "dsi_backlight_adapter",
+        "dsi_boot",
+        "dsi_boot_adapter",
+        "dsi_boot_adoption",
+        "dsi_boot_probe",
+        "dsi_clock",
+        "dsi_command_adapter",
+        "dsi_commands",
+        "dsi_ggtt",
+        "dsi_host",
+        "dsi_irq_live",
+        "dsi_lifecycle_dispatch",
+        "dsi_native_backing",
+        "dsi_native_cache",
+        "dsi_native_mode",
+        "dsi_panel",
+        "dsi_path_disposal",
+        "dsi_port_adapter",
+        "dsi_presentation",
+        "dsi_profile",
+        "dsi_quiesce",
+        "dsi_quiesce_adapter",
+        "dsi_readout",
+        "dsi_resources",
+        "dsi_restart",
+        "dsi_sequence",
+        "dsi_session",
+        "dsi_surface",
+        "dsi_surface_adapter",
+        "dsi_update_dispatch",
+        "dvmt",
+        "e51_qualification",
+        "e6_display_probe",
+        "e6_display_quality",
+        "e6_display_quality_ndebug",
+        "e6_qualification",
+        "e6_ui_probe",
+        "e6_visual_model",
+        "edp_aux_backlight_validation",
+        "fatal_log_storage",
+        "firmware_panel_identity",
+        "firmware_ports",
+        "firmware_readout",
+        "frame_pacing_probe",
+        "framebuffer_common",
+        "framebuffer_donor",
+        "framebuffer_donor_runtime",
+        "framebuffer_training_registration",
+        "gpu_frequency_probe",
+        "gpu_memory_probe",
+        "gpu_rc6_probe",
+        "gpu_telemetry_probe",
+        "hdmi_audio_abi",
+        "hdmi_audio_payload",
+        "hdmi_audio_probe",
+        "hdmi_hotplug_replay",
+        "host_console_framebuffer",
+        "host_publication",
+        "install_preflight",
+        "kernel_os_updates",
+        "kext_build_symbols",
+        "kext_package",
+        "monterey_pmap",
+        "native_placement",
+        "native_surface",
+        "plist_safe",
+        "profile_admission",
+        "provider_binding",
+        "pvs_gate_test",
+        "released_physical_admission",
+        "released_topology",
+        "sequoia_pmap",
+        "sleepable_delay",
+        "small_gt_urb",
+        "sonoma_iosurface",
+        "sonoma_pmap",
+        "tahoe_iosurface",
+        "tahoe_pmap",
+        "test_runner_contract",
+        "tgl_agdc_aux_observer",
+        "tgl_agdc_port_status",
+        "tgl_aux_call",
+        "tgl_aux_live",
+        "tgl_aux_observer",
+        "tgl_aux_parent",
+        "tgl_blit_copy",
+        "tgl_boot_depth",
+        "tgl_boot_readout",
+        "tgl_bootstrap_aux",
+        "tgl_bootstrap_host",
+        "tgl_ccs",
+        "tgl_clock_order",
+        "tgl_combo_aux_gate",
+        "tgl_combo_aux_lifetime",
+        "tgl_combo_dp",
+        "tgl_combo_pll",
+        "tgl_combo_pll_write",
+        "tgl_combo_signal",
+        "tgl_combo_signal_guard",
+        "tgl_context_cache",
+        "tgl_copy_routing",
+        "tgl_csb",
+        "tgl_csb_guard_mutants",
+        "tgl_csb_integration",
+        "tgl_csb_ndebug",
+        "tgl_display_observers",
+        "tgl_dp_alt_fia",
+        "tgl_dp_mode_replace",
+        "tgl_edp_transcoder",
+        "tgl_fb_binding",
+        "tgl_fia",
+        "tgl_gmbus",
+        "tgl_gsync",
+        "tgl_gt2_urb",
+        "tgl_h264_pitch_install",
+        "tgl_hang_detail",
+        "tgl_hang_ggtt",
+        "tgl_hang_graph",
+        "tgl_hang_pending",
+        "tgl_hang_prestop",
+        "tgl_hang_select",
+        "tgl_hdmi_wiring",
+        "tgl_heap_depth",
+        "tgl_host_map_overlap",
+        "tgl_host_map_overlap_ndebug",
+        "tgl_iosurface_abi_install",
+        "tgl_iosurface_compression",
+        "tgl_iosurface_install",
+        "tgl_load_observation",
+        "tgl_panel_depth",
+        "tgl_panel_depth_route",
+        "tgl_panel_power",
+        "tgl_panel_timing",
+        "tgl_pcode_gate",
+        "tgl_phy_clock_gating",
+        "tgl_port_map",
+        "tgl_port_use",
+        "tgl_power_fuses",
+        "tgl_probe",
+        "tgl_push_wait",
+        "tgl_recovery",
+        "tgl_reset_poll",
+        "tgl_retained_depth",
+        "tgl_rpcs",
+        "tgl_rps_notify",
+        "tgl_same_tail",
+        "tgl_sink_framing",
+        "tgl_start_order",
+        "tgl_start_order_cpp",
+        "tgl_stream_ack",
+        "tgl_submit_capture",
+        "tgl_submit_history",
+        "tgl_tc_cold",
+        "tgl_training_leases",
+        "tgl_training_pattern",
+        "tgl_transition_live",
+        "tgl_transmitter_observer",
+        "tgl_vm",
+        "tgl_wiring",
+        "ventura_pmap",
+        "wex_patch_preflight",
+        "wxge_surface_pitch_receipt",
+        "xe_data_access",
+        "xe_data_policy",
+        "xelp_call_target",
+        "xelp_combo_clock",
+        "xelp_combo_clock_guard",
+        "xelp_combo_policy",
+        "xelp_display_contract",
+        "xelp_display_resources",
+        "xelp_flight_recorder",
+        "xelp_flight_recorder_mutants",
+        "xelp_flight_recorder_ndebug",
+        "xelp_forcewake_irq",
+        "xelp_forcewake_irq_cpp",
+        "xelp_geometry",
+        "xelp_memory_layout",
+        "xelp_mmio_bar",
+        "xelp_panel_power",
+        "xelp_panel_pwm",
+        "xelp_platform",
+        "xelp_queue_memory",
+        "xelp_queue_memory_ndebug",
+        "xelp_queue_trace",
+        "xelp_queue_trace_ndebug",
+        "xelp_sst_program",
+        "xelp_sst_route",
+        "xelp_video_irq_host",
+        "xelp_video_irq_host_ndebug"
+      ]
+    },
+    {
+      "path": "tests/upstream087-h264-pitch/results.json",
+      "summary": {
+        "passed": 1,
+        "failed": [],
+        "skipped": {},
+        "required_skips": [],
+        "fully_executed": false,
+        "not_selected": 366
+      },
+      "status_counts": {
+        "not_selected": 366,
+        "passed": 1
+      },
+      "top_keys": [
+        "schema",
+        "summary",
+        "jobs"
+      ],
+      "passed_modes": [
+        "tgl_h264_surface_pitch"
+      ]
+    },
+    {
+      "path": "tests/upstream087-heap-monterey/results.json",
+      "summary": {
+        "passed": 1,
+        "failed": [],
+        "skipped": {},
+        "required_skips": [],
+        "fully_executed": false,
+        "not_selected": 366
+      },
+      "status_counts": {
+        "not_selected": 366,
+        "passed": 1
+      },
+      "top_keys": [
+        "schema",
+        "summary",
+        "jobs"
+      ],
+      "passed_modes": [
+        "tgl_heap_depth_native"
+      ]
+    },
+    {
+      "path": "tests/upstream087-heap-ventura/results.json",
+      "summary": {
+        "passed": 1,
+        "failed": [],
+        "skipped": {},
+        "required_skips": [],
+        "fully_executed": false,
+        "not_selected": 366
+      },
+      "status_counts": {
+        "not_selected": 366,
+        "passed": 1
+      },
+      "top_keys": [
+        "schema",
+        "summary",
+        "jobs"
+      ],
+      "passed_modes": [
+        "tgl_heap_depth_native"
+      ]
+    },
+    {
+      "path": "tests/upstream087-replays/results.json",
+      "summary": {
+        "passed": 3,
+        "failed": [],
+        "skipped": {},
+        "required_skips": [],
+        "fully_executed": false,
+        "not_selected": 364
+      },
+      "status_counts": {
+        "not_selected": 364,
+        "passed": 3
+      },
+      "top_keys": [
+        "schema",
+        "summary",
+        "jobs"
+      ],
+      "passed_modes": [
+        "tgl_blit_copy_native",
+        "tgl_heap_depth_native",
+        "tgl_push_wait_native"
+      ]
+    }
+  ],
+  "base_sha": "964ef8aa7017d3be99557d0f02ef5356c80413d6",
+  "branch": "fix/critical-visual-quality-regression",
+  "run_id": 49422295913,
+  "run_number": 829,
+  "run_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49422295913",
+  "ci_status": "success",
+  "registered_modes": 367,
+  "main_required_modes": [
+    "checked_exec",
+    "plist_safe",
+    "test_runner_contract",
+    "tgl_heap_depth",
+    "wxge_surface_pitch_receipt",
+    "pvs_gate_test",
+    "xelp_video_irq_host",
+    "xelp_video_irq_host_ndebug",
+    "tgl_iosurface_install",
+    "tgl_iosurface_abi_install",
+    "tgl_h264_pitch_install",
+    "adlp_video_route_install",
+    "e6_display_quality_ndebug",
+    "xelp_flight_recorder_ndebug",
+    "hdmi_audio_probe",
+    "hdmi_audio_payload",
+    "hdmi_audio_abi",
+    "hdmi_hotplug_replay",
+    "gpu_telemetry_probe",
+    "gpu_frequency_probe",
+    "gpu_rc6_probe",
+    "display_power_probe",
+    "display13_shared_restore",
+    "display13_power_efficiency",
+    "display13_power_efficiency_ndebug",
+    "display13_power_release",
+    "display13_dbuf",
+    "display13_dbuf_efficiency",
+    "display13_dbuf_efficiency_ndebug",
+    "display13_surface_owner",
+    "display13_dbuf_setup",
+    "display13_fb_memory",
+    "display13_fb_surface",
+    "display13_fb_surface_ndebug",
+    "host_console_framebuffer",
+    "display13_scanout_observer",
+    "display13_wm",
+    "display13_wm_arm",
+    "display13_cursor_resize",
+    "tgl_fb_binding",
+    "frame_pacing_probe",
+    "gpu_memory_probe",
+    "xelp_flight_recorder",
+    "xelp_flight_recorder_mutants",
+    "install_preflight",
+    "wex_patch_preflight",
+    "tgl_csb",
+    "tgl_csb_integration",
+    "tgl_submit_history",
+    "tgl_rps_notify",
+    "tgl_csb_guard_mutants",
+    "tgl_load_observation",
+    "e51_qualification",
+    "e6_display_quality",
+    "tgl_retained_depth",
+    "e6_display_probe",
+    "e6_qualification",
+    "e6_ui_probe",
+    "display13_boot_handoff",
+    "tgl_panel_depth_route",
+    "tgl_reset_poll",
+    "xelp_forcewake_irq"
+  ],
+  "main_required_count": 62,
+  "requirement_invocations": 73,
+  "unique_required_modes": 71,
+  "never_executed_mode_count": 75,
+  "never_executed_modes": [
+    "adls_clock_native_native",
+    "adls_ddi_power_native",
+    "adls_donor_native",
+    "adls_panel_pwm_native",
+    "bigsur_pmap_native",
+    "display13_agdc_native",
+    "display13_aux_native",
+    "display13_boot_handoff_native",
+    "display13_boot_resource_native",
+    "display13_combo_clock_native",
+    "display13_ddc_native",
+    "display13_panel_runtime_native",
+    "display13_port_wait_native",
+    "display13_retirement_native",
+    "display13_shutdown_native",
+    "display13_sst_native",
+    "display13_surface_owner_tsan",
+    "display13_tc_native_native",
+    "display13_tc_preparation_native",
+    "display13_training_lease_native",
+    "dp_training_interval_native",
+    "dsi_aperture_adapter_native",
+    "dsi_apple_adapter_native",
+    "dsi_apple_timing_native",
+    "dsi_backing_adapter_native",
+    "dsi_backing_native",
+    "dsi_boot_probe_native",
+    "dsi_native_cache_native",
+    "dsi_native_mode_native",
+    "dsi_path_disposal_native",
+    "dsi_port_adapter_native",
+    "dsi_surface_native",
+    "dsi_update_dispatch_native",
+    "framebuffer_common_native",
+    "framebuffer_donor_runtime_native",
+    "framebuffer_training_registration_native",
+    "host_power_native",
+    "monterey_pmap_native",
+    "sequoia_pmap_native",
+    "small_gt_urb_native",
+    "sonoma_pmap_native",
+    "tahoe_pmap_native",
+    "tgl_agdc_port_status_native",
+    "tgl_aux_native_native",
+    "tgl_boot_depth_native",
+    "tgl_boot_power_native",
+    "tgl_ccs_alignment_native",
+    "tgl_completion_cache_native",
+    "tgl_cps_color_pipe_native",
+    "tgl_disable_native_native",
+    "tgl_display_retention_native",
+    "tgl_dkl_signal_native",
+    "tgl_ff_dop_native",
+    "tgl_ff_mode_native",
+    "tgl_gt2_urb_native",
+    "tgl_hdmi_wiring_native",
+    "tgl_mode_native_native",
+    "tgl_object_preemption_native",
+    "tgl_object_selector_native",
+    "tgl_outer_flush_native",
+    "tgl_panel_depth_route_native",
+    "tgl_panel_timing_native",
+    "tgl_pcode_edram_native",
+    "tgl_power_fuses_native",
+    "tgl_recovery_native",
+    "tgl_render_flush_native",
+    "tgl_reset_poll_native",
+    "tgl_retained_depth_native",
+    "tgl_rpcs_native",
+    "tgl_semaphore_tlb_native",
+    "tgl_tc_mode_native",
+    "tgl_tc_native_native",
+    "tgl_tlb_preparser_native",
+    "ventura_pmap_native",
+    "xelp_forcewake_irq_native"
+  ],
+  "runner": {
+    "image": "macos-15-intel",
+    "macos": "15.8.3",
+    "build": "24H241",
+    "tahoe_environment_step": "skipped",
+    "physical_target_verified": false
+  },
+  "engineering_quality_exact_sha": "not_run",
+  "qodana_exact_sha": "not_run",
+  "commit_statuses": [],
+  "clang_analysis": {
+    "kern_host.cpp": 0,
+    "kern_start.cpp": 0,
+    "kern_xe.cpp": 3,
+    "findings": [
+      {
+        "file": "WhateverXe/kern_xe.cpp",
+        "line": 5593,
+        "checker": "core.CallAndMessage",
+        "description": "1st function call argument is an uninitialized value"
+      },
+      {
+        "file": "WhateverXe/kern_xe.cpp",
+        "line": 9493,
+        "checker": "osx.cocoa.RetainCount",
+        "description": "Potential leak of IOService"
+      },
+      {
+        "file": "WhateverXe/kern_xe.cpp",
+        "line": 9497,
+        "checker": "osx.cocoa.RetainCount",
+        "description": "Potential leak of IOService"
+      }
+    ]
+  },
+  "hdmi_abi": {
+    "images": {
+      "applehda": {
+        "status": "unavailable_or_unsupported",
+        "symbols": {}
+      },
+      "controller": {
+        "status": "unavailable_or_unsupported",
+        "symbols": {}
+      },
+      "framebuffer": {
+        "sha256": "1b9f425f46c2a833e3c819b1efc6b7be2f52eac80390f699f37b339d1134129f",
+        "status": "reference_matches",
+        "symbols": {
+          "__ZN21AppleIntelFramebuffer13fbGetDDCBlockEjPhPyjP21AppleIntelDisplayPath": "symbol_present",
+          "__ZN21AppleIntelFramebuffer18setAudioPropertiesEv": "symbol_present",
+          "__ZN21AppleIntelFramebuffer21setupDisplayResourcesEv": "symbol_present"
+        }
+      }
+    },
+    "kernel_activation_authorized": false,
+    "reference_provenance": {
+      "audit_exit_code": 1,
+      "framebuffer_commit": "a558c561e06b2f78d675d16dd8f4303bf1c33fad",
+      "framebuffer_git_blob": "74baffa1f0ba577ae1c22345fd6011c1ca2d3863",
+      "framebuffer_repository": "b00t0x/WhateverXe-Graphics",
+      "host_build_version": "24H241",
+      "host_product_version": "15.8.3",
+      "target_hardware_verified": false
+    },
+    "schema": 1
+  },
+  "packages": [
+    {
+      "configuration": "DEBUG",
+      "filename": "WhateverXe-0.8.7-DEBUG.zip",
+      "sha256": "0f7cd7a7e284f58e14362741776efa7690c7fc14bc39bec3fa73887dedb5f7d0",
+      "size": 1892964,
+      "source_revision": "964ef8aa7017d3be99557d0f02ef5356c80413d6",
+      "packaged_binary_sha256": "f5e475e125802c9399e1312a9f92c3202d792a724c093ab50d487081fff3e593",
+      "prepackage_binary_sha256": "f5e475e125802c9399e1312a9f92c3202d792a724c093ab50d487081fff3e593",
+      "postpackage_strip_local_symbols": false,
+      "dsym_uuid_matches": true,
+      "uuid": "138c8602c267354bb6ff8a430960be26",
+      "bundle_version": "0.8.7",
+      "compat_build_version": "0.8.1",
+      "contains_compat_bundle": false
+    },
+    {
+      "configuration": "RELEASE",
+      "filename": "WhateverXe-0.8.7-RELEASE.zip",
+      "sha256": "e9dc3f8a86eab3055d2b4974c22cfcf449814ccd6a9884980ff2f31e01de99a1",
+      "size": 2270773,
+      "source_revision": "964ef8aa7017d3be99557d0f02ef5356c80413d6",
+      "packaged_binary_sha256": "e117e88306e0622e3420ae8bac108f1d7290b9a7c82939e19380747a73e145c4",
+      "prepackage_binary_sha256": "a33c63399ae12615b6437b21c36163a14ac76a8cb55792a6d264632afb0651e1",
+      "postpackage_strip_local_symbols": true,
+      "dsym_uuid_matches": true,
+      "uuid": "21841a7193033ae292454746501efc61",
+      "bundle_version": "0.8.7",
+      "compat_build_version": "0.8.1",
+      "contains_compat_bundle": false
+    }
+  ],
+  "ci813": {
+    "run_id": 48566669162,
+    "sha": "8b885de16221d8a860b58c8d5818ac0415815793",
+    "run_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48566669162",
+    "executions": 293,
+    "distinct_passed": 291,
+    "main_passed": 282,
+    "reports": [
+      {
+        "path": "ci813/ccs-pixel-shader-replay/results.json",
+        "summary": {
+          "passed": 1,
+          "failed": [],
+          "skipped": {},
+          "required_skips": [],
+          "fully_executed": false,
+          "not_selected": 365
+        }
+      },
+      {
+        "path": "ci813/ccs0-forcewake-replay/results.json",
+        "summary": {
+          "passed": 1,
+          "failed": [],
+          "skipped": {},
+          "required_skips": [],
+          "fully_executed": false,
+          "not_selected": 365
+        }
+      },
+      {
+        "path": "ci813/media-irq-replay/results.json",
+        "summary": {
+          "passed": 1,
+          "failed": [],
+          "skipped": {},
+          "required_skips": [],
+          "fully_executed": false,
+          "not_selected": 365
+        }
+      },
+      {
+        "path": "ci813/media-routing-replay/results.json",
+        "summary": {
+          "passed": 1,
+          "failed": [],
+          "skipped": {},
+          "required_skips": [],
+          "fully_executed": false,
+          "not_selected": 365
+        }
+      },
+      {
+        "path": "ci813/media-surface-replay/results.json",
+        "summary": {
+          "passed": 1,
+          "failed": [],
+          "skipped": {},
+          "required_skips": [],
+          "fully_executed": false,
+          "not_selected": 365
+        }
+      },
+      {
+        "path": "ci813/tests/run-gwa543g0/results.json",
+        "summary": {
+          "passed": 282,
+          "failed": [],
+          "skipped": {
+            "display13_surface_owner_tsan": [
+              "linux",
+              "thread_sanitizer"
+            ],
+            "dsi_aperture_adapter_native": [
+              "donor"
+            ],
+            "display13_boot_handoff_native": [
+              "donor"
+            ],
+            "tgl_aux_native_native": [
+              "donor"
+            ],
+            "tgl_boot_power_native": [
+              "donor"
+            ],
+            "tgl_disable_native_native": [
+              "donor"
+            ],
+            "display13_agdc_native": [
+              "donor"
+            ],
+            "display13_shutdown_native": [
+              "donor"
+            ],
+            "dsi_update_dispatch_native": [
+              "donor"
+            ],
+            "dsi_path_disposal_native": [
+              "donor"
+            ],
+            "dsi_surface_native": [
+              "donor"
+            ],
+            "dsi_native_cache_native": [
+              "donor"
+            ],
+            "dsi_native_mode_native": [
+              "donor"
+            ],
+            "dsi_boot_probe_native": [
+              "donor"
+            ],
+            "dsi_port_adapter_native": [
+              "donor"
+            ],
+            "dsi_apple_adapter_native": [
+              "donor"
+            ],
+            "dsi_apple_timing_native": [
+              "donor"
+            ],
+            "adls_ddi_power_native": [
+              "donor"
+            ],
+            "display13_tc_preparation_native": [
+              "donor"
+            ],
+            "display13_retirement_native": [
+              "donor"
+            ],
+            "display13_port_wait_native": [
+              "donor"
+            ],
+            "framebuffer_training_registration_native": [
+              "donor"
+            ],
+            "framebuffer_common_native": [
+              "donor"
+            ],
+            "tgl_hdmi_wiring_native": [
+              "donor"
+            ],
+            "framebuffer_donor_runtime_native": [
+              "donor"
+            ],
+            "display13_training_lease_native": [
+              "donor"
+            ],
+            "display13_tc_native_native": [
+              "donor"
+            ],
+            "display13_ddc_native": [
+              "donor"
+            ],
+            "tgl_power_fuses_native": [
+              "donor"
+            ],
+            "display13_aux_native": [
+              "donor"
+            ],
+            "display13_sst_native": [
+              "donor"
+            ],
+            "display13_combo_clock_native": [
+              "donor"
+            ],
+            "adls_panel_pwm_native": [
+              "donor"
+            ],
+            "display13_panel_runtime_native": [
+              "donor"
+            ],
+            "tgl_panel_timing_native": [
+              "donor"
+            ],
+            "tgl_agdc_port_status_native": [
+              "donor"
+            ],
+            "tgl_tc_native_native": [
+              "donor"
+            ],
+            "tgl_tc_mode_native": [
+              "donor"
+            ],
+            "tgl_mode_native_native": [
+              "donor"
+            ],
+            "tgl_panel_depth_route_native": [
+              "donor"
+            ],
+            "tgl_retained_depth_native": [
+              "donor"
+            ],
+            "tgl_boot_depth_native": [
+              "donor"
+            ],
+            "adls_donor_native": [
+              "donor"
+            ],
+            "adls_clock_native_native": [
+              "donor"
+            ],
+            "dp_training_interval_native": [
+              "donor"
+            ],
+            "tgl_display_retention_native": [
+              "donor"
+            ],
+            "xelp_video_irq_native": [
+              "accelerator"
+            ],
+            "adlp_video_route_native": [
+              "accelerator"
+            ],
+            "tgl_ccs_native": [
+              "accelerator"
+            ],
+            "tgl_completion_cache_native": [
+              "accelerator"
+            ],
+            "tgl_cps_color_pipe_native": [
+              "accelerator"
+            ],
+            "tgl_ff_dop_native": [
+              "accelerator"
+            ],
+            "tgl_ff_mode_native": [
+              "accelerator"
+            ],
+            "tgl_object_preemption_native": [
+              "accelerator"
+            ],
+            "tgl_object_selector_native": [
+              "accelerator"
+            ],
+            "tgl_render_flush_native": [
+              "accelerator"
+            ],
+            "dsi_backing_adapter_native": [
+              "accelerator"
+            ],
+            "dsi_backing_native": [
+              "accelerator"
+            ],
+            "tgl_rpcs_native": [
+              "accelerator"
+            ],
+            "small_gt_urb_native": [
+              "accelerator"
+            ],
+            "tgl_tlb_preparser_native": [
+              "accelerator"
+            ],
+            "tgl_semaphore_tlb_native": [
+              "accelerator"
+            ],
+            "tgl_iosurface_compression_native": [
+              "accelerator"
+            ],
+            "tgl_gt2_urb_native": [
+              "accelerator"
+            ],
+            "tgl_heap_depth_native": [
+              "accelerator"
+            ],
+            "tgl_blit_copy_native": [
+              "accelerator"
+            ],
+            "tgl_push_wait_native": [
+              "accelerator"
+            ],
+            "tgl_ccs_alignment_native": [
+              "accelerator",
+              "ccs_records"
+            ],
+            "tgl_outer_flush_native": [
+              "accelerator"
+            ],
+            "tgl_dkl_signal_native": [
+              "donor",
+              "linux_tables"
+            ],
+            "display13_boot_resource_native": [
+              "donor",
+              "accelerator"
+            ],
+            "tgl_pcode_edram_native": [
+              "pcode_donor"
+            ],
+            "xelp_forcewake_irq_native": [
+              "accelerator"
+            ],
+            "tgl_reset_poll_native": [
+              "accelerator"
+            ],
+            "tgl_ccs0_forcewake_native": [
+              "accelerator"
+            ],
+            "tgl_h264_surface_pitch": [
+              "accelerator",
+              "h264_va"
+            ],
+            "tgl_recovery_native": [
+              "accelerator",
+              "ioaccel"
+            ],
+            "bigsur_pmap_native": [
+              "BigSur",
+              "hde_source"
+            ],
+            "monterey_pmap_native": [
+              "Monterey",
+              "hde_source"
+            ],
+            "ventura_pmap_native": [
+              "Ventura",
+              "hde_source"
+            ],
+            "sonoma_pmap_native": [
+              "Sonoma",
+              "hde_source"
+            ],
+            "sequoia_pmap_native": [
+              "Sequoia",
+              "hde_source"
+            ],
+            "tahoe_pmap_native": [
+              "Tahoe",
+              "hde_source"
+            ],
+            "host_power_native": [
+              "host",
+              "hde_source"
+            ]
+          },
+          "required_skips": [],
+          "fully_executed": false,
+          "not_selected": 0
+        }
+      },
+      {
+        "path": "ci813/upstream087-h264-pitch/results.json",
+        "summary": {
+          "passed": 1,
+          "failed": [],
+          "skipped": {},
+          "required_skips": [],
+          "fully_executed": false,
+          "not_selected": 365
+        }
+      },
+      {
+        "path": "ci813/upstream087-heap-monterey/results.json",
+        "summary": {
+          "passed": 1,
+          "failed": [],
+          "skipped": {},
+          "required_skips": [],
+          "fully_executed": false,
+          "not_selected": 365
+        }
+      },
+      {
+        "path": "ci813/upstream087-heap-ventura/results.json",
+        "summary": {
+          "passed": 1,
+          "failed": [],
+          "skipped": {},
+          "required_skips": [],
+          "fully_executed": false,
+          "not_selected": 365
+        }
+      },
+      {
+        "path": "ci813/upstream087-replays/results.json",
+        "summary": {
+          "passed": 3,
+          "failed": [],
+          "skipped": {},
+          "required_skips": [],
+          "fully_executed": false,
+          "not_selected": 363
+        }
+      }
+    ],
+    "lost_passed_modes": [],
+    "added_passed_modes": [
+      "tgl_iosurface_abi_install"
+    ]
+  },
+  "artifact_checksums": {
+    "CI813-Test-results.zip": "378c185d858f61d726f2627d8a58efcf7fbfa29dab95d509036dbf8ed33fd192",
+    "CI829-Artifacts.zip": "668a5cb3a8646bd0ecc12d70363c3bdcbd8054b4f612f5dcf0d00177d77ae4aa",
+    "CI829-Clang-analysis.zip": "d890b84a8a7f6eceaed1920448318f738bbc6b02228cd3f00efd20d2d66257ad",
+    "CI829-HDMI-reference-ABI.zip": "733a9ffaa4aec9322649e91b21b557e90723ff0c694ede12f185665cfd56101a",
+    "CI829-Test-results.zip": "c27fca302276567f7cd76d9e8fb656e9bb4b3b362423a3687e382ee8d2db41f8"
+  }
+}

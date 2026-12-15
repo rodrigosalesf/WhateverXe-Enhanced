@@ -2,9 +2,18 @@
 
 [日本語](README_ja.md)
 
-**Enhanced fork:** see [current Enhanced status](STATUS.md) for release, CI and configuration-specific physical evidence. The compatibility tables below describe upstream coverage, not independent Enhanced qualification. E5.1 is a scheduler-stability release candidate; HDMI audio/sleep/wake are outside the active roadmap; E7 is Metal 3/media research. Keep `-wex-noccs` off for baseline; `-wex-csbflight` is opt-in diagnostics, not a recovery fix. [Final qualification](docs/E5.1-FINALIZATION.md) · [E6 graphics roadmap](docs/E6-ROADMAP.md) · [E7 Metal 3/media roadmap](docs/E7-ROADMAP.md).
+**Enhanced integration candidate: 0.9.0-RC1.** This branch starts at CI829
+(`964ef8aa7017d3be99557d0f02ef5356c80413d6`) and semantically integrates upstream
+0.9.0 (`6a928354b034fa6f43eafba795d0293a6d8ea37c`). The CI829 E6 color pipeline,
+exact CMN15F5/N156HGA-EA3 panel qualification and Enhanced media/power safeguards
+remain part of the candidate. Physical validation on the reference Acer is pending.
+The upstream [hardware coverage](#tested-features-and-known-issues) is not independent qualification of this fork.
 
-**E6 development status:** opt-in spatial/truncation policy and 30-bit framebuffer/Metal 2 verified initially on reference Acer; prolonged scheduler qualification failed on CI #211. CI #317/318 passed on the prior candidate; see [integrated experimental candidate](docs/E6-INTEGRATED-CANDIDATE.md) for the new batch and limits, not a stable release. See [E6 evidence](docs/E6-DEVELOPMENT.md) and draft PR #32. Do not treat development builds as qualified for prolonged use.
+See the [candidate qualification and rollback procedure](docs/integration-0.9.0/INSTALL-ROLLBACK.md).
+Metal 3/4, MPS, Vulkan, MoltenVK and advanced media research remain available
+for separate development; this candidate does not claim experimental support.
+Historical evidence is retained in [STATUS](STATUS.md),
+[E6 development](docs/E6-DEVELOPMENT.md) and the existing research directories.
 
 WhateverXe is a Lilu plugin, derived from WhateverGreen, that adapts Apple graphics drivers for selected Intel Xe-LP integrated GPUs.
 Use the latest releases of [WhateverXe](https://github.com/b00t0x/WhateverXe/releases) and [WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics/releases) together. See [CHANGELOG](CHANGELOG.md) for release notes.
@@ -28,6 +37,7 @@ Sequoia and Tahoe accept compatible updates within their OS family. Future Apple
 - Alder Lake-N: 16- and 24-EU configurations.
 - Twin Lake: 32-EU configurations.
 - Alder Lake-H: 96-EU configurations, including single-channel operation.
+- Alder Lake-P: 96-EU configurations.
 - Alder Lake-S: UHD Graphics 770.
 - Raptor Lake-U: 48-EU configurations.
 
@@ -39,7 +49,7 @@ See [tested features and known issues](#tested-features-and-known-issues) for OS
 - Other supported Alder Lake-N / Twin Lake configurations.
 - Other supported Alder Lake-H/P/U and Raptor Lake-H/P/U configurations.
 - Other supported Alder Lake-S/HX and Raptor Lake-S/HX configurations.
-- Internal eDP on Alder Lake-N / Twin Lake and Alder Lake-H/P/U / Raptor Lake-H/P/U is implemented but has not been tested on hardware. Brightness supports PCH PWM and standard VESA AUX; panel-specific OLED/Intel HDR brightness remains unqualified.
+- Internal eDP on Alder Lake-N / Twin Lake and Alder Lake-H/P/U / Raptor Lake-H/P/U outside the tested ThinkPad X13 Gen 3 configuration. Brightness control supports PCH PWM and standard VESA AUX. Panel-specific OLED and Intel HDR brightness controls remain unverified.
 
 ### Further implementation required
 
@@ -86,6 +96,7 @@ These settings are unnecessary at 96MB and do not increase firmware-allocated me
 
 ### Other settings
 
+- On a Tiger Lake machine with no internal eDP panel connected, add `-wex-no-edp` to skip polling the absent panel during startup. Use this only when the internal panel is physically absent or disconnected. External DP/HDMI outputs remain available.
 - On a Tiger Lake laptop whose internal eDP panel goes dark as macOS takes over from the boot screen, try `-wex-tgl-edp-keep`. It can keep the working firmware display mode at startup, including its lower color depth. Remove the argument to let macOS select the depth normally.
 - Add `SSDT-PNLF` for internal-display brightness control.
 - GPU selection is automatic; a `device-id` override is normally unnecessary.
@@ -103,6 +114,7 @@ The common regression checks cover Metal, OpenGL, OpenCL, hardware H.264 encode/
 | Alder Lake-N / Twin Lake laptops | MicroPC 2 and MiniBook X N100 on Big Sur/Tahoe: MIPI DSI, brightness, rotation, display off/on and HDMI/USB-C coexistence. MicroPC 2: HiDPI and up to three displays; MiniBook X N100: optional 60 Hz |
 | Raptor Lake-U laptop | MiniBook X U300 on Big Sur/Tahoe: internal MIPI DSI, brightness, rotation, HiDPI and up to two USB-C displays. Internal panel: 50 Hz; optional 60 Hz also tested on Big Sur |
 | Alder Lake-H | Big Sur–Tahoe: 96 EU, three displays using HDMI and a DP-to-HDMI adapter. Single-channel `4626` graphics acceleration checked on Big Sur |
+| Alder Lake-P laptop | ThinkPad X13 Gen 3 on Sequoia/Tahoe: internal eDP (1920×1200), brightness, display off/on and up to three displays using HDMI and USB-C. On Tahoe, we also tested starting up with the lid closed on HDMI or USB-C and opening the lid to use the internal display |
 | Alder Lake-S | Big Sur–Tahoe: UHD 770, HDMI/DP/USB-C and up to three displays; Safari video, with Widevine checked on Big Sur/Tahoe |
 
 MIPI DSI support is **experimental**, limited to the tested GPD MicroPC 2 and CHUWI MiniBook X N100/U300 panels. Do not expect it to work on other devices.
@@ -111,8 +123,12 @@ System sleep/wake support is **experimental**. Tested configurations are MiniBoo
 
 ### Known issues and limits
 
-- DisplayPort reconnection can cause black screens or freezes. Tiger Lake USB-C reconnection is also unreliable; Alder Lake-S DP output/reconnection can be slow.
+- A USB-C display may stay black after reconnection.
+- DisplayPort reconnection can cause black screens or freezes. On Alder Lake-S, DisplayPort output can be slow to start or resume.
 - Some image-conversion operations can crash applications.
+- Some compute and simultaneous video workloads can still hang the GPU.
+- Low-latency hardware H.264 encoding can drop frames on Big Sur.
+- On the tested Alder Lake-H system, low-latency hardware H.264 session creation fails on Big Sur through Tahoe.
 - Safari video may occasionally drop frames. FairPlay-protected playback is unsupported.
 - Up to three displays are supported. Resolutions beyond the tested configurations remain unverified.
 - Some connector layouts and backlight methods, MST and Thunderbolt-managed outputs are unsupported.

@@ -1,5 +1,78 @@
 # Changelog
 
+## 0.9.0
+
+WhateverXe-Enhanced 0.9.0-RC1, based on CI829 (`964ef8aa`) and upstream
+0.9.0 (`6a928354`). Use with WhateverXe Graphics 0.4.6. Candidate awaiting
+physical validation; CI and CPU replays do not establish display or GPU behavior.
+
+### Display and color
+
+- Integrate owned DisplayPort Alt Mode boot handoff, including closed-lid and
+  firmware-mirrored configurations, with per-port PHY loss tracking and bounded
+  AUX completion before returning ownership.
+- Select a free display path when opening the lid after external-display boot;
+  scope watermark updates and latch exclusion to the pipe being updated.
+- Complete inherited DP Alt teardown after display power loss when no restore
+  occurs, retaining native reset, power, quiescence and real ownership-loss checks.
+  A newly observed ownership bit is preserved until its owner can be established.
+- Retain explicit PHY-release intent when the final readback fails. Cleanup can
+  retire an already-clear claim without treating our own release as owner loss;
+  a returning claim is preserved and cannot enable new work or a second clear.
+- Admit the optional internal panel only after the complete panel-path install.
+  Failed or partial installation restores both owned native call sites before
+  external-only startup. Preserve foreign bytes and refuse shared startup if a
+  caller or the native lid entry cannot be restored; retain native path counts
+  and the existing boot panel when the optional path is unavailable.
+- Fall back to VBT panel profile zero only after a complete identity lookup
+  misses. Preserve explicit panel selection and verified EDID/backlight facts.
+- Retry transient DisplayPort equalization reads within the native budget and
+  require interlane alignment on every active lane before accepting training.
+- Restrict explicit `-wex-no-edp` wiring to Tiger Lake only; shared ADL-S/RPL-S
+  backends keep native AUX behavior, covered by all-family negative regressions.
+- Propagate failed scanout allocation through mode completion and free unpublished
+  logical buffers while preserving Enhanced publication, IRQ and ownership guards.
+- Preserve CI829 E6 ST1/ST2 reference precision for the exact CMN15F5/N156HGA-EA3
+  6-bpc panel, internal framebuffer precision, gamma/LUT validation and full/partial
+  modeset restoration. Do not apply this panel profile to other displays.
+- Preserve Enhanced HiDPI watermarks, 2-PPC CDCLK checks, MBUS slice grouping,
+  contiguous backing inspection and power-reference optimizations.
+
+### Accelerator and media
+
+- Integrate upstream Gen12 low-latency AVC VDEnc packet adaptation and native Media
+  context routing. This does not qualify Alder Lake-H session creation or add codecs.
+- Keep transactional heap-depth, texture-copy, IOSurface and opt-in H.264 pitch
+  recovery, CSB/RPS policies and the earliest outstanding media IRQ retry deadline.
+- Retain the existing audit-only meaning of `-wex-experimental-push-wait`; the
+  unreserved upstream scheduler pre-wait wrapper is not enabled by this integration.
+- Keep Tiger Lake table-rate/eDP retention changes scoped to that backend; its
+  experimental sleep behavior is not enabled on Alder Lake.
+- Preserve AppleIntelTGLCompat 0.8.1 and its 0.5.0 compatible ABI floor. Graphics
+  0.4.6, EFI, audio extensions and system protections are unchanged.
+
+### Qualification
+
+- Correct the native AUX/equalization replay boundary for the real string-valued
+  framebuffer diagnostic, preserving the production call and existing cases.
+- Reject unsupported patch cardinality/length in the scanout fixture before any
+  memory access, with required independent positive and negative contract tests.
+- Run exact CI829 graphics probes after the candidate on the same Tahoe Intel VM,
+  retaining both WebGL gates and separate evidence for each checkout.
+- Compile the scanout layout adapter against both the candidate and CI829;
+  unavailable original-input replays remain explicitly unexecuted.
+- Strengthen gamma destinations, retained RGB8 decisions, watermark binding,
+  boot AUX release, retained wake, DP readiness and submitted VDEnc payload checks.
+  Native media replays use the same donor bytes that passed identity verification.
+- Declare native host/process prerequisites and reject optimized scanout replay
+  execution before inputs are loaded; required omissions remain failures.
+- Preserve all Enhanced test modes and add upstream production/donor replays for
+  DP Alt boot, VBT fallback, AUX/equalization, scanout failure and VDEnc routing.
+- Require E6 color producer/consumer and gamma/LUT regressions in the integration
+  CI, with negative cases and semantic mutation controls.
+- Run the integration branch on Tahoe Intel with DEBUG/RELEASE, package/stack
+  audits, Engineering Quality and Qodana. Hardware remains the release gate.
+
 ## Enhanced v1.0.11 — unreleased
 
 - Analyze 3–10 matched presentation captures with `tools/e6_ui_probe.py --repeat`; report per-run ranges and reject incomplete or incompatible evidence. Offline analysis only; no driver change or performance claim.

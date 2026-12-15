@@ -7,6 +7,8 @@ import io
 import json
 from pathlib import Path
 import signal
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -21,7 +23,7 @@ import test as runner
 class RunnerContract(unittest.TestCase):
     @staticmethod
     def args():
-        return argparse.Namespace(donor=None,accelerator=None,h264_va=None,ioaccel=None,kernels={},host=[],hde_source=None,ccs_records=None,outer_source=None,linux_tables=None,pcode_donor=None,thread_sanitizer=False)
+        return argparse.Namespace(donor=None,accelerator=None,h264_va=None,ioaccel=None,kernels={},host=[],hde_source=None,ccs_records=None,outer_source=None,linux_tables=None,pcode_donor=None,thread_sanitizer=False,wex_release=None)
 
     def test_every_registered_script_exists_and_names_are_unique(self):
         jobs = runner.make_jobs(self.args(),ROOT,Path('unused'))
@@ -140,6 +142,7 @@ class RunnerContract(unittest.TestCase):
             'tgl_csb', 'tgl_host_map_overlap', 'xelp_queue_memory', 'xelp_queue_trace',
             'xelp_video_irq_host', 'e6_display_quality', 'xelp_flight_recorder',
             'display13_fb_surface', 'display13_power_efficiency', 'display13_dbuf_efficiency',
+            'display13_panel_paths', 'display13_panel_transaction',
         }
         self.assertEqual(len(release), len(variants))
         for job in release:
@@ -154,7 +157,7 @@ class RunnerContract(unittest.TestCase):
     def test_macos_host_requirements_are_explicit(self):
         jobs = {j.name: j for j in runner.make_jobs(self.args(), ROOT, Path('unused'))}
         self.assertEqual({n for n,j in jobs.items() if 'macos' in j.requires},
-                         set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter tgl_heap_depth_native tgl_blit_copy_native tgl_push_wait_native'.split()))
+                         set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter tgl_heap_depth_native tgl_blit_copy_native tgl_push_wait_native tgl_vdenc tgl_vdenc_native tgl_edp_training_rate_native tgl_combo_aux_firmware_native dp_channel_equalization_native display13_tc_preparation_native display13_scanout_native'.split()))
         with patch.object(runner.sys, 'platform', 'linux'):
             self.assertEqual(runner.missing_inputs(jobs['tgl_ccs'], self.args()), ['macos'])
             self.assertEqual(runner.missing_inputs(jobs['tgl_csb'], self.args()), [])
@@ -174,6 +177,142 @@ class RunnerContract(unittest.TestCase):
                 self.assertEqual(runner.missing_inputs(heap,args), expected)
         self.assertNotIn('x86_64_process', jobs['tgl_blit_copy_native'].requires)
         self.assertNotIn('x86_64_process', jobs['tgl_push_wait_native'].requires)
+
+    def test_display_replays_require_macos_intel_and_their_original_inputs(self):
+        modes = {
+            'tgl_edp_training_rate_native': ('donor',),
+            'tgl_combo_aux_firmware_native': ('donor', 'wex_release'),
+            'dp_channel_equalization_native': ('donor', 'wex_release'),
+            'display13_tc_preparation_native': ('donor',),
+            'display13_scanout_native': ('donor', 'accelerator', 'wex_release'),
+        }
+        platforms = [
+            ('darwin', 'x86_64', []),
+            ('darwin', 'arm64', ['x86_64_process']),
+            ('linux', 'x86_64', ['macos']),
+            ('linux', 'arm64', ['macos', 'x86_64_process']),
+        ]
+        for name, inputs in modes.items():
+            for supplied in (False, True):
+                args = self.args()
+                if supplied:
+                    for key in inputs:
+                        setattr(args, key, Path(key))
+                jobs = {job.name: job for job in runner.make_jobs(args, ROOT, Path('unused'))}
+                self.assertEqual(jobs[name].requires, (*inputs, 'macos', 'x86_64_process'))
+                for system, machine, host_missing in platforms:
+                    with (
+                        self.subTest(mode=name, system=system, machine=machine, supplied=supplied),
+                        patch.object(runner.sys, 'platform', system),
+                        patch.object(runner.platform, 'machine', return_value=machine),
+                    ):
+                        self.assertEqual(
+                            runner.missing_inputs(jobs[name], args),
+                            ([] if supplied else list(inputs)) + host_missing,
+                        )
+        # Adding native prerequisites must not change the separate host fixture.
+        self.assertEqual(jobs['display13_tc_preparation'].requires, ())
+
+    def test_display_replay_omissions_never_launch_and_required_modes_fail(self):
+        modes = {
+            'tgl_edp_training_rate_native': ('donor',),
+            'tgl_combo_aux_firmware_native': ('donor', 'wex_release'),
+            'dp_channel_equalization_native': ('donor', 'wex_release'),
+            'display13_tc_preparation_native': ('donor',),
+            'display13_scanout_native': ('donor', 'accelerator', 'wex_release'),
+        }
+        platforms = [
+            ('linux', 'x86_64', True, ['macos']),
+            ('darwin', 'arm64', True, ['x86_64_process']),
+            ('darwin', 'x86_64', False, None),
+        ]
+        for name, inputs in modes.items():
+            for system, machine, supplied, host_missing in platforms:
+                for required in (False, True):
+                    with (
+                        self.subTest(mode=name, system=system, machine=machine, required=required),
+                        tempfile.TemporaryDirectory() as tmp,
+                        contextlib.redirect_stdout(io.StringIO()),
+                    ):
+                        output = Path(tmp) / 'run'
+                        command = ['--only', name, '--output', str(output)]
+                        if required:
+                            command += ['--require', name]
+                        if supplied:
+                            for key in inputs:
+                                path = Path(tmp) / key
+                                path.touch()
+                                command += ['--' + key.replace('_', '-'), str(path)]
+                        with (
+                            patch.object(runner.sys, 'platform', system),
+                            patch.object(runner.platform, 'machine', return_value=machine),
+                            patch.object(runner.checked_exec, '_run') as launch,
+                        ):
+                            rc = runner.main(command)
+                        launch.assert_not_called()
+                        report = json.loads((output / 'results.json').read_text())
+                        self.assertEqual(rc, int(required))
+                        self.assertEqual(report['jobs'][name]['status'], 'skipped')
+                        self.assertEqual(report['jobs'][name]['missing'], host_missing or list(inputs))
+                        self.assertEqual(report['summary']['required_skips'], [name] if required else [])
+                        self.assertEqual(report['summary']['passed'], 0)
+                        self.assertFalse(report['summary']['fully_executed'])
+
+    def test_vdenc_requires_macos_intel_and_native_donor(self):
+        args = self.args()
+        jobs = {job.name: job for job in runner.make_jobs(args, ROOT, Path('unused'))}
+        modes = [
+            ('tgl_vdenc', ('macos', 'x86_64_process'), []),
+            ('tgl_vdenc_native', ('accelerator', 'macos', 'x86_64_process'), ['accelerator']),
+        ]
+        platforms = [
+            ('darwin', 'x86_64', []),
+            ('darwin', 'arm64', ['x86_64_process']),
+            ('linux', 'x86_64', ['macos']),
+            ('linux', 'arm64', ['macos', 'x86_64_process']),
+        ]
+        for name, requirements, donor_missing in modes:
+            self.assertEqual(jobs[name].requires, requirements)
+            for system, machine, host_missing in platforms:
+                for donor in (None, Path('accelerator')):
+                    args.accelerator = donor
+                    with (self.subTest(mode=name, system=system, machine=machine, donor=donor),
+                          patch.object(runner.sys, 'platform', system),
+                          patch.object(runner.platform, 'machine', return_value=machine)):
+                        expected = ([] if donor else donor_missing) + host_missing
+                        self.assertEqual(runner.missing_inputs(jobs[name], args), expected)
+
+    def test_required_vdenc_without_prerequisites_never_launches_or_passes(self):
+        cases = [
+            ('tgl_vdenc', 'linux', 'x86_64', True, ['macos']),
+            ('tgl_vdenc', 'darwin', 'arm64', True, ['x86_64_process']),
+            ('tgl_vdenc_native', 'linux', 'x86_64', True, ['macos']),
+            ('tgl_vdenc_native', 'darwin', 'arm64', True, ['x86_64_process']),
+            ('tgl_vdenc_native', 'darwin', 'x86_64', False, ['accelerator']),
+        ]
+        for name, system, machine, has_donor, missing in cases:
+            with (self.subTest(mode=name, system=system, machine=machine, donor=has_donor),
+                  tempfile.TemporaryDirectory() as tmp,
+                  contextlib.redirect_stdout(io.StringIO())):
+                output = Path(tmp)/'run'
+                command = ['--only', name, '--require', name, '--output', str(output)]
+                if has_donor:
+                    donor = Path(tmp)/'donor'
+                    donor.touch()
+                    command += ['--accelerator', str(donor)]
+                with (patch.object(runner.sys, 'platform', system),
+                      patch.object(runner.platform, 'machine', return_value=machine),
+                      patch.object(runner.checked_exec, '_run') as launch):
+                    rc = runner.main(command)
+                launch.assert_not_called()
+                report = json.loads((output/'results.json').read_text())
+                self.assertEqual(rc, 1)
+                self.assertEqual(report['jobs'][name]['status'], 'skipped')
+                self.assertEqual(report['jobs'][name]['missing'], missing)
+                self.assertEqual(report['summary']['required_skips'], [name])
+                self.assertEqual(report['summary']['passed'], 0)
+                self.assertEqual(report['summary']['failed'], [])
+                self.assertFalse(report['summary']['fully_executed'])
 
     def test_h264_replay_requires_both_donors_and_intel_execution(self):
         args = self.args()
@@ -398,6 +537,49 @@ class RunnerContract(unittest.TestCase):
                     self.assertEqual(result['stages'][0]['returncode'], 125)
             launch.assert_not_called()
 
+    def test_production_observation_cannot_admit_an_unqualified_script(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(runner.checked_exec, '_run') as launch:
+            root = Path(tmp).resolve()
+            source = self.fixture(root, 'valid.py', 'raise SystemExit(0)')
+            (root/'tools').mkdir()
+            (root/'tools/production_selection.py').write_text('raise SystemExit(0)')
+            unit = root/'production.cpp'
+            unit.write_text('int value() { return 1; }\n')
+            production = (unit, unit, ['value'])
+            bad = [
+                ['/bin/sh', str(source)],
+                [sys.executable, '-c', 'pass'],
+                [sys.executable, str(source), '--unexpected'],
+                [sys.executable, str(root/'outside.py')],
+            ]
+            with patch.object(runner, 'ROOT', root):
+                for index, command in enumerate(bad):
+                    job = runner.Job(f'observe-bad-{index}', 'cpu', [('script', command)])
+                    _, result = runner.run_job(job, root, production=production)
+                    self.assertEqual(result['status'], 'failed')
+                    self.assertEqual(result['stages'][0]['returncode'], 125)
+            launch.assert_not_called()
+
+    def test_failed_production_evidence_cannot_be_reported_as_passed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            source = self.fixture(root, 'valid.py', 'raise SystemExit(0)')
+            (root/'tools').mkdir()
+            unit = root/'production.cpp'
+            unit.write_text('int value() { return 1; }\n')
+            production = (unit, unit, ['value'])
+            for status in ('different', 'insufficient'):
+                # A faulty observer returning success must not hide failed evidence.
+                helper = root/'tools/production_selection.py'
+                helper.write_text('from pathlib import Path\nimport json, sys\n'
+                    f'Path(sys.argv[2],"production-selection.json").write_text(json.dumps({{"status":{status!r}}}))\n')
+                job = runner.Job('observe-'+status, 'cpu', [('script', [sys.executable, str(source)])])
+                with patch.object(runner, 'ROOT', root):
+                    _, result = runner.run_job(job, root, production=production)
+                self.assertEqual(result['status'], 'failed')
+                self.assertEqual(result['production_selection']['status'], status)
+                self.assertNotEqual(result['stages'][0]['returncode'], 0)
+
     def test_explicit_input_is_admitted(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -431,6 +613,82 @@ class RunnerContract(unittest.TestCase):
             self.assertTrue(ready.is_file(), 'descendant never acquired its lock')
             self.assertFalse(self.descendant_exited(witness, timeout=0.1))
 
+
+    @unittest.skipUnless(sys.platform == 'darwin' and shutil.which('xcrun'), 'requires Apple Clang')
+    def test_production_comparison_observes_the_compiled_input(self):
+        if subprocess.run(['xcrun', '--find', 'clang++'], capture_output=True).returncode:
+            self.skipTest('Apple Clang toolchain unavailable')
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp).resolve()
+            checkout = directory/'checkout'
+            for subdirectory in ('tools', 'tests', 'WhateverXe', 'AppleIntelTGLCompat'):
+                (checkout/subdirectory).mkdir(parents=True, exist_ok=True)
+            for name in ('production_selection.py', 'build.py', 'check_boot_stack.py', 'check_compat_version.py'):
+                shutil.copyfile(ROOT/'tools'/name, checkout/'tools'/name)
+            unit = checkout/'AppleIntelTGLCompat/AppleIntelTGLCompat.cpp'
+            unit.write_text('int production_input;\n')
+            headers = directory/'test-headers'
+            headers.mkdir()
+            (headers/'wex_production_selection_probe.hpp').write_text('#define TEST_ROUTE 29\n')
+            source = directory/'control.cpp'
+            source.write_text('''
+#if __has_include(<wex_production_selection_probe.hpp>)
+#include <wex_production_selection_probe.hpp>
+#endif
+namespace Probe {
+int entry() {
+#ifdef DISABLE_ROUTE
+    return 0;
+#elif defined(TEST_ROUTE)
+    return TEST_ROUTE;
+#else
+    return 17;
+#endif
+}
+int consumer() { return entry(); }
+}
+''')
+            fixture = directory/'fixture.cpp'
+            fixture.write_text('int main() { return 0; }\n')
+            wrong_source = directory/'unobserved.cpp'
+            wrong_source.write_text(source.read_text())
+            for name, selected_source, flags, environment, expected in [
+                ('match', source, [], '', 'matched'),
+                ('difference', source, ['-DDISABLE_ROUTE'], '', 'different'),
+                ('inherited-cpath', source, [], f'os.environ["CPATH"] = {str(headers)!r}', 'different'),
+                ('explicit-cpath', source, [], f'env = dict(os.environ, CPATH={str(headers)!r})', 'different'),
+                ('insufficient', wrong_source, [], '', 'insufficient'),
+            ]:
+                with self.subTest(name=name):
+                    command = ['xcrun', 'clang++', *flags, source.name, fixture.name, '-o', name+'-exe']
+                    script = checkout/'tests'/(name+'.py')
+                    script.write_text(f'import os\nimport subprocess\nenv = None\n{environment}\n'
+                                      f'os.chdir({str(directory.parent)!r})\n'
+                                      f'subprocess.run({command!r}, cwd={directory.name!r}, env=env, check=True)\n')
+                    job = runner.Job(name, 'cpu', [('script', [sys.executable, str(script)])])
+                    production = (unit, selected_source.resolve(), ['Probe::entry', 'Probe::consumer'])
+                    with patch.object(runner, 'ROOT', checkout):
+                        _, result = runner.run_job(job, directory, production=production)
+                    report = result['production_selection']
+                    self.assertEqual(report['status'], expected)
+                    self.assertEqual(result['status'], 'passed' if expected == 'matched' else 'failed')
+                    if expected == 'insufficient':
+                        evidence = directory/name/'production-selection.json'
+                        self.assertTrue(evidence.is_file())
+                        self.assertEqual(json.loads(evidence.read_text()), report)
+                        self.assertEqual(report['source'], str(selected_source.resolve()))
+                        self.assertEqual(report['comparisons'], [])
+                        self.assertEqual(
+                            report['detail'],
+                            f'No observed Clang object compilation of {selected_source.resolve()}')
+                    if expected == 'different':
+                        self.assertFalse((directory/(name+'-exe')).exists())
+                        self.assertEqual(report['comparisons'][0]['functions'],
+                                         {'Probe::entry': 'different', 'Probe::consumer': 'matched'})
+                    if environment:
+                        log = (directory/name/'test.log').read_text()
+                        self.assertRegex(log, r'(?m)^-\s+return 17;$')
+                        self.assertRegex(log, r'(?m)^\+\s+return 29;$')
 
     def test_existing_output_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Call the real TC mode entry, selector, GOP proof and power/ownership core."""
 from pathlib import Path
-import re,subprocess,tempfile
+import hashlib,platform,re,subprocess,sys,tempfile
+if len(sys.argv)>1:
+ if not __debug__:
+  raise SystemExit('native TC preparation replay requires active Python assertions')
+ if sys.platform!='darwin' or platform.machine()!='x86_64':
+  raise SystemExit('native TC preparation replay requires macOS and an x86_64 Python process')
 r=Path(__file__).resolve().parents[1];s=(r/'WhateverXe/kern_xe.cpp').read_text()
 f='\n'.join(re.search(re.escape(sig)+r'.*?\n\}',s,re.S).group() for sig in ['XELP::LinkRequirements XE::framebufferLinkRequirements(', 'unsigned XE::display13TCTarget(', 'uint32_t XE::wrapDisplay13TCMode('])
 install=s[s.index('bool XE::processDisplay13FramebufferTC('):s.index('bool XE::processDisplay13FramebufferOutput(')]
@@ -13,5 +18,13 @@ code=(r/'tests/display13_tc_preparation_fixture.cpp').read_text().replace('// FU
 code=code.replace('// MODE_QUIESCENCE',re.search(r'    bool modeQuiescent\(.*?\n    \}',s,re.S).group())
 with tempfile.TemporaryDirectory(prefix='tc-preparation-') as d:
  p=Path(d);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-O1','-g','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True)
+ args=[]; flags=['-fsanitize=address,undefined']
+ if len(sys.argv)>1:
+  donor=Path(sys.argv[1]).read_bytes()
+  if hashlib.sha256(donor).hexdigest()!='c004fc1ac9ee4157e2e12736f40fa6639bde025a279326beeb9dd48c9b445731':
+   raise SystemExit('native TC preparation replay requires the pinned framebuffer donor')
+  # The nonzero base Mode path increments a RIP-relative counter in the private mapping.
+  (p/'base').write_bytes(donor[0x1b4c8:0x1b51b])
+  args=[p/'base'];flags=['-arch','x86_64']
+ subprocess.run(['clang++','-std=c++17','-O1','-g',*flags,'-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ subprocess.run([p/'test',*args],check=True)

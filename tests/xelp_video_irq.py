@@ -14,6 +14,8 @@ import subprocess
 import sys
 import tempfile
 
+from native_macho import Image
+
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / 'tools'))
 import checked_exec
@@ -27,23 +29,28 @@ donor = args.donor.resolve()
 compiler = args.compiler or checked_exec.find_compiler()
 compile_flags = ['-std=c++17', '-O1', '-g', '-fno-omit-frame-pointer',
                  '-fsanitize=' + args.sanitizer]
-assert hashlib.sha256(donor.read_bytes()).hexdigest() in {
+donor_data = donor.read_bytes()
+DONORS = {
     '6c8ab6cce50b9529679ee4fdf5b1c37d091677d945076f41cb4b7f8196c51449',  # Graphics 0.4.6 Tahoe
     'bd1a21f5e622aadabdab6441f6b5c38ed73fa3053c783fdf0fb7e4b309f273d0',
     'b4893d74f6a52ba01bcf7c18b019445c61f39b754a7cfab62d9d97ff5b5338a0',
 }
-source = (root/'WhateverXe/kern_xe.cpp').read_text()
-a = source.index('// XELP video IRQ ownership:')
-b = source.index('\nbool XE::processTGLAccelerator', a)
-glue = source[a:b]
-a = glue.index('struct XELPVideoIRQIO {')
-b = glue.index('\nusing XELPIRQRead', a)
-glue = glue[:a] + glue[b:]
-a = source.index('                // Qualify the complete parent bank owner')
-b = source.index('                if (hostOK && adlnDetected)', a)
+if hashlib.sha256(donor_data).hexdigest() not in DONORS:
+    raise SystemExit('unexpected accelerator SHA-256')
+# Every native subprocess and the symbol reader use the same verified
+# snapshot. The private directory is also cleaned on interpreter exit.
+donor_snapshot = tempfile.TemporaryDirectory(prefix='xelp-video-irq-donor-')
+donor = Path(donor_snapshot.name) / 'verified-donor'
+donor.write_bytes(donor_data)
+source = (root/'WhateverXe/kern_tgl_host_irq.inc').read_text()
+a = source.index('namespace {')
+b = source.index('\n// Qualify the parent reader', a)
+glue = source[a:b] + '\n}\n'
+a = source.index('static bool installXELPVideoIRQ(')
+b = source.index('\n}\n}', a) + 2
 installer = source[a:b]
 a = source.index('void XE::wrapTGLHostIRQClassEnable(')
-b = source.index('\nvoid XE::wrapTGLHostIRQEnable', a)
+b = source.index('\nbool XE::installTGLHostObservation', a)
 lifecycle = source[a:b]
 code = r'''
 #include "kern_xelp_video_irq.hpp"
@@ -197,10 +204,10 @@ struct KernelPatcher {
  void clearError(){}
  bool routeMultiple(size_t,RouteRequest *r,unsigned n,uintptr_t,size_t){assert(n==1);routed=r->destination;return true;}
 };
+INSTALLER
 static bool install(uintptr_t address,size_t size) {
- KernelPatcher patcher;size_t index=1;bool hostOK=true;
- INSTALLER
- return hostOK;
+ KernelPatcher patcher;
+ return installXELPVideoIRQ(patcher,0,address,size);
 }
 static void nativeEnable(void *) {for(auto &m:active->mask)m=0;active->latch=0;}
 static void nativeDisable(void *) {
@@ -526,10 +533,10 @@ with tempfile.TemporaryDirectory() as directory:
     # compiler failure is not accepted as detecting the intended regression.
     header=(root/'WhateverXe/kern_xelp_video_irq.hpp').read_text()
     mutants={
-        'lost_pending': ('s.pending|=bits[n];','s.pending|=0;'),
+        'lost_pending': ('s.pending|=selectorBits[n];','s.pending|=0;'),
         'wrong_consumer': ('dispatch(actual,identity,events);','dispatch(n,identity,events);'),
-        'absent_engine_consumer': ('if(actual>=0 && !(s.present&bits[actual]))actual=-1;', ''),
-        'absent_engine_quarantine': (' && (s.present&bits[n]))s.pending|=bits[n];', ')s.pending|=bits[n];'),
+        'absent_engine_consumer': ('if(actual>=0 && !(s.present&selectorBits[actual]))actual=-1;', ''),
+        'absent_engine_quarantine': (' && (s.present&selectorBits[n]))s.pending|=selectorBits[n];', ')s.pending|=selectorBits[n];'),
         'retry_snapshot_before_restore': (
             '    const auto snapshot=io.read(Bank);\n', ''),
         'missing_ack': ('io.write(Identity,Valid);++identities;','++identities;'),
@@ -580,3 +587,79 @@ with tempfile.TemporaryDirectory() as directory:
         result=subprocess.run([str(directory/'mutant'),str(donor)],capture_output=True,text=True,timeout=15,check=False)
         assert result.returncode and oracle in result.stderr,(name,result.stderr)
         print('DETECTED',name)
+
+
+# Compile the complete production registrar as well as the retained Enhanced
+# adapter/lifecycle cases above. This closes the source-extraction boundary.
+ROOT = Path(__file__).resolve().parents[1]
+PRODUCT = ROOT / 'WhateverXe'
+FIXTURE = ROOT / 'tests/xelp_video_irq_fixture.cpp'
+BANK = 'kern_xelp_video_irq.hpp'
+OWNER = 'kern_tgl_host_irq.inc'
+ATTACHMENT_FAILURE = 'fail-attachment'
+
+def build_registration(output, *includes):
+    command = [compiler, *compile_flags, '-pthread']
+    for include in includes:
+        command += ['-I', str(include)]
+    subprocess.run(command + [str(FIXTURE), '-o', str(output)], check=True)
+
+
+def registration(donor, data):
+    image = Image(data)
+    with tempfile.TemporaryDirectory(prefix='xelp-video-irq-') as temp:
+        directory = Path(temp)
+        symbols = directory / 'symbols'
+        symbols.write_text(''.join(f'{offset:x} {name}\n' for name, offset in image.symbols.items()))
+
+        executable = directory / 'test'
+        build_registration(executable, PRODUCT)
+        command = [str(executable), str(donor), str(symbols)]
+        for extra in ([], [ATTACHMENT_FAILURE]):
+            subprocess.run(command + extra, check=True, timeout=20)
+
+        # Change only the two production files in an include overlay. A mutant
+        # must compile, reach the normal entry, and fail the expected behavior.
+        mutants = [
+            ('lost_pending', BANK, 's.pending|=selectorBits[n];', 's.pending|=0;',
+             'unresolved selector must retain a retry obligation'),
+            ('wrong_consumer', BANK, 'dispatch(actual,identity,events);',
+             'dispatch(n,identity,events);', 'foreign identity reaches its real consumer'),
+            ('absent_engine_consumer', BANK,
+             'if(actual>=0 && !(s.present&selectorBits[actual]))actual=-1;', '',
+             'absent engine cannot notify'),
+            ('missing_ack', BANK, 'io.write(Identity,Valid);++identities;', '++identities;',
+             'acknowledge identity before releasing bank'),
+            ('unmasked_storm', BANK, 'io.write(masks[n],mask|0xffffU);', 'io.write(masks[n],mask);',
+             'quarantine masks the unresolved engine'),
+            ('lost_retry_dispatch', OWNER, 'if(events)xelpIRQDispatch(bridge,&events);', '',
+             'retry delivers acquired identity'),
+            ('lost_fallback_retry', OWNER, 'thread_call_enter_delayed(xelpIRQCall,deadline);', '',
+             'the delayed identity must have a scheduled retry'),
+            ('native_gate_inversion', OWNER, 'else xelpIRQLoop->runAction(xelpIRQCancelTimer,nullptr);',
+             'else (*reinterpret_cast<IOService **>(static_cast<uint8_t *>(bridge)+0x10))'
+             '->getWorkLoop()->runAction(xelpIRQCancelTimer,nullptr);', 'native IOAccel gate inversion'),
+            ('retry_after_stop', OWNER, 'if(xelpIRQEnabled && xelpIRQState.pending) {', '{',
+             'retry returning from forcewake after stop'),
+            ('late_bank_after_stop', OWNER, 'xelpIRQEnabled && xelpIRQBridge==bridge',
+             'true', 'late IRQ during native disable delivers only bank 0'),
+            ('missing_bank_route', OWNER, 'ready = patcher.routeMultiple(index,&videoIRQ,1,address,size);',
+             'ready = true;', 'host class and bank reader routes'),
+            ('disabled_timer_after_stop', OWNER, 'xelpIRQTimer->cancelTimeout();',
+             'if (xelpIRQState.pending) xelpIRQTimer->disable();\n xelpIRQTimer->cancelTimeout();',
+             'reconnected bridge must schedule retry'),
+        ]
+        originals = {name: (PRODUCT / name).read_text() for name in (BANK, OWNER)}
+        for name, file, old, new, oracle in mutants:
+            assert originals[file].count(old) == 1, name
+            for include, original in originals.items():
+                (directory / include).write_text(original.replace(old, new) if include == file else original)
+            build_registration(executable, directory, PRODUCT)
+            extra = [ATTACHMENT_FAILURE] if name == 'lost_fallback_retry' else []
+            result = subprocess.run(command + extra, capture_output=True, text=True, timeout=20)
+            assert result.returncode == -signal.SIGABRT and oracle in result.stderr, (name, result)
+            print(f'DETECTED {name}: {oracle}', flush=True)
+
+
+registration(donor, donor_data)
+donor_snapshot.cleanup()
