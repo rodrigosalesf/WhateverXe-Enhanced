@@ -523,6 +523,16 @@ jobs:
               --only tgl_combo_aux_firmware_native --require tgl_combo_aux_firmware_native \
               --only dp_channel_equalization_native --require dp_channel_equalization_native \
               --only tgl_edp_training_rate_native --require tgl_edp_training_rate_native \
+              --only tgl_retained_depth_native --require tgl_retained_depth_native \
+              --only tgl_boot_depth_native --require tgl_boot_depth_native \
+              --only dp_training_interval_native --require dp_training_interval_native \
+              --only framebuffer_donor_runtime_native --require framebuffer_donor_runtime_native \
+              --only display13_shutdown_native --require display13_shutdown_native \
+              --only tgl_panel_depth_route_native --require tgl_panel_depth_route_native \
+              --only framebuffer_common_native --require framebuffer_common_native \
+              --only framebuffer_training_registration_native --require framebuffer_training_registration_native \
+              --only tgl_display_retention_native --require tgl_display_retention_native \
+              --only tgl_panel_timing_native --require tgl_panel_timing_native \
               --output "$PWD/build/native-evidence/replays"
           elif [[ "$REPLAY_SUITE" == media ]]; then
             "$replay_python" tools/test.py --accelerator "$accelerator" \
