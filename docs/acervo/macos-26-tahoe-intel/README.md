@@ -1,6 +1,7 @@
 # Acervo especial — macOS 26 Tahoe Intel
 Consolidação da conversa de pesquisa de 09/12/2026. Projeto WhateverXe-Enhanced. Objetivo: usar um ambiente Tahoe x86_64 como referência comparativa para Xe-LP, sem confundir GPU virtual com hardware físico. Branch de pesquisa independente da kext principal.
 ## Como navegar
+- [GPUs Intel nos Macs e Metal](INTEL-GPUS-METAL.md) · [Protocolo Xe-LP 46A3 e análise de código](INTEL-METAL-VALIDACAO.md) — 16/12/2026
 - [Histórico e decisões](HISTORICO.md)
 - [Acervo HDMI — áudio digital Intel Xe-LP no Acer](HDMI-AUDIO-ACER.md) — pesquisa arquivada, desenvolvimento pausado (10/12/2026)
 - [Resultados e interpretação](RESULTADOS.md)
