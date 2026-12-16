@@ -89,7 +89,7 @@ static unsigned mixedLoad(bool independent) {
     State s;
     uint64_t events=0;
     const auto original=io.mask;
-    enum class Source {Interrupt, Timer};
+    enum class Source : uint8_t {Interrupt, Timer};
     auto step=[&](unsigned ms,Source source,uint32_t bank) {
         const bool retry=source==Source::Timer;
         io.wall=uint64_t(ms)*1000000;
