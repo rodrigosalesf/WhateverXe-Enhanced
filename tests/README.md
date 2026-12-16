@@ -432,6 +432,15 @@ frame against the decoded planes. The second omits CPU pixel access.
 The host self-test covers scheduling and early termination, not GPU pixels.
 Throughput includes file reads and decode. It is not presentation FPS.
 
+For the advanced Metal feature suite, compile `tools/metal_features.swift` to
+`build/features`, then run `bash tools/metal_device_matrix.sh build
+results/metal-device-matrix`. The inventory is sorted by registry ID and each
+visible device gets its own suite log and `advanced.csv`. `device-matrix.csv`
+reports `required-passed` only when required cases pass; optional unverified
+and blocked features remain explicit in the per-device report. A visible
+Metal device may be virtualized, so this result alone does not qualify
+physical hardware.
+
 The existing `xelp_video_irq_host` mode compares shared and per-engine
 retry intervals using the same VCS0 timeout and eight VECS recoveries.
 It checks mask writes, late peer delivery, retirement and the original

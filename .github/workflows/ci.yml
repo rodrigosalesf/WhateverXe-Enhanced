@@ -70,7 +70,7 @@ jobs:
             build/results
 
   compressed-input:
-    if: (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation')) && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.head_ref == 'lab/1009-metal23-media-breakthrough' || github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation' || github.head_ref == 'lab/1009-metal-codecs-next-step') && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -120,6 +120,9 @@ jobs:
         run: |
           cd build
           bash ../tools/advanced_metal.sh "$(./probe --select-device)" results
+      - name: Metal feature matrix on visible devices
+        if: github.head_ref == 'lab/1009-metal-codecs-next-step' && github.event.pull_request.head.repo.full_name == github.repository
+        run: bash tools/metal_device_matrix.sh build results/metal-device-matrix
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
