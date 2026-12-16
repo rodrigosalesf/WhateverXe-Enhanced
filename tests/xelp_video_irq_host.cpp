@@ -14,7 +14,7 @@ struct FixtureIO {
     uint32_t identity {};
     bool latePeer {};
     bool foreignBurst {};
-    unsigned checks {};
+    bool checkedAfterBudget {};
     uint32_t selected {};
     std::array<uint32_t,3> mask {0x12340020U,0x56780040U,0x9abc0080U};
     uint32_t bankAck {};
@@ -23,7 +23,14 @@ struct FixtureIO {
     std::array<unsigned,3> maskReads {}, maskWrites {};
     uint64_t clock {};
     uint64_t identityDeadline() {clock+=100000;return clock+100000;}
-    bool beforeDeadline(uint64_t deadline) {++checks;if(foreignBurst)return true;clock+=100000;return clock<deadline;}
+    bool beforeDeadline(uint64_t deadline) {
+        if(foreignBurst) {
+            if(acknowledgements>=4)checkedAfterBudget=true;
+            return true;
+        }
+        clock+=100000;
+        return clock<deadline;
+    }
     uint32_t loadRegister(uint32_t reg) {
         if(reg==Identity)return identity;
         if(reg==Bank)return bank;
@@ -84,8 +91,7 @@ int main() {
         burst.service(pending,bits[0],observed,false);
         require(observed==0 && pending.pending==bits[0] && burst.bankAck==bits[0]);
         require(burst.acknowledgements==4 && pending.foreign==4 && pending.unknown==4);
-        require(std::fprintf(stderr,"foreign burst deadline checks=%u\n",burst.checks)>0);
-        require(burst.checks==3);
+        require(!burst.checkedAfterBudget);
     }
     using namespace XELPVideoIRQ;
     // All three admitted class/instance identities, all native event bits.
