@@ -417,6 +417,136 @@ func probeMipmaps(_ device: MTLDevice, iterations: Int) throws -> [Timing] {
     return samples
 }
 
+// Explicit contract: completed, progressive, video-range BT.709 SDR input.
+// The client owns the destination, submission and presentation. Retain both
+// CoreVideo views and the source until Metal has finished reading the planes.
+final class Planar709 {
+    private let cache: CVMetalTextureCache
+    private let pipeline: MTLComputePipelineState
+    init(_ device: MTLDevice) throws {
+        var created: CVMetalTextureCache?
+        guard CVMetalTextureCacheCreate(nil, nil, device, nil, &created) == kCVReturnSuccess,
+              let created else { throw advancedFailure("planar-cache") }
+        cache = created
+        let source = """
+        #include <metal_stdlib>
+        using namespace metal;
+        kernel void convert709(texture2d<float, access::read> y [[texture(0)]],
+                               texture2d<float, access::read> uv [[texture(1)]],
+                               device uchar4 *out [[buffer(0)]],
+                               constant float &scale [[buffer(1)]],
+                               uint2 p [[thread_position_in_grid]]) {
+            if (p.x >= y.get_width() || p.y >= y.get_height()) return;
+            float l = (y.read(p).r * scale - 16.0f) / 219.0f;
+            float2 c = (uv.read(p / 2u).rg * scale - 128.0f) / 224.0f;
+            float3 rgb = l + float3(1.5748f*c.y, -0.187324f*c.x-0.468124f*c.y, 1.8556f*c.x);
+            out[p.y*y.get_width()+p.x] = uchar4(uchar3(round(saturate(rgb)*255.0f)), 255);
+        }
+        """
+        let library = try device.makeLibrary(source: source, options: nil)
+        guard let fn = library.makeFunction(name: "convert709") else { throw advancedFailure("planar-function") }
+        pipeline = try device.makeComputePipelineState(function: fn)
+    }
+
+    func encode(_ image: CVPixelBuffer, into output: MTLBuffer, on command: MTLCommandBuffer) throws {
+        let width = CVPixelBufferGetWidth(image), height = CVPixelBufferGetHeight(image)
+        let format = CVPixelBufferGetPixelFormatType(image)
+        let ten = format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        guard ten || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+              command.device === pipeline.device, output.device === pipeline.device,
+              command.status == .notEnqueued, CVPixelBufferGetIOSurface(image) != nil,
+              CVPixelBufferGetPlaneCount(image) == 2, (2...3840).contains(width),
+              (2...2160).contains(height), width % 2 == 0, height % 2 == 0,
+              output.length >= width * height * 4 else { throw advancedFailure("planar-input") }
+        func view(_ plane: Int, _ pixel: MTLPixelFormat) throws -> (CVMetalTexture, MTLTexture) {
+            let w = width >> plane, h = height >> plane
+            var ref: CVMetalTexture?
+            guard CVPixelBufferGetWidthOfPlane(image, plane) == w,
+                  CVPixelBufferGetHeightOfPlane(image, plane) == h,
+                  CVMetalTextureCacheCreateTextureFromImage(nil, cache, image, nil, pixel,
+                                                            w, h, plane, &ref) == kCVReturnSuccess,
+                  let ref, let texture = CVMetalTextureGetTexture(ref) else {
+                throw advancedFailure("planar-view-\(plane)")
+            }
+            return (ref, texture)
+        }
+        let y = try view(0, ten ? .r16Unorm : .r8Unorm)
+        let uv = try view(1, ten ? .rg16Unorm : .rg8Unorm)
+        guard let encoder = command.makeComputeCommandEncoder() else { throw advancedFailure("planar-encoder") }
+        encoder.setComputePipelineState(pipeline)
+        encoder.setTexture(y.1, index: 0)
+        encoder.setTexture(uv.1, index: 1)
+        encoder.setBuffer(output, offset: 0, index: 0)
+        // P010 stores ten-bit codes in the high bits of each UInt16.
+        var scale: Float = ten ? 65535.0 / 256.0 : 255.0
+        encoder.setBytes(&scale, length: MemoryLayout<Float>.size, index: 1)
+        encoder.dispatchThreadgroups(MTLSize(width: (width+7)/8, height: (height+7)/8, depth: 1),
+                                     threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+        encoder.endEncoding()
+        command.addCompletedHandler { _ in withExtendedLifetime((image, y, uv, output)) {} }
+    }
+}
+
+func probePlanes(_ device: MTLDevice, iterations: Int) throws -> [Timing] {
+    let width = 130, height = 66
+    let converter = try Planar709(device)
+    guard let queue = device.makeCommandQueue(),
+          let out = device.makeBuffer(length: width*height*4, options: .storageModeShared)
+    else { throw advancedFailure("planar-output") }
+    var timings: [Timing] = []
+    for ten in [false, true] {
+        let format = ten ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        let attrs: [String: Any] = [kCVPixelBufferMetalCompatibilityKey as String: true,
+                     kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
+        var buffer: CVPixelBuffer?
+        guard CVPixelBufferCreate(nil, width, height, format, attrs as CFDictionary, &buffer) == kCVReturnSuccess,
+              let buffer else { throw advancedFailure("planar-allocation") }
+        for iteration in 0..<iterations {
+            // CPU writes only generate the fixture. Conversion never locks the input.
+            guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw advancedFailure("planar-lock") }
+            func fill() throws {
+                for plane in 0...1 {
+                    guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, plane) else { throw advancedFailure("planar-address") }
+                    let pitch = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
+                    guard pitch >= width * (ten ? 2 : 1) else { throw advancedFailure("planar-pitch") }
+                    for row in 0..<(height >> plane) {
+                        for x in 0..<width {
+                            let swap = (x/2 + row + iteration)%2 != 0
+                            let chroma = ((x%2 == 0) != swap) ? 160 : 96
+                            let code = plane == 0 ? ((x+row+iteration)%2 == 0 ? 64 : 180) : chroma
+                            let dst = base.advanced(by: row*pitch)
+                            if ten { dst.storeBytes(of: UInt16(code*256+192), toByteOffset: 2*x, as: UInt16.self) }
+                            else { dst.storeBytes(of: UInt8(code), toByteOffset: x, as: UInt8.self) }
+                        }
+                    }
+                }
+            }
+            do { try fill() } catch { CVPixelBufferUnlockBaseAddress(buffer, []); throw error }
+            guard CVPixelBufferUnlockBaseAddress(buffer, []) == kCVReturnSuccess,
+                  let command = queue.makeCommandBuffer() else { throw advancedFailure("planar-command") }
+            try converter.encode(buffer, into: out, on: command)
+            timings.append(try completedTiming(command, "planar-timeout"))
+            let bytes = out.contents().assumingMemoryBound(to: UInt8.self)
+            for i in 0..<(width*height) {
+                let dark = (i%width + i/width + iteration)%2 == 0
+                let swap = ((i%width)/2 + (i/width)/2 + iteration)%2 != 0
+                let expected: [Int]
+                if ten {
+                    expected = swap ? (dark ? [115,46,0,255] : [251,181,126,255])
+                                    : (dark ? [1,66,126,255] : [136,202,255,255])
+                } else {
+                    expected = swap ? (dark ? [113,46,0,255] : [248,181,123,255])
+                                    : (dark ? [0,66,123,255] : [134,201,255,255])
+                }
+                for channel in 0...3 where abs(Int(bytes[i*4+channel])-expected[channel]) > 1 {
+                    throw advancedFailure("planar-pixel-\(i)-\(channel)-ten-\(ten)")
+                }
+            }
+        }
+    }
+    return timings
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
 if args == ["--self-test"] {
     let a = summarize([3, 1, 2, 4])
@@ -444,7 +574,7 @@ if args == ["--self-test"] {
     exit(0)
 }
 func usage() -> Never {
-    fputs("Usage: metal_probe [--registry-id decimal-or-0xhex] [--iterations 1...1000] [--suite standard|advanced|readback]\n", stderr)
+    fputs("Usage: metal_probe [--registry-id decimal-or-0xhex] [--iterations 1...1000] [--suite standard|advanced|readback|planar]\n", stderr)
     exit(2)
 }
 var requested: UInt64? = nil
@@ -464,7 +594,7 @@ while index < args.count {
         guard let n = Int(value), (1...1000).contains(n) else { usage() }
         iterations = n
     case "--suite":
-        guard ["standard", "advanced", "readback"].contains(value) else { usage() }
+        guard ["standard", "advanced", "readback", "planar"].contains(value) else { usage() }
         suite = value
     default: usage()
     }
@@ -483,6 +613,17 @@ guard !selected.isEmpty else {
 var failures = 0
 for device in selected {
     let id = String(device.registryID, radix: 16)
+    if suite == "planar" {
+        do {
+            let samples = try probePlanes(device, iterations: iterations)
+            report("planar-709", id, samples)
+            print("PASS registry-id=\(id) NV12 and P010 pixels verified")
+        } catch {
+            failures += 1
+            print("FAIL registry-id=\(id) planar \(error.localizedDescription)")
+        }
+        continue
+    }
     if suite == "readback" {
         // One bounded run per case. Stop this device after a command failure or timeout.
         let cases: [(MTLPixelFormat, String, String)] = [

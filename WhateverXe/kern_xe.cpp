@@ -164,6 +164,7 @@ static TGLHangPreStop::Capture tglHangPreStopCapture{};
 static bool tglSameTailEnabled;
 static TGLSameTail::State tglSameTailState{},tglSameTailFailure{};
 static TGLSubmitHistory::History<> tglSubmitHistory;
+static TGLSubmitHistory::Sampling tglHistorySampling;
 static bool tglSameTailSerialize(void *,void *,OSSerialize *);
 static bool tglGSYNCReady,tglGSYNCObserveReady;
 static constexpr uint32_t tglTahoeDisabledTrials=31; // 1 completion, 2 indirect, 4 same-tail, 8 GSYNC, 16 RPCS
@@ -171,6 +172,7 @@ static bool tglSameTailRestoreEnabled;
 // Immutable boot choices: publish before any accelerator route is installed.
 static bool tglE6HoldRenderWakeTrial;
 static bool tglE6CSBPostingTrial;
+static bool xelpIndependentRetry,tglSparseObservation;
 static bool tglE6EarlyContextTrial;
 // schema, attempts, writes, already disabled, guard failures, readback failures,
 // first before/after, last before/after, first/last ordinal, first complete,
@@ -4634,6 +4636,9 @@ void XE::processKernel(KernelPatcher &patcher, DeviceInfo *info) {
 	// This must precede tglLoadHDMIWiring, tglPrepareMMIOUC and TGL FIA reads.
 	auto physicalGPU = OSDynamicCast(IOPCIDevice, info->videoBuiltin);
 	selectProfile(XELP::deviceProfile(physicalGPU));
+    const bool trialTarget=xeProfile.identity==0x46A38086U && XELP::kernelOS(version)==XELP::OS::Tahoe;
+    xelpIndependentRetry=trialTarget && checkKernelArgument("-wex-media-deadlines");
+    tglSparseObservation=trialTarget && checkKernelArgument("-wex-rcs-sparse");
     if(physicalGPU) {
         physicalGPU->setProperty("WEXEnhancedIdentity",XELP::identityStatus(xeProfile));
         physicalGPU->setProperty("WEXEnhancedPhysicalPCI",xeProfile.identity,32);
@@ -12984,6 +12989,12 @@ struct XE::TGLAcceleratorPreparation {
 
 namespace {
 struct XELPVideoIRQIO {
+ uint64_t nowNS() const {
+  uint64_t ticks,ns;
+  clock_get_uptime(&ticks);
+  absolutetime_to_nanoseconds(ticks,&ns);
+  return ns;
+ }
  volatile uint8_t *bar;
  uint32_t read(uint32_t reg) {return *reinterpret_cast<volatile uint32_t *>(bar+reg);}
  void write(uint32_t reg,uint32_t value) {*reinterpret_cast<volatile uint32_t *>(bar+reg)=value;}
@@ -13994,6 +14005,7 @@ bool XE::finishTGLAccelerator(KernelPatcher &patcher, size_t index, mach_vm_addr
              patcher.clearError();tglHangPreStopReady=ok;
              IORegistryEntry::getRegistryRoot()->setProperty("TGLHangPreStopReady",ok);
              IORegistryEntry::getRegistryRoot()->setProperty("TGLSubmitHistoryReady",ok && tglSameTailEnabled);
+             IORegistryEntry::getRegistryRoot()->setProperty("TGLSubmitHistorySparse",ok && tglSameTailEnabled && tglSparseObservation);
             }
 
 			// r123: the TGL caller loops reset -> extra stamp -> one-second wait
@@ -18547,7 +18559,12 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
   TGLSameTail::prepare(tglSameTailState,reinterpret_cast<uint64_t>(renderWakeOwner),
    reinterpret_cast<uint64_t>(streamer),tglCSBEngines[0].resets,read,force);
  } else if(tglSameTailEnabled && streamer==tglCSBEngines[0].streamer)tglSameTailState.previous={};
- if(renderWakeOwner)tglSubmitHistoryRecord(renderWakeOwner,streamer,n,0);
+ bool captureHistory=renderWakeOwner!=nullptr;
+ if(captureHistory && tglSparseObservation && tglSameTailEnabled && tglHangPreStopReady &&
+    tglCSB12Enabled && submitEngine==&tglCSBEngines[0] && renderWakeOwner==tglHost.owner &&
+    streamer==submitEngine->streamer && !tglSubmitHistory.stopped())
+  captureHistory=tglHistorySampling.capture(submitGeneration,submitEngine->consumed);
+ if(captureHistory)tglSubmitHistoryRecord(renderWakeOwner,streamer,n,0);
  // Inside the existing counted RCS forcewake bracket, immediately before
  // native submission. No FIFO reads, delay loop, queue mutation or retry.
  if(csbPostingRegister && renderWakeOwner==tglHost.owner &&
@@ -18564,7 +18581,7 @@ void XE::wrapTGLHostSubmit(void *streamer,uint32_t flags) {
  }
  requireSubmitOwnership();
  FunctionCast(wrapTGLHostSubmit,callbackXE->orgTGLHostSubmit)(streamer,flags);
- if(renderWakeOwner)tglSubmitHistoryRecord(renderWakeOwner,streamer,n,1);
+ if(captureHistory)tglSubmitHistoryRecord(renderWakeOwner,streamer,n,1);
  // No trace reservation means no completion work (including the eight-slot scan).
  if(queueTraceMask)adlnQueueTraceSubmitFinish(queueTraceMask,renderWakeOwner);
  if(executionSlot!=UINT32_MAX) {

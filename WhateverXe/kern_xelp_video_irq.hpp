@@ -17,7 +17,45 @@ constexpr uint32_t Owned=selectorBits[VCS0Slot]|selectorBits[VCS2Slot]|selectorB
 // Preserve the internal helper name used by existing Enhanced CPU contracts.
 constexpr const uint32_t (&bits)[3]=selectorBits;
 constexpr uint32_t masks[3]={0x1900a8,0x1900ac,0x1900d0};
+// Per-selector monotonic deadlines. One callout still owns the shared latch.
+// Keep deadlines across unrelated interrupts, never across class-enable.
+struct RetrySchedule {
+    struct Slot {
+        uint64_t dueNS {};
+        uint32_t intervalMS {};
+    } slots[3] {};
+    static constexpr uint64_t Millisecond=1000000;
+
+    uint32_t due(uint32_t pending,uint64_t now) const {
+        uint32_t result=0;
+        for(unsigned n=0;n<3;++n)
+            if((pending&selectorBits[n]) && slots[n].dueNS<=now)result|=selectorBits[n];
+        return result;
+    }
+
+    uint32_t update(uint32_t pending,uint32_t attempted,uint64_t now) {
+        if(!pending) { *this={};return 1; }
+        uint64_t nearest=UINT64_MAX;
+        for(unsigned n=0;n<3;++n) {
+            auto &slot=slots[n];
+            if(!(pending&selectorBits[n])) { slot={};continue; }
+            if(!slot.intervalMS || (attempted&selectorBits[n])) {
+                const auto prior=slot.intervalMS;
+                slot.intervalMS=!prior ? 1 : prior<50 ? prior*2 : 100;
+                const auto span=slot.intervalMS*Millisecond;
+                slot.dueNS=now>UINT64_MAX-span ? UINT64_MAX : now+span;
+            }
+            if(slot.dueNS<nearest)nearest=slot.dueNS;
+        }
+        // The timer API takes whole milliseconds. An overdue peer gets
+        // the minimum positive delay, never a zero-delay spin.
+        if(nearest<=now)return 1;
+        const auto ms=1+(nearest-now-1)/Millisecond;
+        return static_cast<uint32_t>(ms>100 ? 100 : ms);
+    }
+};
 struct State {
+    RetrySchedule schedule {};
     uint32_t pending {},saved[3] {},delayMS {1},present {Owned};
     uint64_t timeouts {},foreign {},unknown {},retries {},resolved {},retired {};
     uint32_t lastIdentity {},lastSelector {};
@@ -39,11 +77,12 @@ inline void dispatch(unsigned n,uint32_t identity,uint64_t &events) {
 // epoch. Requestor enable/disable changes counts, not these mask registers.
 // A timer retry temporarily restores the saved bits before selecting: it can
 // acquire a late identity even if masked engines do not populate the latch.
-template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry) {
+template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry,uint32_t requested=Owned) {
     const auto old=s.pending;
     // Native class-enable is the only other mask writer and retires the
     // entire software epoch. Only the retry path opens a quarantined mask.
-    const auto stillMasked=retry ? 0U : old;
+    const auto opened=retry ? old&requested : 0U;
+    const auto stillMasked=old&~opened;
     // Fixed engine fields keep this IRQ snapshot on the stack without libc++.
     struct {
         uint32_t vcs0 {},vcs2 {},vecs {};
@@ -55,7 +94,7 @@ template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry) {
     } retryMasks;
     if(retry) {
         ++s.retries;
-        for(unsigned n=0;n<3;++n)if((old&selectorBits[n])!=0) {
+        for(unsigned n=0;n<3;++n)if((opened&selectorBits[n])!=0) {
             retryMasks.at(n)=io.read(masks[n]);
             io.write(masks[n],(retryMasks.at(n)&0xffff0000U)|s.saved[n]);
         }
@@ -64,7 +103,7 @@ template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry) {
     // reassertion must be included in the same W1C that retires its identity.
     const auto snapshot=io.read(Bank);
     uint32_t todo=(snapshot&Owned)|old,completed=0;
-    if(!retry)todo&=~old; // The timer owns quarantined selectors.
+    todo&=~stillMasked; // The timer owns quarantined selectors.
     for(unsigned n=0;n<3;++n) {
         if(!(todo&selectorBits[n]) || (completed&selectorBits[n]))continue;
         const auto deadline=io.identityDeadline();
@@ -119,7 +158,16 @@ template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry) {
     if(!s.pending || (s.pending&~old))s.delayMS=1;
     else if(retry && s.delayMS<100)s.delayMS=s.delayMS<50 ? s.delayMS*2 : 100;
 }
+// nowNS is sampled again after polling, so a slow selector cannot shorten
+// its own next interval. An early callback must not reopen a masked engine.
+template<class IO> void serviceScheduled(IO &io,State &s,uint64_t &events,bool retry) {
+    const auto old=s.pending;
+    const auto due=retry ? s.schedule.due(old,io.nowNS()) : 0U;
+    if(!retry || due)service(io,s,events,retry,due);
+    if(old || s.pending)s.delayMS=s.schedule.update(s.pending,due,io.nowNS());
+}
 inline void retire(State &s) {
+    s.schedule={};
     for(auto bit:selectorBits)if(s.pending&bit)++s.retired;
     s.pending=0;s.delayMS=1;
 }

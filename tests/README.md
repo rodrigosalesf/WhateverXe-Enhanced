@@ -415,6 +415,20 @@ compliance. CI compiles the Swift program and exercises host-only expected
 values, timing and invalid/duplicate CLI arguments. MSL runtime compilation,
 GPU execution and resource compatibility remain deferred to real hardware.
 
+The opt-in `metal_probe --suite planar --iterations 2` imports NV12 and
+P010 IOSurfaces through CoreVideo. The compute pass reconstructs each 2x2
+chroma block with nearest sampling under an explicit video-range SDR BT.709
+contract. Alternating luma and chroma, padded rows and low P010 bits are
+checked against rounded RGBA values within one code. Only the test producer
+locks the input. No HDR conversion or decoder selection is inferred.
+
+The existing `xelp_video_irq_host` mode compares shared and per-engine
+retry intervals using the same VCS0 timeout and eight VECS recoveries.
+It checks mask writes, late peer delivery, retirement and the original
+deadline. The clock and MMIO are modeled. The `tgl_submit_history` mode
+checks paired sampling during progress, stagnation and epoch changes.
+Neither mode estimates real engine latency.
+
 ### E5.9 frame pacing diagnostics
 
 Run `python3 tools/test.py --only frame_pacing_probe --require frame_pacing_probe`.

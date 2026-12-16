@@ -58,7 +58,8 @@ static void xelpIRQRetry(OSObject *,IOTimerEventSource *) {
  // Stop can close admission while this callout is acquiring forcewake.
  if(xelpIRQEnabled && xelpIRQState.pending) {
   auto io=xelpIRQIO(bridge);
-  XELPVideoIRQ::service(io,xelpIRQState,events,true);
+  if(xelpIndependentRetry)XELPVideoIRQ::serviceScheduled(io,xelpIRQState,events,true);
+  else XELPVideoIRQ::service(io,xelpIRQState,events,true);
   xelpIRQArm();
  }
  IOSimpleLockUnlockEnableInterrupt(xelpIRQLock,prior);
@@ -166,7 +167,8 @@ static void xelpVideoIRQ(void *bridge,uint64_t *events) {
  // never be consumed by native's position-based VECS reader (or vice versa).
  const auto prior=IOSimpleLockLockDisableInterrupt(xelpIRQLock);
  if(xelpIRQEnabled && xelpIRQBridge==bridge) {
-  XELPVideoIRQ::service(io,xelpIRQState,*events,false);
+  if(xelpIndependentRetry)XELPVideoIRQ::serviceScheduled(io,xelpIRQState,*events,false);
+  else XELPVideoIRQ::service(io,xelpIRQState,*events,false);
   xelpIRQArm();
  }
  IOSimpleLockUnlockEnableInterrupt(xelpIRQLock,prior);

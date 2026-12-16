@@ -105,7 +105,9 @@ static Hardware *active;
 // VCS0, VCS2 and VECS0. The donor's event indices are checked separately.
 constexpr uint32_t bank1SelectorBits[]={0x1,0x4,0x80000000U};
 constexpr uint32_t maskRegisters[]={0x1900a8,0x1900ac,0x1900d0};
+static bool xelpIndependentRetry=false;
 struct XELPVideoIRQIO {
+ uint64_t nowNS(){return h().ns;}
  volatile uint8_t *bar;
  Hardware &h(){return *reinterpret_cast<Hardware *>(const_cast<uint8_t *>(bar));}
  uint64_t identityDeadline(){auto &hw=h();hw.ns+=hw.tick;return hw.ns+100000;}

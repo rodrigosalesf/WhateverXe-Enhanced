@@ -21,7 +21,8 @@ struct FixtureIO {
     uint32_t bank {};
     unsigned acknowledgements {};
     std::array<unsigned,3> maskReads {}, maskWrites {};
-    uint64_t clock {};
+    uint64_t clock {},wall {};
+    uint64_t nowNS() const {return wall;}
     uint64_t identityDeadline() {clock+=100000;return clock+100000;}
     bool beforeDeadline(uint64_t deadline) {
         if(foreignBurst) {
@@ -80,7 +81,74 @@ struct FixtureIO {
 };
 }
 
+// The same wall-clock workload runs through both production policies.
+// A hung VCS0 reaches 100 ms at t=127. Eight transient VECS faults
+// recover at t=129..143. None should need VCS0's mask or selector.
+static unsigned mixedLoad(bool independent) {
+    FixtureIO io;
+    State s;
+    uint64_t events=0;
+    const auto original=io.mask;
+    auto step=[&](unsigned ms,uint32_t bank,bool retry) {
+        io.wall=uint64_t(ms)*1000000;
+        io.bank=bank;
+        events=0;
+        if(independent)serviceScheduled(io,s,events,retry);
+        else service(io,s,events,retry);
+        require(io.bankAck==bank);
+    };
+    step(0,1,false);
+    for(unsigned ms:{1U,3U,7U,15U,31U,63U,127U})step(ms,0,true);
+    require(s.delayMS==100 && s.pending==1);
+    const auto before=io.maskWrites.at(0);
+    for(unsigned ms=128;ms<144;ms+=2) {
+        step(ms,0x80000000U,false);
+        require(s.delayMS==1 && !events);
+        io.identity=Valid|(2U<<16)|1U;
+        step(ms+1,0,true);
+        require(events==32 && s.pending==1 && io.mask.at(2)==original.at(2));
+    }
+    const auto writes=io.maskWrites.at(0)-before;
+    if(independent) {
+        require(s.delayMS==84 && writes==0);
+        const auto retries=s.retries;
+        step(226,0,true);
+        require(!events && s.retries==retries && s.delayMS==1);
+        io.identity=Valid|(1U<<16)|1U;
+        step(227,0,true);
+        require(events==8 && !s.pending && io.mask==original && s.resolved==9);
+    }
+    return writes;
+}
+
 int main() {
+    const auto legacy=mixedLoad(false),isolated=mixedLoad(true);
+    require(legacy==16 && isolated==0);
+    std::printf("VCS0 mask writes during eight VECS recoveries %u -> %u\n",legacy,isolated);
+    {
+        FixtureIO io;
+        State s;
+        uint64_t events=0;
+        const auto original=io.mask;
+        io.bank=1;
+        serviceScheduled(io,s,events,false);
+        io.wall=1000000;
+        io.bank=0;
+        serviceScheduled(io,s,events,true);
+        require(s.delayMS==2);
+        io.bank=4;
+        serviceScheduled(io,s,events,false);
+        io.wall=2000000;
+        io.bank=1; // masked reassertion and a late VCS0 identity on VCS2
+        io.identity=Valid|(1U<<16)|1U;
+        serviceScheduled(io,s,events,true);
+        require(events==8 && s.pending==4 && io.mask.at(0)==original.at(0));
+        require(io.bankAck==1 && s.resolved==1 && s.delayMS==2);
+        retire(s);
+        io.bank=4;
+        serviceScheduled(io,s,events,false);
+        require(s.delayMS==1 && s.retired==1);
+    }
     // Four foreign identities exhaust the selector budget. No next poll
     // remains to gate, but the final ACK and quarantine must still happen.
     {
