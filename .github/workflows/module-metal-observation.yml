@@ -27,8 +27,10 @@ jobs:
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 baseline/tools/metal_probe.swift -o A
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/metal_probe.swift -o B
           xcrun swiftc -parse-as-library -swift-version 5 -target x86_64-apple-macos11.0 tools/webgl_probe.swift -o web
+          python3 tools/lab/texture_controls.py
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 control.swift -o control
           python3 - <<'PY'
-          import subprocess, pathlib, json, sys
+          import subprocess, pathlib, json, sys, os
           results = {}
           def execute(name, args):
               with open('evidence/'+name+'.log', 'wb') as f:
@@ -40,6 +42,15 @@ jobs:
           for stage in ['A','B','A2']:
               execute(stage+'-advanced',['./'+stage[0],'--suite','advanced','--iterations','300'])
               execute(stage+'-readback',['./'+stage[0],'--suite','readback'])
+          for variant in ['normal','aligned','cpu','optimize','managed','normal2']:
+              os.environ['CONTROL'] = variant
+              execute('texture-'+variant,['./control','--suite','readback'])
+          # A modest, bounded additional working set, not forced system pressure.
+          pages = bytearray(256*1024*1024)
+          pages[::4096] = bytes([123]) * (len(pages)//4096)
+          execute('B-loaded',['./B','--suite','advanced','--iterations','1000'])
+          assert sum(pages[::4096]) == 123 * (len(pages)//4096)
+          del pages
           execute('webkit',['./web','tools/webgl_probe.js'])
           if results['webkit']==0:
               info = json.loads(pathlib.Path('evidence/webkit.log').read_text())
