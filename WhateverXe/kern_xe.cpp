@@ -11900,10 +11900,10 @@ bool XE::restoreDisplay13ResourcesLocked(void *power,bool waking) {
                 auto retained=c.dbuf.owned;
                 for(unsigned i=0;i<4;++i) {
                     const auto bit=1U<<i;
-                    if(!(retained&bit))continue;
+                    if((retained&bit)==0)continue;
                     const auto value=io.read(Display13DBUF::regs[i]);
                     if(value==UINT32_MAX){result.status=Display13Power::Status::NotReady;break;}
-                    if(!(value&Display13DBUF::Request))retained&=~bit;
+                    if((value&Display13DBUF::Request)==0)retained&=~bit;
                 }
                 if(result.status==Display13Power::Status::Complete)c.dbuf.owned=retained;
             }
