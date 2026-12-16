@@ -144,7 +144,7 @@ int main() {
         require(s.schedule.slots[0].dueNS==3100000 && s.schedule.slots[1].dueNS==1000000+skew);
         std::printf("skew=%u ns, peer timer=%u us\n",skew,s.schedule.delayUS);
         require(s.schedule.delayUS==(skew>100000 ? 25U : 1U));
-        io.wall+=s.schedule.delayUS*1000;
+        io.wall+=uint64_t(s.schedule.delayUS)*1000;
         io.identity=Valid|(1U<<16)|(2U<<20)|1U;
         serviceScheduled(io,s,events,true);
         require(events==16 && s.pending==1 && s.schedule.slots[0].dueNS==3100000);
