@@ -12,6 +12,9 @@ test "$rc" -eq 2
 ./probe --registry-id "$gpu" --suite advanced --iterations 300 | tee results/device.txt
 sdk=$(xcrun --show-sdk-path)
 grep -E '12900|12906|12913' "$sdk/System/Library/Frameworks/VideoToolbox.framework/Headers/VTErrors.h" | tee results/vt-errors.txt
+# Pin controls even if the caller exported an exploratory decoder policy.
+export WEX_VT_POLICY=hardware
+export WEX_VT_CREATION_CONTROLS=1
 failed=0
 for feature in argument simd threadgroup heap array fence event archive indirect; do
   log="results/$feature.txt"
@@ -40,14 +43,23 @@ for file in clips/*.mov clips/*.mp4; do
   done
 done
 # Exercise natural fallback and strict affinity independently of the main controls.
-for policy in auto preferred required; do
+for policy in software auto preferred required; do
   log="results/affinity-$policy.txt"
   rc=0
   WEX_VT_POLICY="$policy" ./probe --video709-quad-split-pair "$gpu" 12 2 nv12 check \
     clips/h264-1920x1080-60.mov > "$log" 2>&1 || rc=$?
   cat "$log"
+  if [[ $policy == software ]]; then
+    grep -Fxq 'VT spec enableHardware=false' "$log" || failed=1
+    grep -Eq '^PASS VT (software|unconfirmed) ' "$log" || failed=1
+    grep -q '^vt-ms stage=submit-to-callback samples=12 ' "$log" || failed=1
+    grep -q '^vt-ms stage=submit-to-retire samples=12 ' "$log" || failed=1
+    grep -q '^resources .* planeViews=24 rgbaBuffers=2 nominalInputBytesPerFrame=3110400 rgbaWriteBytesPerFrame=8294400$' "$log" || failed=1
+  elif [[ $policy == auto ]]; then
+    grep -Fxq 'VT spec enableHardware=true' "$log" || failed=1
+  fi
   if [[ $rc -ne 0 ]]; then
-    if [[ $rc -eq 1 && $policy != auto ]] && grep -Eq '^FAIL video709 video-(session--(12906|12913|12900)|hardware-unconfirmed|decoder-gpu)$' "$log"; then
+    if [[ $rc -eq 1 && ( $policy == preferred || $policy == required ) ]] && grep -Eq '^FAIL video709 video-(session--(12906|12913|12900)|hardware-unconfirmed|decoder-gpu)$' "$log"; then
       echo "Decoder affinity unavailable or unconfirmed ($policy)"
     else
       failed=1

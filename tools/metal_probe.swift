@@ -1036,6 +1036,8 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
         }
     default: throw advancedFailure("video-policy")
     }
+    let enableKey = kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder as String
+    if let enabled = spec[enableKey] as? Bool { print("VT spec enableHardware=\(enabled)") }
     print("VT create policy=\(policy) metal=\(device.registryID) pci=\(displayPCI(device.registryID)) codec=\(String(codec, radix:16)) reportedHW=\(VTIsHardwareDecodeSupported(codec)) requestedPixel=\(pixel) size=\(width)x\(height)")
     print("VT extensions=\(String(describing: CMFormatDescriptionGetExtensions(format)))")
     var opened: VTDecompressionSession?
@@ -1044,6 +1046,24 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
         outputCallback: nil, decompressionSessionOut: &opened)
     guard creation == noErr, let session = opened else {
         print("VT create status=\(creation) decoderNotFound=\(creation == kVTCouldNotFindVideoDecoderErr)")
+        // Repeat only session creation, keeping policy and bitstream fixed.
+        // A successful control cannot satisfy the original output contract.
+        if creation == kVTCouldNotFindVideoDecoderErr,
+           ProcessInfo.processInfo.environment["WEX_VT_CREATION_CONTROLS"] == "1" {
+            func control(_ label: String, _ output: CFDictionary?) {
+                var test: VTDecompressionSession?
+                let status = VTDecompressionSessionCreate(allocator: nil, formatDescription: format,
+                    decoderSpecification: spec as CFDictionary, imageBufferAttributes: output,
+                    outputCallback: nil, decompressionSessionOut: &test)
+                print("VT creation-only output=\(label) status=\(status) session=\(test != nil) decoded=0")
+                if let test { VTDecompressionSessionInvalidate(test) }
+            }
+            control("unconstrained", nil)
+            control("pixel-only", [kCVPixelBufferPixelFormatTypeKey as String: pixel] as CFDictionary)
+            var surfaceOnly = attrs
+            surfaceOnly.removeValue(forKey: kCVPixelBufferPixelFormatTypeKey as String)
+            control("metal-surface", surfaceOnly as CFDictionary)
+        }
         throw advancedFailure("video-session-\(creation)")
     }
     defer { VTDecompressionSessionInvalidate(session) }

@@ -251,6 +251,11 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
     let pipelineStart = DispatchTime.now().uptimeNanoseconds
     let pipeline: MTLComputePipelineState
     if feature == "archiveMiss" {
+        // Prove this process can read the archive before attributing rejection
+        // to a missing entry. Only the requested function changes here.
+        descriptor.computeFunction = try need(library.makeFunction(name: "fillValues"), "positive-function")
+        _ = try gpu.makeComputePipelineState(descriptor: descriptor, options: flags, reflection: nil)
+        descriptor.computeFunction = function
         var rejected = false
         do {
             _ = try gpu.makeComputePipelineState(descriptor: descriptor, options: flags, reflection: nil)
@@ -259,8 +264,8 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
             rejected = true
         }
         guard rejected else { throw ProbeError(stage: "unexpected-cache-hit") }
-        // Same omitted function must still compile and execute without strict lookup.
-        descriptor.binaryArchives = []
+        // Keep the same archive and descriptor. Change only the strict flag,
+        // then require successful compilation, dispatch and numerical readback.
         pipeline = try gpu.makeComputePipelineState(descriptor: descriptor, options: [], reflection: nil)
     } else {
         pipeline = try gpu.makeComputePipelineState(descriptor: descriptor, options: flags, reflection: nil)
