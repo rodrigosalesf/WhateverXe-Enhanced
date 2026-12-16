@@ -65,6 +65,12 @@ kernel void wex_probe(device uint *output [[buffer(0)]],
 }
 """
 
+private func msl23() -> MTLCompileOptions {
+    let options = MTLCompileOptions()
+    options.languageVersion = .version2_3
+    return options
+}
+
 func probe(_ device: MTLDevice, iterations: Int) throws -> [Timing] {
     func failure(_ message: String) -> NSError {
         NSError(domain: "WhateverXeMetalProbe", code: 1,
@@ -72,7 +78,7 @@ func probe(_ device: MTLDevice, iterations: Int) throws -> [Timing] {
     }
     let count = 256
     guard let queue = device.makeCommandQueue() else { throw failure("command-queue-unavailable") }
-    let library = try device.makeLibrary(source: source, options: nil)
+    let library = try device.makeLibrary(source: source, options: msl23())
     guard let function = library.makeFunction(name: "wex_probe") else { throw failure("function-unavailable") }
     let pipeline = try device.makeComputePipelineState(function: function)
     guard let output = device.makeBuffer(length: count * MemoryLayout<UInt32>.stride,
@@ -160,7 +166,7 @@ func probeRender(_ device: MTLDevice, iterations: Int, format: MTLPixelFormat = 
     let rowBytes = (width * 4 + 255) / 256 * 256
     let bgra = format == .bgra8Unorm
     let library: MTLLibrary
-    do { library = try device.makeLibrary(source: renderSource, options: nil) }
+    do { library = try device.makeLibrary(source: renderSource, options: msl23()) }
     catch { throw failure("render-shader-compilation: \(error.localizedDescription)") }
     guard let vertex = library.makeFunction(name: "wex_vertex"),
           let fragment = library.makeFunction(name: "wex_fragment") else {
@@ -315,7 +321,7 @@ func probeLinearTexture(_ device: MTLDevice, iterations: Int) throws -> [Timing]
           let queue = device.makeCommandQueue() else {
         throw advancedFailure("linear-texture-resource-unavailable")
     }
-    let library = try device.makeLibrary(source: linearSource, options: nil)
+    let library = try device.makeLibrary(source: linearSource, options: msl23())
     guard let function = library.makeFunction(name: "wex_linear") else {
         throw advancedFailure("linear-texture-function-unavailable")
     }
@@ -467,7 +473,7 @@ final class Planar709 {
             }
         }
         """
-        let library = try device.makeLibrary(source: quad ? quadSource : source, options: nil)
+        let library = try device.makeLibrary(source: quad ? quadSource : source, options: msl23())
         guard let fn = library.makeFunction(name: "convert709") else { throw advancedFailure("planar-function") }
         pipeline = try device.makeComputePipelineState(function: fn)
     }
@@ -903,7 +909,7 @@ private func probeStreaming(_ device: MTLDevice, iterations: Int) throws {
 }
 
 private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int,
-                      ten: Bool, verify: Bool, pair: Bool, quad: Bool, split: Bool) throws {
+                      ten: Bool, verify: Bool, pair: Bool, quad: Bool, split: Bool, software: Bool) throws {
     let url = URL(fileURLWithPath: file)
     let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
     guard info.isRegularFile == true, let size = info.fileSize, (1...536870912).contains(size)
@@ -944,19 +950,22 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
     let attrs: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: pixel,
         kCVPixelBufferMetalCompatibilityKey as String: true,
         kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
-    let spec = [kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder as String: true]
+    let spec = software
+        ? [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder as String: false]
+        : [kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder as String: true]
     var opened: VTDecompressionSession?
-    guard VTDecompressionSessionCreate(allocator: nil, formatDescription: format,
+    let creation = VTDecompressionSessionCreate(allocator: nil, formatDescription: format,
         decoderSpecification: spec as CFDictionary, imageBufferAttributes: attrs as CFDictionary,
-        outputCallback: nil, decompressionSessionOut: &opened) == noErr, let session = opened
-    else { throw advancedFailure("video-hardware-session") }
+        outputCallback: nil, decompressionSessionOut: &opened)
+    guard creation == noErr, let session = opened
+    else { throw advancedFailure("video-session-\(creation)") }
     defer { VTDecompressionSessionInvalidate(session) }
-    func hardware() throws {
+    func checkDecoder() throws {
         var value: CFTypeRef?
         guard VTSessionCopyProperty(session, key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
                   allocator: nil, valueOut: &value) == noErr, let value,
-              CFGetTypeID(value) == CFBooleanGetTypeID(), (value as? NSNumber)?.boolValue == true
-        else { throw advancedFailure("video-hardware-selection") }
+              CFGetTypeID(value) == CFBooleanGetTypeID(), (value as? NSNumber)?.boolValue == !software
+        else { throw advancedFailure("video-decoder-selection") }
     }
     let converter = try Planar709(device, quad: quad)
     let slots = try (0..<depth).map { _ in try VideoSlot(device: device, bytes: width * height * 4) }
@@ -993,7 +1002,7 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
             }
             guard status == noErr, !flags.contains(.frameDropped) else { throw advancedFailure("video-decode") }
             tickets[slotIndex] = ticket
-            if cursor == 0 { try hardware() }
+            if cursor == 0 { try checkDecoder() }
         }
     }
     func convert(_ index: Int, _ slotIndex: Int) throws {
@@ -1026,20 +1035,21 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
     guard VTDecompressionSessionFinishDelayedFrames(session) == noErr,
           VTDecompressionSessionWaitForAsynchronousFrames(session) == noErr,
           audit.valid, tickets.allSatisfy({ $0 == nil }), batch.drained(frames, pair: pair) else { throw advancedFailure("video-drain") }
-    try hardware()
+    try checkDecoder()
     for index in slots.indices { try retire(index) }
     guard completed == frames else { throw advancedFailure("video-count") }
     let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
-    print("PASS VT hardware → Metal id=\(device.registryID) \(width)x\(height) frames=\(completed) depth=\(depth) checked=\(verify) seconds=\(elapsed) commands=\(batch.commands) split=\(split) decodeTakeNS=\(decodeNS) retireNS=\(retireNS)")
+    let decoder = software ? "software" : "hardware"
+    print("PASS VT \(decoder) → Metal presentation=none msl=2.3 rgbaBytes=\(width*height*4*depth) id=\(device.registryID) \(width)x\(height) frames=\(completed) depth=\(depth) checked=\(verify) seconds=\(elapsed) commands=\(batch.commands) split=\(split) decodeTakeNS=\(decodeNS) retireNS=\(retireNS)")
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-if let mode = args.first, ["--video709", "--video709-pair", "--video709-quad", "--video709-quad-pair",
+if let mode = args.first, ["--video709-software-quad-split-pair", "--video709", "--video709-pair", "--video709-quad", "--video709-quad-pair",
                            "--video709-split-pair", "--video709-quad-split-pair"].contains(mode) {
     let pair = mode.hasSuffix("-pair")
     let split = mode.contains("-split")
     guard args.count == 7, let registry = UInt64(args[1].hasPrefix("0x") ? String(args[1].dropFirst(2)) : args[1], radix: 16),
-          let frames = Int(args[2]), (1...600).contains(frames),
+          let frames = Int(args[2]), (1...1000).contains(frames),
           let depth = Int(args[3]), (1...3).contains(depth), (!pair || depth == 3 || (split && depth == 2)),
           ["nv12", "p010"].contains(args[4]), ["check", "timed"].contains(args[5]) else {
         fputs("Usage: metal_probe --video709 hexRegistryID frames depth nv12|p010 check|timed file\n", stderr)
@@ -1049,7 +1059,7 @@ if let mode = args.first, ["--video709", "--video709-pair", "--video709-quad", "
     DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(90)) { _exit(124) }
     do {
         try runVideo(gpu, file: args[6], frames: frames, depth: depth,
-                     ten: args[4] == "p010", verify: args[5] == "check", pair: pair, quad: mode.contains("-quad"), split: split)
+                     ten: args[4] == "p010", verify: args[5] == "check", pair: pair, quad: mode.contains("-quad"), split: split, software: mode.contains("-software"))
         exit(0)
     } catch {
         print("FAIL video709 \(error.localizedDescription)")
@@ -1114,6 +1124,10 @@ if suite == "stream" && iterations > 10 { usage() }
 if suite == "readback" && iterations != 1 { usage() }
 let devices = MTLCopyAllDevices()
 for device in devices {
+    print("CAP msl-request=2.3 mac2=\(device.supportsFamily(.mac2)) argumentTier=\(device.argumentBuffersSupport == .tier2 ? 2 : 1) threadgroupBytes=\(device.maxThreadgroupMemoryLength)")
+    for codec: UInt32 in [kCMVideoCodecType_H264, kCMVideoCodecType_HEVC, 0x76703039, 0x76703038, 0x61763031] {
+        print("CAP VT codec=\(String(codec, radix: 16)) hardwareReported=\(VTIsHardwareDecodeSupported(codec))")
+    }
     print("DEVICE registry-id=0x\(String(device.registryID, radix: 16)) name=\(device.name) low-power=\(device.isLowPower) unified-memory=\(device.hasUnifiedMemory)")
 }
 let selected = devices.filter { requested == nil || $0.registryID == requested }
