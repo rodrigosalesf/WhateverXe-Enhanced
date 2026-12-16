@@ -2,6 +2,7 @@
 
 Select the first video and optional first audio. Output is a new lossy MP4
 (H.264 or HEVC Main10 + AAC). Requires FFmpeg 6+ with libx264 / libx265.
+With --gop, make a fast-decode AVC proxy from 8-bit AVC instead.
 No HDR tone mapping, subtitles, real-time guarantee or hardware decode.
 """
 
@@ -36,9 +37,14 @@ def probe(path):
     )["streams"]
 
 
-def prepare(source, output):
+def prepare(source, output, gop=None):
     streams = probe(source)
-    if not streams or streams[0]["codec_name"] not in ("vp9", "av1"):
+    if gop is not None:
+        if gop not in (15, 60):
+            raise ValueError("expected GOP 15 or 60")
+        if not streams or streams[0]["codec_name"] != "h264" or streams[0]["pix_fmt"] != "yuv420p":
+            raise ValueError("expected 8-bit 4:2:0 H.264")
+    elif not streams or streams[0]["codec_name"] not in ("vp9", "av1"):
         raise ValueError("expected VP9 or AV1")
     stream = streams[0]
     fmt = stream["pix_fmt"]
@@ -53,6 +59,21 @@ def prepare(source, output):
         if ten
         else ["libx264"]
     )
+    tuning = ["-crf", "18", "-preset", "veryfast"]
+    if gop is not None:
+        # Same encoder settings for both controls. No forced frame rate.
+        tuning = [
+            "-crf",
+            "28",
+            "-preset",
+            "ultrafast",
+            "-bf",
+            "0",
+            "-g",
+            str(gop),
+            "-sc_threshold",
+            "0",
+        ]
     with tempfile.TemporaryDirectory(dir=output.parent) as folder:
         tmp = Path(folder) / "converted.mp4"
         subprocess.run(
@@ -81,10 +102,7 @@ def prepare(source, output):
                 *encoder,
                 "-pix_fmt",
                 fmt,
-                "-crf",
-                "18",
-                "-preset",
-                "veryfast",
+                *tuning,
                 "-threads:v",
                 "2",
                 "-c:a",
@@ -113,10 +131,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--gop", type=int, choices=(15, 60), help="AVC proxy keyframe interval")
     args = parser.parse_args()
     if not args.source.is_file() or args.output.suffix.lower() != ".mp4" or args.output.exists():
         parser.error("provide an existing local video and a new .mp4 path")
     try:
-        prepare(args.source.absolute(), args.output.absolute())
+        prepare(args.source.absolute(), args.output.absolute(), args.gop)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
