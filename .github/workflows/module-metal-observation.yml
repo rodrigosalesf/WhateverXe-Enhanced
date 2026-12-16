@@ -1,0 +1,57 @@
+name: Metal 2 VM observation
+on:
+  push:
+    branches: [qa/module-1009-vm-3cdc589]
+permissions:
+  contents: read
+jobs:
+  observations:
+    runs-on: macos-26-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: 5b6e6a400f7b725cf43e35b2199f2bee700da4b8
+          path: baseline
+      - name: Compile and execute offscreen A B A without loading kexts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          { sw_vers; uname -m; xcodebuild -version; git rev-parse HEAD; git -C baseline rev-parse HEAD; } > evidence/environment
+          test "$(uname -m)" = x86_64
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 baseline/tools/metal_probe.swift -o A
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/metal_probe.swift -o B
+          xcrun swiftc -parse-as-library -swift-version 5 -target x86_64-apple-macos11.0 tools/webgl_probe.swift -o web
+          python3 - <<'PY'
+          import subprocess, pathlib, json, sys
+          results = {}
+          def execute(name, args):
+              with open('evidence/'+name+'.log', 'wb') as f:
+                  try:
+                      results[name] = subprocess.run(args,stdout=f,stderr=subprocess.STDOUT,timeout=105).returncode
+                  except subprocess.TimeoutExpired:
+                      results[name] = 'timeout'
+              pathlib.Path('evidence/results.json').write_text(json.dumps(results,indent=2))
+          for stage in ['A','B','A2']:
+              execute(stage+'-advanced',['./'+stage[0],'--suite','advanced','--iterations','300'])
+              execute(stage+'-readback',['./'+stage[0],'--suite','readback'])
+          execute('webkit',['./web','tools/webgl_probe.js'])
+          if results['webkit']==0:
+              info = json.loads(pathlib.Path('evidence/webkit.log').read_text())
+              results['webgl-pixels'] = int(any(x['status']!='pass' for x in info['graphics'].values()))
+          pathlib.Path('evidence/results.json').write_text(json.dumps(results,indent=2))
+          print(results)
+          sys.exit(int(any(results.values())))
+          PY
+      - name: Preserve all results including unavailable contexts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: VM-ABA
+          path: evidence/
+          if-no-files-found: error
