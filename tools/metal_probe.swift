@@ -1053,12 +1053,22 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
                 return CFEqual(value, expected)
             }
             let matrix = wide ? kCVImageBufferYCbCrMatrix_ITU_R_2020 : kCVImageBufferYCbCrMatrix_ITU_R_709_2
-            let transfer = wide ? kCVImageBufferTransferFunction_ITU_R_2020 : kCVImageBufferTransferFunction_ITU_R_709_2
+            // CoreVideo documents ITU_R_709_2 as equivalent and preferred for
+            // ITU_R_2020 transfer. Matrix and primaries are NOT interchangeable.
+            // https://developer.apple.com/documentation/corevideo/kcvimagebuffertransferfunction_itu_r_2020
+            let standardTransfer = matches(kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2)
+            let wideTransfer = wide && matches(kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_2020)
+            if index == 0 && wide { print("BT2020 transfer709=\(standardTransfer) transfer2020=\(wideTransfer)") }
             let primaries = wide ? kCVImageBufferColorPrimaries_ITU_R_2020 : kCVImageBufferColorPrimaries_ITU_R_709_2
             guard matches(kCVImageBufferYCbCrMatrixKey, matrix),
-                  matches(kCVImageBufferTransferFunctionKey, transfer),
+                  standardTransfer || wideTransfer,
                   matches(kCVImageBufferColorPrimariesKey, primaries)
-            else { throw advancedFailure("video-color-tags-wide-\(wide)") }
+            else {
+                for key in [kCVImageBufferYCbCrMatrixKey, kCVImageBufferTransferFunctionKey, kCVImageBufferColorPrimariesKey] {
+                    print("Rejected \(key) value=\(String(describing: CVBufferGetAttachment(picture, key, nil)?.takeUnretainedValue()))")
+                }
+                throw advancedFailure("video-color-tags-wide-\(wide)")
+            }
             guard ticket.deliveredOnce else { throw advancedFailure("ticket-duplicate") }
             tickets[slotIndex] = nil
             started[slotIndex] = before

@@ -77,6 +77,13 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
     }
     var binding = seed
     if argument {
+        // Both reflection and explicit encoders abort inside this virtual
+        // backend before returning an encoder. Keep the pipeline probe and
+        // report the blocked stage separately from a verified dispatch.
+        if gpu.name == "Apple Paravirtual device" && !gpu.supportsFamily(.mac2) &&
+            gpu.argumentBuffersSupport == .tier1 {
+            throw ProbeError(stage: "argument-encoder-blocked-after-repeated-PV-abort")
+        }
         let field = MTLArgumentDescriptor()
         field.index = 0
         field.dataType = .pointer
