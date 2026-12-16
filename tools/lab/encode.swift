@@ -65,8 +65,10 @@ func run() -> Bool {
     }
     guard VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid) == noErr else { return false }
     var observed: CFTypeRef?
-    let property = VTSessionCopyProperty(session,key:kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
-        allocator:nil,valueOut:&observed)
+    let property = withUnsafeMutablePointer(to: &observed) { pointer in
+        VTSessionCopyProperty(session,key:kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder,
+            allocator:nil,valueOut:UnsafeMutableRawPointer(pointer))
+    }
     counts.lock.lock()
     defer { counts.lock.unlock() }
     print("frames",counts.indices.count,"bytes",counts.bytes,"invalid",counts.invalid,"property",property,"value",observed as Any)
