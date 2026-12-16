@@ -1,0 +1,27 @@
+name: Xe-LP physical kit
+on:
+  push:
+    branches: [lab/1009-xelp-physical-metal-media-acceleration]
+permissions:
+  contents: read
+jobs:
+  intel:
+    runs-on: macos-26-intel
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Compile player and probes
+        run: |
+          mkdir -p Kit/XePlayer.app/Contents/MacOS
+          cp tools/player/Info.plist Kit/XePlayer.app/Contents/
+          compile() { xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 "$1" -o "Kit/$2"; }
+          compile tools/player/main.swift XePlayer.app/Contents/MacOS/XePlayer
+          compile tools/video_decode_probe.swift vt
+          compile tools/metal_probe.swift metal_probe
+          compile tools/metal_features.swift metal_features
+      - name: Build redistributable decoder
+        run: |
+          brew install nasm meson ninja pkgconf
+          bash tools/physical/build-codecs.sh
