@@ -53,6 +53,7 @@ jobs:
           xcrun --show-sdk-version
           xcrun metal --version || echo 'offline compiler unavailable'
           xcrun swiftc -O -swift-version 5 tools/metal_probe.swift -o build/probe
+          xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos11.0 tools/metal_features.swift -o build/features
           bash tools/media_lab.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()

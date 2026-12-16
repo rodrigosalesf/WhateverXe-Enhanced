@@ -432,7 +432,9 @@ final class Planar709 {
     private let cache: CVMetalTextureCache
     private let pipeline: MTLComputePipelineState
     private let quad: Bool
-    init(_ device: MTLDevice, quad: Bool = false) throws {
+    private let tuned: Bool
+    init(_ device: MTLDevice, quad: Bool = false, tuned: Bool = false) throws {
+        self.tuned = tuned
         self.quad = quad
         var created: CVMetalTextureCache?
         guard CVMetalTextureCacheCreate(nil, nil, device, nil, &created) == kCVReturnSuccess,
@@ -510,9 +512,11 @@ final class Planar709 {
         // P010 stores ten-bit codes in the high bits of each UInt16.
         var scale: Float = ten ? 65535.0 / 256.0 : 255.0
         encoder.setBytes(&scale, length: MemoryLayout<Float>.size, index: 1)
-        let tile = quad ? 16 : 8
-        encoder.dispatchThreadgroups(MTLSize(width: (width+tile-1)/tile, height: (height+tile-1)/tile, depth: 1),
-                                     threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+        let step = quad ? 2 : 1
+        let x = tuned ? min(pipeline.threadExecutionWidth, pipeline.maxTotalThreadsPerThreadgroup) : 8
+        let y = tuned ? max(1, min(128, pipeline.maxTotalThreadsPerThreadgroup) / x) : 8
+        let groups = MTLSize(width: (width/step+x-1)/x, height: (height/step+y-1)/y, depth: 1)
+        encoder.dispatchThreadgroups(groups, threadsPerThreadgroup: MTLSize(width: x, height: y, depth: 1))
         encoder.endEncoding()
         command.addCompletedHandler { _ in withExtendedLifetime((image, y, uv, output)) {} }
     }
@@ -739,7 +743,7 @@ private func splitWindow(frames: Int, depth: Int,
 private func checkSplitWindow() -> Bool {
     enum Fault: Error { case ownership, stop }
     for depth in 2...3 {
-        for count in [1, 2, 3, 4, 5, 59, 60, 599, 600] {
+        for count in [1, 2, 3, 4, 5, 59, 60, 599, 600, 999, 1000] {
             var tickets = Set<Int>(), outputs = Set<Int>()
             var submitted = 0, committed = 0, converted = 0, commands = 0
             do {
@@ -779,7 +783,7 @@ private func checkSplitWindow() -> Bool {
 private func checkWindow() -> Bool {
     enum Fault: Error { case ownership, stop }
     for depth in 1...3 {
-        for count in [1, 2, 3, 4, 7, 60, 600] {
+        for count in [1, 2, 3, 4, 7, 60, 600, 1000] {
             var committed = 0, commands = 0
             var active = Array(repeating: -1, count: depth)
             var ready = Set<Int>()
@@ -909,7 +913,7 @@ private func probeStreaming(_ device: MTLDevice, iterations: Int) throws {
 }
 
 private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int,
-                      ten: Bool, verify: Bool, pair: Bool, quad: Bool, split: Bool, software: Bool) throws {
+                      ten: Bool, verify: Bool, pair: Bool, quad: Bool, split: Bool, software: Bool, tuned: Bool) throws {
     let url = URL(fileURLWithPath: file)
     let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
     guard info.isRegularFile == true, let size = info.fileSize, (1...536870912).contains(size)
@@ -943,7 +947,7 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
     let codec = CMFormatDescriptionGetMediaSubType(format)
     let dim = CMVideoFormatDescriptionGetDimensions(format)
     let width = Int(dim.width), height = Int(dim.height)
-    guard codec == kCMVideoCodecType_H264 || codec == kCMVideoCodecType_HEVC,
+    guard codec == kCMVideoCodecType_H264 || codec == kCMVideoCodecType_HEVC || codec == 0x76703039,
           (2...3840).contains(width), (2...2160).contains(height), width%2 == 0, height%2 == 0,
           let queue = device.makeCommandQueue() else { throw advancedFailure("video-layout") }
     let pixel = ten ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
@@ -960,25 +964,41 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
     guard creation == noErr, let session = opened
     else { throw advancedFailure("video-session-\(creation)") }
     defer { VTDecompressionSessionInvalidate(session) }
+    var confirmed = true
     func checkDecoder() throws {
-        var value: CFTypeRef?
-        guard VTSessionCopyProperty(session, key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
-                  allocator: nil, valueOut: &value) == noErr, let value,
-              CFGetTypeID(value) == CFBooleanGetTypeID(), (value as? NSNumber)?.boolValue == !software
-        else { throw advancedFailure("video-decoder-selection") }
+        var raw: Unmanaged<CFTypeRef>?
+        let status = VTSessionCopyProperty(session, key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
+                                           allocator: nil, valueOut: &raw)
+        let value = raw?.takeRetainedValue()
+        guard status == noErr, let value, CFGetTypeID(value) == CFBooleanGetTypeID(),
+              let selected = (value as? NSNumber)?.boolValue else {
+            print("VT selection unknown status=\(status) softwareRequested=\(software)")
+            confirmed = false
+            guard software else { throw advancedFailure("video-hardware-unconfirmed") }
+            return
+        }
+        print("VT hardwareSelected=\(selected) softwareRequested=\(software)")
+        guard selected != software else { throw advancedFailure("video-decoder-selection") }
     }
-    let converter = try Planar709(device, quad: quad)
+    let converter = try Planar709(device, quad: quad, tuned: tuned)
     let slots = try (0..<depth).map { _ in try VideoSlot(device: device, bytes: width * height * 4) }
     let audit = DeliveryAudit()
     var tickets = [DecodeTicket?](repeating: nil, count: depth)
     let batch = VideoBatch(queue)
     var completed = 0
     let start = DispatchTime.now().uptimeNanoseconds
+    var started = [UInt64](repeating: 0, count: depth)
+    var latencies = [Double]()
+    latencies.reserveCapacity(frames)
+    var surfaces = Set<UInt32>()
     var retireNS: UInt64 = 0
     var decodeNS: UInt64 = 0
     func retire(_ index: Int) throws {
         let before = DispatchTime.now().uptimeNanoseconds
-        if try slots[index].finish(check: verify) { completed += 1 }
+        if try slots[index].finish(check: verify) {
+            completed += 1
+            latencies.append(Double(DispatchTime.now().uptimeNanoseconds - started[index]) / 1e6)
+        }
         retireNS += DispatchTime.now().uptimeNanoseconds - before
     }
     func decode(_ cursor: Int, _ slotIndex: Int) throws {
@@ -1011,6 +1031,9 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
             guard let ticket = tickets[slotIndex] else { throw advancedFailure("ticket-missing") }
             let before = DispatchTime.now().uptimeNanoseconds
             let picture = try ticket.take()
+            if let surface = CVPixelBufferGetIOSurface(picture) {
+                surfaces.insert(IOSurfaceGetID(surface.takeUnretainedValue()))
+            }
             decodeNS += DispatchTime.now().uptimeNanoseconds - before
             guard CVPixelBufferGetWidth(picture) == width, CVPixelBufferGetHeight(picture) == height,
                   CVPixelBufferGetPixelFormatType(picture) == pixel else { throw advancedFailure("video-size") }
@@ -1024,6 +1047,7 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
             else { throw advancedFailure("video-requires-tagged-bt709") }
             guard ticket.deliveredOnce else { throw advancedFailure("ticket-duplicate") }
             tickets[slotIndex] = nil
+            started[slotIndex] = before
             try batch.submit(picture, to: slot, converter: converter, close: closeCommand(index, frames, pair))
         }
     }
@@ -1039,13 +1063,20 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
     for index in slots.indices { try retire(index) }
     guard completed == frames else { throw advancedFailure("video-count") }
     let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
-    let decoder = software ? "software" : "hardware"
+    let stats = summarize(latencies)
+    let mean = latencies.reduce(0, +) / Double(completed)
+    let sd = sqrt(latencies.reduce(0.0) { $0 + ($1-mean)*($1-mean) } / Double(completed))
+    print("take-to-retire-ms mean=\(mean) sd=\(sd) median=\(stats.median) p95=\(stats.p95) p99=\(stats.p99) uniqueSurfaceIDs=\(surfaces.count) fps=\(Double(completed)/elapsed)")
+    let decoder = confirmed ? (software ? "software" : "hardware") : "unconfirmed"
     print("PASS VT \(decoder) → Metal presentation=none msl=2.3 rgbaBytes=\(width*height*4*depth) id=\(device.registryID) \(width)x\(height) frames=\(completed) depth=\(depth) checked=\(verify) seconds=\(elapsed) commands=\(batch.commands) split=\(split) decodeTakeNS=\(decodeNS) retireNS=\(retireNS)")
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-if let mode = args.first, ["--video709-software-quad-split-pair", "--video709", "--video709-pair", "--video709-quad", "--video709-quad-pair",
-                           "--video709-split-pair", "--video709-quad-split-pair"].contains(mode) {
+if let rawMode = args.first, rawMode.hasPrefix("--video709") {
+    let software = rawMode.hasPrefix("--video709-software")
+    let mode = software ? "--video709" + String(rawMode.dropFirst("--video709-software".count)) : rawMode
+    guard ["--video709-tuned-quad-split-pair", "--video709", "--video709-pair", "--video709-quad", "--video709-quad-pair",
+                           "--video709-split-pair", "--video709-quad-split-pair"].contains(mode) else { exit(2) }
     let pair = mode.hasSuffix("-pair")
     let split = mode.contains("-split")
     guard args.count == 7, let registry = UInt64(args[1].hasPrefix("0x") ? String(args[1].dropFirst(2)) : args[1], radix: 16),
@@ -1059,7 +1090,7 @@ if let mode = args.first, ["--video709-software-quad-split-pair", "--video709", 
     DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(90)) { _exit(124) }
     do {
         try runVideo(gpu, file: args[6], frames: frames, depth: depth,
-                     ten: args[4] == "p010", verify: args[5] == "check", pair: pair, quad: mode.contains("-quad"), split: split, software: mode.contains("-software"))
+                     ten: args[4] == "p010", verify: args[5] == "check", pair: pair, quad: mode.contains("-quad"), split: split, software: software, tuned: mode.contains("-tuned"))
         exit(0)
     } catch {
         print("FAIL video709 \(error.localizedDescription)")

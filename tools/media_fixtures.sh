@@ -9,7 +9,7 @@ for spec in 1920x1080:30 1920x1080:60 2560x1440:60 3840x2160:30 3840x2160:60; do
     fmt=yuv420p
     enc=(-c:v libx264 -threads 2)
     if [[ $codec != h264 ]]; then
-      enc=(-c:v libx265 -tag:v hvc1 -x265-params pools=2:frame-threads=1:log-level=error)
+      enc=(-c:v libx265 -tag:v hvc1 -x265-params pools=none:frame-threads=1:log-level=error)
       if [[ $codec == main10 ]]; then fmt=yuv420p10le; fi
     fi
     file="$out/$codec-${spec%:*}-${spec#*:}.mov"
@@ -23,3 +23,11 @@ for spec in 1920x1080:30 1920x1080:60 2560x1440:60 3840x2160:30 3840x2160:60; do
     test "$(grep -c '^0,' "$file.md5")" = "$frames"
   done
 done
+
+# AVAssetReader demux support is a separate boundary from decoder support.
+file="$out/vp9-1920x1080-30.mp4"
+ffmpeg -v error -nostdin -y -f lavfi -i testsrc2=size=1920x1080:rate=30 \
+  -frames:v 12 -c:v libvpx-vp9 -threads 2 -deadline realtime -cpu-used 8 -lag-in-frames 0 \
+  -auto-alt-ref 0 -color_range tv -colorspace bt709 -color_trc bt709 -color_primaries bt709 "$file"
+ffmpeg -v error -xerror -threads 2 -i "$file" -f framemd5 -y "$file.md5"
+test "$(grep -c '^0,' "$file.md5")" = 12
