@@ -112,7 +112,7 @@ private final class FrameStream {
         defer { condition.unlock() }
         return ["framesRead": count, "codecID": codecID, "queuePeak": highWater,
                 "payloadBytes": bytes, "skippedLate": skipped, "cleanEnd": finished,
-                "planeSHA256": checksum, "invalid": broken]
+                "planeSHA256": checksum, "invalid": broken, "pending": queue.count]
     }
 
     private func readExactly(_ target: UnsafeMutableRawPointer, _ length: Int) throws {
@@ -600,7 +600,9 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
             return ["p50": v[(v.count-1)/2], "p95": v[(95*v.count-1)/100], "p99": v[(99*v.count-1)/100]]
         }
         let streamStats = stream?.report()
-        let inputOK = streamStats == nil || (streamStats?["cleanEnd"] as? Bool == true)
+        let inputOK = streamStats == nil || (streamStats?["cleanEnd"] as? Bool == true &&
+                                               streamStats?["pending"] as? Int == 0 &&
+                                               streamStats?["invalid"] as? Bool == false)
         let smokePassed = inputOK && !failed && submitted == completed && submitted - redraws >= 2 &&
                           unique.count >= 2 && intervals.contains { $0 > 0 }
         var summary: [String: Any] = [

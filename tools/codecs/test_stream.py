@@ -1,6 +1,7 @@
 """Run with Python 3.12 + requirements-stream.txt and FFmpeg 6+ on PATH."""
 
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -104,6 +105,22 @@ class Streaming(unittest.TestCase):
                                 == reference[i * size : (i + 1) * size]
                             )
                         self.assertEqual(data[(32 + size) * 7 :], END)
+
+    def test_early_window_close(self):
+        clip = self.clip("libvpx-vp9", "webm")
+        player = self.root / "player"
+        launcher = SCRIPT.parents[1] / "player" / "direct.sh"
+        for code in (0, 2):
+            player.write_text(f"#!/bin/sh\nhead -c 32 >/dev/null\nexit {code}\n")
+            player.chmod(0o700)
+            result = subprocess.run(
+                ["bash", launcher, clip],
+                env=dict(os.environ, PYTHON=sys.executable, XEPLAYER=str(player)),
+                capture_output=True,
+                timeout=15,
+            )
+            self.assertEqual(result.returncode, code, result.stderr)
+            self.assertNotIn(b"Broken pipe", result.stderr)
 
     def test_matrix(self):
         for name, tag in [("smpte170m", 601), ("bt2020nc", 2020)]:

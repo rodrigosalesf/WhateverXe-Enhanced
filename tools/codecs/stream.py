@@ -6,10 +6,13 @@ planes. The depth indicates NV12 (8) or P010 (10). Only END1 signals success.
 
 from fractions import Fraction
 from pathlib import Path
+import signal
 import struct
 import sys
 
 import av
+from av.sidedata.sidedata import SideDataContainer
+from av.video.reformatter import VideoReformatter
 
 
 HEADER = struct.Struct("<4sIIIIIq")
@@ -57,12 +60,16 @@ def emit(path, out):
         ctx.options = {"err_detect": "explode", "max_pixels": str(3840 * 2160)}
         codec = CODECS[ctx.name]
         print(f"software decoder={ctx.name} av={av.__version__}", file=sys.stderr)
+        repack = VideoReformatter()
         for frame in container.decode(video):
             w, h = frame.width, frame.height
             dimensions(w, h)
             check_color(ctx)
             if frame.is_corrupt or frame.interlaced_frame or frame.rotation:
                 raise ValueError("corrupt, interlaced or rotated video")
+            # PyAV 16 caches frame.side_data on the frame, and its container
+            # retains the frame. Inspect a temporary view to avoid retaining
+            # whole UHD pictures until cyclic collection.
             if any(
                 s.type.name
                 in (
@@ -73,7 +80,7 @@ def emit(path, out):
                     "DOVI_RPU_BUFFER",
                     "DOVI_METADATA",
                 )
-                for s in frame.side_data
+                for s in SideDataContainer(frame)
             ):
                 raise ValueError("HDR side data")
             bits = DEPTH.get(frame.format.name)
@@ -97,7 +104,7 @@ def emit(path, out):
             if pts <= previous:
                 raise ValueError("non-increasing PTS")
             previous = pts
-            converted = frame.reformat(format="nv12" if bits == 8 else "p010le")
+            converted = repack.reformat(frame, format="nv12" if bits == 8 else "p010le")
             stride = w if bits == 8 else 2 * w
             out.write(HEADER.pack(b"WXF1", w, h, bits, matrix, codec, pts))
             for plane, rows in zip(converted.planes, (h, h // 2), strict=True):
@@ -123,6 +130,8 @@ def main():
 
 
 if __name__ == "__main__":
+    # The launcher distinguishes reader cancellation from decoder failure.
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     try:
         main()
     except (ValueError, OSError, av.error.FFmpegError, struct.error) as error:
