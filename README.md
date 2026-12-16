@@ -149,6 +149,17 @@ python3 tools/test.py
 
 Output is under `build/`. AppleIntelTGLCompat is built here and distributed through Graphics. Optional exact-donor tests accept `--donor` and `--accelerator` paths.
 
+### XePlayer (experimental)
+
+On Intel macOS 13+ with a recent Xcode SDK, build the optional SDR player separately. AVPlayer selects the decoder and runs the audio clock. Metal presents only this app's output. No kext installation is required. Use local, unprotected video. For multiple GPUs, pass `--gpu 0xID` with the current Metal registry ID. Use `--ten` to request P010. Space pauses or resumes, arrows seek five seconds, F toggles full screen, L toggles looping and Q exits.
+
+```sh
+xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 tools/player/main.swift -o XePlayer
+./XePlayer
+```
+
+For offline, lossy VP9/AV1 SDR 4:2:0 conversion on CPU, use `python3 tools/codecs/prepare.py input.webm new.mp4`. Requires FFmpeg 6+, ffprobe, libx264 or libx265 and a filesystem supporting hard links. Only the first video and first optional audio track are retained.
+
 ### Enhanced v1.0.11: repeated presentation analysis (unreleased)
 
 Analyze 3–10 previously collected, matched windowed presentation JSON captures (one positional path and 2–9 `--repeat` paths):

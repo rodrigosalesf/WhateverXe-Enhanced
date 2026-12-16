@@ -643,6 +643,18 @@ private final class DecodeTicket: @unchecked Sendable {
     }
 }
 
+// Collected only on checked frames, on the serial retirement path.
+// All accepted 8-bit deltas are 0 or 1, so absolute and squared sums agree.
+private final class RGBStats {
+    var channels = 0, ones = 0, clipped = 0
+    func report() {
+        guard channels > 0 else { return }
+        let mae = Double(ones) / Double(channels)
+        let psnr = ones == 0 ? "infinite" : String(10 * log10(65025.0 / mae))
+        print("RGB grid=9x9 channels=\(channels) abs1=\(ones) max=\(min(1, ones)) mae=\(mae) psnrDB=\(psnr) referenceOutOfRange=\(clipped)")
+    }
+}
+
 // Reuse RGBA storage only after the exact command for that slot completes.
 // Completion captures the semaphore alone, avoiding a command/slot cycle.
 private final class VideoSlot {
@@ -666,13 +678,13 @@ private final class VideoSlot {
         picture = image
         last = command
     }
-    func finish(check: Bool) throws -> Bool {
+    func finish(check: Bool, stats: RGBStats? = nil) throws -> Bool {
         guard let command = last else { return false }
         guard done.wait(timeout: .now() + 15) == .success, command.status == .completed,
               let image = picture else { throw advancedFailure("video-gpu") }
         let start = command.gpuStartTime, end = command.gpuEndTime
         lastGPUMs = start > 0 && end > start ? (end - start) * 1000 : nil
-        if check { try verifyRGB(image, output, wide: wide) }
+        if check { try verifyRGB(image, output, wide: wide, stats: stats) }
         last = nil
         picture = nil
         return true
@@ -680,7 +692,7 @@ private final class VideoSlot {
 }
 
 // Validation only. Never lock or read pixel storage in the throughput run.
-private func verifyRGB(_ image: CVPixelBuffer, _ output: MTLBuffer, wide: Bool) throws {
+private func verifyRGB(_ image: CVPixelBuffer, _ output: MTLBuffer, wide: Bool, stats: RGBStats?) throws {
     let kr = wide ? 0.2627 : 0.2126, kb = wide ? 0.0593 : 0.0722
     guard CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess else {
         throw advancedFailure("video-lock")
@@ -708,7 +720,13 @@ private func verifyRGB(_ image: CVPixelBuffer, _ output: MTLBuffer, wide: Bool) 
             let green = (l - kr * red - kb * blue) / (1 - kr - kb)
             for (c, value) in [red, green, blue, 1.0].enumerated() {
                 let expected = Int((max(0.0, min(1.0, value)) * 255).rounded())
-                guard abs(Int(rgba[4 * (y * width + x) + c]) - expected) <= 1 else {
+                let delta = abs(Int(rgba[4 * (y * width + x) + c]) - expected)
+                if c < 3, let stats {
+                    stats.channels += 1
+                    stats.ones += delta
+                    if value < 0 || value > 1 { stats.clipped += 1 }
+                }
+                guard delta <= 1 else {
                     throw advancedFailure("video-pixel-\(x)-\(y)-\(c)")
                 }
             }
@@ -1075,10 +1093,11 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
     var closesCommand = [Bool](repeating: false, count: depth)
     var gpuTimes = [Double]()
     var submitNS: UInt64 = 0
+    let quality = RGBStats()
     var encodeNS: UInt64 = 0
     func retire(_ index: Int) throws {
         let before = DispatchTime.now().uptimeNanoseconds
-        if try slots[index].finish(check: verify) {
+        if try slots[index].finish(check: verify, stats: quality) {
             // Paired frames share one command. Retirement may be out of
             // order, so count GPU duration only on the closing slot.
             if closesCommand[index], let gpu = slots[index].lastGPUMs { gpuTimes.append(gpu) }
@@ -1184,6 +1203,7 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
     } else {
         print("gpu-command-ms unavailable")
     }
+    quality.report()
     print("host-ns demuxSamples=\(demuxNS) decodeSubmit=\(submitNS) metalEncodeSubmit=\(encodeNS) explicitBlits=0 decoderCopies=unknown")
     print("PASS VT \(decoder) → Metal presentation=none wide=\(wide) msl=2.3 rgbaBytes=\(width*height*4*depth) id=\(device.registryID) \(width)x\(height) frames=\(completed) depth=\(depth) checked=\(verify) seconds=\(elapsed) commands=\(batch.commands) split=\(split) decodeTakeNS=\(decodeNS) retireNS=\(retireNS)")
 }

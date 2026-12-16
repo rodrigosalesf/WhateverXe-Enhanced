@@ -10,6 +10,9 @@ import subprocess
 import tempfile
 import time
 
+from executables import FFMPEG, FFPROBE
+
+
 FORMATS = {
     "avc": "libx264 -preset ultrafast",
     "hevc": "libx265 -preset ultrafast -x265-params pools=none:frame-threads=1",
@@ -25,7 +28,7 @@ MATRIX = [
     (3840, 2160, 30),
     (3840, 2160, 60),
 ]
-FF = ["ffmpeg", "-hide_banner", "-nostdin", "-xerror", "-filter_threads", "1"]
+FF = [FFMPEG, "-hide_banner", "-nostdin", "-xerror", "-filter_threads", "1"]
 
 
 def measure(source, frames, paced):
@@ -57,6 +60,7 @@ def measure(source, frames, paced):
         ],
         text=True,
         capture_output=True,
+        check=False,
     )
     elapsed = time.monotonic() - started
     if proc.returncode:
@@ -84,7 +88,7 @@ def run():
     args = p.parse_args()
     if min(args.frames) < 1 or (args.ten and args.codec == "avc"):
         p.error("Use positive frame counts and 8-bit AVC")
-    version = subprocess.check_output(["ffmpeg", "-version"], text=True).splitlines()[0]
+    version = subprocess.check_output([FFMPEG, "-version"], text=True).splitlines()[0]
     fmt = "yuv420p10le" if args.ten else "yuv420p"
     with tempfile.TemporaryDirectory() as tmp, args.output.open("x") as out:
         writer = None
@@ -114,7 +118,7 @@ def run():
             stream = json.loads(
                 subprocess.check_output(
                     [
-                        "ffprobe",
+                        FFPROBE,
                         "-v",
                         "error",
                         "-show_entries",

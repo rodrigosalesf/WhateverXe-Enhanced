@@ -193,6 +193,12 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
     var flags: MTLPipelineOption = []
     let creation = DispatchTime.now().uptimeNanoseconds
     if ["archiveWrite", "archiveRead", "archiveMiss"].contains(feature) {
+        // CI886 job 153517032335. Archive population works in memory,
+        // but the PV loader traps when deriving a target slice for disk.
+        if gpu.name.lowercased().contains("paravirt") && !gpu.supportsFamily(.mac2) &&
+            gpu.argumentBuffersSupport == .tier1 {
+            throw ProbeError(stage: "archive-disk-blocked-PV-nil-target-architecture")
+        }
         let root = try need(ProcessInfo.processInfo.environment["WEX_ARCHIVE_DIR"], "archive-directory")
         let key = "v1|\(gpu.registryID)|\(gpu.name)|\(ProcessInfo.processInfo.operatingSystemVersionString)|msl2.3|fast|\(source)"
         let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -203,6 +209,7 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
         let archive = try gpu.makeBinaryArchive(descriptor: ad)
         if feature == "archiveWrite" {
             try archive.addComputePipelineFunctions(descriptor: descriptor)
+            print("serialize")
             try archive.serialize(to: url)
             print("serialized")
         }

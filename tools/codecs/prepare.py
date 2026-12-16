@@ -12,12 +12,14 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+from executables import FFMPEG, FFPROBE
+
 
 def probe(path):
     return json.loads(
         subprocess.check_output(
             [
-                "ffprobe",
+                FFPROBE,
                 "-v",
                 "error",
                 "-protocol_whitelist",
@@ -55,7 +57,7 @@ def prepare(source, output):
         tmp = Path(folder) / "converted.mp4"
         subprocess.run(
             [
-                "ffmpeg",
+                FFMPEG,
                 "-v",
                 "error",
                 "-nostdin",

@@ -168,12 +168,12 @@ int main() {
         hw.sampleCostNS=500;
         hw.identity=Valid|(1U<<16)|(2U<<20)|1U;
         serviceScheduled(hw,pending,observed,true);
-        require(!observed && !pending.retries && hw.maskReads.at(1)==1 && hw.bankAck==4);
+        require(observed==0 && pending.retries==0 && hw.maskReads.at(1)==1 && hw.bankAck==4);
         std::printf("early by %u ns, rearm=%u us\n",lead,pending.schedule.delayUS);
         require(pending.schedule.delayUS==(lead==500 ? 1U : 2U));
         hw.wall+=uint64_t(pending.schedule.delayUS)*1000;
         serviceScheduled(hw,pending,observed,true);
-        require(observed==16 && !pending.pending && pending.retries==1 && hw.acknowledgements==1);
+        require(observed==16 && pending.pending==0 && pending.retries==1 && hw.acknowledgements==1);
     }
     RetrySchedule schedule;
     require(schedule.update(1,0,0)==1 && schedule.delayUS==1000);

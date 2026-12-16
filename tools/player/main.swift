@@ -34,6 +34,7 @@ private enum Failure: Error { case gpu, cache, planes, command, input, arguments
 private struct Options {
     var id: UInt64?
     var smoke: Double?
+    var libraryURL: URL?
     var ten = false
     var url: URL?
 
@@ -50,6 +51,9 @@ private struct Options {
                 guard let raw = args.popFirst(), let seconds = Double(raw),
                       (1...3600).contains(seconds) else { throw Failure.arguments }
                 smoke = seconds
+            case "--library":
+                guard let path = args.popFirst(), libraryURL == nil else { throw Failure.arguments }
+                libraryURL = URL(fileURLWithPath: path)
             case "--ten": ten = true
             default:
                 guard !arg.hasPrefix("-"), url == nil else { throw Failure.arguments }
@@ -87,6 +91,9 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     var surfaces = Set<IOSurfaceID>()
     var times = [Double]()
     var gpuTimes = [Double]()
+    var sourceIntervals = [Double]()
+    var lastSourceTime: Double?
+    var repeatedPTS = 0, missedDrawable = 0
     var formats = Set<String>()
     var start = CACurrentMediaTime()
 
@@ -99,7 +106,12 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         queue = q
         let settings = MTLCompileOptions()
         settings.languageVersion = .version2_3
-        let library = try device.makeLibrary(source: shader, options: settings)
+        let library: MTLLibrary
+        if let url = options.libraryURL {
+            library = try device.makeLibrary(URL: url)
+        } else {
+            library = try device.makeLibrary(source: shader, options: settings)
+        }
         let pipeline = MTLRenderPipelineDescriptor()
         pipeline.vertexFunction = library.makeFunction(name: "triangle")
         pipeline.fragmentFunction = library.makeFunction(name: "video")
@@ -198,8 +210,19 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         let pts = output.itemTime(forHostTime: CACurrentMediaTime())
         let fresh = output.hasNewPixelBuffer(forItemTime: pts)
         if fresh {
-            guard let image = output.copyPixelBuffer(forItemTime: pts, itemTimeForDisplay: nil)
+            var displayTime = CMTime.invalid
+            guard let image = output.copyPixelBuffer(forItemTime: pts, itemTimeForDisplay: &displayTime)
             else { return }
+            if displayTime.isNumeric {
+                let current = displayTime.seconds
+                if let previous = lastSourceTime {
+                    if current == previous { repeatedPTS += 1 }
+                    if current > previous && sourceIntervals.count < 65536 {
+                        sourceIntervals.append((current - previous) * 1000)
+                    }
+                }
+                lastSourceTime = current
+            }
             last = image
         }
         guard let image = last, fresh || resized else { return }
@@ -256,7 +279,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
             SIMD4(full ? limit : 224*step, 0, 0, 0)
         ]
         guard let pass = screen.currentRenderPassDescriptor, let drawable = screen.currentDrawable
-        else { resized = true; return }
+        else { missedDrawable += 1; resized = true; return }
         guard let command = queue.makeCommandBuffer(),
               let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { throw Failure.command }
         let dx = Double(drawable.texture.width), dy = Double(drawable.texture.height)
@@ -327,11 +350,15 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         let smokePassed = !failed && submitted == completed && submitted - redraws >= 2 &&
                           intervals.contains { $0 > 0 }
         let summary: [String: Any] = [
+            "shader": options.libraryURL == nil ? "runtime" : "metallib",
             "gpu": gpu.name, "registryID": String(gpu.registryID, radix: 16), "decoder": "unknown",
             "elapsedSeconds": duration, "submitted": submitted, "completedCallbacks": completed,
             "positivePresentationTimes": times.count, "redraws": redraws, "busyTicks": busy,
             "uniqueSurfaceIDs": surfaces.count, "formats": formats.sorted(), "appBlits": 0,
             "presentationIntervalMs": quantiles(intervals), "gpuMs": quantiles(gpuTimes),
+            "sourceIntervalMs": quantiles(sourceIntervals), "repeatedPTS": repeatedPTS,
+            "drawableUnavailable": missedDrawable,
+            "intervalsOver60HzBudget": intervals.filter { $0 > 1000.0 / 60 }.count,
             "sampleLimit": 65536, "failed": failed, "smokePassed": smokePassed
         ]
         if let data = try? JSONSerialization.data(withJSONObject: summary, options: [.sortedKeys]) {
@@ -361,7 +388,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
               try await asset.loadTracks(withMediaType: .video).isEmpty == false else { throw Failure.input }
         Session.active = try Player(options, url)
     } catch {
-        fputs("XePlayer: \(error). Usage: XePlayer [--gpu HEX] [--smoke SECONDS] [--ten] [file]\n", stderr)
+        fputs("XePlayer: \(error). Usage: XePlayer [--gpu HEX] [--smoke SECONDS] [--ten] [--library path] [file]\n", stderr)
         exit(2)
     }
 }
