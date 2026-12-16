@@ -55,7 +55,10 @@ uint32_t decoder(uint32_t t,void*q,void*r,const void*c,void*d,void*h,void*a,void
  if(replayExpected)assert(static_cast<Queue*>(q)->visible&&"copy observed an unsubmitted render");
  assert(replayCalls==unsigned(replayExpected));return result;
 }
+static unsigned acquisitions;
+#define __atomic_load_n(ptr,order) (++acquisitions, __atomic_load_n(ptr,order))
 // PRODUCTION
+#undef __atomic_load_n
 int main(){
  object.orgTGLMTLBlitExecute=(uintptr_t)decoder;
  uint32_t command[16]{};unsigned cases=0;char objects[7]{};
@@ -71,7 +74,9 @@ int main(){
   object.tglMTLBlitReplay=installed?(uintptr_t)replay:0;
   replayExpected=installed&&present&&t==0x30001&&size==56&&pending;
   replayCalls=copyCalls=0;
+  acquisitions=0;
   auto got=XE::wrapTGLMTLBlitExecute(t,expected[0],expected[1],expected[2],expected[3],expected[4],expected[5],expected[6],expected[7]);
+  assert(acquisitions==unsigned(t==0x30001 && present));
   assert(got==status&&copyCalls==1&&replayCalls==unsigned(replayExpected));
   assert(q.pending==(pending&&!replayExpected));++cases;
  }

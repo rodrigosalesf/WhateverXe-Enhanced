@@ -18139,8 +18139,10 @@ bool XE::installTGLBlitCopy(KernelPatcher &patcher,size_t index,mach_vm_address_
 uint32_t XE::wrapTGLMTLBlitExecute(uint32_t token, void *queue, void *resources,
     const void *command, void *descriptor, void *heaps, void *accelerator,
     void *context, void *event) {
-    const auto replay=__atomic_load_n(&callbackXE->tglMTLBlitReplay,__ATOMIC_ACQUIRE);
-    if (replay && token==0x30001 && command && queue && resources) {
+    // Only the texture-copy decoder consumes the replay publication.
+    const auto replay = token==0x30001 && command && queue && resources ?
+        __atomic_load_n(&callbackXE->tglMTLBlitReplay,__ATOMIC_ACQUIRE) : 0;
+    if (replay) {
         const auto *bytes=static_cast<const uint8_t *>(command);
         uint32_t length;
         memcpy(&length,bytes+4,sizeof(length));
