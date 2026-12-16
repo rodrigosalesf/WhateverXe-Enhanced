@@ -95,7 +95,7 @@ struct Hardware {
  uint32_t bank=0,bank0=0,latch=0,mask[3]={0x5a5a0000,0xa5a50000,0x12340000};
  uint32_t intr[3]={0x111,0x111,0x111};
  unsigned delay[3]={},polls[3]={},reads=0,acks=0,clears=0,wake=0;
- unsigned selected=0,ns=0,tick=1000;bool locked=false,stopped=false;
+ unsigned selected=0,ns=0,tick=1000,wakeStarts=0;bool locked=false,stopped=false;
  std::deque<uint32_t> stale;
  std::vector<unsigned> choices,order;
  uint32_t pending()const {return bank&~((mask[0]&0xffff)?1U:0)&~((mask[1]&0xffff)?4U:0)&~((mask[2]&0xffff)?0x80000000U:0);}
@@ -261,7 +261,7 @@ static void rcs(void *b,uint64_t *e,uint32_t p){bank0(0,b,e,p);}
 static void ccs(void *b,uint64_t *e,uint32_t p){bank0(1,b,e,p);}
 static void bcs(void *b,uint64_t *e,uint32_t p){bank0(2,b,e,p);}
 static void guc(void *b,uint64_t *e,uint32_t p){bank0(3,b,e,p);}
-static void wake(void *,bool on,unsigned domains){assert(domains==4);if(on){++active->wake;if(duringWake)duringWake();}else {assert(active->wake);--active->wake;}}
+static void wake(void *,bool on,unsigned domains){assert(domains==4);if(on){++active->wakeStarts;++active->wake;if(duringWake)duringWake();}else {assert(active->wake);--active->wake;}}
 static void jump(uint8_t *p,uintptr_t target){const uint8_t h[]={0xff,0x25,0,0,0,0};memcpy(p,h,6);memcpy(p+6,&target,8);}
 static constexpr uint64_t Bank0Events=(1ULL<<6)|(1ULL<<7)|(1ULL<<8)|(1ULL<<36);
 static uint64_t expect(unsigned mask){return (mask&1?((1ULL<<3)|(1ULL<<9)|(1ULL<<15)):0)|(mask&4?((1ULL<<4)|(1ULL<<10)|(1ULL<<16)):0)|(mask&0x80000000U?((1ULL<<5)|(1ULL<<11)|(1ULL<<17)):0);}
@@ -479,6 +479,28 @@ int main(int argc,char **argv) {
   stop();worker.get();
   assert(xelpIRQState.retired==0 && xelpIRQState.resolved==1);
   duringNotify={};beforeJoin={};duringNativeDisable={};
+ }
+ // Exercise both installed timer backends under the independent policy.
+ // The current deadline must survive 90 interrupts on a healthy peer.
+ {
+  xelpIndependentRetry=true;
+  Hardware hw;start(hw);hw.bank=1;hw.delay[0]=~0U;
+  process(bridge);checkHits(0,"quarantine first selector");
+  auto advance=[&] {hw.ns+=delay()*1000000U;fire();};
+  for(unsigned i=0;i<7;++i)advance();
+  assert(delay()==100 && scheduled());
+  const auto arms=armsCount(),wakes=hw.wakeStarts,polls=hw.polls[0];
+  for(unsigned i=0;i<90;++i) {
+   hw.ns+=1050000;hw.bank=4;process(bridge);
+   checkHits(expect(4),"peer progress during VCS0 quarantine");
+  }
+  assert(armsCount()==arms && "peer traffic must not postpone the timer");
+  fire(); // simulated early callback, before the absolute deadline
+  assert(armsCount()==arms+1 && scheduled() && hw.wakeStarts==wakes);
+  assert(hw.polls[0]==polls && delay()>=1 && delay()<=6);
+  hw.delay[0]=0;advance();checkHits(expect(1),"VCS0 delivery at retained deadline");
+  assert(!scheduled() && !hw.wake && !hw.locked && !xelpIRQState.pending);
+  stop();xelpIndependentRetry=false;
  }
  printf("Checked donor dispatch and modeled retry lifecycle (%s)\n",failLoop?"thread call":"workloop");
 }

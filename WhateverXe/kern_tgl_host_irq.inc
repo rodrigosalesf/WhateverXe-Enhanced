@@ -21,14 +21,32 @@ static OSObject *xelpIRQBridge;
 static XELPVideoIRQ::State xelpIRQState;
 static bool xelpIRQEnabled,xelpIRQAcquiringWake;
 static uint32_t xelpIRQArmedDelayMS;
+// Protected by the same lock as the pending set. Only the experimental
+// policy has per-engine absolute deadlines.
+static uint64_t xelpIRQArmedTargetNS;
 static XELPVideoIRQIO xelpIRQIO(void *bridge) {
  auto owner=*reinterpret_cast<uint8_t **>(static_cast<uint8_t *>(bridge)+0x10);
  return {*reinterpret_cast<volatile uint8_t **>(owner+0x1240)};
 }
 static void xelpIRQArm() {
  const auto delay=xelpIRQState.delayMS;
- if(xelpIRQState.pending && !xelpIRQAcquiringWake &&
-    (!xelpIRQArmedDelayMS || delay<xelpIRQArmedDelayMS)) {
+ if(xelpIRQState.pending && !xelpIRQAcquiringWake) {
+  if(xelpIndependentRetry) {
+   // A decreasing relative delay need not indicate an earlier deadline.
+   // Leave an earlier timer installed even if its owner retired. The
+   // callback will check the live set before taking media ForceWake.
+   uint64_t target=UINT64_MAX;
+   for(unsigned n=0;n<3;++n) {
+    if(!(xelpIRQState.pending&XELPVideoIRQ::selectorBits[n]))continue;
+    const auto due=xelpIRQState.schedule.slots[n].dueNS;
+    if(due<target)target=due;
+   }
+   if(xelpIRQArmedDelayMS && target>=xelpIRQArmedTargetNS)return;
+   xelpIRQArmedTargetNS=target;
+  } else {
+   const bool earlier=(!xelpIRQArmedDelayMS || delay<xelpIRQArmedDelayMS);
+   if(!earlier)return;
+  }
   xelpIRQArmedDelayMS=delay;
   if(xelpIRQCall) {
    uint64_t deadline;
@@ -47,6 +65,16 @@ static void xelpIRQRetry(OSObject *,IOTimerEventSource *) {
  const auto entryPrior=IOSimpleLockLockDisableInterrupt(xelpIRQLock);
  auto bridge=xelpIRQEnabled && xelpIRQState.pending ? xelpIRQBridge : nullptr;
  xelpIRQArmedDelayMS=0;
+ xelpIRQArmedTargetNS=0;
+ if(bridge && xelpIndependentRetry) {
+  const auto now=xelpIRQIO(bridge).nowNS();
+  auto &s=xelpIRQState;
+  if(!s.schedule.due(s.pending,now)) {
+   s.delayMS=s.schedule.update(s.pending,0,now);
+   xelpIRQArm();
+   bridge=nullptr;
+  }
+ }
  xelpIRQAcquiringWake=bridge!=nullptr;
  IOSimpleLockUnlockEnableInterrupt(xelpIRQLock,entryPrior);
  if(!bridge)return;
@@ -126,7 +154,7 @@ static IOReturn xelpIRQCancelTimer(OSObject *,void *,void *,void *,void *) {
 static void xelpIRQStop(void *bridge) {
  if(xelpIRQBridge!=bridge)return;
  const auto prior=IOSimpleLockLockDisableInterrupt(xelpIRQLock);
- xelpIRQEnabled=false;xelpIRQArmedDelayMS=0;
+ xelpIRQEnabled=false;xelpIRQArmedDelayMS=0;xelpIRQArmedTargetNS=0;
  IOSimpleLockUnlockEnableInterrupt(xelpIRQLock,prior);
  // Admission and rearming are closed. Join the last callback on its own
  // execution context before dropping the bridge or allowing another epoch.
