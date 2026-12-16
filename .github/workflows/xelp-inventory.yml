@@ -13,9 +13,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {run: '49719390894', artifact: Artifacts}
-          - {run: '49876631293', artifact: Artifacts}
-          - {run: '49895320920', artifact: Artifacts}
           - {run: '49900152704', artifact: VM-observations}
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -35,4 +32,5 @@ jobs:
           find packages -type f -path '*/Contents/MacOS/*' -exec shasum -a 256 {} \; -exec xcrun dwarfdump --uuid {} \; | tee -a inventory.txt
           find packages -type f -name '*.compare' -exec grep -H '^COMPARE ' {} \; | tee -a inventory.txt
           find packages -type f -name '*.status' -exec grep -H '^-\{0,1\}[0-9][0-9]*$' {} \; | tee -a inventory.txt
-          grep -Eq 'UUID:|COMPARE ' inventory.txt
+          find packages -type f -name '*.log' -exec grep -HE '^(FAIL |PASS |VIDEO |DECODE |SESSION |VT |HW |GPU |ELAPSED |COMPARE |PROPERT)' {} \; | tee -a inventory.txt
+          grep -Eq 'COMPARE ' inventory.txt
