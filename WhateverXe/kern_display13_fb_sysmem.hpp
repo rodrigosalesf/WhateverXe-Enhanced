@@ -149,6 +149,16 @@ template<class IO> Result remove(IO &io,const Display13FBMemory::PoolLayout &lay
         ++r.verified;
     }
     if(!io.ownsWindow(slot,p) || !io.consumersStopped(slot,p)) {r.status=Status::Ownership;return r;}
+    // A posting read only witnesses its own write. Before dropping the
+    // wired descriptor, check the completed window with no intervening
+    // writes. Never repair an unexpected entry or relax the owner gate.
+    // This is a GGTT readback check, not a GPU TLB invalidation.
+    for(unsigned i=0;i<p.pages;++i) {
+        r.firstBadPage=i;
+        r.observed=io.readPTE(reg(p,i));
+        if(r.observed!=scratchPTE) {r.status=Status::Readback;return r;}
+    }
+    if(!io.ownsWindow(slot,p) || !io.consumersStopped(slot,p)) {r.status=Status::Ownership;return r;}
     r.status=Status::Complete;r.firstBadPage=UINT32_MAX;r.mustRetainBacking=false;return r;
 }
 }

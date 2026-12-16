@@ -16,7 +16,7 @@ struct IO {
     unsigned runPages {1},tail {};
     unsigned rejectWriteAgain {UINT32_MAX};
     uint64_t unknownOnRejectedWrite {};
-    IO(unsigned selected=1) : slot(selected),ptes(0x4000),physicalPages(0x4000),workspace(0x4000) {
+    IO(unsigned selected=1) : ptes(0x4000),physicalPages(0x4000),workspace(0x4000),slot(selected) {
         layout.valid=true;layout.count=3;layout.nativePrefix=0x6195000;layout.fixedPoolEnd=0xE195000;
         layout.slots[0]={1,0,0,0x4000000,0x4000,0x7A800000,0};
         for(unsigned s=1;s<3;++s) {
@@ -57,6 +57,18 @@ static void runs(IO &io,unsigned length) {
         io.physicalPages[i]=0x100000000ULL+4096ULL*(i+i/length);
 }
 int main() {
+    // A later write can disturb a previously posted entry. The native
+    // descriptor must stay pinned even when the final posting read succeeds.
+    for(unsigned slot : {1U,2U}) {
+        IO io(slot);assert(io.map().status==Status::Complete);io.publish();io.writes=0;
+        io.foreignAfter=0x4000;
+        const auto r=io.unmap();
+        assert(r.status==Status::Readback && r.firstBadPage==3 && r.mustRetainBacking);
+        assert(r.observed==0x300000001ULL && r.expected==Scratch && io.writes==0x4000);
+    }
+    {IO io;assert(io.map().status==Status::Complete);io.publish();io.writes=io.reads=0;
+     io.loseOwnerReadAfter=2*0x4000+1;
+     const auto r=io.unmap();assert(r.status==Status::Ownership && r.mustRetainBacking);}
     for(unsigned length : {1U,7U,512U}) {
         IO io;
         runs(io,length);

@@ -482,6 +482,23 @@ int main(int argc,char **argv) {
   assert(xelpIRQState.retired==0 && xelpIRQState.resolved==1);
   duringNotify={};beforeJoin={};duringNativeDisable={};
  }
+ // VCS2 becomes due while VCS0 is polling. Return the latch before
+ // dispatching VCS2, without another full millisecond of timer delay.
+ {
+  xelpIndependentRetry=true;
+  Hardware hw;start(hw);hw.bank=1;hw.delay[0]=~0U;
+  process(bridge);checkHits(0,"first quarantine");
+  const auto first=xelpIRQArmedTargetNS;
+  hw.bank=4;hw.delay[1]=~0U;
+  process(bridge);checkHits(0,"second quarantine");
+  const auto polls=hw.polls[1];
+  hw.ns=first+50000;hw.delay[1]=0;lastUS=0;
+  fire();checkHits(0,"no extra poll in the current bank snapshot");
+  assert(hw.polls[1]==polls && !hw.locked && scheduled() && lastUS==1);
+  hw.ns+=1000;fire();checkHits(expect(4),"crossed deadline delivery");
+  assert(xelpIRQState.pending==1 && lastUS>1900 && lastUS<=2000);
+  stop();xelpIndependentRetry=false;
+ }
  // Exercise both installed timer backends under the independent policy.
  // The current deadline must survive 90 interrupts on a healthy peer.
  {
