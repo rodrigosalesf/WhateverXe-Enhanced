@@ -80,6 +80,7 @@ func makeFrame(_ cache: CVMetalTextureCache, _ slot: Int, _ ten: Bool) throws ->
 func source(_ mode: String) -> String {
     let nested = mode.hasPrefix("nested")
     let indirect = !mode.hasPrefix("direct")
+    let named = mode.hasPrefix("directNamed")
     let ten = mode.hasSuffix("P010")
     let table = """
     struct Table {
@@ -91,12 +92,21 @@ func source(_ mode: String) -> String {
     """
     let parent = nested ? "struct Parent { constant Table *child [[id(0)]]; };" : ""
     let args = nested ? "constant Parent &root [[buffer(0)]]" : "constant Table &t [[buffer(0)]]"
-    let direct = """
+    let direct = named ? """
+        texture2d<float,access::read> y0 [[texture(0)]],
+        texture2d<float,access::read> y1 [[texture(1)]],
+        texture2d<float,access::read> uv0 [[texture(2)]],
+        texture2d<float,access::read> uv1 [[texture(3)]],
+        device uint *dst [[buffer(0)]], constant uint *seq [[buffer(1)]]
+    """ : """
         array<texture2d<float,access::read>,2> y [[texture(0)]],
         array<texture2d<float,access::read>,2> uv [[texture(2)]],
         device uint *dst [[buffer(0)]], constant uint *seq [[buffer(1)]]
     """
     let ref = indirect ? "t." : ""
+    let read = named ?
+        "slot == 0 ? float3(y0.read(xy).r, uv0.read(xy / 2u).rg) : float3(y1.read(xy).r, uv1.read(xy / 2u).rg)" :
+        "float3(\(ref)y[slot].read(xy).r, \(ref)uv[slot].read(xy / 2u).rg)"
     return """
     #include <metal_stdlib>
     using namespace metal;
@@ -106,7 +116,7 @@ func source(_ mode: String) -> String {
         \(nested ? "constant Table &t = *root.child;" : "")
         const uint slot = i / \(pixels)u;
         const uint2 xy(i % \(width)u, (i / \(width)u) % \(height)u);
-        const float3 value(\(ref)y[slot].read(xy).r, \(ref)uv[slot].read(xy / 2u).rg);
+        const float3 value = \(read);
         const uint3 words = uint3(round(value * \(ten ? "65535.f" : "255.f"))) >> \(ten ? 6 : 0);
         const uint packedValue = words.x | (words.y << 10) | (words.z << 20);
         \(ref)dst[i] = packedValue ^ *\(ref)seq;
@@ -224,6 +234,11 @@ func run(_ gpu: MTLDevice, _ mode: String, _ iterations: Int) throws {
                 timed += 1
             }
             let values = dst.contents().assumingMemoryBound(to: UInt32.self)
+            if iteration == 1 {
+                for i in [0,1,width,pixels,pixels+1] {
+                    print("index=\(i) packed=\(values[i] ^ seed) expected=\(expected[i])")
+                }
+            }
             for i in expected.indices where values[i] != (expected[i] ^ seed) {
                 throw Failure(stage: "pixel-\(iteration)-\(i)-actual-\(values[i])-expected-\(expected[i] ^ seed)")
             }
