@@ -24,6 +24,7 @@ struct RetrySchedule {
         uint64_t dueNS {};
         uint32_t intervalMS {};
     } slots[3] {};
+    uint32_t delayUS {1000};
     static constexpr uint64_t Millisecond=1000000;
 
     uint32_t due(uint32_t pending,uint64_t now) const {
@@ -47,11 +48,12 @@ struct RetrySchedule {
             }
             if(slot.dueNS<nearest)nearest=slot.dueNS;
         }
-        // The timer API takes whole milliseconds. An overdue peer gets
-        // the minimum positive delay, never a zero-delay spin.
-        if(nearest<=now)return 1;
-        const auto ms=1+(nearest-now-1)/Millisecond;
-        return static_cast<uint32_t>(ms>100 ? 100 : ms);
+        // Preserve the fractional millisecond left on a peer's deadline.
+        // Round up at the backend's microsecond resolution. Keep the old
+        // positive retry floor for already overdue work.
+        const auto us=nearest<=now ? 1000ULL : 1+(nearest-now-1)/1000;
+        delayUS=static_cast<uint32_t>(us>100000 ? 100000 : us);
+        return (delayUS+999)/1000;
     }
 };
 struct State {

@@ -54,12 +54,14 @@ struct IORegistryEntry:IOService {
  }
 };
 constexpr int kIOReturnSuccess=0,kIOTimerEventSourceOptionsPriorityWorkLoop=255;
+static unsigned lastUS;
 struct IOTimerEventSource:OSObject {
  using Action=void (*)(OSObject *,IOTimerEventSource *);
  Action action;unsigned ms=0,arms=0;bool enabled=true,scheduled=false;
  static IOTimerEventSource *timerEventSource(unsigned option,OSObject *,Action a) {
   assert(option==255);if(failTimer)return nullptr;static IOTimerEventSource s;s.action=a;return &s;
  }
+ int setTimeoutUS(unsigned us){lastUS=us;return setTimeoutMS((us+999)/1000);}
  int setTimeoutMS(unsigned delay){assert(loop.source==this);ms=delay;++arms;scheduled=enabled;return 0;}
  void enable(){enabled=true;}
  void disable(){enabled=false;cancelTimeout();}
@@ -67,7 +69,7 @@ struct IOTimerEventSource:OSObject {
  void fire(){std::lock_guard<std::mutex> gate(timerGate);assert(scheduled && loop.source==this);scheduled=false;action(nullptr,this);}
 };
 using thread_call_param_t=void *;
-constexpr unsigned THREAD_CALL_PRIORITY_KERNEL=1, THREAD_CALL_OPTIONS_ONCE=1, kMillisecondScale=1000000;
+constexpr unsigned THREAD_CALL_PRIORITY_KERNEL=1, THREAD_CALL_OPTIONS_ONCE=1, kMillisecondScale=1000000,kMicrosecondScale=1000;
 struct ThreadCall {
  void (*callback)(void *,void *);bool scheduled=false;unsigned ms=0,arms=0;
  void fire(){std::lock_guard<std::mutex> gate(timerGate);assert(scheduled);scheduled=false;callback(nullptr,nullptr);}
@@ -78,7 +80,7 @@ static thread_call_t thread_call_allocate_with_options(void (*fn)(void *,void *)
  assert(priority==THREAD_CALL_PRIORITY_KERNEL && options==THREAD_CALL_OPTIONS_ONCE);
  static ThreadCall c{fn};return allocatedCall=failCall?nullptr:&c;
 }
-static void clock_interval_to_deadline(unsigned ms,unsigned scale,uint64_t *d){assert(scale==kMillisecondScale);*d=ms;}
+static void clock_interval_to_deadline(unsigned ms,unsigned scale,uint64_t *d){if(scale==kMicrosecondScale){lastUS=ms;*d=(ms+999)/1000;return;}assert(scale==kMillisecondScale);*d=ms;}
 static void thread_call_enter_delayed(thread_call_t c,uint64_t d){c->scheduled=true;c->ms=d;++c->arms;}
 static void thread_call_cancel_wait(thread_call_t c){
  if(beforeJoin)beforeJoin();
@@ -495,8 +497,12 @@ int main(int argc,char **argv) {
    checkHits(expect(4),"peer progress during VCS0 quarantine");
   }
   assert(armsCount()==arms && "peer traffic must not postpone the timer");
+  const auto remaining=xelpIRQArmedTargetNS-hw.ns;
+  assert(remaining%1000000 && remaining<6000000);
+  lastUS=0;
   fire(); // simulated early callback, before the absolute deadline
   assert(armsCount()==arms+1 && scheduled() && hw.wakeStarts==wakes);
+  assert(lastUS==(remaining+999)/1000 && "fractional retry interval lost");
   assert(hw.polls[0]==polls && delay()>=1 && delay()<=6);
   hw.delay[0]=0;advance();checkHits(expect(1),"VCS0 delivery at retained deadline");
   assert(!scheduled() && !hw.wake && !hw.locked && !xelpIRQState.pending);
