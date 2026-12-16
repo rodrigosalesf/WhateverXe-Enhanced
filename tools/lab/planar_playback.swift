@@ -71,25 +71,33 @@ private struct PresentationQueue {
     static let frameLimit = 6
     static let byteLimit = 96 * 1024 * 1024
 
+    private var outstandingBytes = 0
     private var deadlines: [(end: CMTime, bytes: Int)] = []
 
     var isFull: Bool { deadlines.count >= Self.frameLimit }
 
     var nextDeadline: CMTime? {
-        deadlines.map(\.end).min { CMTimeCompare($0, $1) < 0 }
+        deadlines.min { CMTimeCompare($0.end, $1.end) < 0 }?.end
     }
 
     func fits(_ bytes: Int) -> Bool {
         !isFull && bytes > 0 &&
-            bytes <= Self.byteLimit - deadlines.reduce(0) { $0 + $1.bytes }
+            bytes <= Self.byteLimit - outstandingBytes
     }
 
     mutating func append(end: CMTime, bytes: Int) {
+        outstandingBytes += bytes
         deadlines.append((end, bytes))
     }
 
     mutating func advance(to now: CMTime) {
-        deadlines.removeAll { CMTimeCompare($0.end, now) <= 0 }
+        var expired = 0
+        deadlines.removeAll {
+            guard CMTimeCompare($0.end, now) <= 0 else { return false }
+            expired += $0.bytes
+            return true
+        }
+        outstandingBytes -= expired
     }
 }
 
@@ -429,6 +437,11 @@ private final class Playback {
             }
             if started {
                 now = synchronizer.currentTime()
+                // A synchronous 4K decode may have crossed a presentation
+                // deadline since entry. Release expired budget before fitting.
+                if let deadline = submitted.nextDeadline, CMTimeCompare(deadline, now) <= 0 {
+                    submitted.advance(to: now)
+                }
                 let delay = CMTimeSubtract(CMTimeSubtract(frame.pts, preRoll), now).seconds
                 if delay > 0 { return schedule(after: delay) }
             }
@@ -526,7 +539,19 @@ private enum PlanarPlayback {
                 print("\(format.rawValue) \(width)x\(height) allocation=\(bytes) queue_limit=\(expected)")
             }
         }
-        print("PASS: shared NV12/P010 plane admission and queue budgets at 1080p and 2160p")
+        var staggered = PresentationQueue()
+        let limit = PresentationQueue.byteLimit
+        let early = CMTime(value: 1, timescale: 60)
+        let late = CMTime(value: 2, timescale: 60)
+        staggered.append(end: late, bytes: limit - 1024)
+        staggered.append(end: early, bytes: 1024)
+        guard !staggered.fits(1), staggered.nextDeadline == early else { return false }
+        staggered.advance(to: early)
+        staggered.advance(to: early)
+        guard staggered.fits(1024), !staggered.fits(1025), staggered.nextDeadline == late else { return false }
+        staggered.advance(to: late)
+        guard staggered.fits(limit), !staggered.fits(0) else { return false }
+        print("PASS: shared NV12/P010 plane admission and staggered queue budgets")
         return true
     }
 
