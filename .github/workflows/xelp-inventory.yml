@@ -34,3 +34,33 @@ jobs:
           find packages -type f -name '*.status' -exec grep -H '^-\{0,1\}[0-9][0-9]*$' {} \; | tee -a inventory.txt
           find packages -type f -name '*.log' -exec grep -HE '^(FAIL |PASS |VIDEO |DECODE |SESSION |VT |HW |GPU |ELAPSED |COMPARE |PROPERT)' {} \; | tee -a inventory.txt
           grep -Eq 'COMPARE ' inventory.txt
+      - name: Compare callback pixels independently of decoder identity
+        run: |
+          python3 - <<'PY'
+          from fractions import Fraction
+          from pathlib import Path
+          import re
+          def pixels(p):
+              result = {}
+              for line in p.read_text().splitlines():
+                  if not line.startswith('PIX '):
+                      continue
+                  _, timestamp, *values = line.split()
+                  epoch, pts = timestamp.split(':')
+                  key = (int(epoch), Fraction(pts))
+                  assert key not in result and len(values) == 192
+                  result[key] = list(map(int,values))
+              assert len(result) == 180
+              return result
+          refs = list(Path('packages').rglob('vt.*/reference.log'))
+          assert len(refs) == 2
+          for ref in refs:
+              expected = pixels(ref)
+              for mode in ('automatic','software'):
+                  log = ref.with_name(mode+'.log')
+                  codec = re.search('VIDEO codec=(\\w+)',log.read_text())[1]
+                  observed = pixels(log)
+                  assert observed.keys() == expected.keys()
+                  errors = [abs(a-b) for k in observed for a,b in zip(expected[k],observed[k])]
+                  print('SAMPLES',codec,mode,len(errors),sum(errors)/len(errors),max(errors))
+          PY
