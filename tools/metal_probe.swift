@@ -513,10 +513,10 @@ final class Planar709 {
         var scale: Float = ten ? 65535.0 / 256.0 : 255.0
         encoder.setBytes(&scale, length: MemoryLayout<Float>.size, index: 1)
         let step = quad ? 2 : 1
-        let x = tuned ? min(pipeline.threadExecutionWidth, pipeline.maxTotalThreadsPerThreadgroup) : 8
-        let y = tuned ? max(1, min(128, pipeline.maxTotalThreadsPerThreadgroup) / x) : 8
-        let groups = MTLSize(width: (width/step+x-1)/x, height: (height/step+y-1)/y, depth: 1)
-        encoder.dispatchThreadgroups(groups, threadsPerThreadgroup: MTLSize(width: x, height: y, depth: 1))
+        let groupWidth = tuned ? min(pipeline.threadExecutionWidth, pipeline.maxTotalThreadsPerThreadgroup) : 8
+        let groupHeight = tuned ? max(1, min(128, pipeline.maxTotalThreadsPerThreadgroup) / groupWidth) : 8
+        let groups = MTLSize(width: (width/step+groupWidth-1)/groupWidth, height: (height/step+groupHeight-1)/groupHeight, depth: 1)
+        encoder.dispatchThreadgroups(groups, threadsPerThreadgroup: MTLSize(width: groupWidth, height: groupHeight, depth: 1))
         encoder.endEncoding()
         command.addCompletedHandler { _ in withExtendedLifetime((image, y, uv, output)) {} }
     }
