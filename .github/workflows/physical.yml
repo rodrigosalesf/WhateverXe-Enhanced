@@ -5,6 +5,24 @@ on:
 permissions:
   contents: read
 jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          archive=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${archive[@]}" update -qq
+          sudo apt-get "${archive[@]}" install -y ffmpeg
+          bash tools/physical/clips.sh clips
+          bash tools/physical/vt_fixtures.sh clips
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: physical-clips
+          path: clips/
+          retention-days: 3
   intel:
     runs-on: macos-26-intel
     timeout-minutes: 35
@@ -21,7 +39,58 @@ jobs:
           compile tools/video_decode_probe.swift vt
           compile tools/metal_probe.swift metal_probe
           compile tools/metal_features.swift metal_features
+          compile tools/physical/metal.swift metal
       - name: Build redistributable decoder
         run: |
           brew install nasm meson ninja pkgconf
           bash tools/physical/build-codecs.sh
+      - name: Verify linked libraries and sign locally
+        run: |
+          cp tools/physical/{run.command,compare,vt.sh,metal.sh} Kit/
+          cd Kit
+          app=XePlayer.app/Contents
+          for bin in "$app"/Frameworks/*.dylib "$app"/MacOS/XePlayer vt metal metal_features metal_probe; do
+            lipo -verify_arch x86_64 "$bin"
+            otool -L "$bin" | tee -a dependencies.txt
+            otool -L "$bin" | tail -n +2 | awk '$1 !~ /^\/(usr\/lib|System\/Library)\// && $1 != "@rpath/libXeDecode.dylib" {exit 1}'
+            codesign --force -s - "$bin"
+          done
+          codesign --force -s - XePlayer.app
+          codesign --verify --deep --strict XePlayer.app
+          echo "$GITHUB_SHA" > version
+          xcodebuild -version >> version
+          xcrun --show-sdk-version >> version
+          tar czf ../kit.tgz .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: physical-tools
+          path: kit.tgz
+          retention-days: 3
+  package:
+    needs: [intel, fixtures]
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: physical-tools
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: physical-clips
+          path: Kit/clips
+      - run: |
+          tar xzf kit.tgz -C Kit
+          (cd Kit && find . -type f ! -name SHA256SUMS -exec shasum -a 256 {} + > SHA256SUMS)
+          ditto -c -k --keepParent Kit XeLP.zip
+          shasum -a 256 XeLP.zip > XeLP.zip.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: XeLP-Intel
+          path: XeLP.zip*
+      - name: Integrated playback and active plane checks
+        run: bash Kit/run.command QUICK
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: VM-observations
+          path: ~/Desktop/xe.*-QUICK.zip

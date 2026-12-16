@@ -191,7 +191,7 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
     case "argumentSample":
         body = "out[i] = i + *args.value + uint(round(args.tex.sample(args.s, float2((float(i)+0.5f)/256.f, 0.5f)).r * 255.f));"
     case "archiveWrite", "archiveRead", "archiveMiss", "fresh", "pool", "batch", "ring",
-         "archive", "heap", "event", "fence", "array", "indirect":
+         "archive", "heap", "event", "fence", "array", "indirect", "sharedEvent", "dispatchBuffer", "shared", "managed", "private":
         body = "out[i] = i + seed;"
     default: throw ProbeError(stage: "unknown-feature")
     }
@@ -227,7 +227,10 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
             throw ProbeError(stage: "archive-disk-blocked-PV-nil-target-architecture")
         }
         let root = try need(ProcessInfo.processInfo.environment["WEX_ARCHIVE_DIR"], "archive-directory")
-        let key = "v1|\(gpu.registryID)|\(gpu.name)|\(ProcessInfo.processInfo.operatingSystemVersionString)|msl2.3|fast|\(source)"
+        // The kit fingerprints the probe binary (including its linked SDK)
+        // and the filtered list of loaded graphics drivers for this boot.
+        let context = ProcessInfo.processInfo.environment["WEX_ARCHIVE_ENV"] ?? "local"
+        let key = "v2|\(context)|fillValues-u32-u32|\(gpu.registryID)|\(gpu.name)|\(ProcessInfo.processInfo.operatingSystemVersionString)|msl2.3|fast|\(source)"
         let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         let url = URL(fileURLWithPath: root).appendingPathComponent(digest + ".metalar")
         let ad = MTLBinaryArchiveDescriptor()
@@ -278,7 +281,8 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
     print("pipeline width=\(pipeline.threadExecutionWidth)")
     guard pipeline.maxTotalThreadsPerThreadgroup >= 256 else { throw ProbeError(stage: "group-size") }
     let bytes = (feature == "simd" ? 768 : 256) * MemoryLayout<UInt32>.stride
-    let output = try need(gpu.makeBuffer(length: bytes, options: .storageModeShared), "output")
+    let allocation = DispatchTime.now().uptimeNanoseconds
+    let output = try need(gpu.makeBuffer(length: bytes, options: feature == "managed" ? .storageModeManaged : .storageModeShared), "output")
     let seed = try need(gpu.makeBuffer(length: 4, options: .storageModeShared), "seed")
     var target = output
     if feature == "heap" {
@@ -291,9 +295,10 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
         heapDescriptor.hazardTrackingMode = .tracked
         let heap = try need(gpu.makeHeap(descriptor: heapDescriptor), "heap")
         target = try need(heap.makeBuffer(length: bytes, options: .storageModePrivate), "heap-buffer")
-    } else if ["event", "fence", "array"].contains(feature) {
+    } else if ["event", "fence", "array", "sharedEvent", "private"].contains(feature) {
         target = try need(gpu.makeBuffer(length: bytes, options: .storageModePrivate), "private")
     }
+    print("allocationMS=\(ms(allocation)) deviceAllocatedBytes=\(gpu.currentAllocatedSize)")
     var binding = seed
     var sampled: MTLTexture?
     var sampler: MTLSamplerState?
@@ -358,6 +363,15 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
     let group = MTLSize(width: 256, height: 1, depth: 1)
     let grid = MTLSize(width: 1, height: 1, depth: 1)
     var indirect: MTLIndirectCommandBuffer?
+    let shared = feature == "sharedEvent" ? try need(gpu.makeSharedEvent(), "shared-event") : nil
+    let consumer = feature == "sharedEvent" ? try need(gpu.makeCommandQueue(), "consumer-queue") : nil
+    var dispatchBuffer: MTLBuffer?
+    if feature == "dispatchBuffer" {
+        // MTLDispatchThreadgroupsIndirectArguments contains three uint32_t values.
+        let args = try need(gpu.makeBuffer(length: 12, options: .storageModeShared), "dispatch-args")
+        for i in 0..<3 { args.contents().storeBytes(of: UInt32(1), toByteOffset: i * 4, as: UInt32.self) }
+        dispatchBuffer = args
+    }
     if feature == "indirect" {
         let desc = MTLIndirectCommandBufferDescriptor()
         desc.commandTypes = .concurrentDispatch
@@ -379,9 +393,13 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
                                              levels: 0..<1,
                                              slices: 1..<2), "slice-view")
     }
+    var gpuMS = 0.0, encodedMS = 0.0, timed = 0
+    let loop = DispatchTime.now().uptimeNanoseconds
     for iteration in 1...count {
         try autoreleasepool {
             memset(output.contents(), 255, bytes)
+            if feature == "managed" { output.didModifyRange(0..<bytes) }
+            let encoding = DispatchTime.now().uptimeNanoseconds
             seed.contents().storeBytes(of: UInt32(iteration), as: UInt32.self)
             let cmd = try need(queue.makeCommandBuffer(), "command")
             let compute = try need(cmd.makeComputeCommandEncoder(), "compute")
@@ -397,6 +415,9 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
             }
             if let indirect {
                 compute.executeCommandsInBuffer(indirect, range: 0..<1)
+            } else if let dispatchBuffer {
+                compute.dispatchThreadgroups(indirectBuffer: dispatchBuffer, indirectBufferOffset: 0,
+                                             threadsPerThreadgroup: group)
             } else {
                 compute.dispatchThreadgroups(grid, threadsPerThreadgroup: group)
             }
@@ -406,8 +427,18 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
                 cmd.encodeSignalEvent(event, value: UInt64(iteration))
                 cmd.encodeWaitForEvent(event, value: UInt64(iteration))
             }
-            if target !== output {
-                let blit = try need(cmd.makeBlitCommandEncoder(), "blit")
+            var readback = cmd
+            if let shared, let consumer {
+                readback = try need(consumer.makeCommandBuffer(), "readback")
+                cmd.encodeSignalEvent(shared, value: UInt64(iteration))
+                readback.encodeWaitForEvent(shared, value: UInt64(iteration))
+            }
+            if feature == "managed" {
+                let sync = try need(cmd.makeBlitCommandEncoder(), "sync")
+                sync.synchronize(resource: output)
+                sync.endEncoding()
+            } else if target !== output {
+                let blit = try need(readback.makeBlitCommandEncoder(), "blit")
                 if let fence { blit.waitForFence(fence) }
                 if let array, let view {
                     blit.copy(from: target, sourceOffset: 0, sourceBytesPerRow: bytes, sourceBytesPerImage: bytes,
@@ -421,11 +452,23 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
             }
             let done = DispatchSemaphore(value: 0)
             cmd.addCompletedHandler { _ in done.signal() }
-            cmd.commit()
+            encodedMS += ms(encoding)
             if iteration == 1 { print("submitted") }
+            cmd.commit()
+            if shared != nil { readback.commit() }
             guard done.wait(timeout: .now() + 15) == .success else { throw ProbeError(stage: "timeout") }
             if let error = cmd.error { throw error }
             guard cmd.status == .completed else { throw ProbeError(stage: "execution") }
+            if let shared {
+                // The physical runner also bounds an unresponsive driver process.
+                readback.waitUntilCompleted()
+                if let error = readback.error { throw error }
+                guard readback.status == .completed, shared.signaledValue >= UInt64(iteration) else { throw ProbeError(stage: "shared-event-value") }
+            }
+            if cmd.gpuEndTime > cmd.gpuStartTime {
+                gpuMS += (cmd.gpuEndTime - cmd.gpuStartTime) * 1000
+                timed += 1
+            }
             if iteration == 1 { print("completed") }
             let words = output.contents().assumingMemoryBound(to: UInt32.self)
             // Reconstruct membership from shader built-ins independently of
@@ -457,7 +500,7 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
             if iteration == 1 { print("verified firstResultMS=\(ms(started))") }
         }
     }
-    print("PASS \(feature) repetitions=\(count)")
+    print("PASS \(feature) repetitions=\(count) encodeMS=\(encodedMS) producerGpuMS=\(gpuMS) timed=\(timed) loopMS=\(ms(loop)) deviceAllocatedBytes=\(gpu.currentAllocatedSize)")
 }
 
 let args = CommandLine.arguments

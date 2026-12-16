@@ -22,13 +22,26 @@ for trial in software automatic required builtin; do
     if (( rc >= 124 )); then exit "$rc"; fi
 done
 # A mismatch is diagnostic. Separate bit-exactness from observed HW selection.
-for trial in automatic required builtin; do
-    if [[ $(cat "$dir/software.status") != 0 || $(cat "$dir/$trial.status") != 0 ]]; then
-        echo "COMPARE trial=$trial result=inconclusive reason=session" | tee "$dir/$trial.compare"
-        continue
+pixel_format=$2
+frame_count=$3
+compare() {
+    local reference=$1 trial=$2 tag=$3
+    if [[ $(cat "$dir/$trial.status") != 0 || ( $tag == software && $(cat "$dir/software.status") != 0 ) ]]; then
+        echo "COMPARE reference=$tag trial=$trial result=inconclusive reason=session" | tee "$dir/$trial.$tag.compare"
+        return
     fi
-    LC_ALL=C awk -v fmt="$2" -v n="$3" -v trial="$trial" '
+    LC_ALL=C awk -v fmt="$pixel_format" -v n="$frame_count" -v trial="$trial" -v tag="$tag" '
+        function normalize(stamp, fields,a,b,r) {
+            if (stamp !~ /^[0-9]+:-?[0-9]+\/[1-9][0-9]*$/) { bad=1; return stamp }
+            split(stamp,fields,/[:\/]/)
+            a=fields[2]+0
+            if (a<0) a=-a
+            b=fields[3]+0
+            while (b) { r=a%b; a=b; b=r }
+            return fields[1] ":" (fields[2]/a) "/" (fields[3]/a)
+        }
         /^PIX / {
+            $2=normalize($2)
             if (NF != 194) bad=1
             for (i=3;i<=NF;i++) if ($i !~ /^[0-9]+$/ || $i > (fmt=="p010"?1023:255)) bad=1
             if (NR == FNR) {
@@ -49,9 +62,23 @@ for trial in automatic required builtin; do
         }
         END {
             if (bad || frames!=n || refs!=n || !count)
-                print "COMPARE trial=" trial " result=inconclusive reason=pts-or-count"
+                print "COMPARE reference=" tag " trial=" trial " result=inconclusive reason=pts-or-count"
             else
-                printf "COMPARE trial=%s result=%s samples=%d mae=%.6f max=%d\n",trial,(peak?"different":"exact"),count,total/count,peak
-        }' "$dir/software.log" "$dir/$trial.log" > "$dir/$trial.compare"
-    cat "$dir/$trial.compare"
+                printf "COMPARE reference=%s trial=%s result=%s samples=%d mae=%.6f max=%d\n",tag,trial,(peak?"different":"exact"),count,total/count,peak
+        }' "$reference" "$dir/$trial.log" > "$dir/$trial.$tag.compare"
+    cat "$dir/$trial.$tag.compare"
+}
+for trial in automatic required builtin; do
+    compare "$dir/software.log" "$trial" software
 done
+if [[ -f $1.pix ]]; then
+    actual=$(shasum -a 256 < "$1" | awk '{print $1}')
+    if [[ -z $actual || $(head -1 "$1.pix") != "SHA256 $actual" ]]; then
+        echo "COMPARE reference=ffmpeg result=inconclusive reason=clip-hash"
+        exit 1
+    fi
+    awk -v n="$3" '/^PIX / && ++seen<=n' "$1.pix" > "$dir/reference.log"
+    for trial in software automatic required builtin; do
+        compare "$dir/reference.log" "$trial" ffmpeg
+    done
+fi
