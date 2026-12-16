@@ -807,6 +807,101 @@ private func checkWindow() -> Bool {
     catch { return false }
 }
 
+// One serial command producer for the file consumer and the IOSurface replay.
+// Slots retain their pictures until this exact command completes.
+private final class VideoBatch {
+    private let queue: MTLCommandQueue
+    private var pending: MTLCommandBuffer?
+    private(set) var commands = 0
+    init(_ queue: MTLCommandQueue) { self.queue = queue }
+
+    func submit(_ picture: CVPixelBuffer, to slot: VideoSlot, converter: Planar709, close: Bool) throws {
+        if pending == nil { pending = queue.makeCommandBuffer() }
+        guard let command = pending else { throw advancedFailure("video-command") }
+        try slot.submit(picture, converter: converter, command: command)
+        if close {
+            command.commit()
+            commands += 1
+            pending = nil
+        }
+    }
+
+    func drained(_ frames: Int, pair: Bool) -> Bool {
+        pending == nil && commands == (pair ? (frames + 1)/2 : frames)
+    }
+}
+
+// Fixed, immutable 4K inputs isolate command scheduling from codec availability.
+// Vary luma across more frames than either ring so stale RGBA cannot pass.
+private func probeStreaming(_ device: MTLDevice, iterations: Int) throws {
+    let width = 3840, height = 2160, bytes = width * height * 4
+    guard let queue = device.makeCommandQueue() else { throw advancedFailure("stream-queue") }
+    let converter = try Planar709(device, quad: true)
+    for ten in [false, true] {
+        try autoreleasepool {
+            let format = ten ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            let attrs: [String: Any] = [kCVPixelBufferMetalCompatibilityKey as String: true,
+                                        kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
+            let images = try [32, 80, 144, 200].map { luma -> CVPixelBuffer in
+                var image: CVPixelBuffer?
+                guard CVPixelBufferCreate(nil, width, height, format, attrs as CFDictionary, &image) == kCVReturnSuccess,
+                      let image, CVPixelBufferLockBaseAddress(image, []) == kCVReturnSuccess
+                else { throw advancedFailure("stream-input") }
+                defer { CVPixelBufferUnlockBaseAddress(image, []) }
+                for plane in 0...1 {
+                    let pitch = CVPixelBufferGetBytesPerRowOfPlane(image, plane)
+                    guard let base = CVPixelBufferGetBaseAddressOfPlane(image, plane),
+                          pitch >= width * (ten ? 2 : 1) else { throw advancedFailure("stream-plane") }
+                    let code = plane == 0 ? luma : 128
+                    for y in 0..<(height >> plane) {
+                        let row = base.advanced(by: y * pitch)
+                        if ten {
+                            row.initializeMemory(as: UInt16.self, repeating: UInt16(code * 256 + 192), count: width)
+                        } else {
+                            memset(row, Int32(code), width)
+                        }
+                    }
+                }
+                return image
+            }
+            func run(_ depth: Int, _ split: Bool, _ check: Bool) throws {
+                let frames = check ? 7 : 17
+                let slots = try (0..<depth).map { _ in try VideoSlot(device: device, bytes: bytes) }
+                let batch = VideoBatch(queue)
+                var completed = 0
+                func retire(_ i: Int) throws {
+                    if try slots[i].finish(check: check) { completed += 1 }
+                }
+                func convert(_ i: Int, _ slot: Int) throws {
+                    try batch.submit(images[i % images.count], to: slots[slot], converter: converter,
+                                     close: closeCommand(i, frames, true))
+                }
+                let before = DispatchTime.now().uptimeNanoseconds
+                if split {
+                    try splitWindow(frames: frames, depth: depth, decode: { _, _ in },
+                                    retire: retire, convert: convert)
+                } else {
+                    try videoWindow(frames: frames, depth: depth, decode: { _, i in try retire(i) }, convert: convert)
+                }
+                guard batch.drained(frames, pair: true) else { throw advancedFailure("stream-batch") }
+                for i in slots.indices { try retire(i) }
+                let ns = DispatchTime.now().uptimeNanoseconds - before
+                guard completed == frames else { throw advancedFailure("stream-count") }
+                print("PASS synthetic-4k ten=\(ten) split=\(split) depth=\(depth) checked=\(check) frames=\(completed) commands=\(batch.commands) rgbaBytes=\(bytes*depth) elapsedNS=\(ns)")
+            }
+            // Warm up and validate each variant, then rotate the first
+            // timed variant to distribute ordering effects across runs.
+            let variants = [(3, false), (2, true), (3, true)]
+            for pass in 0...iterations {
+                for i in variants.indices {
+                    let (depth, split) = variants[(i + pass) % variants.count]
+                    try autoreleasepool { try run(depth, split, pass == 0) }
+                }
+            }
+        }
+    }
+}
+
 private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int,
                       ten: Bool, verify: Bool, pair: Bool, quad: Bool, split: Bool) throws {
     let url = URL(fileURLWithPath: file)
@@ -867,8 +962,7 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
     let slots = try (0..<depth).map { _ in try VideoSlot(device: device, bytes: width * height * 4) }
     let audit = DeliveryAudit()
     var tickets = [DecodeTicket?](repeating: nil, count: depth)
-    var batch: MTLCommandBuffer?
-    var commands = 0
+    let batch = VideoBatch(queue)
     var completed = 0
     let start = DispatchTime.now().uptimeNanoseconds
     var retireNS: UInt64 = 0
@@ -921,14 +1015,7 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
             else { throw advancedFailure("video-requires-tagged-bt709") }
             guard ticket.deliveredOnce else { throw advancedFailure("ticket-duplicate") }
             tickets[slotIndex] = nil
-            if batch == nil { batch = queue.makeCommandBuffer() }
-            guard let command = batch else { throw advancedFailure("video-command") }
-            try slot.submit(picture, converter: converter, command: command)
-            if closeCommand(index, frames, pair) {
-                command.commit()
-                commands += 1
-                batch = nil
-            }
+            try batch.submit(picture, to: slot, converter: converter, close: closeCommand(index, frames, pair))
         }
     }
     if split {
@@ -938,13 +1025,12 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
     }
     guard VTDecompressionSessionFinishDelayedFrames(session) == noErr,
           VTDecompressionSessionWaitForAsynchronousFrames(session) == noErr,
-          audit.valid, tickets.allSatisfy({ $0 == nil }), batch == nil,
-          commands == (pair ? (frames+1)/2 : frames) else { throw advancedFailure("video-drain") }
+          audit.valid, tickets.allSatisfy({ $0 == nil }), batch.drained(frames, pair: pair) else { throw advancedFailure("video-drain") }
     try hardware()
     for index in slots.indices { try retire(index) }
     guard completed == frames else { throw advancedFailure("video-count") }
     let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
-    print("PASS VT hardware → Metal id=\(device.registryID) \(width)x\(height) frames=\(completed) depth=\(depth) checked=\(verify) seconds=\(elapsed) commands=\(commands) split=\(split) decodeTakeNS=\(decodeNS) retireNS=\(retireNS)")
+    print("PASS VT hardware → Metal id=\(device.registryID) \(width)x\(height) frames=\(completed) depth=\(depth) checked=\(verify) seconds=\(elapsed) commands=\(batch.commands) split=\(split) decodeTakeNS=\(decodeNS) retireNS=\(retireNS)")
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
@@ -998,7 +1084,7 @@ if args == ["--self-test"] {
     exit(0)
 }
 func usage() -> Never {
-    fputs("Usage: metal_probe [--registry-id decimal-or-0xhex] [--iterations 1...1000] [--suite standard|advanced|readback|planar|quad]\n", stderr)
+    fputs("Usage: metal_probe [--registry-id decimal-or-0xhex] [--iterations 1...1000] [--suite standard|advanced|readback|planar|quad|stream]\n", stderr)
     exit(2)
 }
 var requested: UInt64? = nil
@@ -1018,12 +1104,13 @@ while index < args.count {
         guard let n = Int(value), (1...1000).contains(n) else { usage() }
         iterations = n
     case "--suite":
-        guard ["standard", "advanced", "readback", "planar", "quad"].contains(value) else { usage() }
+        guard ["standard", "advanced", "readback", "planar", "quad", "stream"].contains(value) else { usage() }
         suite = value
     default: usage()
     }
     index += 2
 }
+if suite == "stream" && iterations > 10 { usage() }
 if suite == "readback" && iterations != 1 { usage() }
 let devices = MTLCopyAllDevices()
 for device in devices {
@@ -1037,6 +1124,14 @@ guard !selected.isEmpty else {
 var failures = 0
 for device in selected {
     let id = String(device.registryID, radix: 16)
+    if suite == "stream" {
+        do { try probeStreaming(device, iterations: iterations) }
+        catch {
+            failures += 1
+            print("FAIL registry-id=\(id) stream \(error.localizedDescription)")
+        }
+        continue
+    }
     if suite == "planar" || suite == "quad" {
         do {
             let samples = try probePlanes(device, iterations: iterations, quad: suite == "quad")

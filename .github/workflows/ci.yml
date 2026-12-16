@@ -115,7 +115,7 @@ jobs:
             ./metal_probe "$mode" 0 2 1 nv12 check unused || status=$?
             test "$status" -eq 2
           done
-          for suite in advanced planar quad; do
+          for suite in advanced planar quad stream; do
             status=0
             ./metal_probe --iterations 3 --suite "$suite" > "$suite.txt" 2>&1 || status=$?
             cat "$suite.txt"
