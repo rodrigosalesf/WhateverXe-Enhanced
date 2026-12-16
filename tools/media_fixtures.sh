@@ -11,7 +11,7 @@ verify_tags() {
   echo "$1 $tags"
   test "$tags" = "$2"
 }
-for spec in 1920x1080:30 1920x1080:60 2560x1440:60 3840x2160:30 3840x2160:60; do
+for spec in 1920x1080:30 1920x1080:60 2560x1440:30 2560x1440:60 3840x2160:24 3840x2160:30 3840x2160:60; do
   for codec in h264 main main10; do
     fmt=yuv420p
     enc=(-c:v libx264 -threads 2)
