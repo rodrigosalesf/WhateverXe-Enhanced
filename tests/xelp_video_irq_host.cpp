@@ -21,9 +21,9 @@ struct FixtureIO {
     uint32_t bank {};
     unsigned acknowledgements {};
     std::array<unsigned,3> maskReads {}, maskWrites {};
-    uint64_t clock {},wall {};
+    uint64_t clock {},wall {},pollNS {};
     uint64_t nowNS() const {return wall;}
-    uint64_t identityDeadline() {clock+=100000;return clock+100000;}
+    uint64_t identityDeadline() {wall+=pollNS;clock+=100000;return clock+100000;}
     bool beforeDeadline(uint64_t deadline) {
         if(foreignBurst) {
             if(acknowledgements>=4)checkedAfterBudget=true;
@@ -124,6 +124,31 @@ static unsigned mixedLoad(bool independent) {
 }
 
 int main() {
+    // A selector times out while its peer crosses a deadline. No second
+    // poll under the same IRQ lock, and no new millisecond of backoff for
+    // the peer. A peer still in the future keeps its remaining interval.
+    for(unsigned skew : {50000U,100000U,125000U}) {
+        FixtureIO io;
+        State s;
+        uint64_t events=0;
+        io.bank=1;
+        serviceScheduled(io,s,events,false);
+        io.wall=skew;
+        io.bank=4;
+        serviceScheduled(io,s,events,false);
+        io.wall=1000000;
+        io.bank=0;
+        io.pollNS=100000;
+        serviceScheduled(io,s,events,true);
+        require(!events && s.pending==5 && io.maskWrites.at(1)==1);
+        require(s.schedule.slots[0].dueNS==3100000 && s.schedule.slots[1].dueNS==1000000+skew);
+        std::printf("skew=%u ns, peer timer=%u us\n",skew,s.schedule.delayUS);
+        require(s.schedule.delayUS==(skew>100000 ? 25U : 1U));
+        io.wall+=s.schedule.delayUS*1000;
+        io.identity=Valid|(1U<<16)|(2U<<20)|1U;
+        serviceScheduled(io,s,events,true);
+        require(events==16 && s.pending==1 && s.schedule.slots[0].dueNS==3100000);
+    }
     RetrySchedule schedule;
     require(schedule.update(1,0,0)==1 && schedule.delayUS==1000);
     require(schedule.update(1,0,749999)==1 && schedule.delayUS==251);

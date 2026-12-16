@@ -166,7 +166,15 @@ template<class IO> void serviceScheduled(IO &io,State &s,uint64_t &events,bool r
     const auto old=s.pending;
     const auto due=retry ? s.schedule.due(old,io.nowNS()) : 0U;
     if(!retry || due)service(io,s,events,retry,due);
-    if(old || s.pending)s.delayMS=s.schedule.update(s.pending,due,io.nowNS());
+    if(old || s.pending) {
+        const auto now=io.nowNS();
+        s.delayMS=s.schedule.update(s.pending,due,now);
+        // A still-masked peer may have become due during this poll.
+        // Yield the shared latch and request one new callback at the
+        // backend resolution. Only unattempted peers qualify, so a stuck
+        // selector still pays its full backoff after every attempt.
+        if(due && s.schedule.due(old&s.pending&~due,now))s.schedule.delayUS=1;
+    }
 }
 inline void retire(State &s) {
     s.schedule={};
