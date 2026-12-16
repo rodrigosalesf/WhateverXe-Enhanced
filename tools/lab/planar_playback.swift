@@ -31,16 +31,39 @@ private enum PlanarFormat: String {
         guard (1...3840).contains(width), (1...2160).contains(height) else { return nil }
 
         let bytes = self == .nv12 ? 1 : 2
+        var remaining = IOSurfaceGetAllocSize(surface.takeUnretainedValue())
+        let bytesAllocated = remaining
         for plane in 0..<2 {
             let planeWidth = plane == 0 ? width : (width + 1) / 2
             let planeHeight = plane == 0 ? height : (height + 1) / 2
             let rowBytes = planeWidth * bytes * (plane + 1)
+            let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
+            // Check the minimum occupied span, without charging padding after
+            // the last visible row. Division bounds the multiplication below.
             guard CVPixelBufferGetWidthOfPlane(buffer, plane) == planeWidth,
                   CVPixelBufferGetHeightOfPlane(buffer, plane) == planeHeight,
-                  CVPixelBufferGetBytesPerRowOfPlane(buffer, plane) >= rowBytes else { return nil }
+                  stride >= rowBytes, remaining >= rowBytes,
+                  planeHeight - 1 <= (remaining - rowBytes) / stride else { return nil }
+            remaining -= (planeHeight - 1) * stride + rowBytes
         }
-        let bytesAllocated = IOSurfaceGetAllocSize(surface.takeUnretainedValue())
-        return bytesAllocated > 0 ? bytesAllocated : nil
+        return bytesAllocated
+    }
+}
+
+// Owned by one serial decode queue. Cache metadata only, never pixel storage.
+private struct OutputFormat {
+    private var cached: CMVideoFormatDescription?
+
+    mutating func resolve(_ image: CVPixelBuffer) throws -> CMVideoFormatDescription {
+        if let cached, CMVideoFormatDescriptionMatchesImageBuffer(cached, imageBuffer: image) {
+            return cached
+        }
+        var created: CMVideoFormatDescription?
+        guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault,
+                  imageBuffer: image, formatDescriptionOut: &created) == noErr,
+              let created else { throw Failure.surface }
+        cached = created
+        return created
     }
 }
 
@@ -48,25 +71,33 @@ private struct PresentationQueue {
     static let frameLimit = 6
     static let byteLimit = 96 * 1024 * 1024
 
+    private var outstandingBytes = 0
     private var deadlines: [(end: CMTime, bytes: Int)] = []
 
     var isFull: Bool { deadlines.count >= Self.frameLimit }
 
     var nextDeadline: CMTime? {
-        deadlines.map(\.end).min { CMTimeCompare($0, $1) < 0 }
+        deadlines.min { CMTimeCompare($0.end, $1.end) < 0 }?.end
     }
 
     func fits(_ bytes: Int) -> Bool {
         !isFull && bytes > 0 &&
-            bytes <= Self.byteLimit - deadlines.reduce(0) { $0 + $1.bytes }
+            bytes <= Self.byteLimit - outstandingBytes
     }
 
     mutating func append(end: CMTime, bytes: Int) {
+        outstandingBytes += bytes
         deadlines.append((end, bytes))
     }
 
     mutating func advance(to now: CMTime) {
-        deadlines.removeAll { CMTimeCompare($0.end, now) <= 0 }
+        var expired = 0
+        deadlines.removeAll {
+            guard CMTimeCompare($0.end, now) <= 0 else { return false }
+            expired += $0.bytes
+            return true
+        }
+        outstandingBytes -= expired
     }
 }
 
@@ -87,6 +118,7 @@ private final class HardwareDecode {
     private let cursor: AVSampleCursor
     private var nextPTS: CMTime?
     private var waiting: [(sample: CMSampleBuffer, bytes: Int)] = []
+    private var outputFormat = OutputFormat()
     private var session: VTDecompressionSession?
     private var description: CMVideoFormatDescription?
     private(set) var decoded = 0
@@ -107,6 +139,7 @@ private final class HardwareDecode {
     func invalidate() {
         if let session { VTDecompressionSessionInvalidate(session) }
         session = nil
+        outputFormat = OutputFormat()
         waiting.removeAll()
     }
 
@@ -154,8 +187,16 @@ private final class HardwareDecode {
               (1...3840).contains(dimensions.width), (1...2160).contains(dimensions.height) else {
             throw Failure.compressedSample
         }
-        if let description, !CFEqual(input, description) { throw Failure.compressedSample }
         let decoder = try session ?? open(input)
+        let changed = description.map { !CFEqual(input, $0) } ?? false
+        if changed {
+            // Preserve the existing reference pictures. Never restart mid-GOP
+            // or infer compatibility from the codec identifier alone.
+            guard let previous = description,
+                  CMFormatDescriptionGetMediaSubType(previous) == CMFormatDescriptionGetMediaSubType(input),
+                  VTDecompressionSessionCanAcceptFormatDescription(decoder, formatDescription: input)
+            else { throw Failure.compressedSample }
+        }
         var picture: CVImageBuffer?
         var callbackStatus = noErr
         var callbacks = 0
@@ -165,7 +206,7 @@ private final class HardwareDecode {
             result, flags, image, outputPTS, _ in
             callbacks += 1
             callbackStatus = result
-            if result == noErr, !flags.contains(.frameDropped), CMTimeCompare(pts, outputPTS) == 0 {
+            if result == noErr, !flags.contains(.frameDropped), outputPTS.isNumeric, CMTimeCompare(pts, outputPTS) == 0 {
                 picture = image
             }
         }
@@ -173,7 +214,7 @@ private final class HardwareDecode {
               !info.contains(.frameDropped), let picture else {
             throw Failure.decoder(status == noErr ? callbackStatus : status)
         }
-        if decoded == 0 {
+        if decoded == 0 || changed {
             try requireHardware(decoder)
             let codec = String(format: "%08x", CMFormatDescriptionGetMediaSubType(input))
             print("VT start codec_fourcc_hex=\(codec) hardware_selected=true width=\(dimensions.width) height=\(dimensions.height) format=\(format.rawValue)")
@@ -181,10 +222,7 @@ private final class HardwareDecode {
         guard CVPixelBufferGetWidth(picture) == Int(dimensions.width),
               CVPixelBufferGetHeight(picture) == Int(dimensions.height),
               let bytes = format.allocationSize(picture) else { throw Failure.surface }
-        var pictureFormat: CMVideoFormatDescription?
-        guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault,
-                    imageBuffer: picture, formatDescriptionOut: &pictureFormat) == noErr,
-              let pictureFormat else { throw Failure.surface }
+        let pictureFormat = try outputFormat.resolve(picture)
         var timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: pts,
                                         decodeTimeStamp: .invalid)
         var frame: CMSampleBuffer?
@@ -192,6 +230,7 @@ private final class HardwareDecode {
                     imageBuffer: picture, formatDescription: pictureFormat,
                     sampleTiming: &timing, sampleBufferOut: &frame) == noErr,
               let frame else { throw Failure.surface }
+        if changed { description = input }
         decoded += 1
         return (frame, bytes)
     }
@@ -398,6 +437,11 @@ private final class Playback {
             }
             if started {
                 now = synchronizer.currentTime()
+                // A synchronous 4K decode may have crossed a presentation
+                // deadline since entry. Release expired budget before fitting.
+                if let deadline = submitted.nextDeadline, CMTimeCompare(deadline, now) <= 0 {
+                    submitted.advance(to: now)
+                }
                 let delay = CMTimeSubtract(CMTimeSubtract(frame.pts, preRoll), now).seconds
                 if delay > 0 { return schedule(after: delay) }
             }
@@ -469,12 +513,16 @@ private enum PlanarPlayback {
         let attributes = [
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
         ] as CFDictionary
-        for (width, height) in [(1920, 1080), (3840, 2160)] {
+        var metadata = OutputFormat()
+        for (width, height) in [(1920, 1080), (2560, 1440), (3840, 2160)] {
             for format in [PlanarFormat.nv12, .p010] {
                 var buffer: CVPixelBuffer?
                 guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, format.pixelFormat,
                                           attributes, &buffer) == kCVReturnSuccess,
                       let buffer, let bytes = format.allocationSize(buffer) else { return false }
+                guard let first = try? metadata.resolve(buffer),
+                      let second = try? metadata.resolve(buffer), first === second,
+                      CMVideoFormatDescriptionMatchesImageBuffer(first, imageBuffer: buffer) else { return false }
                 let wrong: PlanarFormat = format == .nv12 ? .p010 : .nv12
                 let end = CMTime(value: 1, timescale: 60)
                 var queue = PresentationQueue()
@@ -491,7 +539,19 @@ private enum PlanarPlayback {
                 print("\(format.rawValue) \(width)x\(height) allocation=\(bytes) queue_limit=\(expected)")
             }
         }
-        print("PASS: shared NV12/P010 plane admission and queue budgets at 1080p and 2160p")
+        var staggered = PresentationQueue()
+        let limit = PresentationQueue.byteLimit
+        let early = CMTime(value: 1, timescale: 60)
+        let late = CMTime(value: 2, timescale: 60)
+        staggered.append(end: late, bytes: limit - 1024)
+        staggered.append(end: early, bytes: 1024)
+        guard !staggered.fits(1), staggered.nextDeadline == early else { return false }
+        staggered.advance(to: early)
+        staggered.advance(to: early)
+        guard staggered.fits(1024), !staggered.fits(1025), staggered.nextDeadline == late else { return false }
+        staggered.advance(to: late)
+        guard staggered.fits(limit), !staggered.fits(0) else { return false }
+        print("PASS: shared NV12/P010 plane admission and staggered queue budgets")
         return true
     }
 

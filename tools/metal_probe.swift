@@ -11,13 +11,13 @@ struct Timing {
     let hostMs: Double
     let gpuMs: Double?
 }
-func summarize(_ values: [Double]) -> (min: Double, median: Double, p95: Double, max: Double) {
+func summarize(_ values: [Double]) -> (min: Double, median: Double, p95: Double, p99: Double, max: Double) {
     precondition(!values.isEmpty)
     let sorted = values.sorted()
     let n = sorted.count
     let median = (sorted[(n - 1) / 2] + sorted[n / 2]) / 2
     let p95 = sorted[(95 * n + 99) / 100 - 1]
-    return (sorted[0], median, p95, sorted[n - 1])
+    return (sorted[0], median, p95, sorted[(99 * n + 99) / 100 - 1], sorted[n - 1])
 }
 func report(_ stage: String, _ id: String, _ samples: [Timing]) {
     func line(_ metric: String, _ values: [Double]) {
@@ -27,8 +27,8 @@ func report(_ stage: String, _ id: String, _ samples: [Timing]) {
         }
         let s = summarize(values)
         print("TIMING registry-id=0x\(id) stage=\(stage) metric=\(metric) samples=\(values.count) " +
-              String(format: "min-ms=%.3f median-ms=%.3f p95-ms=%.3f max-ms=%.3f",
-                     s.min, s.median, s.p95, s.max))
+              String(format: "min-ms=%.3f median-ms=%.3f p95-ms=%.3f p99-ms=%.3f max-ms=%.3f",
+                     s.min, s.median, s.p95, s.p99, s.max))
     }
     line("host-submit", samples.map { $0.hostMs })
     line("gpu", samples.compactMap { $0.gpuMs })
@@ -424,7 +424,7 @@ if args == ["--self-test"] {
     let c = summarize((1...100).map { Double($0) })
     guard a.min == 1 && a.median == 2.5 && a.p95 == 4 && a.max == 4 &&
           b.min == 7 && b.median == 7 && b.p95 == 7 && b.max == 7 &&
-          c.median == 50.5 && c.p95 == 95 else { exit(1) }
+          c.median == 50.5 && c.p95 == 95 && c.p99 == 99 else { exit(1) }
     guard linearValue(0, 0) == 0x12345678,
           linearValue(1, 0) == 0x1235547b,
           linearValue(0, 1) == 0x12345679,
