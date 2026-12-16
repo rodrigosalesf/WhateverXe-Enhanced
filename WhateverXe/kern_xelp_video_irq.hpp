@@ -72,6 +72,15 @@ inline void dispatch(unsigned n,uint32_t identity,uint64_t &events) {
     if(identity&0x10)events|=1ULL<<(15+n);
     if(identity&0x100)events|=1ULL<<(9+n);
 }
+// The timer and a late identity on a peer both restore quarantined
+// mask bits. Always sample the live high half. Only mask registers are
+// plain state. Preserve the write on ambiguous all-ones reads.
+template<class IO> uint32_t restoreMask(IO &io,unsigned n,uint32_t saved) {
+    const auto current=io.read(masks[n]);
+    const auto restored=(current&0xffff0000U)|saved;
+    if(current==UINT32_MAX || restored!=current)io.write(masks[n],restored);
+    return current;
+}
 // Caller serializes the shared latch and bank snapshot, not just one engine.
 // Unresolved selectors survive the parent W1C as software obligations. Masking
 // only their low 16 bits prevents a stuck producer from spinning the IRQ line.
@@ -97,12 +106,7 @@ template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry,uint
     if(retry) {
         ++s.retries;
         for(unsigned n=0;n<3;++n)if((opened&selectorBits[n])!=0) {
-            retryMasks.at(n)=io.read(masks[n]);
-            const auto current=retryMasks.at(n);
-            const auto restored=(current&0xffff0000U)|s.saved[n];
-            // Only mask registers are plain state. Keep the original write
-            // on an ambiguous all-ones read and never elide selector or W1C.
-            if(current==UINT32_MAX || restored!=current)io.write(masks[n],restored);
+            retryMasks.at(n)=restoreMask(io,n,s.saved[n]);
         }
     }
     // Capture the locked bank after unmasking retry sources. A masked
@@ -133,7 +137,7 @@ template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry,uint
                 completed|=selectorBits[actual];
                 if(s.pending&selectorBits[actual]) {
                     if(stillMasked&selectorBits[actual])
-                        io.write(masks[actual],(io.read(masks[actual])&0xffff0000U)|s.saved[actual]);
+                        restoreMask(io,actual,s.saved[actual]);
                     s.pending&=~selectorBits[actual];++s.resolved;
                 }
             } else ++s.unknown;
@@ -179,7 +183,10 @@ template<class IO> void serviceScheduled(IO &io,State &s,uint64_t &events,bool r
         // Yield the shared latch and request one new callback at the
         // backend resolution. Only unattempted peers qualify, so a stuck
         // selector still pays its full backoff after every attempt.
-        if(due && s.schedule.due(old&s.pending&~due,now))s.schedule.delayUS=1;
+        // The original owner can retire while ForceWake is acquired.
+        // Even if nothing was due at the first sample, a surviving
+        // deadline can cross between samples. Do not poll before it.
+        if(retry && s.schedule.due(old&s.pending&~due,now))s.schedule.delayUS=1;
     }
 }
 inline void retire(State &s) {

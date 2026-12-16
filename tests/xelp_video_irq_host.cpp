@@ -22,7 +22,12 @@ struct FixtureIO {
     unsigned acknowledgements {};
     std::array<unsigned,3> maskReads {}, maskWrites {};
     uint64_t clock {},wall {},pollNS {};
-    uint64_t nowNS() const {return wall;}
+    uint64_t sampleCostNS {};
+    uint64_t nowNS() {
+        const auto now=wall;
+        wall+=sampleCostNS;
+        return now;
+    }
     uint64_t identityDeadline() {wall+=pollNS;clock+=100000;return clock+100000;}
     bool beforeDeadline(uint64_t deadline) {
         if(foreignBurst) {
@@ -149,6 +154,27 @@ int main() {
         serviceScheduled(io,s,events,true);
         require(events==16 && s.pending==1 && s.schedule.slots[0].dueNS==3100000);
     }
+    // After the original timer owner has retired, the first sample
+    // can precede a surviving engine's deadline by less than one clock read.
+    // Do not poll early, or add a millisecond if it crosses while rearming.
+    for(unsigned lead : {500U,2500U}) {
+        FixtureIO hw;
+        State pending;
+        uint64_t observed=0;
+        hw.bank=4;
+        serviceScheduled(hw,pending,observed,false);
+        hw.bank=0;
+        hw.wall=1000000-lead;
+        hw.sampleCostNS=500;
+        hw.identity=Valid|(1U<<16)|(2U<<20)|1U;
+        serviceScheduled(hw,pending,observed,true);
+        require(!observed && !pending.retries && hw.maskReads.at(1)==1 && hw.bankAck==4);
+        std::printf("early by %u ns, rearm=%u us\n",lead,pending.schedule.delayUS);
+        require(pending.schedule.delayUS==(lead==500 ? 1U : 2U));
+        hw.wall+=uint64_t(pending.schedule.delayUS)*1000;
+        serviceScheduled(hw,pending,observed,true);
+        require(observed==16 && !pending.pending && pending.retries==1 && hw.acknowledgements==1);
+    }
     RetrySchedule schedule;
     require(schedule.update(1,0,0)==1 && schedule.delayUS==1000);
     require(schedule.update(1,0,749999)==1 && schedule.delayUS==251);
@@ -209,6 +235,27 @@ int main() {
     require(slot(Valid|(1U<<16)|(1U<<20))==-1);
     require(slot(Valid|(3U<<16))==-1);
 
+    // A late identity can resolve a masked peer without a timer retry.
+    // Restore only the low half, preserving a new high half. Reassert on
+    // ambiguous reads even when the requested value is also all ones.
+    for(unsigned n=0;n<3;++n) {
+        for(auto current : {0x5678ffffU,0x56780001U,UINT32_MAX}) {
+            FixtureIO hw;
+            State pending;
+            uint64_t observed=0;
+            hw.mask.at(n)=0x1234ffffU;
+            hw.service(pending,bits[n],observed,false);
+            hw.mask.at(n)=current;
+            hw.identity=identities.at(n)|1U;
+            const auto peer=bits[(n+1)%3];
+            hw.service(pending,peer,observed,false);
+            require(observed==(1ULL<<(3+n)) && pending.pending==peer && pending.resolved==1);
+            require(hw.acknowledgements==1 && hw.bankAck==peer && hw.maskReads.at(n)==2);
+            require(hw.mask.at(n)==(current|0xffffU));
+            std::printf("late slot=%u current=%x writes=%u\n",n,current,hw.maskWrites.at(n));
+            require(hw.maskWrites.at(n)==(current==0x5678ffffU ? 0U : 1U));
+        }
+    }
     // A bank snapshot may outlive its enable. Preserve fully masked
     // low halves through timeouts, without suppressing any latch work.
     for(unsigned n=0;n<3;++n) {
