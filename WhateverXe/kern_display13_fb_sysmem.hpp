@@ -63,7 +63,8 @@ template<class IO> Result install(IO &io,const Display13FBMemory::PoolLayout &la
     for(unsigned i=0;i<p.pages;++i) {
         const auto physical=preflight.next(io,i);
         r.firstBadPage=i;
-        if(!physical) {r.status=Status::Physical;return r;}
+        // Scratch must remain independent after the descriptor is released.
+        if(!physical || physical==(scratchPTE&Display13FBGTT::AddressMask)) {r.status=Status::Physical;return r;}
         pages[i]=physical;++r.checked;
     }
     PageRun publication;
@@ -120,7 +121,7 @@ template<class IO> Result remove(IO &io,const Display13FBMemory::PoolLayout &lay
     PageRun retirement;
     for(unsigned i=0;i<p.pages;++i) {
         r.firstBadPage=i;r.expected=Display13FBGTT::pte(pages[i],0);
-        if(!Display13FBGTT::physicalRange(pages[i],4096,4096)) {r.status=Status::Physical;return r;}
+        if(pages[i]==(scratchPTE&Display13FBGTT::AddressMask) || !Display13FBGTT::physicalRange(pages[i],4096,4096)) {r.status=Status::Physical;return r;}
         const auto physical=retirement.next(io,i);
         if(!physical || physical!=pages[i]) {r.status=Status::BackingChanged;return r;}
         r.observed=io.readPTE(reg(p,i));

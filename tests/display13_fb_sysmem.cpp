@@ -57,6 +57,19 @@ static void runs(IO &io,unsigned length) {
         io.physicalPages[i]=0x100000000ULL+4096ULL*(i+i/length);
 }
 int main() {
+    // Scratch must survive the descriptor it replaces. A matching readback
+    // cannot prove detachment if any wired page aliases the scratch page.
+    for(unsigned i : {0U,8191U,16383U}) {
+        IO io;
+        io.physicalPages[i]=Scratch & ~1ULL;
+        auto a=io.map();
+        assert(a.status==Status::Physical && a.firstBadPage==i && !a.mustRetainBacking && !io.writes);
+        IO live;
+        assert(live.map().status==Status::Complete);
+        live.publish();live.writes=0;
+        auto b=remove(live,live.layout,live.slot,live.workspace.data(),live.workspace.size(),live.physicalPages[i]|1);
+        assert(b.status==Status::Physical && b.firstBadPage==i && b.mustRetainBacking && !live.writes);
+    }
     // A later write can disturb a previously posted entry. The native
     // descriptor must stay pinned even when the final posting read succeeds.
     for(unsigned slot : {1U,2U}) {
