@@ -422,6 +422,16 @@ contract. Alternating luma and chroma, padded rows and low P010 bits are
 checked against rounded RGBA values within one code. Only the test producer
 locks the input. No HDR conversion or decoder selection is inferred.
 
+For the opt-in decode path use `metal_probe --video709 HEX_ID 180 3 nv12 check file.mp4`.
+The hexadecimal registry ID selects the Metal device only. VT must report
+hardware decoding at the start and end. Use a single progressive H.264
+or HEVC track with explicit SDR BT.709 matrix, transfer and primaries.
+Choose `p010` for 10-bit output. Compare depths 1 and 3 in `check` mode
+before measuring with `timed`. The first mode checks 81 RGBA samples per
+frame against the decoded planes. The second omits CPU pixel access.
+The host self-test covers scheduling and early termination, not GPU pixels.
+Throughput includes file reads and decode. It is not presentation FPS.
+
 The existing `xelp_video_irq_host` mode compares shared and per-engine
 retry intervals using the same VCS0 timeout and eight VECS recoveries.
 It checks mask writes, late peer delivery, retirement and the original

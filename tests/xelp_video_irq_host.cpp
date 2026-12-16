@@ -89,7 +89,9 @@ static unsigned mixedLoad(bool independent) {
     State s;
     uint64_t events=0;
     const auto original=io.mask;
-    auto step=[&](unsigned ms,uint32_t bank,bool retry) {
+    enum class Source {Interrupt, Timer};
+    auto step=[&](unsigned ms,Source source,uint32_t bank) {
+        const bool retry=source==Source::Timer;
         io.wall=uint64_t(ms)*1000000;
         io.bank=bank;
         events=0;
@@ -97,25 +99,25 @@ static unsigned mixedLoad(bool independent) {
         else service(io,s,events,retry);
         require(io.bankAck==bank);
     };
-    step(0,1,false);
-    for(unsigned ms:{1U,3U,7U,15U,31U,63U,127U})step(ms,0,true);
+    step(0,Source::Interrupt,1);
+    for(unsigned ms:{1U,3U,7U,15U,31U,63U,127U})step(ms,Source::Timer,0);
     require(s.delayMS==100 && s.pending==1);
     const auto before=io.maskWrites.at(0);
     for(unsigned ms=128;ms<144;ms+=2) {
-        step(ms,0x80000000U,false);
+        step(ms,Source::Interrupt,0x80000000U);
         require(s.delayMS==1 && !events);
         io.identity=Valid|(2U<<16)|1U;
-        step(ms+1,0,true);
+        step(ms+1,Source::Timer,0);
         require(events==32 && s.pending==1 && io.mask.at(2)==original.at(2));
     }
     const auto writes=io.maskWrites.at(0)-before;
     if(independent) {
         require(s.delayMS==84 && writes==0);
         const auto retries=s.retries;
-        step(226,0,true);
+        step(226,Source::Timer,0);
         require(!events && s.retries==retries && s.delayMS==1);
         io.identity=Valid|(1U<<16)|1U;
-        step(227,0,true);
+        step(227,Source::Timer,0);
         require(events==8 && !s.pending && io.mask==original && s.resolved==9);
     }
     return writes;

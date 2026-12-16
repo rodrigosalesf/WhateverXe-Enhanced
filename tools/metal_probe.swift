@@ -553,6 +553,8 @@ func probePlanes(_ device: MTLDevice, iterations: Int) throws -> [Timing] {
 // on a VT worker. It never blocks on Metal, the reader or a second callback.
 private final class DecodeTicket: @unchecked Sendable {
     private let lock = NSLock()
+    private var compressed: CMSampleBuffer?
+    init(_ input: CMSampleBuffer) { compressed = input }
     private var calls = 0
     private var image: CVPixelBuffer?
     private let ready = DispatchSemaphore(value: 0)
@@ -569,6 +571,7 @@ private final class DecodeTicket: @unchecked Sendable {
         defer { lock.unlock() }
         guard calls == 1, let result = image else { throw advancedFailure("decode-callback") }
         image = nil
+        compressed = nil
         return result
     }
     var deliveredOnce: Bool {
@@ -646,6 +649,55 @@ private func verify709(_ image: CVPixelBuffer, _ output: MTLBuffer) throws {
     }
 }
 
+// The scheduler is independent of the graphics APIs so the host tests can
+// check actual slot ownership and drain behavior without a Metal device.
+private func videoWindow(frames: Int, depth: Int,
+                         decode: (Int, Int) throws -> Void,
+                         convert: (Int, Int) throws -> Void) rethrows {
+    // Keep one decoded picture ahead when possible. With three slots
+    // a new decode can start while the first Metal command is outstanding.
+    let lead = depth > 1 ? 1 : 0
+    for cursor in 0..<(frames + lead) {
+        if cursor < frames { try decode(cursor, cursor % depth) }
+        if cursor >= lead {
+            let index = cursor - lead
+            try convert(index, index % depth)
+        }
+    }
+}
+
+private func checkWindow() -> Bool {
+    enum Fault: Error { case ownership, stop }
+    for depth in 1...3 {
+        for count in [1, 2, 3, 4, 7, 60, 600] {
+            var active = Array(repeating: -1, count: depth)
+            var ready = Set<Int>()
+            var seen: [Int] = []
+            do {
+                try videoWindow(frames: count, depth: depth, decode: { index, slot in
+                    guard active[slot] == -1 || active[slot] == index-depth,
+                          !ready.contains(slot) else { throw Fault.ownership }
+                    active[slot] = index
+                    ready.insert(slot)
+                }, convert: { index, slot in
+                    guard active[slot] == index, ready.remove(slot) != nil else { throw Fault.ownership }
+                    seen.append(index)
+                })
+            } catch { return false }
+            guard ready.isEmpty, seen == Array(0..<count) else { return false }
+        }
+    }
+    var conversions = 0
+    do {
+        try videoWindow(frames: 6, depth: 3, decode: { _, _ in }, convert: { index, _ in
+            if index == 2 { throw Fault.stop }
+            conversions += 1
+        })
+        return false
+    } catch Fault.stop { return conversions == 2 }
+    catch { return false }
+}
+
 private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int,
                       ten: Bool, verify: Bool) throws {
     let url = URL(fileURLWithPath: file)
@@ -707,25 +759,37 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
     var tickets: [DecodeTicket] = []
     var completed = 0
     let start = DispatchTime.now().uptimeNanoseconds
-    for index in 0..<frames {
+    // One bounded ring covers both engines. At depth one each command
+    // finishes before the next decode. Deeper windows overlap VT callbacks
+    // with earlier Metal commands, without reusing an outstanding slot.
+    try videoWindow(frames: frames, depth: depth, decode: { cursor, slotIndex in
         try autoreleasepool {
-            let slot = slots[index % depth]
-            if try slot.finish(check: verify) { completed += 1 }
+            let inputSlot = slots[slotIndex]
+            if try inputSlot.finish(check: verify) { completed += 1 }
             let sample = try first ?? next()
             first = nil
             let pts = CMSampleBufferGetPresentationTimeStamp(sample)
             guard pts.isNumeric, let current = CMSampleBufferGetFormatDescription(sample), CFEqual(current, format)
             else { throw advancedFailure("video-format-change") }
-            let ticket = DecodeTicket()
+            let ticket = DecodeTicket(sample)
             var flags = VTDecodeInfoFlags()
-            let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: [],
+            // VTErrors.h bit 0 permits asynchronous decode. No temporal
+            // processing flag: this consumer verifies samples in decode order.
+            let options = VTDecodeFrameFlags(rawValue: depth > 1 && cursor > 0 ? 1 << 0 : 0)
+            let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: options,
                                                           infoFlagsOut: &flags) { result, state, image, time, _ in
                 let ok = result == noErr && !state.contains(.frameDropped) && time.isNumeric && CMTimeCompare(time, pts) == 0
                 ticket.receive(ok ? image : nil)
             }
             guard status == noErr, !flags.contains(.frameDropped) else { throw advancedFailure("video-decode") }
+            tickets.append(ticket)
+            if cursor == 0 { try hardware() }
+        }
+    }, convert: { index, slotIndex in
+        try autoreleasepool {
+            let slot = slots[slotIndex]
+            let ticket = tickets[index]
             let picture = try ticket.take()
-            if index == 0 { try hardware() }
             guard CVPixelBufferGetWidth(picture) == width, CVPixelBufferGetHeight(picture) == height,
                   CVPixelBufferGetPixelFormatType(picture) == pixel else { throw advancedFailure("video-size") }
             func matches(_ key: CFString, _ expected: CFString) -> Bool {
@@ -737,9 +801,8 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
                   matches(kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2)
             else { throw advancedFailure("video-requires-tagged-bt709") }
             try slot.submit(picture, converter: converter, queue: queue)
-            tickets.append(ticket)
         }
-    }
+    })
     guard VTDecompressionSessionFinishDelayedFrames(session) == noErr,
           VTDecompressionSessionWaitForAsynchronousFrames(session) == noErr,
           tickets.count == frames, tickets.allSatisfy({ $0.deliveredOnce }) else { throw advancedFailure("video-drain") }
@@ -773,6 +836,7 @@ if args.first == "--video709" {
     }
 }
 if args == ["--self-test"] {
+    guard checkWindow() else { exit(1) }
     let a = summarize([3, 1, 2, 4])
     let b = summarize([7])
     let c = summarize((1...100).map { Double($0) })
