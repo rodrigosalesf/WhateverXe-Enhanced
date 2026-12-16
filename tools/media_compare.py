@@ -12,6 +12,7 @@ VARIANTS = [
     ("-quad-split-pair", 2),
     ("-quad-split-pair", 3),
     ("-tuned-quad-split-pair", 2),
+    ("-tuned-quad-split", 2),
 ]
 
 
@@ -56,7 +57,7 @@ def main(gpu):
 
     for key in VARIANTS:
         run(key, 17, True)
-    for order in (VARIANTS, VARIANTS[::-1]):
+    for order in (VARIANTS, VARIANTS[::-1], VARIANTS[3:] + VARIANTS[:3]):
         for key in order:
             samples[key].append(run(key, 60))
     # Prefer less output storage within 3% of the lowest median.

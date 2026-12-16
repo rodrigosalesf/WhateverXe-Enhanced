@@ -55,6 +55,7 @@ jobs:
           xcodebuild -version
           xcrun --show-sdk-version
           xcrun metal --version || echo 'offline compiler unavailable'
+          git rev-parse HEAD
           xcrun swiftc -O -swift-version 5 tools/metal_probe.swift -o build/probe
           xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos11.0 tools/metal_features.swift -o build/features
           bash tools/media_lab.sh

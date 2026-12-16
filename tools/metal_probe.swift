@@ -1091,13 +1091,13 @@ if let rawMode = args.first, rawMode.hasPrefix("--video709") || rawMode.hasPrefi
     let prefix = wide ? "--video2020" : "--video709"
     let software = rawMode.hasPrefix(prefix + "-software")
     let mode = "--video709" + String(rawMode.dropFirst(prefix.count + (software ? "-software".count : 0)))
-    guard ["--video709-tuned-quad-split-pair", "--video709", "--video709-pair", "--video709-quad", "--video709-quad-pair",
+    guard ["--video709-tuned-quad-split", "--video709-tuned-quad-split-pair", "--video709", "--video709-pair", "--video709-quad", "--video709-quad-pair",
                            "--video709-split-pair", "--video709-quad-split-pair"].contains(mode) else { exit(2) }
     let pair = mode.hasSuffix("-pair")
     let split = mode.contains("-split")
     guard args.count == 7, let registry = UInt64(args[1].hasPrefix("0x") ? String(args[1].dropFirst(2)) : args[1], radix: 16),
           let frames = Int(args[2]), (1...1000).contains(frames),
-          let depth = Int(args[3]), (1...3).contains(depth), (!pair || depth == 3 || (split && depth == 2)),
+          let depth = Int(args[3]), (1...3).contains(depth), (!split || depth >= 2), (!pair || depth == 3 || (split && depth == 2)),
           ["nv12", "p010"].contains(args[4]), ["check", "timed"].contains(args[5]) else {
         fputs("Usage: metal_probe --video709 hexRegistryID frames depth nv12|p010 check|timed file\n", stderr)
         exit(2)
