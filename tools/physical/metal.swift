@@ -76,6 +76,7 @@ func makeFrame(_ cache: CVMetalTextureCache, _ slot: Int, _ ten: Bool) throws ->
         wrappers.append(cv)
         planes.append(texture)
     }
+    print("slot=\(slot) height=\(height) yPitch=\(CVPixelBufferGetBytesPerRowOfPlane(buffer,0)) uvPitch=\(CVPixelBufferGetBytesPerRowOfPlane(buffer,1))")
     return Frame(owner: buffer, wrappers: wrappers, planes: planes, id: IOSurfaceGetID(surface))
 }
 
@@ -84,7 +85,10 @@ func makeFrame(_ cache: CVMetalTextureCache, _ slot: Int, _ ten: Bool) throws ->
 func source(_ mode: String) -> String {
     let nested = mode.hasPrefix("nested")
     let indirect = !mode.hasPrefix("direct")
-    let named = mode.hasPrefix("directNamed")
+    // Arrays of texture arguments returned incorrect chroma on the tier-1
+    // paravirtual device. Keep the indexed probe explicit and use the
+    // same individual texture slots as the player for the direct control.
+    let named = mode.hasPrefix("direct") && !mode.hasPrefix("directIndexed")
     let ten = mode.hasSuffix("P010")
     let table = """
     struct Table {
@@ -256,7 +260,7 @@ setbuf(stdout, nil)
 let args = CommandLine.arguments
 guard args.count == 4, args[2].hasPrefix("0x"), let id = UInt64(args[2].dropFirst(2), radix: 16),
       let count = Int(args[3]), (1...1000).contains(count),
-      ["directNamedNV12", "directNamedP010", "directNV12", "directP010", "tableNV12", "tableP010", "nestedNV12", "nestedP010"].contains(args[1]),
+      ["directIndexedNV12", "directIndexedP010", "directNV12", "directP010", "tableNV12", "tableP010", "nestedNV12", "nestedP010"].contains(args[1]),
       let gpu = MTLCopyAllDevices().first(where: { $0.registryID == id }) else { exit(2) }
 print("device=\(gpu.name) id=\(gpu.registryID) feature=\(args[1]) msl=2.3 tier=\(gpu.argumentBuffersSupport.rawValue + 1) unified=\(gpu.hasUnifiedMemory)")
 do {

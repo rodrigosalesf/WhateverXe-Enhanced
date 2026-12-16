@@ -1,7 +1,7 @@
 name: Xe-LP physical kit
 on:
   push:
-    branches: [lab/1009-xelp-physical-metal-media-acceleration]
+    branches: [lab/1009-xelp-physical-metal-media-acceleration, lab/1009-xelp-physical-metal-controls]
 permissions:
   contents: read
 jobs:
@@ -89,7 +89,7 @@ jobs:
           tar xzf kit.tgz -C Kit
           (cd Kit && find . -type f ! -name SHA256SUMS -exec shasum -a 256 {} + > SHA256SUMS)
           ditto -c -k --keepParent Kit XeLP.zip
-          shasum -a 256 XeLP.zip > XeLP.zip.sha256
+          shasum -a 256 XeLP.zip | tee XeLP.zip.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: XeLP-Intel
