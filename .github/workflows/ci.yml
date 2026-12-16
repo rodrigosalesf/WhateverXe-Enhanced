@@ -109,7 +109,22 @@ jobs:
           mkdir -p build/video709
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos11.0 tools/metal_probe.swift -o build/video709/metal_probe
           cd build/video709
-          ./metal_probe --self-test
+          ./metal_probe --self-test | tee window.txt
+          for mode in --video709-split-pair --video709-quad-split-pair; do
+            status=0
+            ./metal_probe "$mode" 0 2 1 nv12 check unused || status=$?
+            test "$status" -eq 2
+          done
+          for suite in advanced planar quad; do
+            status=0
+            ./metal_probe --iterations 3 --suite "$suite" > "$suite.txt" 2>&1 || status=$?
+            cat "$suite.txt"
+            if [[ "$status" == 1 && "$(cat "$suite.txt")" == 'FAIL no matching Metal device' ]]; then
+              echo 'SKIP no Metal device exposed by this runner' | tee -a "$suite.txt"
+              break
+            fi
+            test "$status" -eq 0
+          done
           for depth in 0 4 invalid; do
             status=0
             ./metal_probe --video709 0 1 "$depth" nv12 check unused || status=$?
@@ -122,13 +137,16 @@ jobs:
           done
           if xcrun -sdk macosx metal --version > metal-toolchain.txt 2>&1; then
             sed -n '/let quadSource = """/,/^        """$/p' ../../tools/metal_probe.swift | sed '1d;$d' > quad.metal
+            sed -n '/^        let source = """/,/^        """$/p' ../../tools/metal_probe.swift | sed '1d;$d' > scalar.metal
+            grep -q 'kernel void convert709' scalar.metal
+            xcrun -sdk macosx metal -std=macos-metal2.3 -c scalar.metal -o scalar.air
             grep -q 'kernel void convert709' quad.metal
             xcrun -sdk macosx metal -std=macos-metal2.3 -c quad.metal -o quad.air
           else
             echo 'SKIP offline shader compiler unavailable' | tee -a metal-toolchain.txt
           fi
           git rev-parse HEAD > source-commit.txt
-          shasum -a 256 metal_probe > SHA256SUMS
+          shasum -a 256 ./* > SHA256SUMS
       - name: Retain the experimental Metal consumer separately
         if: (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || github.head_ref == 'lab/1009-retirement')) && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
