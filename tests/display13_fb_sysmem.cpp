@@ -13,6 +13,7 @@ struct IO {
     uint64_t ownedEnd {0xE195000};
     unsigned badPhysical {UINT32_MAX},shortPhysical {UINT32_MAX},rejectWrite {UINT32_MAX},loseOwnerAfter {UINT32_MAX};
     unsigned changePhysicalAfter {UINT32_MAX},foreignAfter {UINT32_MAX},startConsumerAfter {UINT32_MAX};
+    unsigned runPages {1},tail {};
     unsigned rejectWriteAgain {UINT32_MAX};
     uint64_t unknownOnRejectedWrite {};
     IO(unsigned selected=1) : slot(selected),ptes(0x4000),physicalPages(0x4000),workspace(0x4000) {
@@ -38,7 +39,7 @@ struct IO {
     }
     uint64_t physical(uint64_t offset,uint64_t &span) {
         const auto i=offset/4096;assert(i<physicalPages.size());++physicalCalls;
-        span=i==shortPhysical ? 2048 : 4096;
+        span=i==shortPhysical ? 2048 : uint64_t(runPages)*4096+tail;
         return i==badPhysical ? 0 : physicalPages[i]+(physicalCalls>changePhysicalAfter ? 0x10000000 : 0);
     }
     bool ownsWindow(unsigned selected,const Display13FBMemory::Pool &p) {
@@ -50,7 +51,33 @@ struct IO {
     void publish() {layout.slots[slot].state=3;layout.slots[slot].descriptor=0x123400;}
     Result unmap() {return remove(*this,layout,slot,workspace.data(),workspace.size(),Scratch);}
 };
+static void runs(IO &io,unsigned length) {
+    io.runPages=length;
+    for(unsigned i=0;i<io.physicalPages.size();++i)
+        io.physicalPages[i]=0x100000000ULL+4096ULL*(i+i/length);
+}
 int main() {
+    for(unsigned length : {1U,7U,512U}) {
+        IO io;
+        runs(io,length);
+        io.tail=2048;
+        assert(io.map().status==Status::Complete);
+        io.publish();
+        auto r=inspect(io,io.layout,1,io.workspace.data(),io.workspace.size());
+        assert(r.status==Status::Complete && r.verified==0x4000);
+        for(unsigned i=0;i<0x4000;++i)assert(io.ptes[i]==(io.physicalPages[i]|1));
+        assert(io.unmap().status==Status::Complete);
+        printf("run=%u calls=%u reads=%u writes=%u\n",length,io.physicalCalls,io.reads,io.writes);
+        assert(io.physicalCalls==4*((0x4000U+length-1)/length));
+    }
+    {IO io;runs(io,512);io.changePhysicalAfter=32;
+     assert(io.map().status==Status::BackingChanged && !io.writes);}
+    {IO io;runs(io,512);io.physicalPages[0]=0x7FFFFFF000ULL;
+     auto r=io.map();assert(r.status==Status::Physical && r.firstBadPage==1 && !io.writes);}
+    {IO io;runs(io,512);assert(io.map().status==Status::Complete);io.publish();
+     io.ptes[17]=Scratch;io.writes=0;
+     auto r=io.unmap();assert(r.status==Status::Occupied && r.firstBadPage==17 && !io.writes);}
+
     for(unsigned slot=1;slot<3;++slot) {
         IO io(slot);const auto a=io.map();assert(a.status==Status::Complete && a.checked==0x4000 &&
             a.written==0x4000 && a.verified==0x4000 && a.mustRetainBacking);
