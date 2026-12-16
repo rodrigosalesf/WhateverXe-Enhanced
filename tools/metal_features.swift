@@ -462,11 +462,22 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
 
 let args = CommandLine.arguments
 setbuf(stdout, nil)
-guard args.count == 4, let count = Int(args[3]), (1...1000).contains(count),
-      let id = args[2].hasPrefix("0x") ? UInt64(args[2].dropFirst(2), radix: 16) : UInt64(args[2]) else { exit(2) }
-do {
-    try run(need(MTLCopyAllDevices().first { $0.registryID == id }, "device"), args[1], count)
-} catch {
-    print("FAIL \(args[1]) \(error)")
-    exit(1)
+if args.count == 2 && args[1] == "--list-devices" {
+    let devices = MTLCopyAllDevices().sorted { $0.registryID < $1.registryID }
+    guard !devices.isEmpty else {
+        print("FAIL no-metal-devices")
+        exit(1)
+    }
+    for device in devices {
+        print("DEVICE registry-id=0x\(String(device.registryID, radix: 16))")
+    }
+} else {
+    guard args.count == 4, let count = Int(args[3]), (1...1000).contains(count),
+          let id = args[2].hasPrefix("0x") ? UInt64(args[2].dropFirst(2), radix: 16) : UInt64(args[2]) else { exit(2) }
+    do {
+        try run(need(MTLCopyAllDevices().first { $0.registryID == id }, "device"), args[1], count)
+    } catch {
+        print("FAIL \(args[1]) \(error)")
+        exit(1)
+    }
 }
