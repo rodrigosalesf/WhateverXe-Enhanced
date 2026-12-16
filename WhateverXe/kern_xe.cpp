@@ -18140,9 +18140,9 @@ uint32_t XE::wrapTGLMTLBlitExecute(uint32_t token, void *queue, void *resources,
     const void *command, void *descriptor, void *heaps, void *accelerator,
     void *context, void *event) {
     // Only the texture-copy decoder consumes the replay publication.
-    const auto replay = token==0x30001 && command && queue && resources ?
+    const auto replay = token==0x30001 && command!=nullptr && queue!=nullptr && resources!=nullptr ?
         __atomic_load_n(&callbackXE->tglMTLBlitReplay,__ATOMIC_ACQUIRE) : 0;
-    if (replay) {
+    if (replay!=0) {
         const auto *bytes=static_cast<const uint8_t *>(command);
         uint32_t length;
         memcpy(&length,bytes+4,sizeof(length));

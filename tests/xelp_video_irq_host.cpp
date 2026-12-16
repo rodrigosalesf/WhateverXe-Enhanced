@@ -82,9 +82,9 @@ int main() {
         State pending;
         uint64_t observed=0;
         burst.service(pending,bits[0],observed,false);
-        require(!observed && pending.pending==bits[0] && burst.bankAck==bits[0]);
+        require(observed==0 && pending.pending==bits[0] && burst.bankAck==bits[0]);
         require(burst.acknowledgements==4 && pending.foreign==4 && pending.unknown==4);
-        std::fprintf(stderr,"foreign burst deadline checks=%u\n",burst.checks);
+        require(std::fprintf(stderr,"foreign burst deadline checks=%u\n",burst.checks)>0);
         require(burst.checks==3);
     }
     using namespace XELPVideoIRQ;
