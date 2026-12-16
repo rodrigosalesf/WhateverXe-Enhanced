@@ -5,6 +5,7 @@ import AVFoundation
 import CoreMedia
 import CoreVideo
 import VideoToolbox
+import Metal
 import Dispatch
 import Darwin
 #endif
@@ -157,6 +158,49 @@ func hardware(_ session: VTDecompressionSession) -> Bool? {
     return number.boolValue
 }
 
+// On macOS a built-in hardware decoder may return NULL, just like software.
+// Do not use the Metal default device ID as a substitute for session evidence.
+func recordGPU(_ session: VTDecompressionSession, stage: String) {
+    var value: CFTypeRef?
+    let status = VTSessionCopyProperty(session, key: kVTDecompressionPropertyKey_UsingGPURegistryID,
+                                       allocator: kCFAllocatorDefault, valueOut: &value)
+    let observed = (value as? NSNumber).map { String($0.uint64Value, radix: 16) } ?? "unknown"
+    print("VTGPU stage=\(stage) status=\(status) registryHex=\(observed)")
+}
+
+// Diagnostic mode only. Compare visible component codes, never stride padding.
+// Read normalized P010 as the ten most significant bits of a little-endian word.
+func samples(_ buffer: CVPixelBuffer, format: OutputFormat, pts: CMTime) -> Bool {
+    guard format != .native, pts.isNumeric,
+          CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return false }
+    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+    var row = ["PIX", "\(pts.epoch):\(pts.value)/\(pts.timescale)"]
+    for plane in 0..<2 {
+        guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, plane) else { return false }
+        let width = CVPixelBufferGetWidthOfPlane(buffer, plane)
+        let height = CVPixelBufferGetHeightOfPlane(buffer, plane)
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
+        let channels = plane + 1
+        for y in 0..<8 {
+            let line = base.advanced(by: (y * (height - 1) / 7) * stride)
+            for x in 0..<8 {
+                for channel in 0..<channels {
+                    let index = (x * (width - 1) / 7 * channels + channel) * format.bytesPerComponent
+                    let byte = Int(line.load(fromByteOffset: index, as: UInt8.self))
+                    if format == .p010 {
+                        let high = Int(line.load(fromByteOffset: index + 1, as: UInt8.self))
+                        row.append(String((high << 2) | (byte >> 6)))
+                    } else {
+                        row.append(String(byte))
+                    }
+                }
+            }
+        }
+    }
+    print(row.joined(separator: " "))
+    return true
+}
+
 func validOutput(_ buffer: CVImageBuffer, width: Int, height: Int, format: OutputFormat) -> Bool {
     guard CVPixelBufferGetWidth(buffer) == width, CVPixelBufferGetHeight(buffer) == height else {
         return false
@@ -217,8 +261,27 @@ func decode(_ options: Options) throws -> Bool {
         throw ProbeFailure.format
     }
     let width = Int(dimensions.width), height = Int(dimensions.height)
-    let specification = [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder as String: options.mode != .software,
+    var specification: [String: Any] = [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder as String: options.mode != .software,
         kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder as String: options.mode == .required]
+    let selector = ProcessInfo.processInfo.environment["WEX_VT_SELECTOR"] ?? "default"
+    let samplePixels = ProcessInfo.processInfo.environment["WEX_VT_PIXELS"] == "1"
+    switch selector {
+    case "default": break
+    case "builtin" where options.mode == .required:
+        // Zero excludes removable GPUs. A nonzero ID is only defined for eGPUs.
+        specification[kVTVideoDecoderSpecification_RequiredDecoderGPURegistryID as String] = NSNumber(value: 0)
+    case "prefer-removable", "require-removable":
+        guard options.mode != .software,
+              let device = MTLCopyAllDevices().first(where: { $0.isRemovable }) else {
+            throw ProbeFailure.format
+        }
+        let key = selector == "prefer-removable" ? kVTVideoDecoderSpecification_PreferredDecoderGPURegistryID :
+            kVTVideoDecoderSpecification_RequiredDecoderGPURegistryID
+        specification[key as String] = NSNumber(value: device.registryID)
+        print("VTGPU requestedHex=\(String(device.registryID, radix: 16))")
+    default: throw ProbeFailure.format
+    }
+    print("VT selector=\(selector) reported=\(VTIsHardwareDecodeSupported(codec)) sampled=\(samplePixels)")
     let outputAttributes: CFDictionary? = options.output.pixelFormat.map {
         [kCVPixelBufferPixelFormatTypeKey as String: $0] as CFDictionary
     }
@@ -246,9 +309,12 @@ func decode(_ options: Options) throws -> Bool {
         // Synchronous decode: no unbounded queue of in-flight compressed frames.
         var info = VTDecodeInfoFlags()
         let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample,
-            flags: [], infoFlagsOut: &info) { result, flags, image, _, _ in
+            flags: [], infoFlagsOut: &info) { result, flags, image, pts, _ in
                 let valid = result == 0 && !flags.contains(.frameDropped) &&
-                    image.map { validOutput($0, width: width, height: height, format: options.output) } == true
+                    image.map {
+                        validOutput($0, width: width, height: height, format: options.output) &&
+                            (!samplePixels || samples($0, format: options.output, pts: pts))
+                    } == true
                 counts.record(valid: valid)
             }
         submitted += 1
@@ -256,7 +322,10 @@ func decode(_ options: Options) throws -> Bool {
             print("DECODE status=\(status) submitted=\(submitted)")
             throw ProbeFailure.decode
         }
-        if submitted == 1 { firstHardware = hardware(session) }
+        if submitted == 1 {
+            firstHardware = hardware(session)
+            recordGPU(session, stage: "first")
+        }
         if counts.snapshot().errors != 0 { throw ProbeFailure.decode }
         if submitted == options.frames { break }
         guard let next = try nextCompressedSample(output) else {
@@ -270,6 +339,7 @@ func decode(_ options: Options) throws -> Bool {
         throw ProbeFailure.drain
     }
     let finalHardware = hardware(session)
+    recordGPU(session, stage: "drained")
     let result = counts.snapshot()
     let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000_000
     let passed = qualified(options.mode, requested: options.frames, submitted: submitted, decoded: result.decoded,

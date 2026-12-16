@@ -172,7 +172,7 @@ template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry,uint
 }
 // nowNS is sampled again after polling, so a slow selector cannot shorten
 // its own next interval. An early callback must not reopen a masked engine.
-template<class IO> void serviceScheduled(IO &io,State &s,uint64_t &events,bool retry) {
+template<class IO> void serviceScheduled(IO &io,State &s,uint64_t &events,bool retry,uint32_t armedDelayMS=0) {
     const auto old=s.pending;
     const auto due=retry ? s.schedule.due(old,io.nowNS()) : 0U;
     if(!retry || due)service(io,s,events,retry,due);
@@ -183,6 +183,11 @@ template<class IO> void serviceScheduled(IO &io,State &s,uint64_t &events,bool r
         if(old)s.schedule={};
         return;
     }
+    // A peer IRQ that leaves the same selectors quarantined cannot
+    // change their absolute deadlines. Under the host lock, an armed
+    // timer already covers those deadlines. Its callback samples time
+    // again. Never reuse the relative delay to arm a new timer.
+    if(!retry && armedDelayMS && old==s.pending)return;
     const auto now=io.nowNS();
     s.delayMS=s.schedule.update(s.pending,due,now);
     // A still-masked peer may have become due during this poll.

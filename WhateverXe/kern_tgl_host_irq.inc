@@ -199,7 +199,7 @@ static void xelpVideoIRQ(void *bridge,uint64_t *events) {
  // never be consumed by native's position-based VECS reader (or vice versa).
  const auto prior=IOSimpleLockLockDisableInterrupt(xelpIRQLock);
  if(xelpIRQEnabled && xelpIRQBridge==bridge) {
-  if(xelpIndependentRetry)XELPVideoIRQ::serviceScheduled(io,xelpIRQState,*events,false);
+  if(xelpIndependentRetry)XELPVideoIRQ::serviceScheduled(io,xelpIRQState,*events,false,xelpIRQArmedDelayMS);
   else XELPVideoIRQ::service(io,xelpIRQState,*events,false);
   xelpIRQArm();
  }

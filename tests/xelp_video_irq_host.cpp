@@ -237,6 +237,39 @@ int main() {
     require(slot(Valid|(1U<<16)|(1U<<20))==-1);
     require(slot(Valid|(3U<<16))==-1);
 
+    // Same healthy peer workload with and without a live timer. Without
+    // a timer, the host needs a fresh residual delay even for an unchanged set.
+    for(unsigned armed : {0U,1U}) {
+        FixtureIO hw;
+        State pending;
+        uint64_t observed=0;
+        hw.bank=1;
+        serviceScheduled(hw,pending,observed,false);
+        const auto before=hw.scheduleSamples;
+        for(unsigned i=1;i<=90;++i) {
+            hw.wall=10000ULL*i;
+            observed=0;
+            hw.bank=4;
+            hw.identity=identities.at(1)|1U;
+            serviceScheduled(hw,pending,observed,false,armed);
+            require(observed==16 && hw.bankAck==4 && hw.acknowledgements==i);
+            require(pending.pending==1 && pending.schedule.slots[0].dueNS==1000000);
+            if(!armed)require(pending.schedule.delayUS==1000-10*i);
+        }
+        std::printf("armed=%u peer scheduler samples=%u\n",armed,hw.scheduleSamples-before);
+        require(hw.scheduleSamples-before==(armed ? 0U : 90U));
+        // A new timeout needs a deadline even with the previous timer live.
+        hw.bank=4;
+        observed=0;
+        serviceScheduled(hw,pending,observed,false,armed);
+        require(!observed && pending.pending==5 && pending.schedule.slots[1].dueNS==1900000);
+        hw.wall=1000000;
+        hw.bank=0;
+        hw.identity=identities.at(0)|1U;
+        serviceScheduled(hw,pending,observed,true);
+        require(observed==8 && pending.pending==4 && pending.schedule.delayUS==900);
+    }
+
     // A successful final retry needs the admission timestamp only. A
     // fresh fault after recovery must start at 1 ms, even after backoff.
     // Count scheduler samples separately from the latch polling deadline.

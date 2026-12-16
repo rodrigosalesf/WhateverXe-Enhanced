@@ -1,0 +1,20 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+use JSON::PP;
+print "trial,transport,codec,bytes,frames,depth,skippedLate,submitted,confirmed,missing,invalid,uniqueSurfaces,gpuP95ms,elapsedSeconds,planeSHA256\n";
+for my $file (@ARGV) {
+    open my $fh, '<', $file or die "$file: $!";
+    while (<$fh>) {
+        next unless /^\{/;
+        my $r=decode_json($_);
+        my $s=$r->{stream} or next;
+        my $d=$r->{presentationDrain} || {};
+        my $label=$file;
+        $label =~ s/[\r\n,]/_/g;
+        print join(",",map {defined $_ ? $_ : "NA"} ($label,$s->{transport},$s->{codecID},
+            $s->{payloadBytes},$s->{framesRead},$s->{depth},$s->{skippedLate},$r->{submitted},
+            $r->{positivePresentationTimes},$d->{missingCallbacks},$d->{invalidTimestamps},
+            $r->{uniqueSurfaceIDs},$r->{gpuMs}{p95},$r->{elapsedSeconds},$s->{planeSHA256})), "\n";
+    }
+}

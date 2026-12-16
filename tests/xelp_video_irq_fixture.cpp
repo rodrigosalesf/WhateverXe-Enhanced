@@ -97,7 +97,7 @@ struct Hardware {
  uint32_t bank=0,bank0=0,latch=0,mask[3]={0x5a5a0000,0xa5a50000,0x12340000};
  uint32_t intr[3]={0x111,0x111,0x111};
  unsigned delay[3]={},polls[3]={},reads=0,acks=0,clears=0,wake=0;
- unsigned selected=0,ns=0,tick=1000,wakeStarts=0;bool locked=false,stopped=false;
+ unsigned scheduleSamples=0,selected=0,ns=0,tick=1000,wakeStarts=0;bool locked=false,stopped=false;
  std::deque<uint32_t> stale;
  std::vector<unsigned> choices,order;
  uint32_t pending()const {return bank&~((mask[0]&0xffff)?1U:0)&~((mask[1]&0xffff)?4U:0)&~((mask[2]&0xffff)?0x80000000U:0);}
@@ -109,7 +109,7 @@ constexpr uint32_t bank1SelectorBits[]={0x1,0x4,0x80000000U};
 constexpr uint32_t maskRegisters[]={0x1900a8,0x1900ac,0x1900d0};
 static bool xelpIndependentRetry=false;
 struct XELPVideoIRQIO {
- uint64_t nowNS(){return h().ns;}
+ uint64_t nowNS(){++h().scheduleSamples;return h().ns;}
  volatile uint8_t *bar;
  Hardware &h(){return *reinterpret_cast<Hardware *>(const_cast<uint8_t *>(bar));}
  uint64_t identityDeadline(){auto &hw=h();hw.ns+=hw.tick;return hw.ns+100000;}
@@ -509,11 +509,13 @@ int main(int argc,char **argv) {
   for(unsigned i=0;i<7;++i)advance();
   assert(delay()==100 && scheduled());
   const auto arms=armsCount(),wakes=hw.wakeStarts,polls=hw.polls[0];
+  const auto samples=hw.scheduleSamples;
   for(unsigned i=0;i<90;++i) {
    hw.ns+=1050000;hw.bank=4;process(bridge);
    checkHits(expect(4),"peer progress during VCS0 quarantine");
   }
   assert(armsCount()==arms && "peer traffic must not postpone the timer");
+  assert(hw.scheduleSamples==samples && "armed deadline already covers VCS0");
   const auto remaining=xelpIRQArmedTargetNS-hw.ns;
   assert(remaining%1000000 && remaining<6000000);
   lastUS=0;
