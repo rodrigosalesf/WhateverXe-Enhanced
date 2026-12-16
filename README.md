@@ -160,6 +160,18 @@ xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 tools/player/mai
 
 For offline, lossy VP9/AV1 SDR 4:2:0 conversion on CPU, use `python3 tools/codecs/prepare.py input.webm new.mp4`. Requires FFmpeg 6+, ffprobe, libx264 or libx265 and a filesystem supporting hard links. Only the first video and first optional audio track are retained.
 
+### Original AV1 / VP9 (experimental, Intel)
+
+Local MP4/WebM, limited-range SDR 4:2:0, 8 or 10 bits up to 3840×2160. PyAV decodes and repacks on CPU. XePlayer copies into pooled IOSurfaces and renders with Metal. Video only. Space pauses, F toggles fullscreen and Q exits. No seek or loop in this mode. No kext installation required.
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install --require-hashes -r tools/codecs/requirements-stream.txt
+mkdir -p build
+xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 tools/player/main.swift -o build/XePlayer
+PYTHON=.venv/bin/python bash tools/player/direct.sh original.webm --trace
+```
+
 ### Enhanced v1.0.11: repeated presentation analysis (unreleased)
 
 Analyze 3–10 previously collected, matched windowed presentation JSON captures (one positional path and 2–9 `--repeat` paths):

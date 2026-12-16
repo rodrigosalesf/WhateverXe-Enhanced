@@ -979,6 +979,28 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
     let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
     guard info.isRegularFile == true, let size = info.fileSize, (1...536870912).contains(size)
     else { throw advancedFailure("video-file") }
+    // Register before AVFoundation examines the file. This API returns
+    // void; the same strict decode, output and RGB checks still apply.
+    let env = ProcessInfo.processInfo.environment
+    var expectedCodec: CMVideoCodecType?
+    if let target = env["WEX_VT_EXPERIMENT_CODEC"] {
+        let identifier: CMVideoCodecType
+        switch target {
+        case "vp9": identifier = 0x76703039 // vp09
+        case "av1": identifier = 0x61763031 // av01
+        default: throw advancedFailure("video-experiment-codec")
+        }
+        expectedCodec = identifier
+        let registration = env["WEX_VT_REGISTRATION"] ?? "off"
+        switch registration {
+        case "off": break
+        case "request":
+            guard #available(macOS 11.0, *) else { throw advancedFailure("video-registration-api") }
+            VTRegisterSupplementalVideoDecoderIfAvailable(identifier)
+        default: throw advancedFailure("video-registration-option")
+        }
+        print("VT supplemental codec=\(target) mode=\(registration) reportedHW=\(VTIsHardwareDecodeSupported(identifier))")
+    }
     let asset = AVURLAsset(url: url)
     let tracks = asset.tracks(withMediaType: .video)
     guard !asset.hasProtectedContent, tracks.count == 1 else { throw advancedFailure("video-track") }
@@ -1010,6 +1032,7 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
         throw advancedFailure("video-format")
     }
     let codec = CMFormatDescriptionGetMediaSubType(format)
+    if let expectedCodec, expectedCodec != codec { throw advancedFailure("video-experiment-mismatch") }
     let dim = CMVideoFormatDescriptionGetDimensions(format)
     let width = Int(dim.width), height = Int(dim.height)
     guard codec == kCMVideoCodecType_H264 || codec == kCMVideoCodecType_HEVC || codec == 0x76703039 || codec == 0x61763031,

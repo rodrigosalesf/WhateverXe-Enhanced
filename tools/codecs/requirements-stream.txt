@@ -1,0 +1,5 @@
+# CPython 3.12 x86_64, macOS 11+ or manylinux glibc 2.28+
+--only-binary :all:
+av==16.1.0 \
+    --hash=sha256:640f57b93f927fba8689f6966c956737ee95388a91bd0b8c8b5e0481f73513d6 \
+    --hash=sha256:7ae547f6d5fa31763f73900d43901e8c5fa6367bb9a9840978d57b5a7ae14ed2

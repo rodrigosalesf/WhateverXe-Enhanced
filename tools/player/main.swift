@@ -6,6 +6,8 @@ import AVFoundation
 import CoreVideo
 import IOSurface
 import MetalKit
+import CryptoKit
+import Darwin
 
 private let shader = """
 #include <metal_stdlib>
@@ -31,7 +33,183 @@ fragment float4 video(Raster p [[stage_in]], texture2d<float> y [[texture(0)]],
 
 private enum Failure: Error { case gpu, cache, planes, command, input, arguments }
 
+// WXF1 is a single-producer, video-only pipe. Blocking input stays off the
+// display thread. Three queued pictures plus two submitted commands bound
+// the working set; a slow consumer makes the decoder block on stdout.
+private final class FrameStream {
+    struct Picture {
+        let pts: Double
+        let image: CVPixelBuffer
+    }
+    private let condition = NSCondition()
+    private var queue: [Picture] = []
+    private var finished = false
+    private var cancelled = false
+    private var broken = false
+    private var count = 0, codecID = 0, highWater = 0
+    private var bytes = 0
+    private var checksum = ""
+    private let verify: Bool
+    // Clock and skip accounting belong exclusively to the view thread.
+    private var epoch: Double?
+    private var pausedAt: Double?
+    private var skipped = 0
+    private let rate: Double
+
+    init(halfSpeed: Bool, verify: Bool) {
+        rate = halfSpeed ? 0.5 : 1
+        self.verify = verify
+    }
+
+    func start() {
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            do { try consume() }
+            catch {
+                fputs("Invalid or incomplete WXF1 video: \(error)\n", stderr)
+                condition.lock()
+                broken = true
+                condition.unlock()
+            }
+        }
+    }
+
+    func cancel() {
+        condition.lock()
+        cancelled = true
+        condition.signal()
+        condition.unlock()
+    }
+
+    func togglePause() {
+        let now = CACurrentMediaTime()
+        if let pause = pausedAt {
+            if let start = epoch { epoch = start + now - pause }
+            pausedAt = nil
+        } else { pausedAt = now }
+    }
+
+    func next() throws -> (Picture?, Bool) {
+        condition.lock()
+        defer { condition.unlock() }
+        if broken { throw Failure.input }
+        if queue.isEmpty { return (nil, finished) }
+        if pausedAt != nil { return (nil, false) }
+        let now = CACurrentMediaTime()
+        let start = epoch ?? now
+        epoch = start
+        let deadline = (now - start) * rate
+        var ready: Picture?
+        while let first = queue.first, first.pts <= deadline {
+            if ready != nil { skipped += 1 }
+            ready = queue.removeFirst()
+        }
+        if ready != nil { condition.signal() }
+        return (ready, false)
+    }
+
+    func report() -> [String: Any] {
+        condition.lock()
+        defer { condition.unlock() }
+        return ["framesRead": count, "codecID": codecID, "queuePeak": highWater,
+                "payloadBytes": bytes, "skippedLate": skipped, "cleanEnd": finished,
+                "planeSHA256": checksum, "invalid": broken]
+    }
+
+    private func readExactly(_ target: UnsafeMutableRawPointer, _ length: Int) throws {
+        var done = 0
+        while done < length {
+            let n = Darwin.read(STDIN_FILENO, target.advanced(by: done), length - done)
+            if n < 0 && errno == EINTR { continue }
+            guard n > 0 else { throw Failure.input }
+            done += n
+        }
+    }
+
+    private func consume() throws {
+        var pool: CVPixelBufferPool?
+        var layout: [Int] = []
+        var previous: Int64 = -1
+        var hash = SHA256()
+        while true {
+            condition.lock()
+            while queue.count >= 3 && !cancelled { condition.wait() }
+            let stop = cancelled
+            condition.unlock()
+            if stop { return }
+            var words = [UInt32](repeating: 0, count: 8)
+            try words.withUnsafeMutableBytes { try readExactly($0.baseAddress!, $0.count) }
+            // Little endian WXF1 / END1. No native struct packing across processes.
+            if words[0] == 0x31444e45 {
+                guard previous >= 0, words.dropFirst().allSatisfy({ $0 == 0 }) else { throw Failure.input }
+                let hex = verify ? hash.finalize().map { String(format: "%02x", $0) }.joined() : ""
+                condition.lock()
+                checksum = hex
+                finished = true
+                condition.unlock()
+                return
+            }
+            let w = Int(words[1]), h = Int(words[2]), bits = Int(words[3])
+            let matrix = Int(words[4]), codec = Int(words[5])
+            let stamp = Int64(bitPattern: UInt64(words[6]) | (UInt64(words[7]) << 32))
+            guard words[0] == 0x31465857, (2...3840).contains(w), (2...2160).contains(h),
+                  w % 2 == 0, h % 2 == 0, bits == 8 || bits == 10,
+                  [601, 709, 2020].contains(matrix), codec == 1 || codec == 9,
+                  stamp > previous, previous >= 0 || stamp == 0 else { throw Failure.input }
+            previous = stamp
+            let key = [w, h, bits, matrix, codec]
+            if pool == nil {
+                let fmt = bits == 10 ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange :
+                                       kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+                let attr: [String: Any] = [
+                    kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h,
+                    kCVPixelBufferPixelFormatTypeKey as String: fmt,
+                    kCVPixelBufferMetalCompatibilityKey as String: true,
+                    kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()
+                ]
+                guard CVPixelBufferPoolCreate(nil, nil, attr as CFDictionary, &pool) == kCVReturnSuccess
+                else { throw Failure.planes }
+                layout = key
+            }
+            guard let pool, key == layout else { throw Failure.input }
+            let row = w * (bits == 10 ? 2 : 1)
+            let image: CVPixelBuffer = try autoreleasepool {
+                var result: CVPixelBuffer?
+                guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &result) == kCVReturnSuccess,
+                      let buffer = result, CVPixelBufferGetPlaneCount(buffer) == 2,
+                      CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw Failure.planes }
+                defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+                for i in 0...1 {
+                    let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, i)
+                    let rows = i == 0 ? h : h / 2
+                    guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, i),
+                          stride >= row, CVPixelBufferGetHeightOfPlane(buffer, i) == rows
+                    else { throw Failure.planes }
+                    let contiguous = stride == row
+                    for y in 0..<(contiguous ? 1 : rows) {
+                        let ptr = base.advanced(by: stride * y)
+                        let size = contiguous ? rows * row : row
+                        try readExactly(ptr, size)
+                        if verify { hash.update(bufferPointer: UnsafeRawBufferPointer(start: ptr, count: size)) }
+                    }
+                }
+                let tag: CFString = matrix == 601 ? kCVImageBufferYCbCrMatrix_ITU_R_601_4 :
+                    (matrix == 2020 ? kCVImageBufferYCbCrMatrix_ITU_R_2020 : kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+                CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, tag, .shouldPropagate)
+                return buffer
+            }
+            condition.lock()
+            queue.append(Picture(pts: Double(stamp) / 1e6, image: image))
+            highWater = max(highWater, queue.count)
+            codecID = codec
+            count += 1
+            bytes += row * h * 3 / 2
+            condition.unlock()
+        }
+    }
+}
+
 private struct Options {
+    var stream = false
     var id: UInt64?
     var smoke: Double?
     var libraryURL: URL?
@@ -44,6 +222,7 @@ private struct Options {
         var args = CommandLine.arguments.dropFirst()
         while let arg = args.popFirst() {
             switch arg {
+            case "--stream": stream = true
             case "--gpu":
                 guard let raw = args.popFirst()?.lowercased(),
                       let value = UInt64(raw.hasPrefix("0x") ? String(raw.dropFirst(2)) : raw, radix: 16)
@@ -64,7 +243,8 @@ private struct Options {
                 url = URL(fileURLWithPath: arg)
             }
         }
-        if smoke != nil && url == nil { throw Failure.arguments }
+        if stream && (url != nil || ten) { throw Failure.arguments }
+        if !stream && smoke != nil && url == nil { throw Failure.arguments }
     }
 }
 
@@ -80,6 +260,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     let queue: MTLCommandQueue
     let state: MTLRenderPipelineState
     let cache: CVMetalTextureCache
+    let stream: FrameStream?
     let output: AVPlayerItemVideoOutput
     let player: AVPlayer
     let screen: Screen
@@ -118,6 +299,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
 
     init(_ options: Options, _ url: URL) throws {
         self.options = options
+        stream = options.stream ? FrameStream(halfSpeed: options.halfSpeed, verify: options.trace) : nil
         let devices = MTLCopyAllDevices().filter { options.id == nil || options.id == $0.registryID }
         guard devices.count == 1, let device = devices.first, let q = device.makeCommandQueue()
         else { throw Failure.gpu }
@@ -149,9 +331,9 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         ])
         source.suppressesPlayerRendering = true
         output = source
-        let item = AVPlayerItem(url: url)
-        item.add(source)
-        player = AVPlayer(playerItem: item)
+        let item = options.stream ? nil : AVPlayerItem(url: url)
+        item?.add(source)
+        if let item { player = AVPlayer(playerItem: item) } else { player = AVPlayer() }
         let rect = NSRect(x: 0, y: 0, width: 960, height: 540)
         screen = Screen(frame: rect, device: device)
         window = NSWindow(contentRect: rect, styleMask: [.titled, .resizable, .miniaturizable, .closable],
@@ -170,13 +352,18 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         window.center()
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(screen)
-        let notifications = NotificationCenter.default
-        notifications.addObserver(self, selector: #selector(end), name: .AVPlayerItemDidPlayToEndTime, object: item)
-        notifications.addObserver(self, selector: #selector(error), name: .AVPlayerItemFailedToPlayToEndTime, object: item)
         NSApp.activate(ignoringOtherApps: true)
         start = CACurrentMediaTime()
-        if options.halfSpeed { player.defaultRate = 0.5 }
-        player.play()
+        if let stream {
+            window.title = "XePlayer · CPU → Metal · Video only · Space  F  Q"
+            stream.start()
+        } else if let item {
+            let notifications = NotificationCenter.default
+            notifications.addObserver(self, selector: #selector(end), name: .AVPlayerItemDidPlayToEndTime, object: item)
+            notifications.addObserver(self, selector: #selector(error), name: .AVPlayerItemFailedToPlayToEndTime, object: item)
+            if options.halfSpeed { player.defaultRate = 0.5 }
+            player.play()
+        }
         if let duration = options.smoke {
             DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in self?.stop() }
         }
@@ -200,6 +387,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         guard !stopping else { return }
         switch event.keyCode {
         case 123, 124:
+            guard stream == nil else { return }
             let seconds = player.currentTime().seconds + (event.keyCode == 123 ? -5 : 5)
             guard seconds.isFinite else { return }
             ended = false
@@ -207,9 +395,10 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         case 53: stop()
         default:
             switch event.charactersIgnoringModifiers?.lowercased() {
-            case " ": if ended { restart() } else if player.rate == 0 { player.play() } else { player.pause() }
+            case " ": if let stream { stream.togglePause() } else if ended { restart() } else if player.rate == 0 { player.play() } else { player.pause() }
             case "f": window.toggleFullScreen(nil)
             case "l":
+                guard stream == nil else { return }
                 looping.toggle()
                 window.subtitle = looping ? "Loop" : ""
                 if looping && ended { restart() }
@@ -228,15 +417,33 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         // on the next tick instead of building a queue of stale pictures.
         ticks += 1
         guard submitted - completed < 2 else { busy += 1; return }
-        let pts = output.itemTime(forHostTime: CACurrentMediaTime())
         polls += 1
-        let fresh = output.hasNewPixelBuffer(forItemTime: pts)
-        if fresh {
+        let pullStart = CACurrentMediaTime()
+        var displayTime = CMTime.invalid
+        var nextImage: CVPixelBuffer?
+        if let stream {
+            do {
+                let (frame, endOfInput) = try stream.next()
+                if endOfInput && !resized { stop(); return }
+                if let frame {
+                    nextImage = frame.image
+                    displayTime = CMTime(seconds: frame.pts, preferredTimescale: 1000000)
+                }
+            } catch {
+                failed = true
+                stop()
+                return
+            }
+        } else {
+            let pts = output.itemTime(forHostTime: pullStart)
+            if output.hasNewPixelBuffer(forItemTime: pts) {
+                nextImage = output.copyPixelBuffer(forItemTime: pts, itemTimeForDisplay: &displayTime)
+                if nextImage == nil { nilCopies += 1; return }
+            }
+        }
+        let fresh = nextImage != nil
+        if let image = nextImage {
             freshTicks += 1
-            let pullStart = CACurrentMediaTime()
-            var displayTime = CMTime.invalid
-            guard let image = output.copyPixelBuffer(forItemTime: pts, itemTimeForDisplay: &displayTime)
-            else { nilCopies += 1; return }
             pulled = pullStart
             currentSource = displayTime.isNumeric ? displayTime.seconds : nil
             if displayTime.isNumeric {
@@ -361,6 +568,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     func stop() {
         guard !stopping else { return }
         stopping = true
+        stream?.cancel()
         screen.isPaused = true
         player.pause()
         NotificationCenter.default.removeObserver(self)
@@ -391,9 +599,11 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
             if v.isEmpty { return [:] }
             return ["p50": v[(v.count-1)/2], "p95": v[(95*v.count-1)/100], "p99": v[(99*v.count-1)/100]]
         }
-        let smokePassed = !failed && submitted == completed && submitted - redraws >= 2 &&
+        let streamStats = stream?.report()
+        let inputOK = streamStats == nil || (streamStats?["cleanEnd"] as? Bool == true)
+        let smokePassed = inputOK && !failed && submitted == completed && submitted - redraws >= 2 &&
                           unique.count >= 2 && intervals.contains { $0 > 0 }
-        let summary: [String: Any] = [
+        var summary: [String: Any] = [
             "ticks": ticks, "polls": polls, "freshTicks": freshTicks, "nilCopies": nilCopies,
             "halfSpeed": options.halfSpeed,
             "shader": options.libraryURL == nil ? "runtime" : "metallib",
@@ -410,6 +620,11 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
             "intervalsOver60HzBudget": intervals.filter { $0 > 1000.0 / 60 }.count,
             "sampleLimit": 65536, "failed": failed, "smokePassed": smokePassed
         ]
+        if let streamStats {
+            summary["stream"] = streamStats
+            summary["decoder"] = "external-raw-pipe"
+            summary["audio"] = false
+        }
         if let data = try? JSONSerialization.data(withJSONObject: summary, options: [.sortedKeys]) {
             print(String(decoding: data, as: UTF8.self))
         }
@@ -421,6 +636,10 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
 @MainActor private func openPlayer() async {
     do {
         let options = try Options()
+        if options.stream {
+            Session.active = try Player(options, URL(fileURLWithPath: "/dev/null"))
+            return
+        }
         let url: URL
         if let file = options.url { url = file }
         else {
@@ -437,7 +656,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
               try await asset.loadTracks(withMediaType: .video).isEmpty == false else { throw Failure.input }
         Session.active = try Player(options, url)
     } catch {
-        fputs("XePlayer: \(error). Usage: XePlayer [--gpu HEX] [--smoke SECONDS] [--ten] [--trace] [--half-speed] [--library path] [file]\n", stderr)
+        fputs("XePlayer: \(error). Usage: XePlayer [--gpu HEX] [--smoke SECONDS] [--ten] [--trace] [--half-speed] [--library path] [file | --stream]\n", stderr)
         exit(2)
     }
 }

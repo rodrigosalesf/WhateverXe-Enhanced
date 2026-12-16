@@ -2030,3 +2030,14 @@ JSON keys at every depth before interpreting acquisition epochs or counters.
 Frame pacing reports the longest consecutive run above the same strict
 1.5-period threshold. E6 compares distinct red counts against both the
 component capacity and the 4096-pixel ramp. These are offline checks.
+
+### Original AV1 and VP9
+
+Run `python tools/codecs/test_stream.py` with the pinned Python 3.12 wheel and FFmpeg 6+.
+From a clean checkout, `bash tools/player/direct_lab.sh generate` on Linux creates
+four 300-frame inputs and raw reference hashes. Transfer direct-input to Intel
+macOS and run `bash tools/player/direct_lab.sh play` after building XePlayer as
+in the README. The hashes cover active Y and UV bytes before Metal conversion.
+The smoke gate checks callback timestamps, bounded queues and truncated input.
+It cannot certify every presentation deadline, color accuracy, hardware decode,
+physical scanout or zero-copy.
