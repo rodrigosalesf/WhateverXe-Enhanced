@@ -1,4 +1,4 @@
-"""Offscreen CPU demux + decode. Loop a 30-frame synthetic clip, no presentation."""
+"""Offscreen CPU demux + decode. Synthetic video, no presentation."""
 
 import argparse
 import csv
@@ -31,7 +31,7 @@ MATRIX = [
 FF = [FFMPEG, "-hide_banner", "-nostdin", "-xerror", "-filter_threads", "1"]
 
 
-def measure(source, frames, paced):
+def measure(source, frames, paced, continuous):
     started = time.monotonic()
     proc = subprocess.run(
         [
@@ -41,8 +41,7 @@ def measure(source, frames, paced):
             "-progress",
             "pipe:1",
             *(["-readrate", "1"] if paced else []),
-            "-stream_loop",
-            "-1",
+            *([] if continuous else ["-stream_loop", "-1"]),
             "-hwaccel",
             "none",
             "-threads",
@@ -68,9 +67,17 @@ def measure(source, frames, paced):
     progress = dict(line.split("=", 1) for line in proc.stdout.splitlines())
     if int(progress["frame"]) != frames or progress["progress"] != "end":
         raise RuntimeError(proc.stdout)
+    if int(progress["dup_frames"]) or int(progress["drop_frames"]):
+        raise RuntimeError(progress)
+    cpu = re.search(r"utime=([0-9.]+)s stime=([0-9.]+)s", proc.stderr)
     peak = re.search(r"maxrss=(\d+)KiB", proc.stderr)
     return dict(
         frames=frames,
+        user_s=float(cpu[1]) if cpu else None,
+        system_s=float(cpu[2]) if cpu else None,
+        output_us=int(progress["out_time_us"]),
+        mux_duplicates=int(progress["dup_frames"]),
+        mux_drops=int(progress["drop_frames"]),
         wall_s=round(elapsed, 4),
         fps=round(frames / elapsed, 3),
         peak_kib=int(peak[1]) if peak else None,
@@ -85,9 +92,15 @@ def run():
     p.add_argument("--full", action="store_true", help="include lower resolutions and rates")
     p.add_argument("--frames", type=int, nargs="+", default=[300, 1000, 3600])
     p.add_argument("--paced", action="store_true", help="throttle demux to native input rate")
+    p.add_argument(
+        "--continuous",
+        action="store_true",
+        help="encode the longest requested sequence once per mode and never loop the input",
+    )
     args = p.parse_args()
     if min(args.frames) < 1 or (args.ten and args.codec == "avc"):
         p.error("Use positive frame counts and 8-bit AVC")
+    source_frames = max(args.frames) if args.continuous else 30
     version = subprocess.check_output([FFMPEG, "-version"], text=True).splitlines()[0]
     fmt = "yuv420p10le" if args.ten else "yuv420p"
     with tempfile.TemporaryDirectory() as tmp, args.output.open("x") as out:
@@ -104,7 +117,7 @@ def run():
                     "-i",
                     f"testsrc2=size={w}x{h}:rate={hz}",
                     "-frames:v",
-                    "30",
+                    str(source_frames),
                     "-pix_fmt",
                     fmt,
                     "-threads",
@@ -122,22 +135,33 @@ def run():
                         "-v",
                         "error",
                         "-show_entries",
-                        "stream=codec_name,profile,pix_fmt,width,height,r_frame_rate",
+                        "stream=codec_name,profile,pix_fmt,width,height,r_frame_rate,nb_frames",
                         "-of",
                         "json",
                         src,
                     ]
                 )
             )["streams"][0]
-            if stream["pix_fmt"] != fmt or stream["r_frame_rate"] != f"{hz}/1":
+            if (
+                stream["pix_fmt"] != fmt
+                or stream["r_frame_rate"] != f"{hz}/1"
+                or int(stream["nb_frames"]) != source_frames
+                or (stream["width"], stream["height"]) != (w, h)
+                or stream["codec_name"] != ("h264" if args.codec == "avc" else args.codec)
+            ):
                 raise RuntimeError(stream)
-            digest = hashlib.sha256(src.read_bytes()).hexdigest()
+            # Long UHD clips can exceed RAM. Keep hashing outside the decode measurement.
+            digest = hashlib.sha256()
+            with src.open("rb") as video:
+                for block in iter(lambda: video.read(1024 * 1024), b""):
+                    digest.update(block)
             for frames in args.frames:
                 row = {
                     **stream,
-                    **measure(src, frames, args.paced),
+                    **measure(src, frames, args.paced, args.continuous),
+                    "continuous": args.continuous,
                     "paced_input": args.paced,
-                    "source_sha256": digest,
+                    "source_sha256": digest.hexdigest(),
                     "ffmpeg": version,
                 }
                 if writer is None:

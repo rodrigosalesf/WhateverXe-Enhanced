@@ -23,7 +23,9 @@ struct FixtureIO {
     std::array<unsigned,3> maskReads {}, maskWrites {};
     uint64_t clock {},wall {},pollNS {};
     uint64_t sampleCostNS {};
+    unsigned scheduleSamples {};
     uint64_t nowNS() {
+        ++scheduleSamples;
         const auto now=wall;
         wall+=sampleCostNS;
         return now;
@@ -235,6 +237,34 @@ int main() {
     require(slot(Valid|(1U<<16)|(1U<<20))==-1);
     require(slot(Valid|(3U<<16))==-1);
 
+    // A successful final retry needs the admission timestamp only. A
+    // fresh fault after recovery must start at 1 ms, even after backoff.
+    // Count scheduler samples separately from the latch polling deadline.
+    for(unsigned n=0;n<3;++n) {
+        FixtureIO hw;
+        State pending;
+        uint64_t observed=0;
+        const auto original=hw.mask;
+        hw.bank=bits[n];
+        serviceScheduled(hw,pending,observed,false);
+        hw.bank=0;
+        hw.wall=1000000;
+        serviceScheduled(hw,pending,observed,true);
+        require(!observed && pending.pending==bits[n] && pending.schedule.delayUS==2000);
+        hw.wall=3000000;
+        hw.identity=identities.at(n)|1U;
+        const auto before=hw.scheduleSamples;
+        serviceScheduled(hw,pending,observed,true);
+        require(observed==(1ULL<<(3+n)) && !pending.pending && hw.mask==original);
+        require(hw.acknowledgements==1 && pending.resolved==1 && pending.delayMS==1);
+        std::printf("slot=%u final retry scheduler samples=%u\n",n,hw.scheduleSamples-before);
+        require(hw.scheduleSamples-before==1);
+        observed=0;
+        hw.bank=bits[n];
+        serviceScheduled(hw,pending,observed,false);
+        require(!observed && pending.pending==bits[n] && pending.schedule.delayUS==1000);
+        require(pending.schedule.slots[n].dueNS==4000000);
+    }
     // A late identity can resolve a masked peer without a timer retry.
     // Restore only the low half, preserving a new high half. Reassert on
     // ambiguous reads even when the requested value is also all ones.

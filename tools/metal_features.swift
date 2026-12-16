@@ -22,38 +22,61 @@ func finish(_ command: MTLCommandBuffer, log: Bool = true) throws {
 // seeds and disjoint 1 KiB slices. Recycle only after completion and readback.
 func benchmark(_ gpu: MTLDevice, _ queue: MTLCommandQueue, _ pipeline: MTLComputePipelineState,
                _ feature: String, _ count: Int) throws {
-    let batch = feature == "batch" ? 16 : 1
+    let depth = feature == "ring" ? 3 : 1
+    let batch = ["batch", "ring"].contains(feature) ? 16 : 1
     let begin = DispatchTime.now().uptimeNanoseconds
-    let arena = feature == "fresh" ? nil : gpu.makeBuffer(length: batch * 1024, options: .storageModeShared)
+    let arena = feature == "fresh" ? nil : gpu.makeBuffer(length: depth * batch * 1024, options: .storageModeShared)
     if feature != "fresh" && arena == nil { throw ProbeError(stage: "arena") }
     let loop = DispatchTime.now().uptimeNanoseconds
     var cpu = 0.0
+    var waitMS = 0.0
+    var pending: [(command: MTLCommandBuffer, done: DispatchSemaphore,
+                   buffer: MTLBuffer, offset: Int, first: Int, n: Int)] = []
+    func retire() throws {
+        let job = pending.removeFirst()
+        let waiting = DispatchTime.now().uptimeNanoseconds
+        guard job.done.wait(timeout: .now() + 15) == .success else { throw ProbeError(stage: "timeout") }
+        waitMS += ms(waiting)
+        if let error = job.command.error { throw error }
+        guard job.command.status == .completed else { throw ProbeError(stage: "execution") }
+        let words = job.buffer.contents().advanced(by: job.offset).assumingMemoryBound(to: UInt32.self)
+        for dispatch in 0..<job.n {
+            let seed = UInt32(job.first + dispatch + 1)
+            for lane in 0..<256 where words[dispatch * 256 + lane] != seed + UInt32(lane) {
+                throw ProbeError(stage: "pixel-\(seed)-\(lane)")
+            }
+        }
+    }
     for first in stride(from: 0, to: count, by: batch) {
         try autoreleasepool {
+            // FIFO retirement protects this slot against both CPU overwrite and early read.
+            if pending.count == depth { try retire() }
+            let offset = ((first / batch) % depth) * batch * 1024
             let encoding = DispatchTime.now().uptimeNanoseconds
             let buffer = try need(arena ?? gpu.makeBuffer(length: 1024, options: .storageModeShared), "output")
             let n = min(batch, count - first)
-            memset(buffer.contents(), 255, n * 1024)
+            memset(buffer.contents().advanced(by: offset), 255, n * 1024)
             let command = try need(queue.makeCommandBuffer(), "command")
             let compute = try need(command.makeComputeCommandEncoder(), "encoder")
             compute.setComputePipelineState(pipeline)
             for j in 0..<n {
                 var seed = UInt32(first + j + 1)
                 compute.setBytes(&seed, length: 4, index: 1)
-                compute.setBuffer(buffer, offset: j * 1024, index: 0)
+                compute.setBuffer(buffer, offset: offset + j * 1024, index: 0)
                 compute.dispatchThreadgroups(MTLSize(width: 1, height: 1, depth: 1),
                                              threadsPerThreadgroup: MTLSize(width: 256, height: 1, depth: 1))
             }
             compute.endEncoding()
             cpu += ms(encoding)
-            try finish(command, log: first == 0)
-            let words = buffer.contents().assumingMemoryBound(to: UInt32.self)
-            for i in 0..<(n * 256) where words[i] != UInt32(first + i / 256 + 1 + i % 256) {
-                throw ProbeError(stage: "pixel-\(first)-\(i)")
-            }
+            let done = DispatchSemaphore(value: 0)
+            command.addCompletedHandler { _ in done.signal() }
+            if first == 0 { print("submitted") }
+            command.commit()
+            pending.append((command, done, buffer, offset, first, n))
         }
     }
-    print("PASS \(feature) dispatches=\(count) commands=\((count+batch-1)/batch) outputAllocations=\(arena == nil ? count : 1) setupMS=\(Double(loop-begin)/1e6) encodeMS=\(cpu) loopMS=\(ms(loop))")
+    while !pending.isEmpty { try retire() }
+    print("PASS \(feature) dispatches=\(count) commands=\((count+batch-1)/batch) outputAllocations=\(arena == nil ? count : 1) depthLimit=\(depth) outputBytes=\(depth * batch * 1024) waitMS=\(waitMS) setupMS=\(Double(loop-begin)/1e6) encodeMS=\(cpu) loopMS=\(ms(loop))")
 }
 
 // Render ICB uses no indirect resources. Exercise private texture heaps
@@ -145,6 +168,7 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
         return try render(gpu, queue, feature)
     }
     let argument = feature == "argument" || feature == "argumentSample"
+    let direct = feature == "directSample"
     let body: String
     switch feature {
     case "simd":
@@ -162,21 +186,24 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
         """
     case "argument":
         body = "out[i] = i + *args.value;"
+    case "directSample":
+        body = "out[i] = i + seed + uint(round(tex.sample(s, float2((float(i)+0.5f)/256.f, 0.5f)).r * 255.f));"
     case "argumentSample":
-        body = "out[i] = i + *args.value + uint(args.tex.sample(args.s, float2(0.5f)).r * 255.f);"
-    case "archiveWrite", "archiveRead", "archiveMiss", "fresh", "pool", "batch",
+        body = "out[i] = i + *args.value + uint(round(args.tex.sample(args.s, float2((float(i)+0.5f)/256.f, 0.5f)).r * 255.f));"
+    case "archiveWrite", "archiveRead", "archiveMiss", "fresh", "pool", "batch", "ring",
          "archive", "heap", "event", "fence", "array", "indirect":
         body = "out[i] = i + seed;"
     default: throw ProbeError(stage: "unknown-feature")
     }
     let input = argument ? "constant Args &args" : "constant uint &seed"
+    let directInputs = direct ? ", texture2d<float> tex [[texture(0)]], sampler s [[sampler(0)]]" : ""
     let metadata = feature == "simd" ? ", uint subgroup [[simdgroup_index_in_threadgroup]], uint lanes [[threads_per_simdgroup]]" : ""
     let fields = feature == "argumentSample" ? "texture2d<float> tex [[id(1)]]; sampler s [[id(2)]];" : ""
     let source = """
     #include <metal_stdlib>
     using namespace metal;
     struct Args { constant uint *value [[id(0)]]; \(fields) };
-    kernel void fillValues(device uint *out [[buffer(0)]], \(input) [[buffer(1)]],
+    kernel void fillValues(device uint *out [[buffer(0)]], \(input) [[buffer(1)]]\(directInputs),
                            uint i [[thread_position_in_grid]]\(metadata)) { \(body) }
     kernel void negative(device uint *out [[buffer(0)]], constant uint &seed [[buffer(1)]],
                          uint i [[thread_position_in_grid]]) { out[i] = i + seed + 37u; }
@@ -224,6 +251,11 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
     let pipelineStart = DispatchTime.now().uptimeNanoseconds
     let pipeline: MTLComputePipelineState
     if feature == "archiveMiss" {
+        // Prove this process can read the archive before attributing rejection
+        // to a missing entry. Only the requested function changes here.
+        descriptor.computeFunction = try need(library.makeFunction(name: "fillValues"), "positive-function")
+        _ = try gpu.makeComputePipelineState(descriptor: descriptor, options: flags, reflection: nil)
+        descriptor.computeFunction = function
         var rejected = false
         do {
             _ = try gpu.makeComputePipelineState(descriptor: descriptor, options: flags, reflection: nil)
@@ -232,14 +264,14 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
             rejected = true
         }
         guard rejected else { throw ProbeError(stage: "unexpected-cache-hit") }
-        // Same omitted function must still compile and execute without strict lookup.
-        descriptor.binaryArchives = []
+        // Keep the same archive and descriptor. Change only the strict flag,
+        // then require successful compilation, dispatch and numerical readback.
         pipeline = try gpu.makeComputePipelineState(descriptor: descriptor, options: [], reflection: nil)
     } else {
         pipeline = try gpu.makeComputePipelineState(descriptor: descriptor, options: flags, reflection: nil)
     }
     print("pipelineMS=\(ms(pipelineStart)) includingArchiveMS=\(ms(creation))")
-    if ["fresh", "pool", "batch"].contains(feature) {
+    if ["fresh", "pool", "batch", "ring"].contains(feature) {
         guard pipeline.maxTotalThreadsPerThreadgroup >= 256 else { throw ProbeError(stage: "group-size") }
         return try benchmark(gpu, queue, pipeline, feature, count)
     }
@@ -254,7 +286,9 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
         heapDescriptor.storageMode = .private
         let required = gpu.heapBufferSizeAndAlign(length: bytes, options: .storageModePrivate)
         print("heap size=\(required.size) alignment=\(required.align)")
-        heapDescriptor.size = max(4 * 1024 * 1024, required.size)
+        guard required.size > 0, required.align > 0 else { throw ProbeError(stage: "heap-size") }
+        heapDescriptor.size = ((required.size - 1) / required.align + 1) * required.align
+        heapDescriptor.hazardTrackingMode = .tracked
         let heap = try need(gpu.makeHeap(descriptor: heapDescriptor), "heap")
         target = try need(heap.makeBuffer(length: bytes, options: .storageModePrivate), "heap-buffer")
     } else if ["event", "fence", "array"].contains(feature) {
@@ -272,6 +306,31 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
             gpu.argumentBuffersSupport == .tier1 {
             throw ProbeError(stage: "argument-encoder-blocked-after-repeated-PV-abort")
         }
+    }
+    if direct || feature == "argumentSample" {
+        // Same nonuniform input for both paths. A private upload avoids reliance
+        // on managed texture CPU coherency on the paravirtualized device.
+        let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: 256, height: 1, mipmapped: false)
+        td.storageMode = .private
+        td.usage = .shaderRead
+        let texture = try need(gpu.makeTexture(descriptor: td), "sample-texture")
+        let staging = try need(gpu.makeBuffer(length: 256, options: .storageModeShared), "staging")
+        for i in 0..<256 {
+            staging.contents().storeBytes(of: UInt8(i ^ 0x55), toByteOffset: i, as: UInt8.self)
+        }
+        let upload = try need(queue.makeCommandBuffer(), "upload")
+        let blit = try need(upload.makeBlitCommandEncoder(), "upload-blit")
+        blit.copy(from: staging, sourceOffset: 0, sourceBytesPerRow: 256, sourceBytesPerImage: 256,
+                  sourceSize: MTLSize(width: 256, height: 1, depth: 1), to: texture,
+                  destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin())
+        blit.endEncoding()
+        try finish(upload, log: false)
+        sampled = texture
+        let sd = MTLSamplerDescriptor()
+        sd.supportArgumentBuffers = argument
+        sampler = try need(gpu.makeSamplerState(descriptor: sd), "sampler")
+    }
+    if argument {
         let field = MTLArgumentDescriptor()
         field.index = 0
         field.dataType = .pointer
@@ -290,15 +349,6 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
         encoder.setArgumentBuffer(binding, offset: 0)
         encoder.setBuffer(seed, offset: 0, index: 0)
         if feature == "argumentSample" {
-            let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: 1, height: 1, mipmapped: false)
-            td.storageMode = .managed
-            td.usage = .shaderRead
-            sampled = try need(gpu.makeTexture(descriptor: td), "sample-texture")
-            var pixel: UInt8 = 255
-            sampled?.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: &pixel, bytesPerRow: 1)
-            let sd = MTLSamplerDescriptor()
-            sd.supportArgumentBuffers = true
-            sampler = try need(gpu.makeSamplerState(descriptor: sd), "argument-sampler")
             encoder.setTexture(sampled, index: 1)
             encoder.setSamplerState(sampler, index: 2)
         }
@@ -339,7 +389,12 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
             compute.setBuffer(target, offset: 0, index: 0)
             compute.setBuffer(binding, offset: 0, index: 1)
             if argument { compute.useResource(seed, usage: .read) }
-            if let sampled { compute.useResource(sampled, usage: .read) }
+            if direct {
+                compute.setTexture(sampled, index: 0)
+                compute.setSamplerState(sampler, index: 0)
+            } else if let sampled {
+                compute.useResource(sampled, usage: .read)
+            }
             if let indirect {
                 compute.executeCommandsInBuffer(indirect, range: 0..<1)
             } else {
@@ -393,7 +448,7 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
             for i in 0..<256 {
                 var expected = i + iteration
                 if feature == "archiveMiss" { expected += 37 }
-                if feature == "argumentSample" { expected += 255 }
+                if direct || feature == "argumentSample" { expected += (i ^ 0x55) }
                 if feature == "threadgroup" { expected = 255 - i + iteration }
                 if feature == "simd" { expected = sums[Int(words[256+i])] }
                 let actual = output.contents().load(fromByteOffset: i * 4, as: UInt32.self)

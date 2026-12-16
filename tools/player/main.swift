@@ -35,6 +35,7 @@ private struct Options {
     var id: UInt64?
     var smoke: Double?
     var libraryURL: URL?
+    var trace = false
     var ten = false
     var url: URL?
 
@@ -54,6 +55,7 @@ private struct Options {
             case "--library":
                 guard let path = args.popFirst(), libraryURL == nil else { throw Failure.arguments }
                 libraryURL = URL(fileURLWithPath: path)
+            case "--trace": trace = true
             case "--ten": ten = true
             default:
                 guard !arg.hasPrefix("-"), url == nil else { throw Failure.arguments }
@@ -89,7 +91,21 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     var resized = false
     var submitted = 0, completed = 0, busy = 0, redraws = 0
     var surfaces = Set<IOSurfaceID>()
-    var times = [Double]()
+    // Track presentation separately from GPU completion. A resize can present
+    // the same source twice and callbacks may arrive out of order.
+    struct Frame {
+        let number: Int
+        let source: Double?
+        let redraw: Bool
+        let pulled: Double
+        let presented: Double
+    }
+    var frames = [Frame]()
+    var currentSource: Double?
+    var pulled = 0.0
+    var confirmed = 0
+    var peakInFlight = 0
+    var inputBytes: UInt64 = 0
     var gpuTimes = [Double]()
     var sourceIntervals = [Double]()
     var lastSourceTime: Double?
@@ -210,9 +226,12 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         let pts = output.itemTime(forHostTime: CACurrentMediaTime())
         let fresh = output.hasNewPixelBuffer(forItemTime: pts)
         if fresh {
+            let pullStart = CACurrentMediaTime()
             var displayTime = CMTime.invalid
             guard let image = output.copyPixelBuffer(forItemTime: pts, itemTimeForDisplay: &displayTime)
             else { return }
+            pulled = pullStart
+            currentSource = displayTime.isNumeric ? displayTime.seconds : nil
             if displayTime.isNumeric {
                 let current = displayTime.seconds
                 if let previous = lastSourceTime {
@@ -300,12 +319,19 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         if surfaces.count < 65536 { surfaces.insert(IOSurfaceGetID(surface.takeUnretainedValue())) }
         if redraw { redraws += 1 }
         submitted += 1
+        peakInFlight = max(peakInFlight, submitted - completed)
+        inputBytes += UInt64(CVPixelBufferGetDataSize(image))
+        let number = submitted, source = currentSource, pullTime = pulled
         resized = false
         drawable.addPresentedHandler { [weak self] d in
             let timestamp = d.presentedTime
             DispatchQueue.main.async {
                 guard let self, timestamp.isFinite, timestamp > 0 else { return }
-                if self.times.count < 65536 { self.times.append(timestamp) }
+                self.confirmed += 1
+                if self.frames.count < 65536 {
+                    self.frames.append(Frame(number: number, source: source, redraw: redraw,
+                                             pulled: pullTime, presented: timestamp))
+                }
             }
         }
         command.addCompletedHandler { [weak self] result in
@@ -340,7 +366,18 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         }
     }
     func report(_ duration: Double) {
-        let sorted = times.sorted()
+        let ordered = frames.sorted { $0.presented < $1.presented }
+        let sorted = ordered.map { $0.presented }
+        let fresh = ordered.filter { !$0.redraw && $0.source != nil }
+        let unique = Set(fresh.compactMap { $0.source })
+        let latency = fresh.filter { $0.presented >= $0.pulled }.map { ($0.presented - $0.pulled) * 1000 }
+        if options.trace {
+            print("frame,pts_s,redraw,pull_s,present_s")
+            for f in ordered {
+                let pts = f.source.map { String($0) } ?? ""
+                print("\(f.number),\(pts),\(f.redraw),\(f.pulled-start),\(f.presented-start)")
+            }
+        }
         let intervals = zip(sorted.dropFirst(), sorted).map { ($0.0 - $0.1) * 1000 }
         func quantiles(_ values: [Double]) -> [String: Double] {
             let v = values.sorted()
@@ -348,12 +385,15 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
             return ["p50": v[(v.count-1)/2], "p95": v[(95*v.count-1)/100], "p99": v[(99*v.count-1)/100]]
         }
         let smokePassed = !failed && submitted == completed && submitted - redraws >= 2 &&
-                          intervals.contains { $0 > 0 }
+                          unique.count >= 2 && intervals.contains { $0 > 0 }
         let summary: [String: Any] = [
             "shader": options.libraryURL == nil ? "runtime" : "metallib",
             "gpu": gpu.name, "registryID": String(gpu.registryID, radix: 16), "decoder": "unknown",
             "elapsedSeconds": duration, "submitted": submitted, "completedCallbacks": completed,
-            "positivePresentationTimes": times.count, "redraws": redraws, "busyTicks": busy,
+            "positivePresentationTimes": confirmed, "unconfirmed": submitted - confirmed,
+            "distinctFreshPTS": unique.count, "pullToPresentMs": quantiles(latency),
+            "peakInFlight": peakInFlight, "submittedInputBackingBytes": inputBytes,
+            "presentationSamplesTruncated": confirmed > frames.count, "redraws": redraws, "busyTicks": busy,
             "uniqueSurfaceIDs": surfaces.count, "formats": formats.sorted(), "appBlits": 0,
             "presentationIntervalMs": quantiles(intervals), "gpuMs": quantiles(gpuTimes),
             "sourceIntervalMs": quantiles(sourceIntervals), "repeatedPTS": repeatedPTS,
@@ -388,7 +428,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
               try await asset.loadTracks(withMediaType: .video).isEmpty == false else { throw Failure.input }
         Session.active = try Player(options, url)
     } catch {
-        fputs("XePlayer: \(error). Usage: XePlayer [--gpu HEX] [--smoke SECONDS] [--ten] [--library path] [file]\n", stderr)
+        fputs("XePlayer: \(error). Usage: XePlayer [--gpu HEX] [--smoke SECONDS] [--ten] [--trace] [--library path] [file]\n", stderr)
         exit(2)
     }
 }

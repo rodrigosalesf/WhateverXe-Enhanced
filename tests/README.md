@@ -439,8 +439,10 @@ deadline. The host tests also model a timer whose original owner has
 retired during ForceWake. A surviving deadline reached between clock
 samples requests a 1 µs rearm without early MMIO. A future deadline
 retains its residual interval. Late peer identities must restore the
-original low mask bits and preserve the live high half on each engine,
-including drift and ambiguous all-ones reads. The clock and MMIO are modeled. The `tgl_submit_history` mode
+original low mask bits and preserve the live high half on each engine, including drift and ambiguous all-ones reads.
+The last successful recovery must consume one admission timestamp, deliver
+exactly one event and reset the retry delay before the next failure.
+The clock and MMIO are modeled. The `tgl_submit_history` mode
 checks paired sampling during progress, stagnation and epoch changes.
 Neither mode estimates real engine latency.
 
