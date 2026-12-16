@@ -35,6 +35,7 @@ private struct Options {
     var id: UInt64?
     var smoke: Double?
     var libraryURL: URL?
+    var halfSpeed = false
     var trace = false
     var ten = false
     var url: URL?
@@ -55,6 +56,7 @@ private struct Options {
             case "--library":
                 guard let path = args.popFirst(), libraryURL == nil else { throw Failure.arguments }
                 libraryURL = URL(fileURLWithPath: path)
+            case "--half-speed": halfSpeed = true
             case "--trace": trace = true
             case "--ten": ten = true
             default:
@@ -104,6 +106,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     var currentSource: Double?
     var pulled = 0.0
     var confirmed = 0
+    var ticks = 0, polls = 0, freshTicks = 0, nilCopies = 0
     var peakInFlight = 0
     var inputBytes: UInt64 = 0
     var gpuTimes = [Double]()
@@ -172,6 +175,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         notifications.addObserver(self, selector: #selector(error), name: .AVPlayerItemFailedToPlayToEndTime, object: item)
         NSApp.activate(ignoringOtherApps: true)
         start = CACurrentMediaTime()
+        if options.halfSpeed { player.defaultRate = 0.5 }
         player.play()
         if let duration = options.smoke {
             DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in self?.stop() }
@@ -222,14 +226,17 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         if player.currentItem?.status == .failed { error(); return }
         // Leave frames in AVFoundation when saturated. Pull the current PTS
         // on the next tick instead of building a queue of stale pictures.
+        ticks += 1
         guard submitted - completed < 2 else { busy += 1; return }
         let pts = output.itemTime(forHostTime: CACurrentMediaTime())
+        polls += 1
         let fresh = output.hasNewPixelBuffer(forItemTime: pts)
         if fresh {
+            freshTicks += 1
             let pullStart = CACurrentMediaTime()
             var displayTime = CMTime.invalid
             guard let image = output.copyPixelBuffer(forItemTime: pts, itemTimeForDisplay: &displayTime)
-            else { return }
+            else { nilCopies += 1; return }
             pulled = pullStart
             currentSource = displayTime.isNumeric ? displayTime.seconds : nil
             if displayTime.isNumeric {
@@ -387,6 +394,8 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         let smokePassed = !failed && submitted == completed && submitted - redraws >= 2 &&
                           unique.count >= 2 && intervals.contains { $0 > 0 }
         let summary: [String: Any] = [
+            "ticks": ticks, "polls": polls, "freshTicks": freshTicks, "nilCopies": nilCopies,
+            "halfSpeed": options.halfSpeed,
             "shader": options.libraryURL == nil ? "runtime" : "metallib",
             "gpu": gpu.name, "registryID": String(gpu.registryID, radix: 16), "decoder": "unknown",
             "elapsedSeconds": duration, "submitted": submitted, "completedCallbacks": completed,
@@ -428,7 +437,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
               try await asset.loadTracks(withMediaType: .video).isEmpty == false else { throw Failure.input }
         Session.active = try Player(options, url)
     } catch {
-        fputs("XePlayer: \(error). Usage: XePlayer [--gpu HEX] [--smoke SECONDS] [--ten] [--trace] [--library path] [file]\n", stderr)
+        fputs("XePlayer: \(error). Usage: XePlayer [--gpu HEX] [--smoke SECONDS] [--ten] [--trace] [--half-speed] [--library path] [file]\n", stderr)
         exit(2)
     }
 }
