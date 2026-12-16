@@ -124,6 +124,12 @@ static unsigned mixedLoad(bool independent) {
 }
 
 int main() {
+    RetrySchedule schedule;
+    require(schedule.update(1,0,0)==1 && schedule.delayUS==1000);
+    require(schedule.update(1,0,749999)==1 && schedule.delayUS==251);
+    require(schedule.update(1,0,999999)==1 && schedule.delayUS==1);
+    require(!schedule.due(1,999999) && schedule.due(1,1000000)==1);
+    require(schedule.update(1,0,1000000)==1 && schedule.delayUS==1000);
     const auto legacy=mixedLoad(false),isolated=mixedLoad(true);
     require(legacy==16 && isolated==0);
     std::printf("VCS0 mask writes during eight VECS recoveries %u -> %u\n",legacy,isolated);

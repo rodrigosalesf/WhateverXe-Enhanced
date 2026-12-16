@@ -115,6 +115,18 @@ jobs:
             ./metal_probe --video709 0 1 "$depth" nv12 check unused || status=$?
             test "$status" -eq 2
           done
+          for depth in 1 2; do
+            status=0
+            ./metal_probe --video709-pair 0 2 "$depth" nv12 check unused || status=$?
+            test "$status" -eq 2
+          done
+          if xcrun -sdk macosx metal --version > metal-toolchain.txt 2>&1; then
+            sed -n '/let quadSource = """/,/^        """$/p' ../../tools/metal_probe.swift | sed '1d;$d' > quad.metal
+            grep -q 'kernel void convert709' quad.metal
+            xcrun -sdk macosx metal -std=metal2.3 -c quad.metal -o quad.air
+          else
+            echo 'SKIP offline shader compiler unavailable' | tee -a metal-toolchain.txt
+          fi
           git rev-parse HEAD > source-commit.txt
           shasum -a 256 metal_probe > SHA256SUMS
       - name: Retain the experimental Metal consumer separately

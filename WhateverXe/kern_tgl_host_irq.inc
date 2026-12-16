@@ -50,8 +50,12 @@ static void xelpIRQArm() {
   xelpIRQArmedDelayMS=delay;
   if(xelpIRQCall) {
    uint64_t deadline;
-   clock_interval_to_deadline(delay,kMillisecondScale,&deadline);
+   if(xelpIndependentRetry)
+    clock_interval_to_deadline(xelpIRQState.schedule.delayUS,kMicrosecondScale,&deadline);
+   else clock_interval_to_deadline(delay,kMillisecondScale,&deadline);
    thread_call_enter_delayed(xelpIRQCall,deadline);
+  } else if(xelpIndependentRetry) {
+   xelpIRQTimer->setTimeoutUS(xelpIRQState.schedule.delayUS);
   } else {
    xelpIRQTimer->setTimeoutMS(delay);
   }
