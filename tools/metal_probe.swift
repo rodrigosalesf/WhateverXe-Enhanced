@@ -433,7 +433,9 @@ final class Planar709 {
     private let pipeline: MTLComputePipelineState
     private let quad: Bool
     private let tuned: Bool
-    init(_ device: MTLDevice, quad: Bool = false, tuned: Bool = false) throws {
+    let wide: Bool
+    init(_ device: MTLDevice, quad: Bool = false, tuned: Bool = false, wide: Bool = false) throws {
+        self.wide = wide
         self.tuned = tuned
         self.quad = quad
         var created: CVMetalTextureCache?
@@ -447,11 +449,12 @@ final class Planar709 {
                                texture2d<float, access::read> uv [[texture(1)]],
                                device uchar4 *out [[buffer(0)]],
                                constant float &scale [[buffer(1)]],
+                               constant float4 &coeff [[buffer(2)]],
                                uint2 p [[thread_position_in_grid]]) {
             if (p.x >= y.get_width() || p.y >= y.get_height()) return;
             float l = (y.read(p).r * scale - 16.0f) / 219.0f;
             float2 c = (uv.read(p / 2u).rg * scale - 128.0f) / 224.0f;
-            float3 rgb = l + float3(1.5748f*c.y, -0.187324f*c.x-0.468124f*c.y, 1.8556f*c.x);
+            float3 rgb = l + float3(coeff.x*c.y, coeff.y*c.x+coeff.z*c.y, coeff.w*c.x);
             out[p.y*y.get_width()+p.x] = uchar4(uchar3(round(saturate(rgb)*255.0f)), 255);
         }
         """
@@ -462,10 +465,11 @@ final class Planar709 {
                                texture2d<float, access::read> uv [[texture(1)]],
                                device uchar4 *out [[buffer(0)]],
                                constant float &scale [[buffer(1)]],
+                               constant float4 &coeff [[buffer(2)]],
                                uint2 block [[thread_position_in_grid]]) {
             if (block.x >= uv.get_width() || block.y >= uv.get_height()) return;
             float2 c = (uv.read(block).rg * scale - 128.0f) / 224.0f;
-            float3 delta = float3(1.5748f*c.y, -0.187324f*c.x-0.468124f*c.y, 1.8556f*c.x);
+            float3 delta = float3(coeff.x*c.y, coeff.y*c.x+coeff.z*c.y, coeff.w*c.x);
             for (uint j = 0; j < 2; ++j) {
                 for (uint i = 0; i < 2; ++i) {
                     uint2 p = block * 2u + uint2(i,j);
@@ -512,6 +516,10 @@ final class Planar709 {
         // P010 stores ten-bit codes in the high bits of each UInt16.
         var scale: Float = ten ? 65535.0 / 256.0 : 255.0
         encoder.setBytes(&scale, length: MemoryLayout<Float>.size, index: 1)
+        // Limited range Y'CbCr to R'G'B' in the source primaries. No HDR or gamut conversion.
+        var coefficients: SIMD4<Float> = wide ? SIMD4(1.4746, -0.164553, -0.571353, 1.8814)
+                                              : SIMD4(1.5748, -0.187324, -0.468124, 1.8556)
+        encoder.setBytes(&coefficients, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
         let step = quad ? 2 : 1
         let groupWidth = tuned ? min(pipeline.threadExecutionWidth, pipeline.maxTotalThreadsPerThreadgroup) : 8
         let groupHeight = tuned ? max(1, min(128, pipeline.maxTotalThreadsPerThreadgroup) / groupWidth) : 8
@@ -641,6 +649,7 @@ private final class VideoSlot {
     private let done = DispatchSemaphore(value: 0)
     private var last: MTLCommandBuffer?
     private var picture: CVPixelBuffer?
+    private var wide = false
     init(device: MTLDevice, bytes: Int) throws {
         guard let storage = device.makeBuffer(length: bytes, options: .storageModeShared)
         else { throw advancedFailure("video-output") }
@@ -651,6 +660,7 @@ private final class VideoSlot {
         try converter.encode(image, into: output, on: command)
         let signal = done
         command.addCompletedHandler { _ in signal.signal() }
+        wide = converter.wide
         picture = image
         last = command
     }
@@ -658,7 +668,7 @@ private final class VideoSlot {
         guard let command = last else { return false }
         guard done.wait(timeout: .now() + 15) == .success, command.status == .completed,
               let image = picture else { throw advancedFailure("video-gpu") }
-        if check { try verify709(image, output) }
+        if check { try verifyRGB(image, output, wide: wide) }
         last = nil
         picture = nil
         return true
@@ -666,7 +676,8 @@ private final class VideoSlot {
 }
 
 // Validation only. Never lock or read pixel storage in the throughput run.
-private func verify709(_ image: CVPixelBuffer, _ output: MTLBuffer) throws {
+private func verifyRGB(_ image: CVPixelBuffer, _ output: MTLBuffer, wide: Bool) throws {
+    let kr = wide ? 0.2627 : 0.2126, kb = wide ? 0.0593 : 0.0722
     guard CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess else {
         throw advancedFailure("video-lock")
     }
@@ -688,9 +699,9 @@ private func verify709(_ image: CVPixelBuffer, _ output: MTLBuffer) throws {
             let l = (try code(0, x, y) - 16) / 219
             let u = (try code(1, x & ~1, y/2) - 128) / 224
             let v = (try code(1, x | 1, y/2) - 128) / 224
-            let red = l + 2 * (1 - 0.2126) * v
-            let blue = l + 2 * (1 - 0.0722) * u
-            let green = (l - 0.2126 * red - 0.0722 * blue) / 0.7152
+            let red = l + 2 * (1 - kr) * v
+            let blue = l + 2 * (1 - kb) * u
+            let green = (l - kr * red - kb * blue) / (1 - kr - kb)
             for (c, value) in [red, green, blue, 1.0].enumerated() {
                 let expected = Int((max(0.0, min(1.0, value)) * 255).rounded())
                 guard abs(Int(rgba[4 * (y * width + x) + c]) - expected) <= 1 else {
@@ -913,7 +924,7 @@ private func probeStreaming(_ device: MTLDevice, iterations: Int) throws {
 }
 
 private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int,
-                      ten: Bool, verify: Bool, pair: Bool, quad: Bool, split: Bool, software: Bool, tuned: Bool) throws {
+                      ten: Bool, verify: Bool, pair: Bool, quad: Bool, split: Bool, software: Bool, tuned: Bool, wide: Bool) throws {
     let url = URL(fileURLWithPath: file)
     let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
     guard info.isRegularFile == true, let size = info.fileSize, (1...536870912).contains(size)
@@ -947,7 +958,7 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
     let codec = CMFormatDescriptionGetMediaSubType(format)
     let dim = CMVideoFormatDescriptionGetDimensions(format)
     let width = Int(dim.width), height = Int(dim.height)
-    guard codec == kCMVideoCodecType_H264 || codec == kCMVideoCodecType_HEVC || codec == 0x76703039,
+    guard codec == kCMVideoCodecType_H264 || codec == kCMVideoCodecType_HEVC || codec == 0x76703039 || codec == 0x61763031,
           (2...3840).contains(width), (2...2160).contains(height), width%2 == 0, height%2 == 0,
           let queue = device.makeCommandQueue() else { throw advancedFailure("video-layout") }
     let pixel = ten ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
@@ -980,7 +991,7 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
         print("VT hardwareSelected=\(selected) softwareRequested=\(software)")
         guard selected != software else { throw advancedFailure("video-decoder-selection") }
     }
-    let converter = try Planar709(device, quad: quad, tuned: tuned)
+    let converter = try Planar709(device, quad: quad, tuned: tuned, wide: wide)
     let slots = try (0..<depth).map { _ in try VideoSlot(device: device, bytes: width * height * 4) }
     let audit = DeliveryAudit()
     var tickets = [DecodeTicket?](repeating: nil, count: depth)
@@ -1041,10 +1052,13 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
                 guard let value = CVBufferGetAttachment(picture, key, nil)?.takeUnretainedValue() else { return false }
                 return CFEqual(value, expected)
             }
-            guard matches(kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2),
-                  matches(kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2),
-                  matches(kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2)
-            else { throw advancedFailure("video-requires-tagged-bt709") }
+            let matrix = wide ? kCVImageBufferYCbCrMatrix_ITU_R_2020 : kCVImageBufferYCbCrMatrix_ITU_R_709_2
+            let transfer = wide ? kCVImageBufferTransferFunction_ITU_R_2020 : kCVImageBufferTransferFunction_ITU_R_709_2
+            let primaries = wide ? kCVImageBufferColorPrimaries_ITU_R_2020 : kCVImageBufferColorPrimaries_ITU_R_709_2
+            guard matches(kCVImageBufferYCbCrMatrixKey, matrix),
+                  matches(kCVImageBufferTransferFunctionKey, transfer),
+                  matches(kCVImageBufferColorPrimariesKey, primaries)
+            else { throw advancedFailure("video-color-tags-wide-\(wide)") }
             guard ticket.deliveredOnce else { throw advancedFailure("ticket-duplicate") }
             tickets[slotIndex] = nil
             started[slotIndex] = before
@@ -1068,13 +1082,15 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
     let sd = sqrt(latencies.reduce(0.0) { $0 + ($1-mean)*($1-mean) } / Double(completed))
     print("take-to-retire-ms mean=\(mean) sd=\(sd) median=\(stats.median) p95=\(stats.p95) p99=\(stats.p99) uniqueSurfaceIDs=\(surfaces.count) fps=\(Double(completed)/elapsed)")
     let decoder = confirmed ? (software ? "software" : "hardware") : "unconfirmed"
-    print("PASS VT \(decoder) → Metal presentation=none msl=2.3 rgbaBytes=\(width*height*4*depth) id=\(device.registryID) \(width)x\(height) frames=\(completed) depth=\(depth) checked=\(verify) seconds=\(elapsed) commands=\(batch.commands) split=\(split) decodeTakeNS=\(decodeNS) retireNS=\(retireNS)")
+    print("PASS VT \(decoder) → Metal presentation=none wide=\(wide) msl=2.3 rgbaBytes=\(width*height*4*depth) id=\(device.registryID) \(width)x\(height) frames=\(completed) depth=\(depth) checked=\(verify) seconds=\(elapsed) commands=\(batch.commands) split=\(split) decodeTakeNS=\(decodeNS) retireNS=\(retireNS)")
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-if let rawMode = args.first, rawMode.hasPrefix("--video709") {
-    let software = rawMode.hasPrefix("--video709-software")
-    let mode = software ? "--video709" + String(rawMode.dropFirst("--video709-software".count)) : rawMode
+if let rawMode = args.first, rawMode.hasPrefix("--video709") || rawMode.hasPrefix("--video2020") {
+    let wide = rawMode.hasPrefix("--video2020")
+    let prefix = wide ? "--video2020" : "--video709"
+    let software = rawMode.hasPrefix(prefix + "-software")
+    let mode = "--video709" + String(rawMode.dropFirst(prefix.count + (software ? "-software".count : 0)))
     guard ["--video709-tuned-quad-split-pair", "--video709", "--video709-pair", "--video709-quad", "--video709-quad-pair",
                            "--video709-split-pair", "--video709-quad-split-pair"].contains(mode) else { exit(2) }
     let pair = mode.hasSuffix("-pair")
@@ -1090,7 +1106,7 @@ if let rawMode = args.first, rawMode.hasPrefix("--video709") {
     DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(90)) { _exit(124) }
     do {
         try runVideo(gpu, file: args[6], frames: frames, depth: depth,
-                     ten: args[4] == "p010", verify: args[5] == "check", pair: pair, quad: mode.contains("-quad"), split: split, software: software, tuned: mode.contains("-tuned"))
+                     ten: args[4] == "p010", verify: args[5] == "check", pair: pair, quad: mode.contains("-quad"), split: split, software: software, tuned: mode.contains("-tuned"), wide: wide)
         exit(0)
     } catch {
         print("FAIL video709 \(error.localizedDescription)")
@@ -1154,6 +1170,11 @@ while index < args.count {
 if suite == "stream" && iterations > 10 { usage() }
 if suite == "readback" && iterations != 1 { usage() }
 let devices = MTLCopyAllDevices()
+if suite == "advanced" {
+    var encoders: CFArray?
+    let status = VTCopyVideoEncoderList(nil, &encoders)
+    print("VT encoder inventory status=\(status) entries=\(String(describing: encoders))")
+}
 for device in devices {
     print("CAP msl-request=2.3 mac2=\(device.supportsFamily(.mac2)) argumentTier=\(device.argumentBuffersSupport == .tier2 ? 2 : 1) threadgroupBytes=\(device.maxThreadgroupMemoryLength)")
     for codec: UInt32 in [kCMVideoCodecType_H264, kCMVideoCodecType_HEVC, 0x76703039, 0x76703038, 0x61763031] {
