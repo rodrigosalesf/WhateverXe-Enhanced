@@ -13,6 +13,8 @@ void require(bool condition) {
 struct FixtureIO {
     uint32_t identity {};
     bool latePeer {};
+    bool foreignBurst {};
+    unsigned checks {};
     uint32_t selected {};
     std::array<uint32_t,3> mask {0x12340020U,0x56780040U,0x9abc0080U};
     uint32_t bankAck {};
@@ -21,7 +23,7 @@ struct FixtureIO {
     std::array<unsigned,3> maskReads {}, maskWrites {};
     uint64_t clock {};
     uint64_t identityDeadline() {clock+=100000;return clock+100000;}
-    bool beforeDeadline(uint64_t deadline) {clock+=100000;return clock<deadline;}
+    bool beforeDeadline(uint64_t deadline) {++checks;if(foreignBurst)return true;clock+=100000;return clock<deadline;}
     uint32_t loadRegister(uint32_t reg) {
         if(reg==Identity)return identity;
         if(reg==Bank)return bank;
@@ -47,6 +49,7 @@ struct FixtureIO {
         const auto value=request.value;
         if(reg==Selector){
             selected=value;
+            if(foreignBurst)identity=Valid|(7U<<16)|1U;
             if(latePeer && value==bits[1])identity=Valid|(1U<<16)|1U;
             return;
         }
@@ -71,6 +74,19 @@ struct FixtureIO {
 }
 
 int main() {
+    // Four foreign identities exhaust the selector budget. No next poll
+    // remains to gate, but the final ACK and quarantine must still happen.
+    {
+        FixtureIO burst;
+        burst.foreignBurst=true;
+        State pending;
+        uint64_t observed=0;
+        burst.service(pending,bits[0],observed,false);
+        require(!observed && pending.pending==bits[0] && burst.bankAck==bits[0]);
+        require(burst.acknowledgements==4 && pending.foreign==4 && pending.unknown==4);
+        std::fprintf(stderr,"foreign burst deadline checks=%u\n",burst.checks);
+        require(burst.checks==3);
+    }
     using namespace XELPVideoIRQ;
     // All three admitted class/instance identities, all native event bits.
     const std::array<uint32_t,3> identities={Valid|(1U<<16),Valid|(1U<<16)|(2U<<20),Valid|(2U<<16)};

@@ -94,7 +94,8 @@ template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry) {
             } else ++s.unknown;
             if(actual==int(n)) {matched=true;break;}
             ++s.foreign;
-            if(!io.beforeDeadline(deadline))break;
+            // A spent selector budget cannot start another poll.
+            if(identities==4 || reads==4096 || !io.beforeDeadline(deadline))break;
         }
         // A selector can still expose a late live peer on the shared latch.
         // Keep a retry only where native engine enumeration admits an owner.
