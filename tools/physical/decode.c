@@ -159,7 +159,7 @@ int xe_decode(const char *path, int threads, void *ctx, XeFrame callback) {
     AVFrame *frame = NULL;
     AVDictionary *options = NULL;
     int rc, stream = -1;
-    int64_t origin = 0, last = -1, count = 0;
+    int64_t origin = 0, last = -1, count = 0, samples = 0, discarded = 0;
 #define REQUIRE(ok)                                                                                \
     do {                                                                                           \
         if (!(ok)) {                                                                               \
@@ -225,6 +225,13 @@ int xe_decode(const char *path, int threads, void *ctx, XeFrame callback) {
             continue;
         }
         REQUIRE(!(packet->flags & AV_PKT_FLAG_CORRUPT));
+        // MP4 edit lists retain preroll samples needed to decode the visible range.
+        // Send them to the decoder, but do not demand a presentation for them.
+        if (!drain) {
+            ++samples;
+            if (packet->flags & AV_PKT_FLAG_DISCARD)
+                ++discarded;
+        }
         TRY(avcodec_send_packet(decoder, drain ? NULL : packet));
         av_packet_unref(packet);
         for (;;) {
@@ -251,7 +258,7 @@ int xe_decode(const char *path, int threads, void *ctx, XeFrame callback) {
         if (drain)
             break;
     }
-    REQUIRE(count && (!s->nb_frames || count == s->nb_frames) &&
+    REQUIRE(count && (!s->nb_frames || (samples == s->nb_frames && count == samples - discarded)) &&
             (!format->pb || !format->pb->error));
     rc = 0;
 done:
