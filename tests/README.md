@@ -451,6 +451,10 @@ retains its residual interval. Late peer identities must restore the
 original low mask bits and preserve the live high half on each engine, including drift and ambiguous all-ones reads.
 The last successful recovery must consume one admission timestamp, deliver
 exactly one event and reset the retry delay before the next failure.
+An armed timer covers unchanged quarantined selectors through 90 peer IRQs.
+The host compares this path with no timer (residual delay required) and a
+second timeout (new deadline required). The native fixture checks both
+timer backends through early callback and delivery.
 The clock and MMIO are modeled. The `tgl_submit_history` mode
 checks paired sampling during progress, stagnation and epoch changes.
 Neither mode estimates real engine latency.
