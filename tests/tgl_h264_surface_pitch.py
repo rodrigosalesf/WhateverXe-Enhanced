@@ -254,7 +254,8 @@ def qualify_native(library, data):
     library.reset()
     assert apply(library, patched) == (1, 1)
     header = 0x06000023  # left-by-3 SurfacePitch at destination DWORD 1
-    for pitch, base in ((1920, 0x24003BFB), (3840, 0x240077FB), (1280, 0x24100003)):
+    for pitch, base in ((1920, 0x24003BFB), (3840, 0x240077FB), (1280, 0x24100003),
+                        (2560, 0x24004FFB), (2048, 0x24003FFB), (4096, 0x24007FFB)):
         old, old_ok, old_lookups = replay(native, [(header, base)], pitch)
         new, new_ok, new_lookups = replay(patched, [(header, base)], pitch)
         assert old_ok == new_ok == 1 and old_lookups == new_lookups == [(0x24, 0)]

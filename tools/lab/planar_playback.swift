@@ -179,8 +179,16 @@ private final class HardwareDecode {
               (1...3840).contains(dimensions.width), (1...2160).contains(dimensions.height) else {
             throw Failure.compressedSample
         }
-        if let description, !CFEqual(input, description) { throw Failure.compressedSample }
         let decoder = try session ?? open(input)
+        let changed = description.map { !CFEqual(input, $0) } ?? false
+        if changed {
+            // Preserve the existing reference pictures. Never restart mid-GOP
+            // or infer compatibility from the codec identifier alone.
+            guard let previous = description,
+                  CMFormatDescriptionGetMediaSubType(previous) == CMFormatDescriptionGetMediaSubType(input),
+                  VTDecompressionSessionCanAcceptFormatDescription(decoder, formatDescription: input)
+            else { throw Failure.compressedSample }
+        }
         var picture: CVImageBuffer?
         var callbackStatus = noErr
         var callbacks = 0
@@ -190,7 +198,7 @@ private final class HardwareDecode {
             result, flags, image, outputPTS, _ in
             callbacks += 1
             callbackStatus = result
-            if result == noErr, !flags.contains(.frameDropped), CMTimeCompare(pts, outputPTS) == 0 {
+            if result == noErr, !flags.contains(.frameDropped), outputPTS.isNumeric, CMTimeCompare(pts, outputPTS) == 0 {
                 picture = image
             }
         }
@@ -198,7 +206,7 @@ private final class HardwareDecode {
               !info.contains(.frameDropped), let picture else {
             throw Failure.decoder(status == noErr ? callbackStatus : status)
         }
-        if decoded == 0 {
+        if decoded == 0 || changed {
             try requireHardware(decoder)
             let codec = String(format: "%08x", CMFormatDescriptionGetMediaSubType(input))
             print("VT start codec_fourcc_hex=\(codec) hardware_selected=true width=\(dimensions.width) height=\(dimensions.height) format=\(format.rawValue)")
@@ -214,6 +222,7 @@ private final class HardwareDecode {
                     imageBuffer: picture, formatDescription: pictureFormat,
                     sampleTiming: &timing, sampleBufferOut: &frame) == noErr,
               let frame else { throw Failure.surface }
+        if changed { description = input }
         decoded += 1
         return (frame, bytes)
     }
