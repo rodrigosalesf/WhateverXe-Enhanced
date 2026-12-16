@@ -176,18 +176,23 @@ template<class IO> void serviceScheduled(IO &io,State &s,uint64_t &events,bool r
     const auto old=s.pending;
     const auto due=retry ? s.schedule.due(old,io.nowNS()) : 0U;
     if(!retry || due)service(io,s,events,retry,due);
-    if(old || s.pending) {
-        const auto now=io.nowNS();
-        s.delayMS=s.schedule.update(s.pending,due,now);
-        // A still-masked peer may have become due during this poll.
-        // Yield the shared latch and request one new callback at the
-        // backend resolution. Only unattempted peers qualify, so a stuck
-        // selector still pays its full backoff after every attempt.
-        // The original owner can retire while ForceWake is acquired.
-        // Even if nothing was due at the first sample, a surviving
-        // deadline can cross between samples. Do not poll before it.
-        if(retry && s.schedule.due(old&s.pending&~due,now))s.schedule.delayUS=1;
+    // With the final obligation resolved there is no timer to arm. Drop
+    // the previous backoff without a second uptime read and ns conversion
+    // under the IRQ lock. service already restored delayMS on completion.
+    if(!s.pending) {
+        if(old)s.schedule={};
+        return;
     }
+    const auto now=io.nowNS();
+    s.delayMS=s.schedule.update(s.pending,due,now);
+    // A still-masked peer may have become due during this poll.
+    // Yield the shared latch and request one new callback at the
+    // backend resolution. Only unattempted peers qualify, so a stuck
+    // selector still pays its full backoff after every attempt.
+    // The original owner can retire while ForceWake is acquired.
+    // Even if nothing was due at the first sample, a surviving
+    // deadline can cross between samples. Do not poll before it.
+    if(retry && s.schedule.due(old&s.pending&~due,now))s.schedule.delayUS=1;
 }
 inline void retire(State &s) {
     s.schedule={};

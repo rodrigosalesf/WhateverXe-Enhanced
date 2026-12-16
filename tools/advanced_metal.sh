@@ -36,16 +36,20 @@ fi
 probe render 1 1 required
 probe renderICB 1 1 optional
 probe heapTexture 1 1 optional
+probe directSample 1 3 required
 probe argumentSample 1 3 optional
-for trial in 1 2 3; do
+for trial in 1 2 3 4; do
     case "$trial" in
-        1) modes=(fresh pool batch) ;;
-        2) modes=(pool batch fresh) ;;
-        3) modes=(batch fresh pool) ;;
+        1) modes=(fresh pool batch ring) ;;
+        2) modes=(pool batch ring fresh) ;;
+        3) modes=(batch ring fresh pool) ;;
+        4) modes=(ring fresh pool batch) ;;
     esac
     for feature in "${modes[@]}"; do
         probe "$feature" "$trial" 320 required
     done
 done
+# Partial final batch after wraparound exercises draining all three pending slices.
+probe ring 5 101 required
 cat "$out/advanced.csv"
 exit "$failed"

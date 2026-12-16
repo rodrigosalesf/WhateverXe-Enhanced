@@ -26,7 +26,8 @@ measure)
     /usr/bin/time -l ./probe --video709-software-tuned-quad-split-pair "$id" "$count" 2 nv12 check long/source.mov \
       2>&1 | tee "results/offscreen-$count.txt" || { failed=1; break; }
   done
-  /usr/bin/time -l ./XePlayer --gpu "$id" --library XePlayer.metallib --smoke 60 long/source.mov 2>&1 | tee results/window-60.txt || failed=1
+  /usr/bin/time -l ./XePlayer --gpu "$id" --library XePlayer.metallib --trace --smoke 60 long/source.mov 2>&1 | tee results/window-60.txt | grep -vE "^[0-9]+," || failed=1
+  grep -E "^(frame,|[0-9]+,)" results/window-60.txt > results/frames.csv || failed=1
   exit "$failed"
   ;;
 *) exit 2 ;;
