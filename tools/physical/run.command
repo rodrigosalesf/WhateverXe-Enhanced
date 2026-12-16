@@ -21,6 +21,9 @@ kmutil showloaded 2>/dev/null | grep -Ei 'WhateverXe|Lilu|Intel.*Graphics|AppleI
 sysctl -n kern.bootargs | tr ' ' '\n' | grep '^-wex-' > "$out/flags.txt" || :
 gpu=$(./metal_probe --select-device)
 echo "$gpu" > "$out/device"
+# Avoid collecting serial numbers, display EDIDs or unrelated boot arguments.
+system_profiler SPDisplaysDataType | grep -Ei 'Chipset Model|Vendor:|Device ID|Metal Support' > "$out/display.txt" || :
+ioreg -r -c IOPCIDevice -l -w0 -d1 | grep -Ei '^[ |]*"((vendor|device|class)-id|class-code|model)" =' | grep -Ei '86800000|a3460000|00000300|Intel.*(TGL|Graphics)' > "$out/pci-hints.txt" || :
 echo 'case,exit' > "$out/status.csv"
 fail=0
 run() {
@@ -64,7 +67,7 @@ else
                 echo "$key-integrity,1" >> "$out/status.csv"
                 fail=1
             fi
-            tail -1 "$out/$key.log" >> "$out/player.jsonl"
+            tail -1 "$out/$key.log" | tee -a "$out/player.jsonl"
         done
     done
     for file in clips/*.mp4; do
@@ -75,6 +78,6 @@ else
         run "$name" 120 bash vt.sh "$PWD/$file" "$fmt" "$((3 * ${name##*-}))" "$out"
     done
 fi
-if [[ -f $out/player.jsonl ]]; then ./compare "$out/player.jsonl" > "$out/player.csv"; fi
+if [[ -f $out/player.jsonl ]]; then (cd "$out" && "$OLDPWD/compare" *-q*.log > player.csv); fi
 pmset -g batt >> "$out/system.txt"
 exit "$fail"

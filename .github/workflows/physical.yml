@@ -40,17 +40,24 @@ jobs:
           compile tools/metal_probe.swift metal_probe
           compile tools/metal_features.swift metal_features
           compile tools/physical/metal.swift metal
-      - name: Build redistributable decoder
+      - name: Provision assembler and isolated build tools
         run: |
-          brew install nasm meson ninja pkgconf
-          bash tools/physical/build-codecs.sh
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install nasm
+          python3 -m venv build-tools
+          build-tools/bin/python -m pip install --only-binary=:all: --no-deps meson==1.7.2
+          echo "$PWD/build-tools/bin" >> "$GITHUB_PATH"
+          nasm -v
+          ninja --version
+          pkg-config --version
+      - name: Build redistributable decoder
+        run: bash tools/physical/build-codecs.sh
       - name: Verify linked libraries and sign locally
         run: |
-          cp tools/physical/{run.command,compare,vt.sh,metal.sh} Kit/
+          cp tools/physical/{run.command,compare,vt.sh,metal.sh,energy.sh,transport.sh} Kit/
           cd Kit
           app=XePlayer.app/Contents
-          for bin in "$app"/Frameworks/*.dylib "$app"/MacOS/XePlayer vt metal metal_features metal_probe; do
-            lipo -verify_arch x86_64 "$bin"
+          for bin in "$app"/Frameworks/*.dylib "$app"/MacOS/XePlayer vt metal metal_features metal_probe wxf; do
+            lipo "$bin" -verify_arch x86_64
             otool -L "$bin" | tee -a dependencies.txt
             otool -L "$bin" | tail -n +2 | awk '$1 !~ /^\/(usr\/lib|System\/Library)\// && $1 != "@rpath/libXeDecode.dylib" {exit 1}'
             codesign --force -s - "$bin"
@@ -87,8 +94,27 @@ jobs:
         with:
           name: XeLP-Intel
           path: XeLP.zip*
+      - name: Compare reference transport on matching decoder
+        run: |
+          cd Kit
+          gpu=$(./metal_probe --select-device)
+          clip="$PWD/clips/vp9-10-720-30.webm"
+          ./wxf "$clip" | ./XePlayer.app/Contents/MacOS/XePlayer --gpu "$gpu" --stream --trace --smoke 60 > ../pipe.log
+          tail -1 ../pipe.log
+          tail -1 ../pipe.log | /usr/bin/perl -MJSON::PP -e '
+            my $r=decode_json(<STDIN>); my $s=$r->{stream};
+            exit !($r->{smokePassed} && $s->{framesRead}==300 && $s->{planeSHA256} eq $ARGV[0]);
+          ' "$(cat "$clip.sha")"
       - name: Integrated playback and active plane checks
-        run: bash Kit/run.command QUICK
+        run: |
+          mkdir -p ~/Desktop
+          bash Kit/run.command QUICK
+      - name: Direct MSL controls on NV12 and P010
+        run: |
+          gpu=$(Kit/metal_probe --select-device)
+          for mode in directNV12 directP010; do
+            perl -e 'alarm 60; exec @ARGV' Kit/metal "$mode" "$gpu" 3
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

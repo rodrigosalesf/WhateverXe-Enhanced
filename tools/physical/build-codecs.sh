@@ -3,7 +3,7 @@ set -euo pipefail
 root=$PWD
 export MACOSX_DEPLOYMENT_TARGET=13.0
 mkdir -p build/codecs Kit/XePlayer.app/Contents/Frameworks Kit/Sources
-cp tools/physical/{decode.c,build-codecs.sh} Kit/Sources/
+cp tools/physical/{decode.c,wxf.c,build-codecs.sh} Kit/Sources/
 cd build/codecs
 prefix=$PWD/local
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig"
@@ -25,3 +25,6 @@ cd "$root"
 clang -std=c11 -O3 -Wall -Wextra -dynamiclib tools/physical/decode.c \
   $(pkg-config --static --cflags --libs libavformat libavcodec libavutil) \
   -install_name @rpath/libXeDecode.dylib -o Kit/XePlayer.app/Contents/Frameworks/libXeDecode.dylib
+clang -O3 -std=c11 -Wall -Wextra -Werror tools/physical/wxf.c \
+  -LKit/XePlayer.app/Contents/Frameworks -lXeDecode \
+  -Wl,-rpath,@executable_path/XePlayer.app/Contents/Frameworks -o Kit/wxf
