@@ -16,10 +16,16 @@ jobs:
           xcrun swiftc -O -target x86_64-apple-macos13.0 tools/physical/metal.swift -o metal
           gpu=$(swift -e 'import Metal; print("0x"+String(MTLCreateSystemDefaultDevice()!.registryID, radix:16))')
           failed=0
-          for mode in directNamedNV12 directNamedP010 directNV12 directP010; do
+          for layout in original tall aligned; do
+            export XE_ALIGN=0 XE_TALL=0
+            if [[ $layout == aligned ]]; then export XE_ALIGN=1; fi
+            if [[ $layout == tall ]]; then export XE_TALL=1; fi
+            echo "$layout"
+            for mode in directNamedNV12 directNamedP010 directNV12 directP010; do
             rc=0
             perl -e 'alarm 60; exec @ARGV' ./metal "$mode" "$gpu" 3 || rc=$?
             if ((rc >= 124)); then exit "$rc"; fi
             if ((rc)); then failed=1; fi
+            done
           done
           exit "$failed"

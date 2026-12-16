@@ -13,7 +13,8 @@ func need<T>(_ value: T?, _ stage: String) throws -> T {
 func now() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
 func elapsed(_ t: UInt64) -> Double { Double(now() - t) / 1e6 }
 
-let width = 64, height = 32
+let width = 64
+let height = ProcessInfo.processInfo.environment["XE_TALL"] == "1" ? 64 : 32
 let pixels = width * height
 let slots = 2
 
@@ -26,10 +27,13 @@ struct Frame {
 }
 
 func makeFrame(_ cache: CVMetalTextureCache, _ slot: Int, _ ten: Bool) throws -> Frame {
-    let attributes: [CFString: Any] = [
+    var attributes: [CFString: Any] = [
         kCVPixelBufferIOSurfacePropertiesKey: [:] as [String: Any],
         kCVPixelBufferMetalCompatibilityKey: true
     ]
+    if ProcessInfo.processInfo.environment["XE_ALIGN"] == "1" {
+        attributes[kCVPixelBufferPlaneAlignmentKey] = 16384
+    }
     var image: CVPixelBuffer?
     let fmt = ten ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange :
                     kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
@@ -252,7 +256,7 @@ setbuf(stdout, nil)
 let args = CommandLine.arguments
 guard args.count == 4, args[2].hasPrefix("0x"), let id = UInt64(args[2].dropFirst(2), radix: 16),
       let count = Int(args[3]), (1...1000).contains(count),
-      ["directNV12", "directP010", "tableNV12", "tableP010", "nestedNV12", "nestedP010"].contains(args[1]),
+      ["directNamedNV12", "directNamedP010", "directNV12", "directP010", "tableNV12", "tableP010", "nestedNV12", "nestedP010"].contains(args[1]),
       let gpu = MTLCopyAllDevices().first(where: { $0.registryID == id }) else { exit(2) }
 print("device=\(gpu.name) id=\(gpu.registryID) feature=\(args[1]) msl=2.3 tier=\(gpu.argumentBuffersSupport.rawValue + 1) unified=\(gpu.hasUnifiedMemory)")
 do {
