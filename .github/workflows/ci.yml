@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   prolonged-input:
-    if: (github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation') && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.head_ref == 'lab/1009-metal-media-native-integration' || (github.head_ref == 'lab/1009-ci885-playback-validation' || github.head_ref == 'lab/1009-metal-codecs-next-step' || github.head_ref == 'lab/1009-direct-av1-vp9')) && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -70,7 +70,7 @@ jobs:
             build/results
 
   compressed-input:
-    if: (github.head_ref == 'lab/1009-metal23-media-breakthrough' || github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation' || github.head_ref == 'lab/1009-metal-codecs-next-step') && github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.head_ref == 'lab/1009-metal23-media-breakthrough' || github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation' || (github.head_ref == 'lab/1009-metal-codecs-next-step' || github.head_ref == 'lab/1009-direct-av1-vp9')) && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -114,14 +114,14 @@ jobs:
           xcrun swiftc -O -swift-version 5 tools/metal_probe.swift -o build/probe
           xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos11.0 tools/metal_features.swift -o build/features
           grep -E -- '-12906|-12900|UsingGPURegistryID|DecoderGPURegistryID' "$(xcrun --show-sdk-path)"/System/Library/Frameworks/VideoToolbox.framework/Headers/*.h
-          bash tools/media_lab.sh
+          WEX_VT_SUPPLEMENTAL=1 bash tools/media_lab.sh
       - name: Isolated Metal controls
         if: always() && (github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation')
         run: |
           cd build
           bash ../tools/advanced_metal.sh "$(./probe --select-device)" results
       - name: Metal feature matrix on visible devices
-        if: github.head_ref == 'lab/1009-metal-codecs-next-step' && github.event.pull_request.head.repo.full_name == github.repository
+        if: (github.head_ref == 'lab/1009-metal-codecs-next-step' || github.head_ref == 'lab/1009-direct-av1-vp9') && github.event.pull_request.head.repo.full_name == github.repository
         run: bash tools/metal_device_matrix.sh build results/metal-device-matrix
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
@@ -131,13 +131,13 @@ jobs:
 
   hdmi-reference-abi:
     name: HDMI reference ABI audit (read only)
-    runs-on: macos-15-intel
+    runs-on: ${{ (github.head_ref == 'lab/1009-metal-codecs-next-step' || github.head_ref == 'lab/1009-direct-av1-vp9') && github.event.pull_request.head.repo.full_name == github.repository && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          ref: ${{ (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || (github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation'))))))) && github.event.pull_request.head.repo.full_name == github.repository)) && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || (github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || (github.head_ref == 'lab/1009-ci885-playback-validation' || github.head_ref == 'lab/1009-metal-codecs-next-step' || github.head_ref == 'lab/1009-direct-av1-vp9')))))))) && github.event.pull_request.head.repo.full_name == github.repository)) && github.event.pull_request.head.sha || github.sha }}
       - name: Audit pinned Sequoia framebuffer and available host AppleHDA binaries
         shell: bash
         run: |
@@ -192,13 +192,13 @@ jobs:
 
   build:
     name: Test and build
-    runs-on: ${{ (github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' || (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || (github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation'))))))) && github.event.pull_request.head.repo.full_name == github.repository)) || github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.ref == 'refs/heads/codex/ama-media-lifecycle-efficiency' || github.ref == 'refs/heads/codex/ama-runtime-memory-power' || github.ref == 'refs/heads/codex/ama-advanced-media-performance' || github.ref == 'refs/heads/codex/ama-4k-next-generation-codecs' || github.ref == 'refs/heads/codex/ama-phase-v' || github.ref == 'refs/heads/codex/native-codec-acceleration-4k60' || github.base_ref == 'codex/tahoe-intel-development' || github.base_ref == 'codex/ama-media-irq-mask-efficiency' || github.base_ref == 'codex/ama-media-lifecycle-efficiency' || github.base_ref == 'codex/ama-runtime-memory-power') && 'macos-26-intel' || 'macos-15-intel' }}
+    runs-on: ${{ (github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' || (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || (github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || (github.head_ref == 'lab/1009-ci885-playback-validation' || github.head_ref == 'lab/1009-metal-codecs-next-step' || github.head_ref == 'lab/1009-direct-av1-vp9')))))))) && github.event.pull_request.head.repo.full_name == github.repository)) || github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.ref == 'refs/heads/codex/ama-media-lifecycle-efficiency' || github.ref == 'refs/heads/codex/ama-runtime-memory-power' || github.ref == 'refs/heads/codex/ama-advanced-media-performance' || github.ref == 'refs/heads/codex/ama-4k-next-generation-codecs' || github.ref == 'refs/heads/codex/ama-phase-v' || github.ref == 'refs/heads/codex/native-codec-acceleration-4k60' || github.base_ref == 'codex/tahoe-intel-development' || github.base_ref == 'codex/ama-media-irq-mask-efficiency' || github.base_ref == 'codex/ama-media-lifecycle-efficiency' || github.base_ref == 'codex/ama-runtime-memory-power') && 'macos-26-intel' || 'macos-15-intel' }}
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          ref: ${{ (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || (github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation'))))))) && github.event.pull_request.head.repo.full_name == github.repository)) && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || (github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || (github.head_ref == 'lab/1009-ci885-playback-validation' || github.head_ref == 'lab/1009-metal-codecs-next-step' || github.head_ref == 'lab/1009-direct-av1-vp9')))))))) && github.event.pull_request.head.repo.full_name == github.repository)) && github.event.pull_request.head.sha || github.sha }}
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: acidanthera/MacKernelSDK
@@ -217,7 +217,7 @@ jobs:
           xcrun swiftc -parse-as-library -swift-version 5 -target x86_64-apple-macos14.0 tools/lab/planar_playback.swift -o build/diagnostics/planar_playback
           build/diagnostics/planar_playback --self-test
       - name: Compile and check the opt-in VT to Metal window on Intel
-        if: (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation'))))) && github.event.pull_request.head.repo.full_name == github.repository
+        if: (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || (github.head_ref == 'lab/1009-ci885-playback-validation' || github.head_ref == 'lab/1009-metal-codecs-next-step' || github.head_ref == 'lab/1009-direct-av1-vp9')))))) && github.event.pull_request.head.repo.full_name == github.repository
         run: |
           set -euo pipefail
           mkdir -p build/video709
@@ -262,18 +262,18 @@ jobs:
           git rev-parse HEAD > source-commit.txt
           shasum -a 256 ./* > SHA256SUMS
       - name: Retain the experimental Metal consumer separately
-        if: (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation'))))) && github.event.pull_request.head.repo.full_name == github.repository
+        if: (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || (github.head_ref == 'lab/1009-ci885-playback-validation' || github.head_ref == 'lab/1009-metal-codecs-next-step' || github.head_ref == 'lab/1009-direct-av1-vp9')))))) && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Video709-Intel
           path: build/video709/
           if-no-files-found: error
       - name: Package experimental planar playback
-        if: github.ref == 'refs/heads/codex/native-codec-acceleration-4k60' || ((github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation')))))) && github.event.pull_request.head.repo.full_name == github.repository)
+        if: github.ref == 'refs/heads/codex/native-codec-acceleration-4k60' || ((github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || (github.head_ref == 'lab/1009-ci885-playback-validation' || github.head_ref == 'lab/1009-metal-codecs-next-step' || github.head_ref == 'lab/1009-direct-av1-vp9'))))))) && github.event.pull_request.head.repo.full_name == github.repository)
         working-directory: build/diagnostics
         run: shasum -a 256 planar_playback > planar-playback.sha256
       - name: Upload experimental planar playback
-        if: github.ref == 'refs/heads/codex/native-codec-acceleration-4k60' || ((github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation')))))) && github.event.pull_request.head.repo.full_name == github.repository)
+        if: github.ref == 'refs/heads/codex/native-codec-acceleration-4k60' || ((github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || (github.head_ref == 'lab/1009-ci885-playback-validation' || github.head_ref == 'lab/1009-metal-codecs-next-step' || github.head_ref == 'lab/1009-direct-av1-vp9'))))))) && github.event.pull_request.head.repo.full_name == github.repository)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Planar-playback
@@ -282,7 +282,7 @@ jobs:
             build/diagnostics/planar-playback.sha256
           if-no-files-found: error
       - name: Record and validate the Tahoe Intel build environment
-        if: runner.os == 'macOS' && (github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' || (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || (github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation'))))))) && github.event.pull_request.head.repo.full_name == github.repository)) || github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.ref == 'refs/heads/codex/ama-media-lifecycle-efficiency' || github.ref == 'refs/heads/codex/ama-runtime-memory-power' || github.ref == 'refs/heads/codex/ama-advanced-media-performance' || github.ref == 'refs/heads/codex/ama-4k-next-generation-codecs' || github.ref == 'refs/heads/codex/ama-phase-v' || github.ref == 'refs/heads/codex/native-codec-acceleration-4k60' || github.base_ref == 'codex/tahoe-intel-development' || github.base_ref == 'codex/ama-media-irq-mask-efficiency' || github.base_ref == 'codex/ama-media-lifecycle-efficiency' || github.base_ref == 'codex/ama-runtime-memory-power')
+        if: runner.os == 'macOS' && (github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' || (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || (github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || (github.head_ref == 'lab/1009-ci885-playback-validation' || github.head_ref == 'lab/1009-metal-codecs-next-step' || github.head_ref == 'lab/1009-direct-av1-vp9')))))))) && github.event.pull_request.head.repo.full_name == github.repository)) || github.ref == 'refs/heads/codex/tahoe-intel-development' || github.ref == 'refs/heads/codex/advanced-media-acceleration' || github.ref == 'refs/heads/codex/ama-media-lifecycle-efficiency' || github.ref == 'refs/heads/codex/ama-runtime-memory-power' || github.ref == 'refs/heads/codex/ama-advanced-media-performance' || github.ref == 'refs/heads/codex/ama-4k-next-generation-codecs' || github.ref == 'refs/heads/codex/ama-phase-v' || github.ref == 'refs/heads/codex/native-codec-acceleration-4k60' || github.base_ref == 'codex/tahoe-intel-development' || github.base_ref == 'codex/ama-media-irq-mask-efficiency' || github.base_ref == 'codex/ama-media-lifecycle-efficiency' || github.base_ref == 'codex/ama-runtime-memory-power')
         shell: bash
         run: |
           set -euo pipefail
@@ -531,7 +531,7 @@ jobs:
       - name: Build RELEASE
         run: python3 tools/build.py --release --output build/RELEASE
       - name: Retain the compiled RELEASE input for native replays
-        if: github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' || (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || (github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation'))))))) && github.event.pull_request.head.repo.full_name == github.repository))
+        if: github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' || (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || (github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || (github.head_ref == 'lab/1009-ci885-playback-validation' || github.head_ref == 'lab/1009-metal-codecs-next-step' || github.head_ref == 'lab/1009-direct-av1-vp9')))))))) && github.event.pull_request.head.repo.full_name == github.repository))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Compiled-replay-candidate
@@ -541,7 +541,7 @@ jobs:
             build/RELEASE/boot-stack.json
           if-no-files-found: error
       - name: Clang analyzer - scheduler and lifecycle baseline
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: python3 tools/build.py --analyze-only --output build/clang-analysis
       - name: Upload Clang analyzer baseline
         if: always()
@@ -561,7 +561,7 @@ jobs:
           python3 tools/package.py --build build/RELEASE --configuration RELEASE --tag "$RELEASE_TAG"
           cd build/dist
           shasum -a 256 *.zip > SHA256SUMS
-          if [[ "$GITHUB_REF" == refs/heads/integration/whateverxe-enhanced-0.9.0 || "$GITHUB_HEAD_REF" == integration/whateverxe-enhanced-0.9.0 || "$GITHUB_HEAD_REF" == fix/gpu-idle-render-synchronization || "$GITHUB_HEAD_REF" == development/v1.0-roadmap-original || "$GITHUB_HEAD_REF" == development/roadmap-wake-power || "$GITHUB_HEAD_REF" == development/roadmap-1.0.09-metal2-multimedia || "$GITHUB_HEAD_REF" == lab/1009-media-pipeline || "$GITHUB_HEAD_REF" == lab/1009-streaming || "$GITHUB_HEAD_REF" == lab/1009-retirement || "$GITHUB_HEAD_REF" == lab/1009-metal23-media-breakthrough || "$GITHUB_HEAD_REF" == lab/1009-metal-media-native-integration || "$GITHUB_HEAD_REF" == lab/1009-ci885-playback-validation || "$GITHUB_REF" == refs/heads/codex/tahoe-intel-development || "$GITHUB_REF" == refs/heads/codex/advanced-media-acceleration || "$GITHUB_REF" == refs/heads/codex/ama-media-lifecycle-efficiency || "$GITHUB_REF" == refs/heads/codex/ama-runtime-memory-power || "$GITHUB_REF" == refs/heads/codex/ama-advanced-media-performance || "$GITHUB_REF" == refs/heads/codex/ama-4k-next-generation-codecs || "$GITHUB_REF" == refs/heads/codex/ama-phase-v || "$GITHUB_REF" == refs/heads/codex/native-codec-acceleration-4k60 || "$GITHUB_REF" == refs/heads/fix/critical-visual-quality-regression || "$GITHUB_BASE_REF" == codex/tahoe-intel-development || "$GITHUB_BASE_REF" == codex/ama-media-irq-mask-efficiency || "$GITHUB_BASE_REF" == codex/ama-media-lifecycle-efficiency || "$GITHUB_BASE_REF" == codex/ama-runtime-memory-power ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/integration/whateverxe-enhanced-0.9.0 || "$GITHUB_HEAD_REF" == integration/whateverxe-enhanced-0.9.0 || "$GITHUB_HEAD_REF" == fix/gpu-idle-render-synchronization || "$GITHUB_HEAD_REF" == development/v1.0-roadmap-original || "$GITHUB_HEAD_REF" == development/roadmap-wake-power || "$GITHUB_HEAD_REF" == development/roadmap-1.0.09-metal2-multimedia || "$GITHUB_HEAD_REF" == lab/1009-media-pipeline || "$GITHUB_HEAD_REF" == lab/1009-streaming || "$GITHUB_HEAD_REF" == lab/1009-retirement || "$GITHUB_HEAD_REF" == lab/1009-metal23-media-breakthrough || "$GITHUB_HEAD_REF" == lab/1009-metal-media-native-integration || "$GITHUB_HEAD_REF" == lab/1009-ci885-playback-validation || "$GITHUB_HEAD_REF" == lab/1009-metal-codecs-next-step || "$GITHUB_HEAD_REF" == lab/1009-direct-av1-vp9 || "$GITHUB_REF" == refs/heads/codex/tahoe-intel-development || "$GITHUB_REF" == refs/heads/codex/advanced-media-acceleration || "$GITHUB_REF" == refs/heads/codex/ama-media-lifecycle-efficiency || "$GITHUB_REF" == refs/heads/codex/ama-runtime-memory-power || "$GITHUB_REF" == refs/heads/codex/ama-advanced-media-performance || "$GITHUB_REF" == refs/heads/codex/ama-4k-next-generation-codecs || "$GITHUB_REF" == refs/heads/codex/ama-phase-v || "$GITHUB_REF" == refs/heads/codex/native-codec-acceleration-4k60 || "$GITHUB_REF" == refs/heads/fix/critical-visual-quality-regression || "$GITHUB_BASE_REF" == codex/tahoe-intel-development || "$GITHUB_BASE_REF" == codex/ama-media-irq-mask-efficiency || "$GITHUB_BASE_REF" == codex/ama-media-lifecycle-efficiency || "$GITHUB_BASE_REF" == codex/ama-runtime-memory-power ]]; then
             git rev-parse HEAD > source-commit.txt
             cp ../DEBUG/build-manifest.json build-manifest-DEBUG.json
             cp ../RELEASE/build-manifest.json build-manifest-RELEASE.json
@@ -606,7 +606,7 @@ jobs:
 
   integration-native:
     name: 0.9.0 compiled native replays (${{ matrix.suite }})
-    if: github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' || (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || (github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation'))))))) && github.event.pull_request.head.repo.full_name == github.repository))
+    if: github.ref == 'refs/heads/integration/whateverxe-enhanced-0.9.0' || (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || (github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || (github.head_ref == 'lab/1009-ci885-playback-validation' || github.head_ref == 'lab/1009-metal-codecs-next-step' || github.head_ref == 'lab/1009-direct-av1-vp9')))))))) && github.event.pull_request.head.repo.full_name == github.repository))
     needs: [build]
     runs-on: macos-26-intel
     timeout-minutes: 30
@@ -618,7 +618,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-          ref: ${{ (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || (github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || github.head_ref == 'lab/1009-ci885-playback-validation'))))))) && github.event.pull_request.head.repo.full_name == github.repository)) && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || (github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia' || (github.head_ref == 'lab/1009-media-pipeline' || (github.head_ref == 'lab/1009-streaming' || (github.head_ref == 'lab/1009-retirement' || (github.head_ref == 'lab/1009-metal23-media-breakthrough' || (github.head_ref == 'lab/1009-metal-media-native-integration' || (github.head_ref == 'lab/1009-ci885-playback-validation' || github.head_ref == 'lab/1009-metal-codecs-next-step' || github.head_ref == 'lab/1009-direct-av1-vp9')))))))) && github.event.pull_request.head.repo.full_name == github.repository)) && github.event.pull_request.head.sha || github.sha }}
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: acidanthera/MacKernelSDK
