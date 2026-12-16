@@ -5,6 +5,18 @@
 #include "kern_tgl_capture_scalar.hpp"
 #include <string.h>
 namespace TGLSubmitHistory {
+// Only gates optional history. Never gate the submission or its barriers.
+// Decide once per pair. A reset, startup or lack of observed CSB progress
+// retains full capture. The independent pre-STOP snapshot bypasses this.
+struct Sampling {
+ uint64_t sequence {},generation {},completed {};
+ bool capture(uint64_t epoch,uint64_t consumed) {
+  const auto n=__atomic_fetch_add(&sequence,1ULL,__ATOMIC_RELAXED);
+  const auto previousEpoch=__atomic_exchange_n(&generation,epoch,__ATOMIC_RELAXED);
+  const auto previous=__atomic_exchange_n(&completed,consumed,__ATOMIC_RELAXED);
+  return n<32 || previousEpoch!=epoch || consumed<=previous || (n&15U)==0;
+ }
+};
 // All-ones MMIO is inaccessible, not an acknowledged render wake.
 // A readable ACK alone is not an ownership or lifetime guarantee.
 inline bool captureReadable(uint32_t ack) { return ack!=UINT32_MAX && (ack&2U); }

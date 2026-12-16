@@ -150,7 +150,9 @@ struct Hardware {
  uint32_t pending()const {return bank&~((mask[0]&0xffff)?1U:0)&~((mask[1]&0xffff)?4U:0)&~((mask[2]&0xffff)?0x80000000U:0);}
 };
 static Hardware *active;
+static bool xelpIndependentRetry=false;
 struct XELPVideoIRQIO {
+ uint64_t nowNS(){return h().ns;}
  volatile uint8_t *bar;
  Hardware &h(){return *reinterpret_cast<Hardware *>(const_cast<uint8_t *>(bar));}
  uint64_t identityDeadline(){auto &hw=h();hw.ns+=hw.tick;return hw.ns+100000;}

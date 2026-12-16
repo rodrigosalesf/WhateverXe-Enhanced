@@ -5,6 +5,8 @@ import Dispatch
 import Darwin
 import IOSurface
 import CoreVideo
+import AVFoundation
+import VideoToolbox
 
 // Timings measure host submission-to-completion latency, not frame rate.
 struct Timing {
@@ -417,8 +419,424 @@ func probeMipmaps(_ device: MTLDevice, iterations: Int) throws -> [Timing] {
     return samples
 }
 
+// Explicit contract: completed, progressive, video-range BT.709 SDR input.
+// The client owns the destination, submission and presentation. Retain both
+// CoreVideo views and the source until Metal has finished reading the planes.
+final class Planar709 {
+    private let cache: CVMetalTextureCache
+    private let pipeline: MTLComputePipelineState
+    init(_ device: MTLDevice) throws {
+        var created: CVMetalTextureCache?
+        guard CVMetalTextureCacheCreate(nil, nil, device, nil, &created) == kCVReturnSuccess,
+              let created else { throw advancedFailure("planar-cache") }
+        cache = created
+        let source = """
+        #include <metal_stdlib>
+        using namespace metal;
+        kernel void convert709(texture2d<float, access::read> y [[texture(0)]],
+                               texture2d<float, access::read> uv [[texture(1)]],
+                               device uchar4 *out [[buffer(0)]],
+                               constant float &scale [[buffer(1)]],
+                               uint2 p [[thread_position_in_grid]]) {
+            if (p.x >= y.get_width() || p.y >= y.get_height()) return;
+            float l = (y.read(p).r * scale - 16.0f) / 219.0f;
+            float2 c = (uv.read(p / 2u).rg * scale - 128.0f) / 224.0f;
+            float3 rgb = l + float3(1.5748f*c.y, -0.187324f*c.x-0.468124f*c.y, 1.8556f*c.x);
+            out[p.y*y.get_width()+p.x] = uchar4(uchar3(round(saturate(rgb)*255.0f)), 255);
+        }
+        """
+        let library = try device.makeLibrary(source: source, options: nil)
+        guard let fn = library.makeFunction(name: "convert709") else { throw advancedFailure("planar-function") }
+        pipeline = try device.makeComputePipelineState(function: fn)
+    }
+
+    func encode(_ image: CVPixelBuffer, into output: MTLBuffer, on command: MTLCommandBuffer) throws {
+        let width = CVPixelBufferGetWidth(image), height = CVPixelBufferGetHeight(image)
+        let format = CVPixelBufferGetPixelFormatType(image)
+        let ten = format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        guard ten || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+              command.device === pipeline.device, output.device === pipeline.device,
+              command.status == .notEnqueued, CVPixelBufferGetIOSurface(image) != nil,
+              CVPixelBufferGetPlaneCount(image) == 2, (2...3840).contains(width),
+              (2...2160).contains(height), width % 2 == 0, height % 2 == 0,
+              output.length >= width * height * 4 else { throw advancedFailure("planar-input") }
+        func view(_ plane: Int, _ pixel: MTLPixelFormat) throws -> (CVMetalTexture, MTLTexture) {
+            let w = width >> plane, h = height >> plane
+            var ref: CVMetalTexture?
+            guard CVPixelBufferGetWidthOfPlane(image, plane) == w,
+                  CVPixelBufferGetHeightOfPlane(image, plane) == h,
+                  CVMetalTextureCacheCreateTextureFromImage(nil, cache, image, nil, pixel,
+                                                            w, h, plane, &ref) == kCVReturnSuccess,
+                  let ref, let texture = CVMetalTextureGetTexture(ref) else {
+                throw advancedFailure("planar-view-\(plane)")
+            }
+            return (ref, texture)
+        }
+        let y = try view(0, ten ? .r16Unorm : .r8Unorm)
+        let uv = try view(1, ten ? .rg16Unorm : .rg8Unorm)
+        guard let encoder = command.makeComputeCommandEncoder() else { throw advancedFailure("planar-encoder") }
+        encoder.setComputePipelineState(pipeline)
+        encoder.setTexture(y.1, index: 0)
+        encoder.setTexture(uv.1, index: 1)
+        encoder.setBuffer(output, offset: 0, index: 0)
+        // P010 stores ten-bit codes in the high bits of each UInt16.
+        var scale: Float = ten ? 65535.0 / 256.0 : 255.0
+        encoder.setBytes(&scale, length: MemoryLayout<Float>.size, index: 1)
+        encoder.dispatchThreadgroups(MTLSize(width: (width+7)/8, height: (height+7)/8, depth: 1),
+                                     threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+        encoder.endEncoding()
+        command.addCompletedHandler { _ in withExtendedLifetime((image, y, uv, output)) {} }
+    }
+}
+
+func probePlanes(_ device: MTLDevice, iterations: Int) throws -> [Timing] {
+    let width = 130, height = 66
+    let converter = try Planar709(device)
+    guard let queue = device.makeCommandQueue(),
+          let out = device.makeBuffer(length: width*height*4, options: .storageModeShared)
+    else { throw advancedFailure("planar-output") }
+    var timings: [Timing] = []
+    for ten in [false, true] {
+        let format = ten ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        let attrs: [String: Any] = [kCVPixelBufferMetalCompatibilityKey as String: true,
+                     kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
+        var buffer: CVPixelBuffer?
+        guard CVPixelBufferCreate(nil, width, height, format, attrs as CFDictionary, &buffer) == kCVReturnSuccess,
+              let buffer else { throw advancedFailure("planar-allocation") }
+        for iteration in 0..<iterations {
+            // CPU writes only generate the fixture. Conversion never locks the input.
+            guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { throw advancedFailure("planar-lock") }
+            func fill() throws {
+                for plane in 0...1 {
+                    guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, plane) else { throw advancedFailure("planar-address") }
+                    let pitch = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
+                    guard pitch >= width * (ten ? 2 : 1) else { throw advancedFailure("planar-pitch") }
+                    for row in 0..<(height >> plane) {
+                        for x in 0..<width {
+                            let swap = (x/2 + row + iteration)%2 != 0
+                            let chroma = ((x%2 == 0) != swap) ? 160 : 96
+                            let code = plane == 0 ? ((x+row+iteration)%2 == 0 ? 64 : 180) : chroma
+                            let dst = base.advanced(by: row*pitch)
+                            if ten { dst.storeBytes(of: UInt16(code*256+192), toByteOffset: 2*x, as: UInt16.self) }
+                            else { dst.storeBytes(of: UInt8(code), toByteOffset: x, as: UInt8.self) }
+                        }
+                    }
+                }
+            }
+            do { try fill() } catch { CVPixelBufferUnlockBaseAddress(buffer, []); throw error }
+            guard CVPixelBufferUnlockBaseAddress(buffer, []) == kCVReturnSuccess,
+                  let command = queue.makeCommandBuffer() else { throw advancedFailure("planar-command") }
+            try converter.encode(buffer, into: out, on: command)
+            timings.append(try completedTiming(command, "planar-timeout"))
+            let bytes = out.contents().assumingMemoryBound(to: UInt8.self)
+            for i in 0..<(width*height) {
+                let dark = (i%width + i/width + iteration)%2 == 0
+                let swap = ((i%width)/2 + (i/width)/2 + iteration)%2 != 0
+                let expected: [Int]
+                if ten {
+                    expected = swap ? (dark ? [115,46,0,255] : [251,181,126,255])
+                                    : (dark ? [1,66,126,255] : [136,202,255,255])
+                } else {
+                    expected = swap ? (dark ? [113,46,0,255] : [248,181,123,255])
+                                    : (dark ? [0,66,123,255] : [134,201,255,255])
+                }
+                for channel in 0...3 where abs(Int(bytes[i*4+channel])-expected[channel]) > 1 {
+                    throw advancedFailure("planar-pixel-\(i)-\(channel)-ten-\(ten)")
+                }
+            }
+        }
+    }
+    return timings
+}
+
+// The serial producer owns submissions. A decoder callback can run inline or
+// on a VT worker. It never blocks on Metal, the reader or a second callback.
+private final class DecodeTicket: @unchecked Sendable {
+    private let lock = NSLock()
+    private var compressed: CMSampleBuffer?
+    init(_ input: CMSampleBuffer) { compressed = input }
+    private var calls = 0
+    private var image: CVPixelBuffer?
+    private let ready = DispatchSemaphore(value: 0)
+    func receive(_ result: CVPixelBuffer?) {
+        lock.lock()
+        calls += 1
+        if calls == 1 { image = result }
+        lock.unlock()
+        ready.signal()
+    }
+    func take() throws -> CVPixelBuffer {
+        guard ready.wait(timeout: .now() + 10) == .success else { throw advancedFailure("decode-timeout") }
+        lock.lock()
+        defer { lock.unlock() }
+        guard calls == 1, let result = image else { throw advancedFailure("decode-callback") }
+        image = nil
+        compressed = nil
+        return result
+    }
+    var deliveredOnce: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return calls == 1 && image == nil
+    }
+}
+
+// Reuse RGBA storage only after the exact command for that slot completes.
+// Completion captures the semaphore alone, avoiding a command/slot cycle.
+private final class VideoSlot {
+    let output: MTLBuffer
+    private let done = DispatchSemaphore(value: 0)
+    private var last: MTLCommandBuffer?
+    private var picture: CVPixelBuffer?
+    init(device: MTLDevice, bytes: Int) throws {
+        guard let storage = device.makeBuffer(length: bytes, options: .storageModeShared)
+        else { throw advancedFailure("video-output") }
+        output = storage
+    }
+    func submit(_ image: CVPixelBuffer, converter: Planar709, queue: MTLCommandQueue) throws {
+        guard last == nil, let command = queue.makeCommandBuffer() else { throw advancedFailure("video-busy") }
+        try converter.encode(image, into: output, on: command)
+        let signal = done
+        command.addCompletedHandler { _ in signal.signal() }
+        picture = image
+        last = command
+        command.commit()
+    }
+    func finish(check: Bool) throws -> Bool {
+        guard let command = last else { return false }
+        guard done.wait(timeout: .now() + 15) == .success, command.status == .completed,
+              let image = picture else { throw advancedFailure("video-gpu") }
+        if check { try verify709(image, output) }
+        last = nil
+        picture = nil
+        return true
+    }
+}
+
+// Validation only. Never lock or read pixel storage in the throughput run.
+private func verify709(_ image: CVPixelBuffer, _ output: MTLBuffer) throws {
+    guard CVPixelBufferLockBaseAddress(image, .readOnly) == kCVReturnSuccess else {
+        throw advancedFailure("video-lock")
+    }
+    defer { CVPixelBufferUnlockBaseAddress(image, .readOnly) }
+    let ten = CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+    let width = CVPixelBufferGetWidth(image), height = CVPixelBufferGetHeight(image)
+    let rgba = output.contents().assumingMemoryBound(to: UInt8.self)
+    func code(_ plane: Int, _ x: Int, _ y: Int) throws -> Double {
+        let stride = CVPixelBufferGetBytesPerRowOfPlane(image, plane)
+        guard stride >= width * (ten ? 2 : 1), let base = CVPixelBufferGetBaseAddressOfPlane(image, plane)
+        else { throw advancedFailure("video-stride") }
+        let row = base.advanced(by: y * stride)
+        if ten { return Double(row.load(fromByteOffset: x * 2, as: UInt16.self) >> 6) / 4 }
+        return Double(row.load(fromByteOffset: x, as: UInt8.self))
+    }
+    for j in 0...8 {
+        for i in 0...8 {
+            let x = i * (width - 1) / 8, y = j * (height - 1) / 8
+            let l = (try code(0, x, y) - 16) / 219
+            let u = (try code(1, x & ~1, y/2) - 128) / 224
+            let v = (try code(1, x | 1, y/2) - 128) / 224
+            let red = l + 2 * (1 - 0.2126) * v
+            let blue = l + 2 * (1 - 0.0722) * u
+            let green = (l - 0.2126 * red - 0.0722 * blue) / 0.7152
+            for (c, value) in [red, green, blue, 1.0].enumerated() {
+                let expected = Int((max(0.0, min(1.0, value)) * 255).rounded())
+                guard abs(Int(rgba[4 * (y * width + x) + c]) - expected) <= 1 else {
+                    throw advancedFailure("video-pixel-\(x)-\(y)-\(c)")
+                }
+            }
+        }
+    }
+}
+
+// The scheduler is independent of the graphics APIs so the host tests can
+// check actual slot ownership and drain behavior without a Metal device.
+private func videoWindow(frames: Int, depth: Int,
+                         decode: (Int, Int) throws -> Void,
+                         convert: (Int, Int) throws -> Void) rethrows {
+    // Keep one decoded picture ahead when possible. With three slots
+    // a new decode can start while the first Metal command is outstanding.
+    let lead = depth > 1 ? 1 : 0
+    for cursor in 0..<(frames + lead) {
+        if cursor < frames { try decode(cursor, cursor % depth) }
+        if cursor >= lead {
+            let index = cursor - lead
+            try convert(index, index % depth)
+        }
+    }
+}
+
+private func checkWindow() -> Bool {
+    enum Fault: Error { case ownership, stop }
+    for depth in 1...3 {
+        for count in [1, 2, 3, 4, 7, 60, 600] {
+            var active = Array(repeating: -1, count: depth)
+            var ready = Set<Int>()
+            var seen: [Int] = []
+            do {
+                try videoWindow(frames: count, depth: depth, decode: { index, slot in
+                    guard active[slot] == -1 || active[slot] == index-depth,
+                          !ready.contains(slot) else { throw Fault.ownership }
+                    active[slot] = index
+                    ready.insert(slot)
+                }, convert: { index, slot in
+                    guard active[slot] == index, ready.remove(slot) != nil else { throw Fault.ownership }
+                    seen.append(index)
+                })
+            } catch { return false }
+            guard ready.isEmpty, seen == Array(0..<count) else { return false }
+        }
+    }
+    var conversions = 0
+    do {
+        try videoWindow(frames: 6, depth: 3, decode: { _, _ in }, convert: { index, _ in
+            if index == 2 { throw Fault.stop }
+            conversions += 1
+        })
+        return false
+    } catch Fault.stop { return conversions == 2 }
+    catch { return false }
+}
+
+private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int,
+                      ten: Bool, verify: Bool) throws {
+    let url = URL(fileURLWithPath: file)
+    let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+    guard info.isRegularFile == true, let size = info.fileSize, (1...536870912).contains(size)
+    else { throw advancedFailure("video-file") }
+    let asset = AVURLAsset(url: url)
+    let tracks = asset.tracks(withMediaType: .video)
+    guard !asset.hasProtectedContent, tracks.count == 1 else { throw advancedFailure("video-track") }
+    let reader = try AVAssetReader(asset: asset)
+    let source = AVAssetReaderTrackOutput(track: tracks[0], outputSettings: nil)
+    source.alwaysCopiesSampleData = false
+    guard reader.canAdd(source) else { throw advancedFailure("video-reader") }
+    reader.add(source)
+    guard reader.startReading() else { throw advancedFailure("video-start") }
+    defer { reader.cancelReading() }
+    func next() throws -> CMSampleBuffer {
+        for _ in 0..<8 {
+            guard let sample = source.copyNextSampleBuffer() else { break }
+            if CMSampleBufferGetNumSamples(sample) == 0 && CMSampleBufferGetFormatDescription(sample) == nil &&
+               CMSampleBufferGetDataBuffer(sample) == nil && CMSampleBufferGetImageBuffer(sample) == nil { continue }
+            guard CMSampleBufferDataIsReady(sample), CMSampleBufferGetNumSamples(sample) == 1,
+                  let data = CMSampleBufferGetDataBuffer(sample),
+                  (1...16777216).contains(CMBlockBufferGetDataLength(data)) else { break }
+            return sample
+        }
+        throw advancedFailure("video-incomplete")
+    }
+    var first: CMSampleBuffer? = try next()
+    guard let format = first.flatMap({ CMSampleBufferGetFormatDescription($0) }) else {
+        throw advancedFailure("video-format")
+    }
+    let codec = CMFormatDescriptionGetMediaSubType(format)
+    let dim = CMVideoFormatDescriptionGetDimensions(format)
+    let width = Int(dim.width), height = Int(dim.height)
+    guard codec == kCMVideoCodecType_H264 || codec == kCMVideoCodecType_HEVC,
+          (2...3840).contains(width), (2...2160).contains(height), width%2 == 0, height%2 == 0,
+          let queue = device.makeCommandQueue() else { throw advancedFailure("video-layout") }
+    let pixel = ten ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+    let attrs: [String: Any] = [kCVPixelBufferPixelFormatTypeKey as String: pixel,
+        kCVPixelBufferMetalCompatibilityKey as String: true,
+        kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
+    let spec = [kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder as String: true]
+    var opened: VTDecompressionSession?
+    guard VTDecompressionSessionCreate(allocator: nil, formatDescription: format,
+        decoderSpecification: spec as CFDictionary, imageBufferAttributes: attrs as CFDictionary,
+        outputCallback: nil, decompressionSessionOut: &opened) == noErr, let session = opened
+    else { throw advancedFailure("video-hardware-session") }
+    defer { VTDecompressionSessionInvalidate(session) }
+    func hardware() throws {
+        var value: CFTypeRef?
+        guard VTSessionCopyProperty(session, key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
+                  allocator: nil, valueOut: &value) == noErr, let value,
+              CFGetTypeID(value) == CFBooleanGetTypeID(), (value as? NSNumber)?.boolValue == true
+        else { throw advancedFailure("video-hardware-selection") }
+    }
+    let converter = try Planar709(device)
+    let slots = try (0..<depth).map { _ in try VideoSlot(device: device, bytes: width * height * 4) }
+    var tickets: [DecodeTicket] = []
+    var completed = 0
+    let start = DispatchTime.now().uptimeNanoseconds
+    // One bounded ring covers both engines. At depth one each command
+    // finishes before the next decode. Deeper windows overlap VT callbacks
+    // with earlier Metal commands, without reusing an outstanding slot.
+    try videoWindow(frames: frames, depth: depth, decode: { cursor, slotIndex in
+        try autoreleasepool {
+            let inputSlot = slots[slotIndex]
+            if try inputSlot.finish(check: verify) { completed += 1 }
+            let sample = try first ?? next()
+            first = nil
+            let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+            guard pts.isNumeric, let current = CMSampleBufferGetFormatDescription(sample), CFEqual(current, format)
+            else { throw advancedFailure("video-format-change") }
+            let ticket = DecodeTicket(sample)
+            var flags = VTDecodeInfoFlags()
+            // VTErrors.h bit 0 permits asynchronous decode. No temporal
+            // processing flag: this consumer verifies samples in decode order.
+            let options = VTDecodeFrameFlags(rawValue: depth > 1 && cursor > 0 ? 1 << 0 : 0)
+            let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: options,
+                                                          infoFlagsOut: &flags) { result, state, image, time, _ in
+                let ok = result == noErr && !state.contains(.frameDropped) && time.isNumeric && CMTimeCompare(time, pts) == 0
+                ticket.receive(ok ? image : nil)
+            }
+            guard status == noErr, !flags.contains(.frameDropped) else { throw advancedFailure("video-decode") }
+            tickets.append(ticket)
+            if cursor == 0 { try hardware() }
+        }
+    }, convert: { index, slotIndex in
+        try autoreleasepool {
+            let slot = slots[slotIndex]
+            let ticket = tickets[index]
+            let picture = try ticket.take()
+            guard CVPixelBufferGetWidth(picture) == width, CVPixelBufferGetHeight(picture) == height,
+                  CVPixelBufferGetPixelFormatType(picture) == pixel else { throw advancedFailure("video-size") }
+            func matches(_ key: CFString, _ expected: CFString) -> Bool {
+                guard let value = CVBufferGetAttachment(picture, key, nil)?.takeUnretainedValue() else { return false }
+                return CFEqual(value, expected)
+            }
+            guard matches(kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2),
+                  matches(kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2),
+                  matches(kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2)
+            else { throw advancedFailure("video-requires-tagged-bt709") }
+            try slot.submit(picture, converter: converter, queue: queue)
+        }
+    })
+    guard VTDecompressionSessionFinishDelayedFrames(session) == noErr,
+          VTDecompressionSessionWaitForAsynchronousFrames(session) == noErr,
+          tickets.count == frames, tickets.allSatisfy({ $0.deliveredOnce }) else { throw advancedFailure("video-drain") }
+    try hardware()
+    for slot in slots {
+        if try slot.finish(check: verify) { completed += 1 }
+    }
+    guard completed == frames else { throw advancedFailure("video-count") }
+    let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
+    print("PASS VT hardware → Metal id=\(device.registryID) \(width)x\(height) frames=\(completed) depth=\(depth) checked=\(verify) seconds=\(elapsed)")
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
+if args.first == "--video709" {
+    guard args.count == 7, let registry = UInt64(args[1].hasPrefix("0x") ? String(args[1].dropFirst(2)) : args[1], radix: 16),
+          let frames = Int(args[2]), (1...600).contains(frames),
+          let depth = Int(args[3]), (1...3).contains(depth),
+          ["nv12", "p010"].contains(args[4]), ["check", "timed"].contains(args[5]) else {
+        fputs("Usage: metal_probe --video709 hexRegistryID frames depth nv12|p010 check|timed file\n", stderr)
+        exit(2)
+    }
+    guard let gpu = MTLCopyAllDevices().first(where: { $0.registryID == registry }) else { exit(1) }
+    DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(90)) { _exit(124) }
+    do {
+        try runVideo(gpu, file: args[6], frames: frames, depth: depth,
+                     ten: args[4] == "p010", verify: args[5] == "check")
+        exit(0)
+    } catch {
+        print("FAIL video709 \(error.localizedDescription)")
+        exit(1)
+    }
+}
 if args == ["--self-test"] {
+    guard checkWindow() else { exit(1) }
     let a = summarize([3, 1, 2, 4])
     let b = summarize([7])
     let c = summarize((1...100).map { Double($0) })
@@ -444,7 +862,7 @@ if args == ["--self-test"] {
     exit(0)
 }
 func usage() -> Never {
-    fputs("Usage: metal_probe [--registry-id decimal-or-0xhex] [--iterations 1...1000] [--suite standard|advanced|readback]\n", stderr)
+    fputs("Usage: metal_probe [--registry-id decimal-or-0xhex] [--iterations 1...1000] [--suite standard|advanced|readback|planar]\n", stderr)
     exit(2)
 }
 var requested: UInt64? = nil
@@ -464,7 +882,7 @@ while index < args.count {
         guard let n = Int(value), (1...1000).contains(n) else { usage() }
         iterations = n
     case "--suite":
-        guard ["standard", "advanced", "readback"].contains(value) else { usage() }
+        guard ["standard", "advanced", "readback", "planar"].contains(value) else { usage() }
         suite = value
     default: usage()
     }
@@ -483,6 +901,17 @@ guard !selected.isEmpty else {
 var failures = 0
 for device in selected {
     let id = String(device.registryID, radix: 16)
+    if suite == "planar" {
+        do {
+            let samples = try probePlanes(device, iterations: iterations)
+            report("planar-709", id, samples)
+            print("PASS registry-id=\(id) NV12 and P010 pixels verified")
+        } catch {
+            failures += 1
+            print("FAIL registry-id=\(id) planar \(error.localizedDescription)")
+        }
+        continue
+    }
     if suite == "readback" {
         // One bounded run per case. Stop this device after a command failure or timeout.
         let cases: [(MTLPixelFormat, String, String)] = [

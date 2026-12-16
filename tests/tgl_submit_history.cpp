@@ -87,6 +87,18 @@ static void checkWireOrder() {
 }
 
 int main() {
+ Sampling sampling;
+ unsigned pairs=0;
+ for(unsigned n=0;n<1024;++n) {
+  const bool record=sampling.capture(1,n);
+  if(n<32)TEST_REQUIRE(record);
+  if(record)++pairs;
+ }
+ TEST_REQUIRE(pairs==94);
+ std::printf("Progressing render history pairs 1024 -> %u\n",pairs);
+ for(unsigned n=0;n<50;++n)TEST_REQUIRE(sampling.capture(1,1023));
+ TEST_REQUIRE(sampling.capture(2,1024));
+ TEST_REQUIRE(sampling.capture(2,1));
  checkWireOrder();
  checkCaptureAdmission();
  checkScalarBounds();
