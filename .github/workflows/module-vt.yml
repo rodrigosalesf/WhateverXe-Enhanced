@@ -1,0 +1,74 @@
+name: Module VT observation
+on:
+  push:
+    branches: [qa/module-1009-vt-3cdc589]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y ffmpeg
+          bash tools/lab/clips.sh media 1
+          (cd media && sha256sum *.mp4 > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: clips
+          path: media/
+          retention-days: 3
+  vt:
+    runs-on: macos-26-intel
+    needs: fixtures
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: clips
+          path: media
+      - name: Require hardware and preserve all control outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir results
+          (cd media && shasum -a 256 -c SHA256SUMS)
+          cp media/SHA256SUMS results/
+          { git rev-parse HEAD; sw_vers; uname -m; } > results/environment
+          xcrun swiftc -swift-version 5 tools/video_decode_probe.swift -o decode
+          failed=0
+          for clip in media/*.mp4; do
+            name=$(basename "$clip" .mp4)
+            fmt=nv12
+            case "$name" in *main10) fmt=p010;; esac
+            frames=$(echo "$name" | cut -d- -f2)
+            for mode in required software automatic; do
+              rc=0
+              /usr/bin/time -l ./decode --file "$clip" --mode "$mode" --frames "$frames" --output-format "$fmt" > "results/$name-$mode.log" 2>&1 || rc=$?
+              echo "$name $mode $rc" >> results/status
+              if ((rc)); then failed=1; fi
+            done
+          done
+          xcrun swiftc -swift-version 5 tools/lab/encode.swift -o encode 2>results/compile.log || { cat results/compile.log; exit 1; }
+          for codec in avc hevc; do
+            for mode in required software; do
+              rc=0
+              /usr/bin/time -l ./encode "$codec" "$mode" > "results/encode-$codec-$mode.log" 2>&1 || rc=$?
+              echo "encode-$codec $mode $rc" >> results/status
+              if ((rc)); then failed=1; fi
+            done
+          done
+          cat results/status
+          exit "$failed"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: VT-results
+          path: results/
