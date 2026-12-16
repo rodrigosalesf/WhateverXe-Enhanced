@@ -15,7 +15,11 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
     let body: String
     switch feature {
     case "simd":
-        body = "out[i] = simd_sum(i + seed);"
+        body = """
+        out[i] = simd_sum(i + seed);
+        out[i+256u] = subgroup;
+        out[i+512u] = lanes;
+        """
     case "threadgroup":
         body = """
         threadgroup uint tile[256];
@@ -24,18 +28,19 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
         out[i] = tile[255u-i];
         """
     case "argument":
-        body = "args.out[i] = i + seed;"
+        body = "out[i] = i + *args.value;"
     case "archive", "heap", "event", "fence", "array", "indirect":
         body = "out[i] = i + seed;"
     default: throw ProbeError(stage: "unknown-feature")
     }
-    let input = argument ? "constant Args &args" : "device uint *out"
+    let input = argument ? "constant Args &args" : "constant uint &seed"
+    let metadata = feature == "simd" ? ", uint subgroup [[simdgroup_index_in_threadgroup]], uint lanes [[threads_per_simdgroup]]" : ""
     let source = """
     #include <metal_stdlib>
     using namespace metal;
-    struct Args { device uint *out [[id(0)]]; };
-    kernel void fillValues(\(input) [[buffer(0)]], constant uint &seed [[buffer(1)]],
-                           uint i [[thread_position_in_grid]]) { \(body) }
+    struct Args { constant uint *value [[id(0)]]; };
+    kernel void fillValues(device uint *out [[buffer(0)]], \(input) [[buffer(1)]],
+                           uint i [[thread_position_in_grid]]\(metadata)) { \(body) }
     """
     let options = MTLCompileOptions()
     options.languageVersion = .version2_3
@@ -55,25 +60,33 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
     let pipeline = try gpu.makeComputePipelineState(descriptor: descriptor, options: flags, reflection: nil)
     print("pipeline width=\(pipeline.threadExecutionWidth)")
     guard pipeline.maxTotalThreadsPerThreadgroup >= 256 else { throw ProbeError(stage: "group-size") }
-    let bytes = 256 * MemoryLayout<UInt32>.stride
+    let bytes = (feature == "simd" ? 768 : 256) * MemoryLayout<UInt32>.stride
     let output = try need(gpu.makeBuffer(length: bytes, options: .storageModeShared), "output")
     let seed = try need(gpu.makeBuffer(length: 4, options: .storageModeShared), "seed")
     var target = output
     if feature == "heap" {
         let heapDescriptor = MTLHeapDescriptor()
         heapDescriptor.storageMode = .private
-        heapDescriptor.size = gpu.heapBufferSizeAndAlign(length: bytes, options: .storageModePrivate).size
+        let required = gpu.heapBufferSizeAndAlign(length: bytes, options: .storageModePrivate)
+        print("heap size=\(required.size) alignment=\(required.align)")
+        heapDescriptor.size = max(4 * 1024 * 1024, required.size)
         let heap = try need(gpu.makeHeap(descriptor: heapDescriptor), "heap")
         target = try need(heap.makeBuffer(length: bytes, options: .storageModePrivate), "heap-buffer")
     } else if ["event", "fence", "array"].contains(feature) {
         target = try need(gpu.makeBuffer(length: bytes, options: .storageModePrivate), "private")
     }
-    var binding = target
+    var binding = seed
     if argument {
-        let encoder = function.makeArgumentEncoder(bufferIndex: 0)
+        let field = MTLArgumentDescriptor()
+        field.index = 0
+        field.dataType = .pointer
+        field.access = .readOnly
+        let encoder = try need(gpu.makeArgumentEncoder(arguments: [field]), "argument-encoder")
+        print("argument bytes=\(encoder.encodedLength)")
+        guard encoder.encodedLength > 0 else { throw ProbeError(stage: "argument-size") }
         binding = try need(gpu.makeBuffer(length: encoder.encodedLength, options: .storageModeShared), "arguments")
         encoder.setArgumentBuffer(binding, offset: 0)
-        encoder.setBuffer(target, offset: 0, index: 0)
+        encoder.setBuffer(seed, offset: 0, index: 0)
     }
     let fence = feature == "fence" ? try need(gpu.makeFence(), "fence") : nil
     let event = feature == "event" ? try need(gpu.makeEvent(), "event") : nil
@@ -108,9 +121,9 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
             let cmd = try need(queue.makeCommandBuffer(), "command")
             let compute = try need(cmd.makeComputeCommandEncoder(), "compute")
             compute.setComputePipelineState(pipeline)
-            compute.setBuffer(binding, offset: 0, index: 0)
-            compute.setBuffer(seed, offset: 0, index: 1)
-            if argument { compute.useResource(target, usage: .write) }
+            compute.setBuffer(target, offset: 0, index: 0)
+            compute.setBuffer(binding, offset: 0, index: 1)
+            if argument { compute.useResource(seed, usage: .read) }
             if let indirect {
                 compute.executeCommandsInBuffer(indirect, range: 0..<1)
             } else {
@@ -143,13 +156,28 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
             if let error = cmd.error { throw error }
             guard cmd.status == .completed else { throw ProbeError(stage: "execution") }
             if iteration == 1 { print("completed") }
+            let words = output.contents().assumingMemoryBound(to: UInt32.self)
+            // Reconstruct membership from shader built-ins independently of
+            // the reduction. Never derive a group size from the observed sum.
+            var sums = [Int]()
+            if feature == "simd" {
+                let width = Int(words[512])
+                guard (1...256).contains(width) else { throw ProbeError(stage: "simd-width") }
+                if iteration == 1 { print("shader SIMD width=\(width)") }
+                sums = Array(repeating: 0, count: (256 + width - 1) / width)
+                var sizes = sums
+                for i in 0..<256 {
+                    let groupID = Int(words[256+i])
+                    guard groupID < sums.count, Int(words[512+i]) == width else { throw ProbeError(stage: "simd-id") }
+                    sizes[groupID] += 1
+                    sums[groupID] += i + iteration
+                }
+                guard sizes.allSatisfy({ $0 > 0 && $0 <= width }) else { throw ProbeError(stage: "simd-membership") }
+            }
             for i in 0..<256 {
-                let width = pipeline.threadExecutionWidth
-                let first = i / width * width
-                let n = min(width, 256 - first)
                 var expected = i + iteration
                 if feature == "threadgroup" { expected = 255 - i + iteration }
-                if feature == "simd" { expected = n * (first + iteration) + n * (n - 1) / 2 }
+                if feature == "simd" { expected = sums[Int(words[256+i])] }
                 let actual = output.contents().load(fromByteOffset: i * 4, as: UInt32.self)
                 guard actual == UInt32(expected) else { throw ProbeError(stage: "pixel-\(iteration)-\(i)-\(actual)-expected-\(expected)") }
             }
