@@ -98,7 +98,11 @@ template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry,uint
         ++s.retries;
         for(unsigned n=0;n<3;++n)if((opened&selectorBits[n])!=0) {
             retryMasks.at(n)=io.read(masks[n]);
-            io.write(masks[n],(retryMasks.at(n)&0xffff0000U)|s.saved[n]);
+            const auto current=retryMasks.at(n);
+            const auto restored=(current&0xffff0000U)|s.saved[n];
+            // Only mask registers are plain state. Keep the original write
+            // on an ambiguous all-ones read and never elide selector or W1C.
+            if(current==UINT32_MAX || restored!=current)io.write(masks[n],restored);
         }
     }
     // Capture the locked bank after unmasking retry sources. A masked
@@ -150,7 +154,9 @@ template<class IO> void service(IO &io,State &s,uint64_t &events,bool retry,uint
     for(unsigned n=0;n<3;++n)if((s.pending&~stillMasked)&selectorBits[n]) {
         const auto mask=retry && (old&selectorBits[n])!=0 ? retryMasks.at(n) : io.read(masks[n]);
         if(!(old&selectorBits[n]))s.saved[n]=mask&0xffffU;
-        io.write(masks[n],mask|0xffffU);
+        // The live low half is the saved value after restore, not the
+        // pre-restore snapshot. A fresh source also saved its live bits above.
+        if(mask==UINT32_MAX || (mask&0xffffU)!=0xffffU || s.saved[n]!=0xffffU)io.write(masks[n],mask|0xffffU);
     }
     // The bank read locks its snapshot. Always release that snapshot, including
     // faults, AFTER taking responsibility for every unresolved owned selector.
