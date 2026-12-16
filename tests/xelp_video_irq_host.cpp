@@ -209,6 +209,34 @@ int main() {
     require(slot(Valid|(1U<<16)|(1U<<20))==-1);
     require(slot(Valid|(3U<<16))==-1);
 
+    // A bank snapshot may outlive its enable. Preserve fully masked
+    // low halves through timeouts, without suppressing any latch work.
+    for(unsigned n=0;n<3;++n) {
+        FixtureIO hw;State pending;uint64_t observed=0;
+        hw.mask.at(n)=0x1234ffffU;
+        hw.service(pending,bits[n],observed,false);
+        require(hw.bankAck==bits[n] && pending.pending==bits[n] && pending.saved[n]==0xffffU);
+        for(unsigned retry=0;retry<1000;++retry)hw.service(pending,0,observed,true);
+        require(!observed && pending.timeouts==1001 && pending.delayMS==100);
+        hw.mask.at(n)=0x4567ffffU;
+        hw.identity=identities.at(n)|1U;
+        hw.service(pending,0,observed,true);
+        require(!pending.pending && observed==(1ULL<<(3+n)) && hw.acknowledgements==1);
+        require(hw.mask.at(n)==0x4567ffffU && hw.maskReads.at(n)==1002);
+        std::printf("slot=%u already masked, writes=%u\n",n,hw.maskWrites.at(n));
+        require(hw.maskWrites.at(n)==0);
+    }
+    // Do not infer a valid mask from an all-ones MMIO response. A low
+    // half that drifted since quarantine also needs the original writes.
+    for(auto value : {UINT32_MAX,0x56781234U}) {
+        FixtureIO hw;State pending;uint64_t observed=0;
+        hw.mask.at(0)=0x1234ffffU;
+        hw.service(pending,bits[0],observed,false);
+        hw.mask.at(0)=value;
+        hw.service(pending,0,observed,true);
+        require(hw.maskWrites.at(0)==2 && hw.mask.at(0)==(value|0xffffU));
+        require(pending.pending==bits[0] && !observed && pending.timeouts==2);
+    }
     // A fresh quarantine and an unresolved retry each need one mask read.
     // The serialized retry restores then requarantines from the same snapshot,
     // preserving the original low bits, including after a repeated timeout.
