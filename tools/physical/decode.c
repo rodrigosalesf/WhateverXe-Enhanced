@@ -1,7 +1,13 @@
 // XePlayer local SDR decoder. FFmpeg 7.1+, libdav1d and libvpx-vp9.
 // The callback borrows the AVFrame only until return. xe_pack writes active
 // samples directly into locked CV planes. No staging frame or swscale pass.
+#if defined(__linux__) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE
+#endif
 #include <libavformat/avformat.h>
+#include <libavutil/mem.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <libavcodec/avcodec.h>
 #include <math.h>
 #include <stdint.h>
@@ -215,11 +221,156 @@ double xe_duration(const char *path) {
     return duration;
 }
 
+// Only the FFmpeg VP9 DR1 decoder can opt into these page-backed pools.
+// get_buffer2 is serialized per decoder even with frame threading. Pool
+// returns may occur concurrently on other threads, including after close.
+typedef struct {
+    AVBufferPool *planes[3];
+    int width, height, format;
+    int pitch[3];
+} XePool;
+
+typedef struct {
+    AVBuffer *owner[3];
+    uint8_t *start[3];
+    size_t size[3];
+    int width, height, format, pitch[3];
+} XeLayout;
+
+static char layoutTag;
+
+static void unmapPlane(void *opaque, uint8_t *data) { munmap(data, (size_t)(uintptr_t)opaque); }
+
+static AVBufferRef *mapPlane(size_t bytes) {
+    // Anonymous VM supplies fresh zeroed pages. No sharing between sessions.
+    void *data = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (data == MAP_FAILED)
+        return NULL;
+    AVBufferRef *ref = av_buffer_create(data, bytes, unmapPlane, (void *)(uintptr_t)bytes, 0);
+    if (!ref)
+        munmap(data, bytes);
+    return ref;
+}
+
+static int createPools(AVCodecContext *decoder, AVFrame *frame, XePool *pool) {
+    int w = frame->width, h = frame->height;
+    long page = sysconf(_SC_PAGESIZE);
+    int align[AV_NUM_DATA_POINTERS] = {0};
+    avcodec_align_dimensions2(decoder, &w, &h, align);
+    if (page <= 0 || page > INT_MAX || w < frame->width || h < frame->height || w > 8192 ||
+        h > 8192)
+        return AVERROR(EINVAL);
+    // Keep equal U/V pitches and a 2:1 luma/chroma ratio.
+    int pitch = FFALIGN(((w + 1) / 2) * (depth(frame) == 10 ? 2 : 1), 256);
+    for (int i = 0; i < 3; ++i) {
+        int a = align[i];
+        if (a < 1 || a > page || page % a || (a & (a - 1)))
+            return AVERROR(EINVAL);
+        pitch = FFALIGN(pitch, a);
+    }
+    for (int i = 0; i < 3; ++i) {
+        pool->pitch[i] = i ? pitch : pitch * 2;
+        size_t bytes =
+            (size_t)pool->pitch[i] * (i ? (h + 1) / 2 : h) + AV_INPUT_BUFFER_PADDING_SIZE;
+        size_t size = (bytes + page - 1) / page * page;
+        pool->planes[i] = av_buffer_pool_init(size, mapPlane);
+        if (!pool->planes[i]) {
+            while (i)
+                av_buffer_pool_uninit(&pool->planes[--i]);
+            return AVERROR(ENOMEM);
+        }
+    }
+    pool->width = frame->width;
+    pool->height = frame->height;
+    pool->format = frame->format;
+    return 0;
+}
+
+static int getPlanes(AVCodecContext *decoder, AVFrame *frame, int flags) {
+    (void)flags;
+    XePool *pool = decoder->opaque;
+    if (!pool || frame->buf[0] || frame->buf[1] || frame->buf[2] ||
+        !dimensions(frame->width, frame->height) || !depth(frame) ||
+        frame->format != decoder->pix_fmt || frame->opaque_ref)
+        return AVERROR(EINVAL);
+    if (!pool->planes[0]) {
+        int rc = createPools(decoder, frame, pool);
+        if (rc < 0)
+            return rc;
+    }
+    if (frame->width != pool->width || frame->height != pool->height ||
+        frame->format != pool->format)
+        return AVERROR(EINVAL);
+
+    XeLayout *layout = av_mallocz(sizeof(*layout));
+    if (!layout)
+        return AVERROR(ENOMEM);
+    frame->opaque_ref =
+        av_buffer_create((uint8_t *)layout, sizeof(*layout), av_buffer_default_free, &layoutTag, 0);
+    if (!frame->opaque_ref) {
+        av_free(layout);
+        return AVERROR(ENOMEM);
+    }
+    layout->width = frame->width;
+    layout->height = frame->height;
+    layout->format = frame->format;
+    for (int i = 0; i < 3; ++i) {
+        frame->buf[i] = av_buffer_pool_get(pool->planes[i]);
+        if (!frame->buf[i]) {
+            av_frame_unref(frame);
+            return AVERROR(ENOMEM);
+        }
+        frame->data[i] = frame->buf[i]->data;
+        frame->linesize[i] = layout->pitch[i] = pool->pitch[i];
+        layout->owner[i] = frame->buf[i]->buffer;
+        layout->start[i] = frame->buf[i]->data;
+        layout->size[i] = frame->buf[i]->size;
+    }
+    frame->extended_data = frame->data;
+    return 0;
+}
+
+// Only read during the loan. Release each successful token exactly once,
+// after the final use of its MTLBuffer, even when no command was submitted.
+int xe_borrow(void *frame, int plane, void **base, int *stride, size_t *capacity, void **token) {
+    AVFrame *f = frame;
+    if (!base || !stride || !capacity || !token)
+        return AVERROR(EINVAL);
+    *base = *token = NULL;
+    *stride = 0;
+    *capacity = 0;
+    if (!f || plane < 0 || plane > 2 || f->crop_left || f->crop_right || f->crop_top ||
+        f->crop_bottom || !f->opaque_ref || av_buffer_get_opaque(f->opaque_ref) != &layoutTag ||
+        f->opaque_ref->size != sizeof(XeLayout))
+        return AVERROR(EINVAL);
+    const XeLayout *layout = (const XeLayout *)f->opaque_ref->data;
+    AVBufferRef *buf = f->buf[plane];
+    if (!buf || buf->buffer != layout->owner[plane] || f->data[plane] != buf->data ||
+        buf->data != layout->start[plane] || buf->size != layout->size[plane] ||
+        f->width != layout->width || f->height != layout->height || f->format != layout->format ||
+        f->linesize[plane] != layout->pitch[plane])
+        return AVERROR(EINVAL);
+    AVBufferRef *ref = av_buffer_ref(buf);
+    if (!ref)
+        return AVERROR(ENOMEM);
+    *token = ref;
+    *base = ref->data;
+    *capacity = ref->size;
+    *stride = f->linesize[plane];
+    return 0;
+}
+
+void xe_release(void *token) {
+    AVBufferRef *ref = token;
+    av_buffer_unref(&ref);
+}
+
 // Seek is relative to the selected video stream, in seconds. Preroll remains
 // internal. The callback gets elapsed PTS from the requested instant, so its
 // first frame may have a positive delay. Native VP9 is still CPU decoding.
-int xe_decode_ex(const char *path, int threads, int nativeVP9, double seekSeconds, void *ctx,
-                 XeFrame callback) {
+static int decodeFile(const char *path, int threads, int nativeVP9, double seekSeconds, void *ctx,
+                      XeFrame callback, int borrowed) {
+    XePool pool = {0};
     if (!callback || threads < 1 || threads > 32 || (nativeVP9 != 0 && nativeVP9 != 1) ||
         !isfinite(seekSeconds) || seekSeconds < 0 || seekSeconds > 1e10)
         return AVERROR(EINVAL);
@@ -270,6 +421,12 @@ int xe_decode_ex(const char *path, int threads, int nativeVP9, double seekSecond
         goto done;
     }
     TRY(avcodec_parameters_to_context(decoder, p));
+    if (borrowed) {
+        REQUIRE(nativeVP9 && codec == 9 && (impl->capabilities & AV_CODEC_CAP_DR1));
+        decoder->opaque = &pool;
+        decoder->get_buffer2 = getPlanes;
+        decoder->apply_cropping = 0;
+    }
     decoder->thread_count = threads;
     decoder->pkt_timebase = s->time_base;
     decoder->max_pixels = 3840 * 2160;
@@ -348,10 +505,22 @@ done:
     av_frame_free(&frame);
     av_packet_free(&packet);
     avcodec_free_context(&decoder);
+    for (int i = 0; i < 3; ++i)
+        av_buffer_pool_uninit(&pool.planes[i]);
     avformat_close_input(&format);
     return rc;
 #undef TRY
 #undef REQUIRE
+}
+
+int xe_decode_borrowed(const char *path, int threads, int nativeVP9, double seekSeconds, void *ctx,
+                       XeFrame callback) {
+    return decodeFile(path, threads, nativeVP9, seekSeconds, ctx, callback, 1);
+}
+
+int xe_decode_ex(const char *path, int threads, int nativeVP9, double seekSeconds, void *ctx,
+                 XeFrame callback) {
+    return decodeFile(path, threads, nativeVP9, seekSeconds, ctx, callback, 0);
 }
 
 int xe_decode(const char *path, int threads, void *ctx, XeFrame callback) {
@@ -364,7 +533,9 @@ int xe_decode(const char *path, int threads, void *ctx, XeFrame callback) {
 // drain and PTS. This exercises CPU decode and packing only, before CoreVideo.
 #include <stdlib.h>
 struct check {
-    int frames, cancel, planar;
+    int frames, cancel, planar, borrowed;
+    void *tokens[3], *bases[3], *copies[3];
+    size_t capacities[3];
     double last;
 };
 
@@ -382,11 +553,49 @@ static int output(void *ctx, void *f, int codec, int w, int h, int bits, int mat
     if (c->planar) {
         void *base;
         int stride;
+        if (c->borrowed && c->frames == 1) {
+            AVFrame crop = *(AVFrame *)f;
+            crop.crop_right = 2;
+            void *token;
+            size_t capacity;
+            if (!xe_borrow(&crop, 0, &base, &stride, &capacity, &token)) {
+                xe_release(token);
+                return 1;
+            }
+        }
         if (!xe_plane(f, -1, &base, &stride) || !xe_plane(f, 3, &base, &stride))
             return 1;
         for (int i = 0; i < 3; i++) {
-            if (xe_plane(f, i, &base, &stride))
-                return 1;
+            void *token;
+            size_t capacity;
+            int rc = xe_borrow(f, i, &base, &stride, &capacity, &token);
+            if (c->borrowed) {
+                if (rc)
+                    return 1;
+                long page = sysconf(_SC_PAGESIZE);
+                if (page <= 0 || (uintptr_t)base % page || capacity % page || stride % 256 ||
+                    capacity < (size_t)stride * (i ? h / 2 : h)) {
+                    xe_release(token);
+                    return 1;
+                }
+                if (c->frames == 1) {
+                    c->tokens[i] = token;
+                    c->bases[i] = base;
+                    c->capacities[i] = capacity;
+                    c->copies[i] = malloc(capacity);
+                    if (!c->copies[i])
+                        return 1;
+                    memcpy(c->copies[i], base, capacity);
+                } else
+                    xe_release(token); // AVFrame still owns this callback's view.
+            } else {
+                if (!rc) {
+                    xe_release(token);
+                    return 1;
+                }
+                if (xe_plane(f, i, &base, &stride))
+                    return 1;
+            }
             size_t bytes = i ? row / 2 : row;
             for (int r = 0; r < (i ? h / 2 : h); r++) {
                 if (fwrite((uint8_t *)base + (size_t)r * stride, 1, bytes, stdout) != bytes)
@@ -424,12 +633,22 @@ int main(int argc, char **argv) {
     }
     // FILE THREADS NATIVE_VP9 SEEK_SECONDS emits native planar YUV for
     // comparison with the corresponding slice of an independent raw decode.
-    if (argc != 3 && argc != 5)
+    // With a final "borrow", retain the first picture beyond decoder and pool teardown.
+    int borrowed = argc == 6 && !strcmp(argv[5], "borrow");
+    if (argc != 3 && argc != 5 && !borrowed)
         return 2;
-    struct check c = {.cancel = !strcmp(argv[2], "cancel"), .planar = argc == 5};
-    int rc = c.planar ? xe_decode_ex(argv[1], atoi(argv[2]), atoi(argv[3]), strtod(argv[4], NULL),
-                                     &c, output)
-                      : xe_decode(argv[1], c.cancel ? 2 : atoi(argv[2]), &c, output);
+    struct check c = {
+        .cancel = !strcmp(argv[2], "cancel"), .planar = argc >= 5, .borrowed = borrowed};
+    int rc = c.planar
+                 ? (borrowed ? xe_decode_borrowed : xe_decode_ex)(
+                       argv[1], atoi(argv[2]), atoi(argv[3]), strtod(argv[4], NULL), &c, output)
+                 : xe_decode(argv[1], c.cancel ? 2 : atoi(argv[2]), &c, output);
+    for (int i = 2; i >= 0; --i) {
+        if (c.copies[i] && memcmp(c.copies[i], c.bases[i], c.capacities[i]))
+            rc = 1;
+        free(c.copies[i]);
+        xe_release(c.tokens[i]);
+    }
     fprintf(stderr, "frames=%d last=%.6f rc=%d\n", c.frames, c.last, rc);
     if (c.cancel)
         return !(rc == 7 && c.frames == 1);
