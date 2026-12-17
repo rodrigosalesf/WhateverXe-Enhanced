@@ -152,8 +152,8 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(screen)
         let notifications = NotificationCenter.default
-        notifications.addObserver(self, selector: #selector(end), name: .AVPlayerItemDidPlayToEndTime, object: item)
-        notifications.addObserver(self, selector: #selector(error), name: .AVPlayerItemFailedToPlayToEndTime, object: item)
+        notifications.addObserver(self, selector: #selector(itemEnded(_:)), name: .AVPlayerItemDidPlayToEndTime, object: item)
+        notifications.addObserver(self, selector: #selector(itemFailed(_:)), name: .AVPlayerItemFailedToPlayToEndTime, object: item)
         NSApp.activate(ignoringOtherApps: true)
         start = CACurrentMediaTime()
         player.play()
@@ -162,11 +162,19 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         }
     }
 
-    @objc func end() {
-        ended = true
-        if looping { restart() }
+    // AVPlayerItem notifications may be delivered on a background thread.
+    @objc nonisolated func itemEnded(_ note: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.stopping else { return }
+            self.ended = true
+            if self.looping { self.restart() }
+        }
     }
-    @objc func error() {
+    @objc nonisolated func itemFailed(_ note: Notification) {
+        DispatchQueue.main.async { [weak self] in self?.error() }
+    }
+    func error() {
+        guard !stopping else { return }
         fputs("AVPlayer item failed: \(String(describing: player.currentItem?.error))\n", stderr)
         failed = true
         stop()

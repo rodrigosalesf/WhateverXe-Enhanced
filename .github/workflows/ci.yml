@@ -23,10 +23,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
       - run: |
           archive=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
           sudo apt-get "${archive[@]}" update -qq
-          sudo apt-get "${archive[@]}" install -y ffmpeg
+          sudo apt-get "${archive[@]}" install -y --no-install-recommends ffmpeg
           bash tools/long_media.sh generate
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -42,6 +43,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: long-clip
@@ -71,12 +73,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
       - run: |
           # Only Ubuntu archive packages are required. Keep signature checks enabled.
           archive=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
           test -s /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get "${archive[@]}" update -qq
-          sudo apt-get "${archive[@]}" install -y ffmpeg
+          sudo apt-get "${archive[@]}" install -y --no-install-recommends ffmpeg
           bash tools/media_fixtures.sh build/clips
           bash tools/codecs/verify.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -93,6 +96,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: compressed-clips
@@ -113,7 +117,8 @@ jobs:
         if: always() && github.head_ref == 'lab/1009-metal-media-native-integration'
         run: |
           cd build
-          bash ../tools/advanced_metal.sh "$(./probe --select-device)" results
+          gpu=$(cat results/registry-id.txt)
+          bash ../tools/advanced_metal.sh "$gpu" results
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -552,6 +557,7 @@ jobs:
           python3 tools/package.py --build build/RELEASE --configuration RELEASE --tag "$RELEASE_TAG"
           cd build/dist
           shasum -a 256 *.zip > SHA256SUMS
+          cat SHA256SUMS
           if [[ "$GITHUB_REF" == refs/heads/integration/whateverxe-enhanced-0.9.0 || "$GITHUB_HEAD_REF" == integration/whateverxe-enhanced-0.9.0 || "$GITHUB_HEAD_REF" == fix/gpu-idle-render-synchronization || "$GITHUB_HEAD_REF" == development/v1.0-roadmap-original || "$GITHUB_HEAD_REF" == development/roadmap-wake-power || "$GITHUB_HEAD_REF" == development/roadmap-1.0.09-metal2-multimedia || "$GITHUB_HEAD_REF" == lab/1009-media-pipeline || "$GITHUB_HEAD_REF" == lab/1009-streaming || "$GITHUB_HEAD_REF" == lab/1009-retirement || "$GITHUB_HEAD_REF" == lab/1009-metal23-media-breakthrough || "$GITHUB_HEAD_REF" == lab/1009-metal-media-native-integration || "$GITHUB_REF" == refs/heads/codex/tahoe-intel-development || "$GITHUB_REF" == refs/heads/codex/advanced-media-acceleration || "$GITHUB_REF" == refs/heads/codex/ama-media-lifecycle-efficiency || "$GITHUB_REF" == refs/heads/codex/ama-runtime-memory-power || "$GITHUB_REF" == refs/heads/codex/ama-advanced-media-performance || "$GITHUB_REF" == refs/heads/codex/ama-4k-next-generation-codecs || "$GITHUB_REF" == refs/heads/codex/ama-phase-v || "$GITHUB_REF" == refs/heads/codex/native-codec-acceleration-4k60 || "$GITHUB_REF" == refs/heads/fix/critical-visual-quality-regression || "$GITHUB_BASE_REF" == codex/tahoe-intel-development || "$GITHUB_BASE_REF" == codex/ama-media-irq-mask-efficiency || "$GITHUB_BASE_REF" == codex/ama-media-lifecycle-efficiency || "$GITHUB_BASE_REF" == codex/ama-runtime-memory-power ]]; then
             git rev-parse HEAD > source-commit.txt
             cp ../DEBUG/build-manifest.json build-manifest-DEBUG.json

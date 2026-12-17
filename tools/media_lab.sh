@@ -40,14 +40,14 @@ for file in clips/*.mov clips/*.mp4; do
   done
 done
 # Exercise natural fallback and strict affinity independently of the main controls.
-for policy in auto preferred required; do
+for policy in auto software preferred required; do
   log="results/affinity-$policy.txt"
   rc=0
   WEX_VT_POLICY="$policy" ./probe --video709-quad-split-pair "$gpu" 12 2 nv12 check \
     clips/h264-1920x1080-60.mov > "$log" 2>&1 || rc=$?
   cat "$log"
   if [[ $rc -ne 0 ]]; then
-    if [[ $rc -eq 1 && $policy != auto ]] && grep -Eq '^FAIL video709 video-(session--(12906|12913|12900)|hardware-unconfirmed|decoder-gpu)$' "$log"; then
+    if [[ $rc -eq 1 && ( $policy == required || $policy == preferred ) ]] && grep -Eq '^FAIL video709 video-(session--(12906|12913|12900)|hardware-unconfirmed|decoder-gpu)$' "$log"; then
       echo "Decoder affinity unavailable or unconfirmed ($policy)"
     else
       failed=1

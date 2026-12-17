@@ -970,7 +970,7 @@ private func displayPCI(_ id: UInt64) -> String {
 }
 
 private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int,
-                      ten: Bool, verify: Bool, pair: Bool, quad: Bool, split: Bool, software: Bool, tuned: Bool, wide: Bool) throws {
+                      ten: Bool, verify: Bool, pair: Bool, quad: Bool, split: Bool, software forceSoftware: Bool, tuned: Bool, wide: Bool) throws {
     let url = URL(fileURLWithPath: file)
     let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
     guard info.isRegularFile == true, let size = info.fileSize, (1...536870912).contains(size)
@@ -1017,7 +1017,8 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
         kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()]
     // Compare the same compressed sample and output constraints in separate
     // sessions. GPU hints never imply that the decoder obeyed them.
-    let policy = software ? "software" : (ProcessInfo.processInfo.environment["WEX_VT_POLICY"] ?? "hardware")
+    let policy = forceSoftware ? "software" : (ProcessInfo.processInfo.environment["WEX_VT_POLICY"] ?? "hardware")
+    let software = policy == "software"
     var spec = [String: Any]()
     switch policy {
     case "software", "auto":
