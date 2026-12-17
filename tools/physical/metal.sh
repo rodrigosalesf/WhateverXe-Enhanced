@@ -9,7 +9,7 @@ echo "Metal evidence $out"
 export WEX_ARCHIVE_ENV
 WEX_ARCHIVE_ENV=$(shasum -a 256 "$bin/metal_features" | cut -d' ' -f1)
 if [[ -x /usr/bin/kmutil ]]; then
-    /usr/bin/kmutil showloaded 2>/dev/null | grep -Ei 'Intel.*(Graphics|Framebuffer)|WhateverXe|Lilu|AppleIntelTGLCompat' > "$out/drivers.txt" || :
+    /usr/bin/kmutil showloaded 2>/dev/null | grep -Ei 'Intel.*(Graphics|Framebuffer)|WhateverXe|Lilu|AppleIntelTGLCompat' | sed -E 's/0x[0-9A-Fa-f]+/ADDR/g' > "$out/drivers.txt" || :
     WEX_ARCHIVE_ENV="$WEX_ARCHIVE_ENV:$(shasum -a 256 < "$out/drivers.txt" | cut -d' ' -f1)"
 fi
 # Limit each process, even during library compilation, device discovery or a driver hang.
