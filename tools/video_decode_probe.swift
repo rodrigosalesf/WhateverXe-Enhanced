@@ -147,11 +147,13 @@ final class Counts: @unchecked Sendable {
     }
 }
 
-func hardware(_ session: VTDecompressionSession) -> Bool? {
+func hardware(_ session: VTDecompressionSession, stage: String) -> Bool? {
     var value: CFTypeRef?
     let status = VTSessionCopyProperty(session,
         key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
         allocator: kCFAllocatorDefault, valueOut: &value)
+    let kind = value.map { CFGetTypeID($0) == CFBooleanGetTypeID() ? "boolean" : "unexpected" } ?? "missing"
+    print("VTHARDWARE stage=\(stage) status=\(status) property=\(kind)")
     guard status == 0, let value = value,
           CFGetTypeID(value) == CFBooleanGetTypeID(),
           let number = value as? NSNumber else { return nil }
@@ -323,7 +325,7 @@ func decode(_ options: Options) throws -> Bool {
             throw ProbeFailure.decode
         }
         if submitted == 1 {
-            firstHardware = hardware(session)
+            firstHardware = hardware(session, stage: "first")
             recordGPU(session, stage: "first")
         }
         if counts.snapshot().errors != 0 { throw ProbeFailure.decode }
@@ -338,7 +340,7 @@ func decode(_ options: Options) throws -> Bool {
           VTDecompressionSessionWaitForAsynchronousFrames(session) == 0 else {
         throw ProbeFailure.drain
     }
-    let finalHardware = hardware(session)
+    let finalHardware = hardware(session, stage: "drained")
     recordGPU(session, stage: "drained")
     let result = counts.snapshot()
     let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000_000

@@ -1,7 +1,7 @@
 name: Xe-LP physical kit
 on:
   push:
-    branches: [lab/1009-xelp-physical-metal-media-acceleration, lab/1009-xelp-physical-metal-controls]
+    branches: [lab/1009-xelp-physical-metal-media-acceleration, lab/1009-xelp-physical-metal-controls, lab/1009-acer-native-planes]
 permissions:
   contents: read
 jobs:
@@ -18,6 +18,7 @@ jobs:
           sudo apt-get "${archive[@]}" install -y ffmpeg
           bash tools/physical/clips.sh clips
           bash tools/physical/vt_fixtures.sh clips
+          bash tools/physical/fixtures-extra.sh clips
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: physical-clips
@@ -35,7 +36,7 @@ jobs:
           mkdir -p Kit/XePlayer.app/Contents/MacOS
           cp tools/player/Info.plist Kit/XePlayer.app/Contents/
           compile() { xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 "$1" -o "Kit/$2"; }
-          compile tools/player/main.swift XePlayer.app/Contents/MacOS/XePlayer
+          xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 -D XE_HARDWARE tools/player/main.swift tools/physical/hardware.swift -o Kit/XePlayer.app/Contents/MacOS/XePlayer
           compile tools/video_decode_probe.swift vt
           compile tools/metal_probe.swift metal_probe
           compile tools/metal_features.swift metal_features
@@ -53,7 +54,8 @@ jobs:
         run: bash tools/physical/build-codecs.sh
       - name: Verify linked libraries and sign locally
         run: |
-          cp tools/physical/{run.command,compare,vt.sh,metal.sh,energy.sh,transport.sh} Kit/
+          cp tools/physical/{run.command,play.command,select.pl,compare,report.pl,vt.sh,metal.sh,energy.sh,transport.sh} Kit/
+          cp tools/player/main.swift tools/physical/{hardware.swift,metal.swift} tools/{metal_features,metal_probe,video_decode_probe}.swift Kit/Sources/
           cd Kit
           app=XePlayer.app/Contents
           for bin in "$app"/Frameworks/*.dylib "$app"/MacOS/XePlayer vt metal metal_features metal_probe wxf; do
@@ -64,6 +66,8 @@ jobs:
           done
           codesign --force -s - XePlayer.app
           codesign --verify --deep --strict XePlayer.app
+          dwarfdump --uuid "$app"/MacOS/XePlayer "$app"/Frameworks/*.dylib | tee UUIDs
+          shasum -a 256 "$app"/MacOS/XePlayer "$app"/Frameworks/*.dylib
           echo "$GITHUB_SHA" > version
           xcodebuild -version >> version
           xcrun --show-sdk-version >> version
@@ -76,7 +80,7 @@ jobs:
   package:
     needs: [intel, fixtures]
     runs-on: macos-26-intel
-    timeout-minutes: 15
+    timeout-minutes: 28
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -108,7 +112,58 @@ jobs:
       - name: Integrated playback and active plane checks
         run: |
           mkdir -p ~/Desktop
+          mkdir -p observations
+          trap 'cp ~/Desktop/xe.*-QUICK.zip observations/ || true' EXIT
           bash Kit/run.command QUICK
+      - name: Probe planar views, VT, audio and continuous timing independently
+        if: always()
+        run: |
+          cd Kit
+          gpu=$(./metal_probe --select-device)
+          mkdir -p ../samples
+          attempt() {
+            label=$1
+            shift
+            rc=0
+            /usr/bin/time -l perl -e 'alarm 95; exec @ARGV' ./XePlayer.app/Contents/MacOS/XePlayer --gpu "$gpu" --smoke 80 "$@" > "../samples/$label.log" 2>"../samples/$label.err" || rc=$?
+            echo "$label exit=$rc"
+            tail -1 "../samples/$label.log"
+            head -3 "../samples/$label.err"
+            if ((rc>=124)); then exit "$rc"; fi
+          }
+          for codec in vp9 av1; do
+            for bits in 8 10; do
+              clip="$PWD/clips/$codec-$bits-1080-60.webm"
+              echo "expected planar $(cat "$clip.planar")"
+              ./wxf --profile "$clip"
+              attempt "$codec-$bits-check" --integrated --planar --trace "$clip"
+              attempt "$codec-$bits-normal" --integrated --adaptive --warmup "$clip"
+              attempt "$codec-$bits-planar" --integrated --adaptive --warmup --planar "$clip"
+              if [[ $codec == vp9 ]]; then
+                attempt "$codec-$bits-borrowed-check" --integrated --borrowed --trace "$clip"
+                attempt "$codec-$bits-borrowed" --integrated --adaptive --warmup --borrowed "$clip"
+                attempt "$codec-$bits-native" --integrated --adaptive --warmup --planar --native-vp9 "$clip"
+              fi
+            done
+          done
+          attempt stress --integrated --adaptive --passes 20 "$clip"
+          for bits in 8 10; do
+            clip="$PWD/clips/vp9-$bits-2160-60.webm"
+            for mode in native borrowed; do
+              opts=(--native-vp9 --planar)
+              if [[ $mode == borrowed ]]; then opts=(--borrowed); fi
+              attempt "uhd-$bits-$mode" --integrated --adaptive --warmup "${opts[@]}" "$clip"
+            done
+            attempt "uhd-$bits-av1" --integrated --adaptive --warmup "$PWD/clips/av1-$bits-2160-60.webm"
+          done
+          clip="$PWD/clips/av1-10-1080-60.webm"
+          attempt audio --integrated --soundtrack "$PWD/clips/tone.m4a" "$PWD/clips/av1-8-720-30.webm"
+          attempt h264-sequence --vt-auto --warmup "$PWD/clips/h264-1080-60.mp4"
+          attempt hevc-sequence --vt-auto --warmup "$PWD/clips/hevc-1080-60.mp4"
+          attempt heap --integrated --heap --trace "$clip"
+          for f in clips/*1080*.mp4 clips/*.ivf; do
+            attempt "${f##*/}" --vt-auto --limit 1 "$PWD/$f"
+          done
       - name: Direct MSL controls on NV12 and P010
         run: |
           gpu=$(Kit/metal_probe --select-device)
@@ -119,4 +174,7 @@ jobs:
         if: always()
         with:
           name: VM-observations
-          path: ~/Desktop/xe.*-QUICK.zip
+          path: |
+            observations/*.zip
+            samples/
+            pipe.log

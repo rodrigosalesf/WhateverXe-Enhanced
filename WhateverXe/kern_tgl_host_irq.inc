@@ -35,12 +35,7 @@ static void xelpIRQArm() {
    // A decreasing relative delay need not indicate an earlier deadline.
    // Leave an earlier timer installed even if its owner retired. The
    // callback will check the live set before taking media ForceWake.
-   uint64_t target=UINT64_MAX;
-   for(unsigned n=0;n<3;++n) {
-    if(!(xelpIRQState.pending&XELPVideoIRQ::selectorBits[n]))continue;
-    const auto due=xelpIRQState.schedule.slots[n].dueNS;
-    if(due<target)target=due;
-   }
+   const auto target=xelpIRQState.schedule.nextNS;
    if(xelpIRQArmedDelayMS && target>=xelpIRQArmedTargetNS)return;
    xelpIRQArmedTargetNS=target;
   } else {
@@ -73,7 +68,9 @@ static void xelpIRQRetry(OSObject *,IOTimerEventSource *) {
  if(bridge && xelpIndependentRetry) {
   const auto now=xelpIRQIO(bridge).nowNS();
   auto &s=xelpIRQState;
-  if(!s.schedule.due(s.pending,now)) {
+  // Only test whether any engine is due here. After acquiring wake,
+  // serviceScheduled samples time and selects the actual live engines.
+  if(now<s.schedule.nextNS) {
    s.delayMS=s.schedule.update(s.pending,0,now);
    xelpIRQArm();
    bridge=nullptr;

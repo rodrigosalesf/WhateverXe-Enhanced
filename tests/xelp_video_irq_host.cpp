@@ -177,6 +177,32 @@ int main() {
         serviceScheduled(hw,pending,observed,true);
         require(observed==16 && pending.pending==0 && pending.retries==1 && hw.acknowledgements==1);
     }
+    // Every selector can own the earliest deadline. Introduce three
+    // staggered faults, back off the oldest, then retire the survivors.
+    constexpr unsigned permutations[][3] = {
+        {1U, 4U, 0x80000000U}, {1U, 0x80000000U, 4U},
+        {4U, 1U, 0x80000000U}, {4U, 0x80000000U, 1U},
+        {0x80000000U, 1U, 4U}, {0x80000000U, 4U, 1U},
+    };
+    for (const auto &order : permutations) {
+        const unsigned first = order[0], second = order[1], third = order[2];
+        RetrySchedule deadlines;
+        deadlines.update(first,0,0);
+        deadlines.update(first|second,0,300000);
+        deadlines.update(first|second|third,0,800000);
+        require(deadlines.nextNS==1000000);
+        deadlines.update(first|second|third,first,1000000);
+        require(deadlines.nextNS==1300000);
+        deadlines.update(first|third,0,1300000);
+        require(deadlines.nextNS==1800000);
+        deadlines.update(first,0,1800000);
+        require(deadlines.nextNS==3000000);
+        deadlines.update(0,0,3000000);
+        require(deadlines.nextNS==UINT64_MAX);
+        deadlines.update(first,0,UINT64_MAX-500000);
+        require(deadlines.nextNS==UINT64_MAX);
+        require(!deadlines.due(first,UINT64_MAX-1) && deadlines.due(first,UINT64_MAX)==first);
+    }
     RetrySchedule schedule;
     require(schedule.update(1,0,0)==1 && schedule.delayUS==1000);
     require(schedule.update(1,0,749999)==1 && schedule.delayUS==251);
