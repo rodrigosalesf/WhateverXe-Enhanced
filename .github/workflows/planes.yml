@@ -36,3 +36,13 @@ jobs:
           for mode in warmPipeline repeatedPipeline minimalCompute; do
             ./features "$mode" "$gpu" 10
           done
+  player:
+    runs-on: macos-26-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos13.0 -D XE_HARDWARE tools/player/main.swift tools/physical/hardware.swift -o XePlayer
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos13.0 -typecheck tools/player/main.swift

@@ -33,13 +33,170 @@ fragment float4 video(Raster p [[stage_in]], texture2d<float> y [[texture(0)]],
 
 private enum Failure: Error { case gpu, cache, planes, command, input, arguments }
 
+// Input is native planar 4:2:0. Ten-bit samples are right-aligned, unlike P010.
+private let planarShader = """
+fragment float4 nativePlanes(Raster p [[stage_in]], texture2d<float> y [[texture(0)]],
+                            texture2d<float> u [[texture(1)]], texture2d<float> v [[texture(2)]],
+                            constant float4 *params [[buffer(0)]]) {
+    constexpr sampler s(coord::normalized, address::clamp_to_edge, filter::linear);
+    float4 scale = params[0], color = params[1];
+    float luma = (y.sample(s,p.uv).r * scale.x - scale.y) / scale.z;
+    float2 xy = p.uv + color.zw;
+    float2 chroma = (float2(u.sample(s,xy).r,v.sample(s,xy).r) * scale.x - scale.w) / params[2].x;
+    float kr = color.x, kb = color.y;
+    float r = luma + (2-2*kr)*chroma.y, b = luma + (2-2*kb)*chroma.x;
+    float g = (luma-kr*r-kb*b)/(1-kr-kb);
+    return float4(r,g,b,1);
+}
+"""
+
+private typealias PlaneAccess = @convention(c) (UnsafeMutableRawPointer, Int32,
+    UnsafeMutablePointer<UnsafeMutableRawPointer?>, UnsafeMutablePointer<Int32>) -> Int32
+
+private final class Storage {
+    let textures: [MTLTexture]
+    let staging: [MTLBuffer]
+    let strides: [Int]
+    let heap: MTLHeap?
+
+    init(_ device: MTLDevice, _ w: Int, _ h: Int, _ bits: Int, _ useHeap: Bool) throws {
+        var descriptions = [MTLTextureDescriptor]()
+        var capacity = 0
+        for i in 0...2 {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: bits == 8 ? .r8Unorm : .r16Unorm,
+                width: i == 0 ? w : w/2, height: i == 0 ? h : h/2, mipmapped: false)
+            d.usage = .shaderRead
+            d.storageMode = useHeap ? .private : .shared
+            if useHeap {
+                let size = device.heapTextureSizeAndAlign(descriptor: d)
+                guard size.size > 0, size.align > 0 else { throw Failure.planes }
+                capacity += size.size + size.align
+            }
+            descriptions.append(d)
+        }
+        var arena: MTLHeap?
+        if useHeap {
+            let desc = MTLHeapDescriptor()
+            desc.storageMode = .private
+            desc.size = capacity
+            arena = device.makeHeap(descriptor: desc)
+            guard arena != nil else { throw Failure.planes }
+        }
+        var buffers = [MTLBuffer](), views = [MTLTexture](), pitches = [Int]()
+        for d in descriptions {
+            let row = d.width * (bits == 8 ? 1 : 2)
+            let alignment = max(256, device.minimumLinearTextureAlignment(for: d.pixelFormat))
+            let pitch = ((row + alignment - 1) / alignment) * alignment
+            guard let buffer = device.makeBuffer(length: pitch*d.height, options: .storageModeShared)
+                else { throw Failure.planes }
+            let view: MTLTexture?
+            if let arena { view = arena.makeTexture(descriptor: d) }
+            else { view = buffer.makeTexture(descriptor: d, offset: 0, bytesPerRow: pitch) }
+            guard let view else { throw Failure.planes }
+            buffers.append(buffer)
+            views.append(view)
+            pitches.append(pitch)
+        }
+        textures = views
+        staging = buffers
+        strides = pitches
+        heap = arena
+    }
+}
+
+// A slot returns only after the queue, optional redraw and all GPU completions
+// release their references. No aliasing between outstanding submissions.
+private final class PlanePool {
+    let device: MTLDevice
+    let useHeap: Bool
+    private let lock = NSLock()
+    private var idle = [Storage]()
+    private var allocations = 0
+    private var reserved = 0
+    init(_ device: MTLDevice, _ useHeap: Bool) {
+        self.device = device
+        self.useHeap = useHeap
+    }
+    func take(_ w: Int, _ h: Int, _ bits: Int) throws -> Storage {
+        lock.lock()
+        let available = idle.popLast()
+        lock.unlock()
+        if let available { return available }
+        let slot = try Storage(device, w, h, bits, useHeap)
+        lock.lock()
+        allocations += 1
+        reserved += slot.staging.reduce(0) { $0 + $1.length } + (slot.heap?.size ?? 0)
+        lock.unlock()
+        return slot
+    }
+    func recycle(_ slot: Storage) {
+        lock.lock()
+        idle.append(slot)
+        lock.unlock()
+    }
+    func stats() -> [String:Int] {
+        lock.lock()
+        defer { lock.unlock() }
+        return ["slots": allocations, "reservedBytes": reserved, "idle": idle.count]
+    }
+}
+
+private final class PlanarFrame {
+    let width, height, bits, matrix: Int
+    let slot: Storage
+    private let pool: PlanePool
+    init(pool: PlanePool, frame: UnsafeMutableRawPointer, access: PlaneAccess,
+         w: Int, h: Int, bits: Int, matrix: Int, verify: Bool, hash: inout SHA256) throws {
+        self.pool = pool
+        width = w
+        height = h
+        self.bits = bits
+        self.matrix = matrix
+        slot = try pool.take(w, h, bits)
+        for plane in 0...2 {
+            var base: UnsafeMutableRawPointer?
+            var srcPitch: Int32 = 0
+            let row = slot.textures[plane].width * (bits == 8 ? 1 : 2)
+            guard access(frame, Int32(plane), &base, &srcPitch) == 0,
+                  let base, Int(srcPitch) >= row else { throw Failure.planes }
+            let destination = slot.staging[plane].contents()
+            let pitch = slot.strides[plane], rows = slot.textures[plane].height
+            if pitch == row && Int(srcPitch) == row {
+                memcpy(destination, base, rows*row)
+                if verify { hash.update(bufferPointer: UnsafeRawBufferPointer(start: destination, count: rows*row)) }
+            } else {
+                for y in 0..<rows {
+                    let dst = destination.advanced(by: pitch*y)
+                    memcpy(dst, base.advanced(by: Int(srcPitch)*y), row)
+                    if verify { hash.update(bufferPointer: UnsafeRawBufferPointer(start: dst, count: row)) }
+                }
+            }
+        }
+    }
+    deinit { pool.recycle(slot) }
+    func upload(_ command: MTLCommandBuffer) throws {
+        guard slot.heap != nil else { return }
+        guard let blit = command.makeBlitCommandEncoder() else { throw Failure.command }
+        for i in 0...2 {
+            let texture = slot.textures[i]
+            blit.copy(from: slot.staging[i], sourceOffset: 0, sourceBytesPerRow: slot.strides[i],
+                      sourceBytesPerImage: slot.strides[i] * texture.height,
+                      sourceSize: MTLSize(width: texture.width, height: texture.height, depth: 1),
+                      to: texture, destinationSlice: 0, destinationLevel: 0,
+                      destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+        }
+        blit.endEncoding()
+    }
+}
+
 // WXF1 is a single-producer, video-only pipe. Blocking input stays off the
 // display thread. Three queued pictures plus two submitted commands bound
 // the working set; a slow consumer makes the decoder block on stdout.
 private final class FrameStream {
     struct Picture {
         let pts: Double
-        let image: CVPixelBuffer
+        let image: CVPixelBuffer?
+        let planar: PlanarFrame?
     }
     private let condition = NSCondition()
     private var queue: [Picture] = []
@@ -57,7 +214,7 @@ private final class FrameStream {
     private let rate: Double
 
     private typealias Callback = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer, Int32, Int32, Int32, Int32, Int32, Double) -> Int32
-    private typealias Decode = @convention(c) (UnsafePointer<CChar>, Int32, UnsafeMutableRawPointer, Callback) -> Int32
+    private typealias Decode = @convention(c) (UnsafePointer<CChar>, Int32, Int32, Double, UnsafeMutableRawPointer, Callback) -> Int32
     private typealias Pack = @convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer, Int32, UnsafeMutableRawPointer, Int32) -> Int32
     private var pack: Pack?
     private let input: URL?
@@ -66,12 +223,39 @@ private final class FrameStream {
     private var packingSeconds = 0.0
     private var waitSeconds = 0.0
 
-    init(halfSpeed: Bool, verify: Bool, input: URL?, threads: Int32, depth: Int) {
+    private let options: Options
+    private let offset: Double
+    private var planeAccess: PlaneAccess?
+    private let planePool: PlanePool?
+    private var target: Int
+    private var underruns = 0
+    private var stable = 0
+    private var began = false
+    private var uploadSeconds = 0.0
+    #if XE_HARDWARE
+    private let decoder = HardwareDecoder()
+    #endif
+
+    init(options: Options, input: URL?, seek: Double, device: MTLDevice) {
+        self.options = options
         self.input = input
-        self.threads = threads
-        self.depth = depth
-        rate = halfSpeed ? 0.5 : 1
-        self.verify = verify
+        offset = seek
+        threads = options.threads
+        depth = options.depth
+        target = options.adaptive ? min(2, depth) : depth
+        rate = options.halfSpeed ? 0.5 : 1
+        verify = options.trace
+        planePool = options.planar ? PlanePool(device, options.heap) : nil
+    }
+
+    var duration: Double? { nil }
+    private var ready: Bool {
+        began || broken || finished || queue.count >= (options.adaptive ? target : 1)
+    }
+    var isPrimed: Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        return ready
     }
 
     func start() {
@@ -87,6 +271,9 @@ private final class FrameStream {
     }
 
     func cancel() {
+        #if XE_HARDWARE
+        if options.hardware { decoder.cancel() }
+        #endif
         condition.lock()
         cancelled = true
         condition.signal()
@@ -101,33 +288,68 @@ private final class FrameStream {
         } else { pausedAt = now }
     }
 
-    func next() throws -> (Picture?, Bool) {
+    func next(audioTime: Double? = nil) throws -> (Picture?, Bool) {
         condition.lock()
         defer { condition.unlock() }
         if broken { throw Failure.input }
-        if queue.isEmpty { return (nil, finished) }
+        if !ready { return (nil, false) }
+        if queue.isEmpty {
+            if began && !finished && pausedAt == nil {
+                underruns += 1
+                stable = 0
+                if options.adaptive { target = min(depth, target+1) }
+                condition.signal()
+            }
+            return (nil, finished)
+        }
         if pausedAt != nil { return (nil, false) }
         let now = CACurrentMediaTime()
-        let start = epoch ?? now
-        epoch = start
-        let deadline = (now - start) * rate
+        began = true
+        if let audioTime, audioTime.isFinite {
+            epoch = now - max(0, audioTime - offset)/rate
+        }
+        if epoch == nil { epoch = now }
+        let clock = offset + (now - (epoch ?? now)) * rate
+        // A small lookahead accommodates the alternating 16/17ms WebM ticks.
+        // Never move the epoch to conceal a slow producer.
+        let interval = queue.count > 1 ? queue[1].pts - queue[0].pts : 0
+        let deadline = clock + (options.adaptive ? min(0.004, interval * 0.22) : 0)
         var ready: Picture?
         while let first = queue.first, first.pts <= deadline {
             if ready != nil { skipped += 1 }
             ready = queue.removeFirst()
         }
-        if ready != nil { condition.signal() }
+        if ready != nil {
+            if options.adaptive {
+                stable += 1
+                if stable >= 120 && queue.count >= target-1 {
+                    target = max(min(2,depth), target-1)
+                    stable = 0
+                }
+            }
+            condition.signal()
+        }
         return (ready, false)
     }
 
     func report() -> [String: Any] {
         condition.lock()
         defer { condition.unlock() }
-        return ["transport": input == nil ? "WXF1" : "in-process", "depth": depth,
+        var result: [String:Any] = [
+                "transport": options.hardware ? "videotoolbox" : input == nil ? "WXF1" :
+                    options.heap ? "planar-heap" : options.planar ? "planar-shared" : "in-process",
+                "depth": depth, "adaptive": options.adaptive, "queueTarget": target,
+                "emptyPolls": underruns, "planeUploadSeconds": uploadSeconds,
+                "nativeVP9": options.nativeVP9, "seekOffset": offset,
                 "threadsRequested": threads, "packSeconds": packingSeconds, "producerWaitSeconds": waitSeconds,
                 "framesRead": count, "codecID": codecID, "queuePeak": highWater,
                 "payloadBytes": bytes, "skippedLate": skipped, "cleanEnd": finished,
                 "planeSHA256": checksum, "invalid": broken, "pending": queue.count]
+        if let pool = planePool { result["planePool"] = pool.stats() }
+        #if XE_HARDWARE
+        if options.hardware { result["vt"] = decoder.report() }
+        #endif
+        return result
     }
 
     private func readExactly(_ target: UnsafeMutableRawPointer, _ length: Int) throws {
@@ -151,22 +373,41 @@ private final class FrameStream {
         let began = CACurrentMediaTime()
         condition.lock()
         defer { condition.unlock() }
-        while queue.count >= depth && !cancelled { condition.wait() }
+        while queue.count >= target && !cancelled { condition.wait() }
         waitSeconds += CACurrentMediaTime() - began
         return !cancelled
     }
 
     private func runDecoder() throws {
-        if let input {
+        if options.hardware {
+            #if XE_HARDWARE
+            guard let input else { throw Failure.input }
+            try decoder.run(url: input, limit: options.limit, requireHardware: !options.vtAuto) { [self] image, pts in
+                guard capacity(), pts.isFinite, pts >= 0 else { return false }
+                condition.lock()
+                defer { condition.unlock() }
+                if cancelled { return false }
+                queue.append(Picture(pts: pts, image: image, planar: nil))
+                count += 1
+                highWater = max(highWater, queue.count)
+                bytes += CVPixelBufferGetDataSize(image)
+                return true
+            }
+            #else
+            throw Failure.input
+            #endif
+        } else if let input {
             let path = Bundle.main.executableURL!.deletingLastPathComponent()
                 .appendingPathComponent("../Frameworks/libXeDecode.dylib").standardizedFileURL.path
             guard let handle = dlopen(path, RTLD_NOW | RTLD_LOCAL) else { throw Failure.input }
-            defer { pack = nil; dlclose(handle) }
-            guard let decodeSymbol = dlsym(handle, "xe_decode"),
+            defer { pack = nil; planeAccess = nil; dlclose(handle) }
+            guard let decodeSymbol = dlsym(handle, "xe_decode_ex"),
+                  let accessSymbol = dlsym(handle, "xe_plane"),
                   let packSymbol = dlsym(handle, "xe_pack") else { throw Failure.input }
+            planeAccess = unsafeBitCast(accessSymbol, to: PlaneAccess.self)
             pack = unsafeBitCast(packSymbol, to: Pack.self)
             let decode = unsafeBitCast(decodeSymbol, to: Decode.self)
-            let rc = decode(input.path, threads, Unmanaged.passUnretained(self).toOpaque()) {
+            let rc = decode(input.path, threads, options.nativeVP9 ? 1 : 0, offset, Unmanaged.passUnretained(self).toOpaque()) {
                 ctx, frame, codec, width, height, bits, matrix, pts in
                 let owner = Unmanaged<FrameStream>.fromOpaque(ctx).takeUnretainedValue()
                 guard owner.capacity(), pts.isFinite, pts >= 0, pts < 1e10 else { return 1 }
@@ -213,9 +454,26 @@ private final class FrameStream {
         guard (2...3840).contains(w), (2...2160).contains(h),
               w % 2 == 0, h % 2 == 0, bits == 8 || bits == 10,
               [601, 709, 2020].contains(matrix), codec == 1 || codec == 9,
-              stamp > previous, previous >= 0 || stamp == 0 else { throw Failure.input }
+              stamp > previous, previous >= 0 || stamp == 0 || offset > 0 else { throw Failure.input }
         previous = stamp
         let key = [w, h, bits, matrix, codec]
+        if let planePool, let frame, let planeAccess {
+            guard layout.isEmpty || key == layout else { throw Failure.input }
+            layout = key
+            let begin = CACurrentMediaTime()
+            let planes = try PlanarFrame(pool: planePool, frame: frame, access: planeAccess,
+                w: w, h: h, bits: bits, matrix: matrix, verify: verify, hash: &hash)
+            condition.lock()
+            defer { condition.unlock() }
+            uploadSeconds += CACurrentMediaTime() - begin
+            if cancelled { return }
+            queue.append(Picture(pts: offset + Double(stamp)/1e6, image: nil, planar: planes))
+            highWater = max(highWater, queue.count)
+            codecID = codec
+            count += 1
+            bytes += w*h*3/2 * (bits == 10 ? 2 : 1)
+            return
+        }
         if pool == nil {
             let fmt = bits == 10 ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange :
                                    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
@@ -268,7 +526,7 @@ private final class FrameStream {
         }
         condition.lock()
         packingSeconds += elapsed
-        queue.append(Picture(pts: Double(stamp) / 1e6, image: image))
+        queue.append(Picture(pts: offset + Double(stamp) / 1e6, image: image, planar: nil))
         highWater = max(highWater, queue.count)
         codecID = codec
         count += 1
@@ -280,6 +538,11 @@ private final class FrameStream {
 private struct Options {
     var stream = false
     var integrated = false
+    var hardware = false, vtAuto = false, warmup = false
+    var adaptive = false, planar = false, heap = false, nativeVP9 = false
+    var limit = 0
+    var soundtrack: URL?
+    var audio = false
     var threads: Int32 = 2
     var depth = 3
     var id: UInt64?
@@ -296,6 +559,23 @@ private struct Options {
             switch arg {
             case "--stream": stream = true
             case "--integrated": integrated = true
+            case "--adaptive": adaptive = true
+            case "--planar": planar = true
+            case "--heap": planar = true; heap = true
+            case "--native-vp9": nativeVP9 = true
+            case "--warmup": warmup = true
+            case "--audio": audio = true
+            case "--soundtrack":
+                guard let path = args.popFirst() else { throw Failure.arguments }
+                soundtrack = URL(fileURLWithPath: path)
+                audio = true
+            #if XE_HARDWARE
+            case "--vt-required": hardware = true
+            case "--vt-auto": hardware = true; vtAuto = true
+            case "--limit":
+                guard let raw = args.popFirst(), let n = Int(raw), (1...36000).contains(n) else { throw Failure.arguments }
+                limit = n
+            #endif
             case "--threads":
                 guard let str = args.popFirst(), let v = Int32(str), (1...16).contains(v) else { throw Failure.arguments }
                 threads = v
@@ -323,7 +603,10 @@ private struct Options {
             }
         }
         if stream && (url != nil || ten) { throw Failure.arguments }
-        if integrated {
+        if integrated && smoke == nil { audio = true }
+        guard !((planar || nativeVP9 || audio) && !integrated), !(hardware && integrated),
+              !(planar && libraryURL != nil), limit == 0 || hardware else { throw Failure.arguments }
+        if integrated || hardware {
             guard !stream, url != nil, !ten else { throw Failure.arguments }
             stream = true
         }
@@ -361,7 +644,25 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     let queue: MTLCommandQueue
     let state: MTLRenderPipelineState
     let cache: CVMetalTextureCache
-    let stream: FrameStream?
+    var stream: FrameStream?
+    var lastPlanar: PlanarFrame?
+    var currentFile: URL
+    var seekTarget = 0.0
+    var paused = false
+    var soundTask: Task<Void, Never>?
+    var soundStatus = "off"
+    var preparingSound = false
+    var soundStarted = false
+    var soundWait = 0.0
+    var lastSoundTime = -1.0
+    var soundSamples = 0
+    var syncErrors = [Double]()
+    var warmSubmitted = 0, warmCompleted = 0, warmReturned = 0
+    var warmWaitMs = 0.0
+    var observedDuration: Double?
+    var durationTask: Task<Void, Never>?
+    var soundAdvanced = false
+    var warmConfirmed = false, warmTimedOut = false, warmFinished = false
     var output: AVPlayerItemVideoOutput
     var progress: NSSlider?
     var loadTask: Task<Void, Never>?
@@ -434,11 +735,14 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
 
     init(_ options: Options, _ url: URL) throws {
         self.options = options
-        stream = options.stream ? FrameStream(halfSpeed: options.halfSpeed, verify: options.trace, input: options.url, threads: options.threads, depth: options.depth) : nil
+        currentFile = url
         let devices = MTLCopyAllDevices().filter { options.id == nil || options.id == $0.registryID }
         guard devices.count == 1, let device = devices.first, let q = device.makeCommandQueue()
         else { throw Failure.gpu }
         gpu = device
+        if options.stream {
+            stream = FrameStream(options: options, input: options.url, seek: 0, device: device)
+        }
         queue = q
         let settings = MTLCompileOptions()
         settings.languageVersion = .version2_3
@@ -446,11 +750,11 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         if let url = options.libraryURL {
             library = try device.makeLibrary(URL: url)
         } else {
-            library = try device.makeLibrary(source: shader, options: settings)
+            library = try device.makeLibrary(source: shader + (options.planar ? planarShader : ""), options: settings)
         }
         let pipeline = MTLRenderPipelineDescriptor()
         pipeline.vertexFunction = library.makeFunction(name: "triangle")
-        pipeline.fragmentFunction = library.makeFunction(name: "video")
+        pipeline.fragmentFunction = library.makeFunction(name: options.planar ? "nativePlanes" : "video")
         pipeline.colorAttachments[0].pixelFormat = .bgra8Unorm
         state = try device.makeRenderPipelineState(descriptor: pipeline)
         var created: CVMetalTextureCache?
@@ -472,7 +776,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         screen.preferredFramesPerSecond = 60
         screen.delegate = self
         screen.handle = { [weak self] in self?.key($0) }
-        if !options.stream && options.smoke == nil {
+        if (!options.stream || options.integrated) && options.smoke == nil {
             screen.registerForDraggedTypes([.fileURL])
             screen.replace = { [weak self] in self?.load($0) }
             let slider = NSSlider(value: 0, minValue: 0, maxValue: 1, target: self, action: #selector(scrub(_:)))
@@ -494,8 +798,11 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         start = CACurrentMediaTime()
         if let stream {
-            window.title = "XePlayer · CPU → Metal · Video only · Space  F  Q"
+            if !options.integrated { window.title = "XePlayer · Video only · Space  F  I  Q" }
+            if options.halfSpeed { player.defaultRate = 0.5 }
             stream.start()
+            readDuration(url)
+            prepareSound(url, startAt: 0)
         } else if let item {
             observe(item)
             if options.halfSpeed { player.defaultRate = 0.5 }
@@ -516,9 +823,181 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         notifications.addObserver(self, selector: #selector(playbackEvent(_:)), name: .AVPlayerItemFailedToPlayToEndTime, object: item)
     }
 
+    // Only an audio track enters AVPlayer. Suppressing rendering alone
+    // wouldn't guarantee that AVFoundation avoids a second video decode.
+    func prepareSound(_ url: URL, startAt target: Double) {
+        guard let stream, options.audio, options.integrated else { return }
+        let sidecar = replacements == 0 ? options.soundtrack : nil
+        preparingSound = true
+        soundStatus = "preparing"
+        soundTask = Task { [weak self, weak stream] in
+            do {
+                let source = sidecar ?? url
+                guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                    throw Failure.input
+                }
+                let asset = AVURLAsset(url: source)
+                guard try await asset.load(.hasProtectedContent) == false,
+                      let audio = try await asset.loadTracks(withMediaType: .audio).first else {
+                    throw Failure.input
+                }
+                let range = try await audio.load(.timeRange)
+                var origin = CMTime.zero
+                if sidecar == nil {
+                    guard let video = try await asset.loadTracks(withMediaType: .video).first else {
+                        throw Failure.input
+                    }
+                    let videoRange = try await video.load(.timeRange)
+                    origin = videoRange.start
+                }
+                guard origin.isNumeric, range.start.isNumeric, range.end.isNumeric else { throw Failure.input }
+                let begin = CMTimeMaximum(range.start, origin)
+                let length = CMTimeSubtract(range.end, begin)
+                let offset = CMTimeSubtract(begin, origin)
+                guard length.seconds > 0, target < length.seconds + offset.seconds else { throw Failure.input }
+                let composition = AVMutableComposition()
+                guard let track = composition.addMutableTrack(withMediaType: .audio,
+                    preferredTrackID: kCMPersistentTrackID_Invalid) else { throw Failure.input }
+                try track.insertTimeRange(CMTimeRange(start: begin, duration: length), of: audio, at: offset)
+                guard !Task.isCancelled, let self, let stream, self.stream === stream, !self.stopping else { return }
+                let item = AVPlayerItem(asset: composition)
+                self.player.replaceCurrentItem(with: item)
+                self.observe(item)
+                self.soundStatus = sidecar == nil ? "embedded" : "sidecar"
+                if target > 0 {
+                    let ok = await self.player.seek(to: CMTime(seconds: target, preferredTimescale: 60000),
+                                                    toleranceBefore: .zero, toleranceAfter: .zero)
+                    guard !Task.isCancelled, self.stream === stream, !self.stopping else { return }
+                    if !ok { throw Failure.input }
+                }
+                self.preparingSound = false
+            } catch {
+                guard !Task.isCancelled, let self, let stream, self.stream === stream, !self.stopping else { return }
+                self.detachSound("unavailable")
+            }
+        }
+    }
+
+    func detachSound(_ reason: String) {
+        soundTask?.cancel()
+        soundTask = nil
+        preparingSound = false
+        soundStarted = false
+        soundWait = 0
+        lastSoundTime = -1
+        player.pause()
+        NotificationCenter.default.removeObserver(self)
+        player.currentItem?.cancelPendingSeeks()
+        player.replaceCurrentItem(with: nil)
+        soundStatus = reason
+        if reason != "ended" && reason != "off" {
+            window.subtitle = "Audio \(reason) · video only"
+        }
+    }
+
+    func startIntegrated(_ url: URL, at target: Double) {
+        stream?.cancel()
+        detachSound("off")
+        let replacement = FrameStream(options: options, input: url, seek: target, device: gpu)
+        stream = replacement
+        if url != currentFile { readDuration(url) }
+        currentFile = url
+        currentSource = nil
+        last = nil
+        lastPlanar = nil
+        lastSourceTime = nil
+        ended = false
+        seekTarget = target
+        replacement.start()
+        prepareSound(url, startAt: target)
+    }
+
+    var playhead: Double {
+        stream == nil ? player.currentTime().seconds : currentSource ?? seekTarget
+    }
+
+    func readDuration(_ url: URL) {
+        guard options.integrated, options.smoke == nil else { return }
+        durationTask?.cancel()
+        observedDuration = nil
+        durationTask = Task { [weak self] in
+            let asset = AVURLAsset(url: url)
+            guard let time = try? await asset.load(.duration), time.seconds.isFinite, time.seconds > 0,
+                  !Task.isCancelled else { return }
+            self?.observedDuration = time.seconds
+        }
+    }
+
+    var movieDuration: Double? {
+        stream == nil ? player.currentItem?.duration.seconds : stream?.duration ?? observedDuration
+    }
+
+    func togglePlayback() {
+        if ended { restart(); return }
+        guard let stream else {
+            if player.rate == 0 { player.play() } else { player.pause() }
+            return
+        }
+        paused.toggle()
+        stream.togglePause()
+        if paused { player.pause(); soundWait = 0 }
+        else if soundStarted { soundWait = 0; player.play() }
+    }
+
+    // This drawable is a black clear, never source frame 1. Wait for a
+    // callback or a bounded interval before starting the media clock.
+    func waitingForDisplay() -> Bool {
+        guard options.warmup, stream != nil, !warmFinished else { return false }
+        if CACurrentMediaTime() - start >= 0.5 {
+            warmFinished = true
+            warmTimedOut = true
+            warmWaitMs = (CACurrentMediaTime() - start) * 1000
+            return false
+        }
+        guard warmSubmitted == warmReturned, warmSubmitted == warmCompleted,
+              let pass = screen.currentRenderPassDescriptor, let drawable = screen.currentDrawable,
+              let command = queue.makeCommandBuffer(),
+              let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { return true }
+        encoder.endEncoding()
+        warmSubmitted += 1
+        drawable.addPresentedHandler { [weak self] d in
+            let timestamp = d.presentedTime
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.warmConfirmed = timestamp.isFinite && timestamp > 0
+                self.warmReturned += 1
+                self.warmFinished = self.warmConfirmed || self.warmReturned == 3
+                self.warmWaitMs = (CACurrentMediaTime() - self.start) * 1000
+            }
+        }
+        command.addCompletedHandler { [weak self] command in
+            let ok = command.status == .completed
+            DispatchQueue.main.async {
+                self?.warmCompleted += 1
+                if !ok { self?.failed = true; self?.stop() }
+            }
+        }
+        command.present(drawable)
+        command.commit()
+        return true
+    }
+
     func load(_ url: URL) {
-        guard stream == nil, !stopping, options.smoke == nil else { return }
+        guard !stopping, options.smoke == nil else { return }
         loadTask?.cancel()
+        if options.integrated {
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+                window.subtitle = "Not a local file"
+                return
+            }
+            replacements += 1
+            paused = false
+            title(url)
+            window.subtitle = ""
+            startIntegrated(url, at: 0)
+            return
+        }
+        guard stream == nil else { return }
         loadTask = Task { [weak self] in
             do {
                 let asset = try await clearMovie(url)
@@ -546,8 +1025,15 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     }
 
     func seek(_ seconds: Double) {
-        guard !stopping, seconds.isFinite, let duration = player.currentItem?.duration.seconds,
-              duration.isFinite, duration > 0 else { return }
+        guard !stopping, seconds.isFinite else { return }
+        if options.integrated {
+            let target = min(max(0, seconds), max(0, (movieDuration ?? .infinity) - 0.1))
+            seeks += 1
+            startIntegrated(currentFile, at: target)
+            if paused { stream?.togglePause() }
+            return
+        }
+        guard let duration = movieDuration, duration.isFinite, duration > 0 else { return }
         ended = false
         lastSourceTime = nil
         seeks += 1
@@ -556,7 +1042,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     }
 
     @objc func scrub(_ slider: NSSlider) {
-        if let duration = player.currentItem?.duration.seconds { seek(slider.doubleValue * duration) }
+        if let duration = movieDuration { seek(slider.doubleValue * duration) }
         window.makeFirstResponder(screen)
     }
 
@@ -565,8 +1051,8 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         let now = CACurrentMediaTime()
         guard now - lastUpdate >= 0.5 else { return }
         if let slider = progress, slider.cell?.isHighlighted != true {
-            let t = player.currentTime().seconds
-            let duration = player.currentItem?.duration.seconds ?? 0
+            let t = playhead
+            let duration = movieDuration ?? 0
             slider.isEnabled = duration.isFinite && duration > 0 && t.isFinite
             slider.doubleValue = slider.isEnabled ? t / duration : 0
         }
@@ -585,6 +1071,10 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         let didFail = note.name == .AVPlayerItemFailedToPlayToEndTime
         DispatchQueue.main.async { [weak self] in
             guard let self, !self.stopping, self.player.currentItem === item else { return }
+            if self.options.integrated {
+                self.detachSound(didFail ? "failed" : "ended")
+                return
+            }
             if didFail { self.error(); return }
             self.ended = true
             if self.looping { self.restart() }
@@ -597,37 +1087,38 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     }
     func restart() {
         ended = false
+        paused = false
         seek(0)
-        player.play()
+        if !options.integrated { player.play() }
     }
     func key(_ event: NSEvent) {
         guard !stopping else { return }
         switch event.keyCode {
         case 123, 124:
-            guard stream == nil else { return }
-            let seconds = player.currentTime().seconds + (event.keyCode == 123 ? -5 : 5)
+            guard stream == nil || options.integrated else { return }
+            let seconds = playhead + (event.keyCode == 123 ? -5 : 5)
             seek(seconds)
         case 125, 126:
-            guard stream == nil else { return }
+            guard stream == nil || options.integrated else { return }
             player.volume = min(1, max(0, player.volume + (event.keyCode == 125 ? -0.05 : 0.05)))
             player.isMuted = false
         case 53: stop()
         default:
             switch event.charactersIgnoringModifiers?.lowercased() {
-            case " ": if let stream { stream.togglePause() } else if ended { restart() } else if player.rate == 0 { player.play() } else { player.pause() }
+            case " ": togglePlayback()
             case "f": window.toggleFullScreen(nil)
             case "l":
-                guard stream == nil else { return }
+                guard stream == nil || options.integrated else { return }
                 looping.toggle()
                 window.subtitle = looping ? "Loop" : ""
                 if looping && ended { restart() }
             case "o":
-                guard stream == nil, options.smoke == nil else { return }
+                guard stream == nil || options.integrated, options.smoke == nil else { return }
                 let panel = NSOpenPanel()
                 panel.allowedContentTypes = [.movie]
                 if panel.runModal() == .OK, let url = panel.url { load(url) }
             case "m":
-                if stream == nil { player.isMuted.toggle() }
+                if stream == nil || options.integrated { player.isMuted.toggle() }
             case "i":
                 inspecting.toggle()
                 lastUpdate = 0
@@ -642,7 +1133,10 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { resized = true }
     func draw(in view: MTKView) {
         guard !stopping else { return }
-        if player.currentItem?.status == .failed { error(); return }
+        if waitingForDisplay() { return }
+        if player.currentItem?.status == .failed {
+            if options.integrated { detachSound("failed") } else { error(); return }
+        }
         // Leave frames in AVFoundation when saturated. Pull the current PTS
         // on the next tick instead of building a queue of stale pictures.
         updateControls()
@@ -652,17 +1146,59 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         let pullStart = CACurrentMediaTime()
         var displayTime = CMTime.invalid
         var nextImage: CVPixelBuffer?
+        var nextPlanar: PlanarFrame?
         if let stream {
             do {
-                let (frame, endOfInput) = try stream.next()
-                if endOfInput && !resized { stop(); return }
-                if let frame {
-                    nextImage = frame.image
-                    displayTime = CMTime(seconds: frame.pts, preferredTimescale: 1000000)
+                var clock: Double?
+                if !ended && !paused && (preparingSound || player.currentItem != nil) {
+                    guard soundStarted || stream.isPrimed else { return }
+                    let t = player.currentTime().seconds
+                    if soundStarted && t.isFinite && lastSoundTime >= 0 && t > lastSoundTime {
+                        soundAdvanced = true
+                    }
+                    if soundWait == 0 || (t.isFinite && t > lastSoundTime) {
+                        soundWait = pullStart
+                        if t.isFinite { lastSoundTime = t }
+                    }
+                    if pullStart - soundWait > 5 {
+                        detachSound("stalled")
+                    } else {
+                        guard !preparingSound, player.currentItem?.status == .readyToPlay,
+                              t.isFinite else { return }
+                        if !soundStarted { player.play(); soundStarted = true }
+                        clock = t
+                        soundSamples += 1
+                    }
+                }
+                if !ended && !paused {
+                    let (frame, endOfInput) = try stream.next(audioTime: clock)
+                    if endOfInput && (!resized || (last == nil && lastPlanar == nil)) {
+                        if !options.integrated || options.smoke != nil { stop(); return }
+                        player.pause()
+                        ended = true
+                        if looping { restart() }
+                        return
+                    }
+                    if let frame {
+                        nextPlanar = frame.planar
+                        nextImage = frame.image
+                        displayTime = CMTime(seconds: frame.pts, preferredTimescale: 1000000)
+                        if let clock, syncErrors.count < 65536 {
+                            syncErrors.append(abs(frame.pts - clock) * 1000)
+                        }
+                    }
                 }
             } catch {
-                failed = true
-                stop()
+                if options.integrated && options.smoke == nil {
+                    detachSound("off")
+                    stream.cancel()
+                    ended = true
+                    looping = false
+                    window.subtitle = "Decode failed · O to open another file"
+                } else {
+                    failed = true
+                    stop()
+                }
                 return
             }
         } else {
@@ -672,8 +1208,8 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                 if nextImage == nil { nilCopies += 1; return }
             }
         }
-        let fresh = nextImage != nil
-        if let image = nextImage {
+        let fresh = nextImage != nil || nextPlanar != nil
+        if fresh {
             freshTicks += 1
             pulled = pullStart
             currentSource = displayTime.isNumeric ? displayTime.seconds : nil
@@ -687,11 +1223,12 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                 }
                 lastSourceTime = current
             }
-            last = image
+            last = nextImage
+            lastPlanar = nextPlanar
         }
-        guard let image = last, fresh || resized else { return }
+        guard last != nil || lastPlanar != nil, fresh || resized else { return }
         do {
-            try present(image, redraw: !fresh)
+            try present(last, planar: lastPlanar, redraw: !fresh)
         } catch {
             fputs("Render error: \(error)\n", stderr)
             failed = true
@@ -699,41 +1236,48 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         }
     }
 
-    private func present(_ image: CVPixelBuffer, redraw: Bool) throws {
-        let format = CVPixelBufferGetPixelFormatType(image)
-        let ten = format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange ||
+    private func present(_ image: CVPixelBuffer?, planar: PlanarFrame?, redraw: Bool) throws {
+        guard image != nil || planar != nil else { throw Failure.planes }
+        let format = image.map { CVPixelBufferGetPixelFormatType($0) } ?? 0
+        let ten = planar?.bits == 10 || format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange ||
                   format == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
         let full = format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ||
                    format == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
-        let w = CVPixelBufferGetWidth(image), h = CVPixelBufferGetHeight(image)
-        guard ten || full || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-              w > 0, h > 0, CVPixelBufferGetPlaneCount(image) == 2,
-              let surface = CVPixelBufferGetIOSurface(image) else { throw Failure.planes }
+        let w = planar?.width ?? image.map { CVPixelBufferGetWidth($0) } ?? 0
+        let h = planar?.height ?? image.map { CVPixelBufferGetHeight($0) } ?? 0
+        if let image {
+            guard ten || full || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                  w > 0, h > 0, CVPixelBufferGetPlaneCount(image) == 2,
+                  CVPixelBufferGetIOSurface(image) != nil else { throw Failure.planes }
+        }
         func plane(_ i: Int, _ pixel: MTLPixelFormat) throws -> (CVMetalTexture, MTLTexture) {
             var ref: CVMetalTexture?
             let width = i == 0 ? w : (w + 1) / 2, height = i == 0 ? h : (h + 1) / 2
-            guard CVPixelBufferGetWidthOfPlane(image, i) == width,
+            guard let image, CVPixelBufferGetWidthOfPlane(image, i) == width,
                   CVPixelBufferGetHeightOfPlane(image, i) == height,
                   CVMetalTextureCacheCreateTextureFromImage(nil, cache, image, nil, pixel,
                        width, height, i, &ref) == kCVReturnSuccess,
                   let ref, let texture = CVMetalTextureGetTexture(ref) else { throw Failure.planes }
             return (ref, texture)
         }
-        let y = try plane(0, ten ? .r16Unorm : .r8Unorm)
-        let uv = try plane(1, ten ? .rg16Unorm : .rg8Unorm)
+        var wrapped = [(CVMetalTexture,MTLTexture)]()
+        if image != nil {
+            wrapped = [try plane(0, ten ? .r16Unorm : .r8Unorm), try plane(1, ten ? .rg16Unorm : .rg8Unorm)]
+        }
+        let textures = planar?.slot.textures ?? wrapped.map { $0.1 }
         func matches(_ key: CFString, _ expected: CFString) -> Bool {
-            guard let value = CVBufferGetAttachment(image, key, nil)?.takeUnretainedValue() else { return false }
+            guard let image, let value = CVBufferGetAttachment(image, key, nil)?.takeUnretainedValue() else { return false }
             return CFEqual(value, expected)
         }
         let matrix = kCVImageBufferYCbCrMatrixKey
-        let sd = matches(matrix, kCVImageBufferYCbCrMatrix_ITU_R_601_4)
-        let wide = matches(matrix, kCVImageBufferYCbCrMatrix_ITU_R_2020)
-        let hd = matches(matrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+        let sd = planar?.matrix == 601 || matches(matrix, kCVImageBufferYCbCrMatrix_ITU_R_601_4)
+        let wide = planar?.matrix == 2020 || matches(matrix, kCVImageBufferYCbCrMatrix_ITU_R_2020)
+        let hd = planar?.matrix == 709 || matches(matrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2)
         let siting = kCVImageBufferChromaLocationTopFieldKey
         let topLeft = matches(siting, kCVImageBufferChromaLocation_TopLeft)
         let left = matches(siting, kCVImageBufferChromaLocation_Left) || topLeft
         // P010 codes occupy bits 6...15. Work in code values before normalizing.
-        let scale: Float = ten ? 65535.0 / 64.0 : 255
+        let scale: Float = ten ? (planar == nil ? 65535.0 / 64.0 : 65535.0) : 255
         let step: Float = ten ? 4 : 1
         let limit: Float = ten ? 1023 : 255
         let params: [SIMD4<Float>] = [
@@ -744,16 +1288,16 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         ]
         guard let pass = screen.currentRenderPassDescriptor, let drawable = screen.currentDrawable
         else { missedDrawable += 1; resized = true; return }
-        guard let command = queue.makeCommandBuffer(),
-              let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { throw Failure.command }
+        guard let command = queue.makeCommandBuffer() else { throw Failure.command }
+        try planar?.upload(command)
+        guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { throw Failure.command }
         let dx = Double(drawable.texture.width), dy = Double(drawable.texture.height)
         let fit = min(dx/Double(w), dy/Double(h))
         let width = fit*Double(w), height = fit*Double(h)
         encoder.setViewport(MTLViewport(originX: max(0, (dx-width)/2), originY: max(0, (dy-height)/2),
                                         width: width, height: height, znear: 0, zfar: 1))
         encoder.setRenderPipelineState(state)
-        encoder.setFragmentTexture(y.1, index: 0)
-        encoder.setFragmentTexture(uv.1, index: 1)
+        for (index, texture) in textures.enumerated() { encoder.setFragmentTexture(texture, index: index) }
         params.withUnsafeBytes { bytes in
             encoder.setFragmentBytes(bytes.baseAddress!, length: bytes.count, index: 0)
         }
@@ -761,11 +1305,11 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         encoder.endEncoding()
         let label = sd ? "601" : wide ? "2020" : hd ? "709" : "assumed709"
         formats.insert("\(w)x\(h)/\(format)/\(label) -> \(Int(dx))x\(Int(dy))")
-        if surfaces.count < 65536 { surfaces.insert(IOSurfaceGetID(surface.takeUnretainedValue())) }
+        if let image, let surface = CVPixelBufferGetIOSurface(image), surfaces.count < 65536 { surfaces.insert(IOSurfaceGetID(surface.takeUnretainedValue())) }
         if redraw { redraws += 1 }
         submitted += 1
         peakInFlight = max(peakInFlight, submitted - completed)
-        inputBytes += UInt64(CVPixelBufferGetDataSize(image))
+        inputBytes += UInt64(image.map { CVPixelBufferGetDataSize($0) } ?? (w*h*3/2 * (ten ? 2 : 1)))
         let number = submitted, source = currentSource, pullTime = pulled
         resized = false
         if number <= 65536 { pending[number] = source ?? -1 }
@@ -801,8 +1345,8 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                 self.finishIfReady()
             }
         }
-        command.addCompletedHandler { [weak self] result in
-            withExtendedLifetime((image, y, uv)) {}
+        command.addCompletedHandler { [weak self, wrapped, planar] result in
+            withExtendedLifetime((image, wrapped, planar)) {}
             let ok = result.status == .completed
             let elapsed = (result.gpuEndTime - result.gpuStartTime) * 1000
             DispatchQueue.main.async {
@@ -825,6 +1369,9 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         stopTime = CACurrentMediaTime()
         confirmedAtStop = confirmed
         loadTask?.cancel()
+        soundTask?.cancel()
+        durationTask?.cancel()
+        lastPlanar = nil
         stream?.cancel()
         screen.isPaused = true
         player.pause()
@@ -864,7 +1411,9 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         let inputOK = streamStats == nil || (streamStats?["cleanEnd"] as? Bool == true &&
                                                streamStats?["pending"] as? Int == 0 &&
                                                streamStats?["invalid"] as? Bool == false)
-        let smokePassed = inputOK && !failed && submitted == completed && submitted - redraws >= 2 &&
+        let audioOK = !options.integrated || !options.audio || options.smoke == nil ||
+                      (soundAdvanced && ["sidecar", "embedded", "ended"].contains(soundStatus))
+        let smokePassed = inputOK && audioOK && !failed && submitted == completed && submitted - redraws >= 2 &&
                           unique.count >= 2 && intervals.contains { $0 > 0 }
         var summary: [String: Any] = [
             "ticks": ticks, "polls": polls, "freshTicks": freshTicks, "nilCopies": nilCopies,
@@ -876,7 +1425,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
             "distinctFreshPTS": unique.count, "pullToPresentMs": quantiles(latency),
             "peakInFlight": peakInFlight, "submittedInputBackingBytes": inputBytes,
             "presentationSamplesTruncated": confirmed > frames.count, "redraws": redraws, "busyTicks": busy,
-            "uniqueSurfaceIDs": surfaces.count, "formats": formats.sorted(), "appBlits": 0,
+            "uniqueSurfaceIDs": surfaces.count, "formats": formats.sorted(), "appBlits": options.heap ? 3 * submitted : 0,
             "presentationIntervalMs": quantiles(intervals), "gpuMs": quantiles(gpuTimes),
             "sourceIntervalMs": quantiles(sourceIntervals), "repeatedPTS": repeatedPTS,
             "drawableUnavailable": missedDrawable,
@@ -895,12 +1444,20 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
             "firstConfirmed": firstConfirmed, "lastConfirmed": submitted > 0 && mostRecentConfirmed == submitted,
             "idCoverageThrough": min(submitted, 65536)
         ] as [String: Any]
+        summary["warmup"] = ["submitted": warmSubmitted, "completed": warmCompleted,
+            "returned": warmReturned, "confirmed": warmConfirmed, "timedOut": warmTimedOut,
+            "waitMs": warmWaitMs] as [String: Any]
         summary["seeks"] = seeks
         summary["fileChanges"] = replacements
         if let streamStats {
             summary["stream"] = streamStats
-            summary["decoder"] = options.integrated ? "in-process-software" : "external-raw-pipe"
-            summary["audio"] = false
+            summary["decoder"] = options.hardware ? "VideoToolbox" :
+                (options.integrated ? "in-process-software" : "external-raw-pipe")
+            if options.hardware { summary["vtRequest"] = options.vtAuto ? "automatic" : "hardware-required" }
+            summary["audio"] = soundAdvanced
+            summary["audioState"] = soundStatus
+            summary["audioClockSamples"] = soundSamples
+            summary["absPTSMinusAudioClockAtPullMs"] = quantiles(syncErrors)
         }
         if let data = try? JSONSerialization.data(withJSONObject: summary, options: [.sortedKeys]) {
             print(String(decoding: data, as: UTF8.self))
@@ -924,6 +1481,10 @@ private func clearMovie(_ url: URL) async throws -> AVURLAsset {
     do {
         let options = try Options()
         if options.stream {
+            if let source = options.url,
+               try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile != true {
+                throw Failure.input
+            }
             Session.active = try Player(options, options.url ?? URL(fileURLWithPath: "/dev/null"))
             return
         }
