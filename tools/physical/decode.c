@@ -170,22 +170,64 @@ finish:
     return ok;
 }
 
+// Both duration probing and decoding use the same local demux policy.
+// The caller closes *format on every exit, including probing failures.
+static int openVideo(const char *path, AVFormatContext **format) {
+    struct stat info;
+    if (!path || path[0] != '/' || stat(path, &info) || !S_ISREG(info.st_mode))
+        return AVERROR(EINVAL);
+    AVDictionary *options = NULL;
+    int rc = av_dict_set(&options, "protocol_whitelist", "file", 0);
+    if (rc >= 0)
+        rc = av_dict_set(&options, "format_whitelist", "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,ivf",
+                         0);
+    if (rc >= 0)
+        rc = avformat_open_input(format, path, NULL, &options);
+    av_dict_free(&options);
+    if (rc < 0)
+        return rc;
+    if (strstr((*format)->iformat->name, "matroska") && !segmentFits(path, info.st_size))
+        return AVERROR_INVALIDDATA;
+    rc = avformat_find_stream_info(*format, NULL);
+    if (rc < 0)
+        return rc;
+    for (unsigned i = 0; i < (*format)->nb_streams; ++i) {
+        if ((*format)->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO)
+            return (int)i;
+    }
+    return AVERROR_STREAM_NOT_FOUND;
+}
+
+// Seconds for the scrubber, not proof of a complete decode. WebM frequently
+// only reports segment duration, which can include an audio tail.
+double xe_duration(const char *path) {
+    AVFormatContext *format = NULL;
+    int index = openVideo(path, &format);
+    double duration = 0;
+    if (index >= 0) {
+        AVStream *s = format->streams[index];
+        if (s->duration > 0 && s->time_base.num > 0 && s->time_base.den > 0)
+            duration = s->duration * av_q2d(s->time_base);
+        else if (format->duration > 0)
+            duration = format->duration / (double)AV_TIME_BASE;
+    }
+    avformat_close_input(&format);
+    return duration;
+}
+
 // Seek is relative to the selected video stream, in seconds. Preroll remains
 // internal. The callback gets elapsed PTS from the requested instant, so its
 // first frame may have a positive delay. Native VP9 is still CPU decoding.
 int xe_decode_ex(const char *path, int threads, int nativeVP9, double seekSeconds, void *ctx,
                  XeFrame callback) {
-    struct stat info;
-    if (!path || path[0] != '/' || stat(path, &info) || !S_ISREG(info.st_mode) || !callback ||
-        threads < 1 || threads > 32 || (nativeVP9 != 0 && nativeVP9 != 1) ||
+    if (!callback || threads < 1 || threads > 32 || (nativeVP9 != 0 && nativeVP9 != 1) ||
         !isfinite(seekSeconds) || seekSeconds < 0 || seekSeconds > 1e10)
         return AVERROR(EINVAL);
     AVFormatContext *format = NULL;
     AVCodecContext *decoder = NULL;
     AVPacket *packet = NULL;
     AVFrame *frame = NULL;
-    AVDictionary *options = NULL;
-    int rc, stream = -1;
+    int rc;
     const int64_t seek = (int64_t)(seekSeconds * AV_TIME_BASE + 0.5);
     int64_t preroll = 0;
     int64_t origin = 0, last = -1, count = 0, samples = 0, discarded = 0;
@@ -202,19 +244,8 @@ int xe_decode_ex(const char *path, int threads, int nativeVP9, double seekSecond
         if (rc < 0)                                                                                \
             goto done;                                                                             \
     } while (0)
-    TRY(av_dict_set(&options, "protocol_whitelist", "file", 0));
-    TRY(av_dict_set(&options, "format_whitelist", "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,ivf", 0));
-    TRY(avformat_open_input(&format, path, NULL, &options));
-    if (strstr(format->iformat->name, "matroska"))
-        REQUIRE(segmentFits(path, info.st_size));
-    TRY(avformat_find_stream_info(format, NULL));
-    for (unsigned i = 0; i < format->nb_streams; ++i) {
-        if (format->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) {
-            stream = (int)i;
-            break;
-        }
-    }
-    REQUIRE(stream >= 0);
+    TRY(openVideo(path, &format));
+    int stream = rc;
     AVStream *s = format->streams[stream];
     const AVCodecParameters *p = s->codecpar;
     REQUIRE(dimensions(p->width, p->height) && p->color_range != AVCOL_RANGE_JPEG &&
@@ -318,7 +349,6 @@ done:
     av_packet_free(&packet);
     avcodec_free_context(&decoder);
     avformat_close_input(&format);
-    av_dict_free(&options);
     return rc;
 #undef TRY
 #undef REQUIRE
@@ -388,6 +418,10 @@ static int output(void *ctx, void *f, int codec, int w, int h, int bits, int mat
 }
 
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[2], "duration")) {
+        printf("%.6f\n", xe_duration(argv[1]));
+        return 0;
+    }
     // FILE THREADS NATIVE_VP9 SEEK_SECONDS emits native planar YUV for
     // comparison with the corresponding slice of an independent raw decode.
     if (argc != 3 && argc != 5)

@@ -248,7 +248,13 @@ private final class FrameStream {
         planePool = options.planar ? PlanePool(device, options.heap) : nil
     }
 
-    var duration: Double? { nil }
+    private var length: Double?
+    private var passStart: Int64 = 0
+    var duration: Double? {
+        condition.lock()
+        defer { condition.unlock() }
+        return length
+    }
     private var ready: Bool {
         began || broken || finished || queue.count >= (options.adaptive ? target : 1)
     }
@@ -341,7 +347,7 @@ private final class FrameStream {
                 "depth": depth, "adaptive": options.adaptive, "queueTarget": target,
                 "emptyPolls": underruns, "planeUploadSeconds": uploadSeconds,
                 "nativeVP9": options.nativeVP9, "seekOffset": offset,
-                "threadsRequested": threads, "packSeconds": packingSeconds, "producerWaitSeconds": waitSeconds,
+                "passes": options.passes, "threadsRequested": threads, "packSeconds": packingSeconds, "producerWaitSeconds": waitSeconds,
                 "framesRead": count, "codecID": codecID, "queuePeak": highWater,
                 "payloadBytes": bytes, "skippedLate": skipped, "cleanEnd": finished,
                 "planeSHA256": checksum, "invalid": broken, "pending": queue.count]
@@ -407,21 +413,38 @@ private final class FrameStream {
             planeAccess = unsafeBitCast(accessSymbol, to: PlaneAccess.self)
             pack = unsafeBitCast(packSymbol, to: Pack.self)
             let decode = unsafeBitCast(decodeSymbol, to: Decode.self)
-            let rc = decode(input.path, threads, options.nativeVP9 ? 1 : 0, offset, Unmanaged.passUnretained(self).toOpaque()) {
-                ctx, frame, codec, width, height, bits, matrix, pts in
-                let owner = Unmanaged<FrameStream>.fromOpaque(ctx).takeUnretainedValue()
-                guard owner.capacity(), pts.isFinite, pts >= 0, pts < 1e10 else { return 1 }
-                do {
-                    try owner.enqueue(frame, Int(width), Int(height), Int(bits), Int(matrix),
-                                      Int(codec), Int64((pts * 1e6).rounded()))
-                    return 0
-                } catch { return 1 }
+            var span: Int64 = 0
+            if options.smoke == nil || options.passes > 1 {
+                typealias Duration = @convention(c) (UnsafePointer<CChar>) -> Double
+                guard let symbol = dlsym(handle, "xe_duration") else { throw Failure.input }
+                let seconds = unsafeBitCast(symbol, to: Duration.self)(input.path)
+                if seconds.isFinite && seconds > 0 && seconds < 1e8 {
+                    condition.lock()
+                    length = seconds
+                    condition.unlock()
+                    span = Int64((seconds * 1e6).rounded())
+                }
+                guard options.passes == 1 || span > 0 else { throw Failure.input }
             }
-            condition.lock()
-            let stopping = cancelled
-            condition.unlock()
-            if stopping { return }
-            guard rc == 0, previous >= 0 else { throw Failure.input }
+            // Stress mode reopens the demuxer on a continuous presentation timeline.
+            for pass in 0..<options.passes {
+                passStart = Int64(pass) * span
+                let rc = decode(input.path, threads, options.nativeVP9 ? 1 : 0, offset, Unmanaged.passUnretained(self).toOpaque()) {
+                    ctx, frame, codec, width, height, bits, matrix, pts in
+                    let owner = Unmanaged<FrameStream>.fromOpaque(ctx).takeUnretainedValue()
+                    guard owner.capacity(), pts.isFinite, pts >= 0, pts < 1e10 else { return 1 }
+                    do {
+                        try owner.enqueue(frame, Int(width), Int(height), Int(bits), Int(matrix),
+                                          Int(codec), owner.passStart + Int64((pts * 1e6).rounded()))
+                        return 0
+                    } catch { return 1 }
+                }
+                condition.lock()
+                let stopping = cancelled
+                condition.unlock()
+                if stopping { return }
+                guard rc == 0, previous >= passStart else { throw Failure.input }
+            }
         } else {
             try consume()
         }
@@ -540,7 +563,7 @@ private struct Options {
     var integrated = false
     var hardware = false, vtAuto = false, warmup = false
     var adaptive = false, planar = false, heap = false, nativeVP9 = false
-    var limit = 0
+    var limit = 0, passes = 1
     var soundtrack: URL?
     var audio = false
     var threads: Int32 = 2
@@ -559,6 +582,9 @@ private struct Options {
             switch arg {
             case "--stream": stream = true
             case "--integrated": integrated = true
+            case "--passes":
+                guard let raw = args.popFirst(), let n = Int(raw), (1...200).contains(n) else { throw Failure.arguments }
+                passes = n
             case "--adaptive": adaptive = true
             case "--planar": planar = true
             case "--heap": planar = true; heap = true
@@ -604,7 +630,8 @@ private struct Options {
         }
         if stream && (url != nil || ten) { throw Failure.arguments }
         if integrated && smoke == nil { audio = true }
-        guard !((planar || nativeVP9 || audio) && !integrated), !(hardware && integrated),
+        guard passes == 1 || (integrated && smoke != nil && !audio),
+              !((planar || nativeVP9 || audio) && !integrated), !(hardware && integrated),
               !(planar && libraryURL != nil), limit == 0 || hardware else { throw Failure.arguments }
         if integrated || hardware {
             guard !stream, url != nil, !ten else { throw Failure.arguments }
@@ -750,7 +777,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         if let url = options.libraryURL {
             library = try device.makeLibrary(URL: url)
         } else {
-            library = try device.makeLibrary(source: shader + (options.planar ? planarShader : ""), options: settings)
+            library = try device.makeLibrary(source: shader + (options.planar ? "\n" + planarShader : ""), options: settings)
         }
         let pipeline = MTLRenderPipelineDescriptor()
         pipeline.vertexFunction = library.makeFunction(name: "triangle")
@@ -1237,7 +1264,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     }
 
     private func present(_ image: CVPixelBuffer?, planar: PlanarFrame?, redraw: Bool) throws {
-        guard image != nil || planar != nil else { throw Failure.planes }
+        guard (image != nil) != (planar != nil), (planar != nil) == options.planar else { throw Failure.planes }
         let format = image.map { CVPixelBufferGetPixelFormatType($0) } ?? 0
         let ten = planar?.bits == 10 || format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange ||
                   format == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
@@ -1413,8 +1440,10 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                                                streamStats?["invalid"] as? Bool == false)
         let audioOK = !options.integrated || !options.audio || options.smoke == nil ||
                       (soundAdvanced && ["sidecar", "embedded", "ended"].contains(soundStatus))
-        let smokePassed = inputOK && audioOK && !failed && submitted == completed && submitted - redraws >= 2 &&
-                          unique.count >= 2 && intervals.contains { $0 > 0 }
+        let single = options.hardware && options.limit == 1
+        let observed = single ? (submitted - redraws == 1 && unique.count == 1) :
+            (submitted - redraws >= 2 && unique.count >= 2 && intervals.contains { $0 > 0 })
+        let smokePassed = inputOK && audioOK && !failed && submitted == completed && observed
         var summary: [String: Any] = [
             "ticks": ticks, "polls": polls, "freshTicks": freshTicks, "nilCopies": nilCopies,
             "halfSpeed": options.halfSpeed,
