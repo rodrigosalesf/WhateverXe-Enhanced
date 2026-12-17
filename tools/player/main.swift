@@ -557,9 +557,9 @@ private final class FrameStream {
                                           Int(codec), owner.passStart + Int64((pts * 1e6).rounded()))
                         return 0
                     } catch {
-                    fputs("enqueue failed: \(error)\n", stderr)
-                    return 1
-                }
+                        fputs("enqueue failed: \(error)\n", stderr)
+                        return 1
+                    }
                 }
                 condition.lock()
                 let stopping = cancelled

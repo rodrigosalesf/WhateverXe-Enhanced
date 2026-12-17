@@ -1,7 +1,7 @@
 name: Xe-LP physical kit
 on:
   push:
-    branches: [lab/1009-xelp-physical-metal-media-acceleration, lab/1009-xelp-physical-metal-controls, lab/1009-acer-native-planes]
+    branches: [lab/1009-xelp-physical-metal-media-acceleration, lab/1009-xelp-physical-metal-controls, lab/1009-acer-native-planes, lab/1009-acer-kit-validation]
 permissions:
   contents: read
 jobs:
@@ -121,6 +121,7 @@ jobs:
           cd Kit
           gpu=$(./metal_probe --select-device)
           mkdir -p ../samples
+          invalid=0
           attempt() {
             label=$1
             shift
@@ -130,6 +131,21 @@ jobs:
             tail -1 "../samples/$label.log"
             head -3 "../samples/$label.err"
             if ((rc>=124)); then exit "$rc"; fi
+            echo "$label,$rc" >> ../samples/status.csv
+            if [[ $label == *-check ]]; then
+              if ((rc)) || ! tail -1 "../samples/$label.log" | perl -MJSON::PP -e '
+                my $a=decode_json(<STDIN>); my $s=$a->{stream};
+                exit !($a->{smokePassed} && $a->{firstFrameCodesVerified}==3110400 &&
+                    $s->{cleanEnd} && !$s->{invalid} && $s->{framesRead}==180 &&
+                    $s->{planeSHA256} eq $ARGV[0] &&
+                    $s->{skippedLate} + $a->{freshTicks} == 180);
+              ' "$(cat "$clip.planar")"; then
+                echo "FAIL $label integrity"
+                invalid=1
+              else
+                echo "PASS $label integrity"
+              fi
+            fi
           }
           for codec in vp9 av1; do
             for bits in 8 10; do
@@ -143,6 +159,9 @@ jobs:
                 attempt "$codec-$bits-borrowed-check" --integrated --borrowed --trace "$clip"
                 attempt "$codec-$bits-borrowed" --integrated --adaptive --warmup --borrowed "$clip"
                 attempt "$codec-$bits-native" --integrated --adaptive --warmup --planar --native-vp9 "$clip"
+              else
+                attempt "$codec-$bits-dav1d-check" --integrated --dav1d-planes --trace "$clip"
+                attempt "$codec-$bits-dav1d" --integrated --adaptive --warmup --dav1d-planes "$clip"
               fi
             done
           done
@@ -154,6 +173,7 @@ jobs:
               if [[ $mode == borrowed ]]; then opts=(--borrowed); fi
               attempt "uhd-$bits-$mode" --integrated --adaptive --warmup "${opts[@]}" "$clip"
             done
+            attempt "uhd-$bits-dav1d" --integrated --adaptive --warmup --dav1d-planes "$PWD/clips/av1-$bits-2160-60.webm"
             attempt "uhd-$bits-av1" --integrated --adaptive --warmup "$PWD/clips/av1-$bits-2160-60.webm"
           done
           clip="$PWD/clips/av1-10-1080-60.webm"
@@ -162,9 +182,12 @@ jobs:
           attempt hevc-sequence --vt-auto --warmup "$PWD/clips/hevc-1080-60.mp4"
           attempt heap --integrated --heap --trace "$clip"
           for f in clips/*1080*.mp4 clips/*.ivf; do
-            attempt "${f##*/}" --vt-auto --limit 1 "$PWD/$f"
+            attempt "${f##*/}" --vt-auto --warmup --limit 1 "$PWD/$f"
           done
+          perl report.pl ../samples
+          exit "$invalid"
       - name: Direct MSL controls on NV12 and P010
+        if: always()
         run: |
           gpu=$(Kit/metal_probe --select-device)
           for mode in directNV12 directP010; do
