@@ -109,14 +109,15 @@ def generate(out):
         extension = "mp4" if codec in {"h264", "hevc"} else "ivf"
         primary = out / f"{name}.{extension}"
         encode = [
-            "-y", "-f", "lavfi", "-i", f"testsrc2=size={WIDTH}x{HEIGHT}:rate={RATE},format={pixel}",
-            "-frames:v", str(FRAMES), "-threads", "2", "-c:v", encoder, *opts, "-g", str(FRAMES),
+            "-y", "-f", "lavfi", "-i",
+            f"testsrc2=size={WIDTH}x{HEIGHT}:rate={RATE},trim=end_frame={FRAMES},format={pixel}",
+            "-threads", "2", "-c:v", encoder, *opts, "-g", str(FRAMES),
             "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
         ]
         if name == "vp9-p0-alt":
             with tempfile.TemporaryDirectory(dir=out) as directory:
                 log = str(Path(directory) / "pass")
-                ffmpeg(*encode, "-pass", "1", "-passlogfile", log, "-f", "null", "-")
+                ffmpeg(*encode, "-pass", "1", "-passlogfile", log, "-f", "ivf", Path(directory) / "first.ivf")
                 ffmpeg(*encode, "-pass", "2", "-passlogfile", log, primary)
         else:
             ffmpeg(*encode, primary)
