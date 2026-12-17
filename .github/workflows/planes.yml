@@ -1,7 +1,7 @@
 name: Xe-LP plane binding controls
 on:
   push:
-    branches: [lab/1009-xelp-physical-metal-controls]
+    branches: [lab/1009-xelp-physical-metal-controls, lab/1009-acer-native-planes]
 permissions:
   contents: read
 jobs:
@@ -21,7 +21,7 @@ jobs:
             if [[ $layout == aligned ]]; then export XE_ALIGN=1; fi
             if [[ $layout == tall ]]; then export XE_TALL=1; fi
             echo "$layout"
-            for mode in directNV12 directP010; do
+            for mode in directNV12 directP010 directRGBP010 direct24NV12; do
               rc=0
               perl -e 'alarm 60; exec @ARGV' ./metal "$mode" "$gpu" 3 || rc=$?
               if ((rc >= 124)); then exit "$rc"; fi
@@ -29,3 +29,10 @@ jobs:
             done
           done
           exit "$failed"
+      - if: always()
+        run: |
+          xcrun swiftc -O -target x86_64-apple-macos13.0 tools/metal_features.swift -o features
+          gpu=$(./features --list-devices | sed -n '1s/.*=//p')
+          for mode in warmPipeline repeatedPipeline minimalCompute; do
+            ./features "$mode" "$gpu" 10
+          done

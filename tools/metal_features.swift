@@ -96,8 +96,8 @@ func render(_ gpu: MTLDevice, _ queue: MTLCommandQueue, _ feature: String) throw
     pipeline.vertexFunction = library.makeFunction(name: "triangle")
     pipeline.fragmentFunction = library.makeFunction(name: "red")
     pipeline.colorAttachments[0].pixelFormat = .rgba8Unorm
-    pipeline.supportIndirectCommandBuffers = feature == "renderICB"
-    print("render-pipeline")
+    pipeline.supportIndirectCommandBuffers = feature == "renderICB" || feature == "renderFlag"
+    print("render-pipeline icbFlag=\(pipeline.supportIndirectCommandBuffers) icbDraw=\(feature == "renderICB")")
     let state = try gpu.makeRenderPipelineState(descriptor: pipeline)
     let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 64, height: 64, mipmapped: false)
     desc.storageMode = .private
@@ -164,9 +164,10 @@ func need<T>(_ value: T?, _ stage: String) throws -> T {
 func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
     let queue = try need(gpu.makeCommandQueue(), "queue")
     print("device=\(gpu.name) id=\(gpu.registryID) feature=\(feature) msl=2.3 tier=\(gpu.argumentBuffersSupport.rawValue + 1)")
-    if ["render", "renderICB", "heapTexture"].contains(feature) {
+    if ["render", "renderICB", "renderFlag", "heapTexture"].contains(feature) {
         return try render(gpu, queue, feature)
     }
+    let minimal = feature == "minimalCompute" || feature == "minimalFlag"
     let argument = feature == "argument" || feature == "argumentSample"
     let direct = feature == "directSample"
     let body: String
@@ -190,12 +191,15 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
         body = "out[i] = i + seed + uint(round(tex.sample(s, float2((float(i)+0.5f)/256.f, 0.5f)).r * 255.f));"
     case "argumentSample":
         body = "out[i] = i + *args.value + uint(round(args.tex.sample(args.s, float2((float(i)+0.5f)/256.f, 0.5f)).r * 255.f));"
-    case "archiveWrite", "archiveRead", "archiveMiss", "fresh", "pool", "batch", "ring",
+    case "minimalCompute", "minimalFlag":
+        body = "out[i] = i + 17u;"
+    case "computeFlag", "warmPipeline", "repeatedPipeline", "archiveWrite", "archiveRead", "archiveMiss", "fresh", "pool", "batch", "ring",
          "archive", "heap", "event", "fence", "array", "indirect", "sharedEvent", "dispatchBuffer", "shared", "managed", "private":
         body = "out[i] = i + seed;"
     default: throw ProbeError(stage: "unknown-feature")
     }
     let input = argument ? "constant Args &args" : "constant uint &seed"
+    let param = minimal ? "" : ", \(input) [[buffer(1)]]"
     let directInputs = direct ? ", texture2d<float> tex [[texture(0)]], sampler s [[sampler(0)]]" : ""
     let metadata = feature == "simd" ? ", uint subgroup [[simdgroup_index_in_threadgroup]], uint lanes [[threads_per_simdgroup]]" : ""
     let fields = feature == "argumentSample" ? "texture2d<float> tex [[id(1)]]; sampler s [[id(2)]];" : ""
@@ -203,7 +207,7 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
     #include <metal_stdlib>
     using namespace metal;
     struct Args { constant uint *value [[id(0)]]; \(fields) };
-    kernel void fillValues(device uint *out [[buffer(0)]], \(input) [[buffer(1)]]\(directInputs),
+    kernel void fillValues(device uint *out [[buffer(0)]]\(param)\(directInputs),
                            uint i [[thread_position_in_grid]]\(metadata)) { \(body) }
     kernel void negative(device uint *out [[buffer(0)]], constant uint &seed [[buffer(1)]],
                          uint i [[thread_position_in_grid]]) { out[i] = i + seed + 37u; }
@@ -211,12 +215,14 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
     let options = MTLCompileOptions()
     options.fastMathEnabled = true
     options.languageVersion = .version2_3
+    let compileStart = DispatchTime.now().uptimeNanoseconds
     let library = try gpu.makeLibrary(source: source, options: options)
-    print("compiled")
+    print("compiled libraryMS=\(ms(compileStart))")
     let function = try need(library.makeFunction(name: feature == "archiveMiss" ? "negative" : "fillValues"), "function")
     let descriptor = MTLComputePipelineDescriptor()
     descriptor.computeFunction = function
-    descriptor.supportIndirectCommandBuffers = feature == "indirect"
+    descriptor.supportIndirectCommandBuffers = ["computeFlag", "indirect", "minimalFlag"].contains(feature)
+    print("pipeline icbFlag=\(descriptor.supportIndirectCommandBuffers) minimal=\(minimal) icbDispatch=\(feature == "indirect")")
     var flags: MTLPipelineOption = []
     let creation = DispatchTime.now().uptimeNanoseconds
     if ["archiveWrite", "archiveRead", "archiveMiss"].contains(feature) {
@@ -393,6 +399,11 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
                                              levels: 0..<1,
                                              slices: 1..<2), "slice-view")
     }
+    // The cache is process-local and scoped to this device, source, function
+    // and descriptor. Compare the same workload requesting a fresh PSO each time.
+    var cache = [String: MTLComputePipelineState]()
+    if feature == "warmPipeline" { cache[function.name] = pipeline }
+    var requestMS = 0.0
     var gpuMS = 0.0, encodedMS = 0.0, timed = 0
     let loop = DispatchTime.now().uptimeNanoseconds
     for iteration in 1...count {
@@ -403,9 +414,17 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
             seed.contents().storeBytes(of: UInt32(iteration), as: UInt32.self)
             let cmd = try need(queue.makeCommandBuffer(), "command")
             let compute = try need(cmd.makeComputeCommandEncoder(), "compute")
-            compute.setComputePipelineState(pipeline)
+            let requestStart = DispatchTime.now().uptimeNanoseconds
+            if feature == "warmPipeline" {
+                compute.setComputePipelineState(try need(cache[function.name], "cache"))
+            } else if feature == "repeatedPipeline" {
+                compute.setComputePipelineState(try gpu.makeComputePipelineState(descriptor: descriptor, options: flags, reflection: nil))
+            } else {
+                compute.setComputePipelineState(pipeline)
+            }
+            requestMS += ms(requestStart)
             compute.setBuffer(target, offset: 0, index: 0)
-            compute.setBuffer(binding, offset: 0, index: 1)
+            if !minimal { compute.setBuffer(binding, offset: 0, index: 1) }
             if argument { compute.useResource(seed, usage: .read) }
             if direct {
                 compute.setTexture(sampled, index: 0)
@@ -489,7 +508,7 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
                 guard sizes.allSatisfy({ $0 > 0 && $0 <= width }) else { throw ProbeError(stage: "simd-membership") }
             }
             for i in 0..<256 {
-                var expected = i + iteration
+                var expected = i + (minimal ? 17 : iteration)
                 if feature == "archiveMiss" { expected += 37 }
                 if direct || feature == "argumentSample" { expected += (i ^ 0x55) }
                 if feature == "threadgroup" { expected = 255 - i + iteration }
@@ -500,7 +519,7 @@ func run(_ gpu: MTLDevice, _ feature: String, _ count: Int) throws {
             if iteration == 1 { print("verified firstResultMS=\(ms(started))") }
         }
     }
-    print("PASS \(feature) repetitions=\(count) encodeMS=\(encodedMS) producerGpuMS=\(gpuMS) timed=\(timed) loopMS=\(ms(loop)) deviceAllocatedBytes=\(gpu.currentAllocatedSize)")
+    print("PASS \(feature) repetitions=\(count) lookupAndBindMS=\(requestMS) encodeMS=\(encodedMS) producerGpuMS=\(gpuMS) timed=\(timed) loopMS=\(ms(loop)) deviceAllocatedBytes=\(gpu.currentAllocatedSize)")
 }
 
 let args = CommandLine.arguments

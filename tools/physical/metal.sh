@@ -46,6 +46,11 @@ probe() {
     bounded "$bin/$tool" "$feature" "$gpu" "$count" > "$log" 2>&1
     if ((rc == 0)) && grep -q "^PASS $feature " "$log"; then
         status=verified
+    elif ((rc == 65)) && grep -Eq '^FAIL .*Failure.*(pixel-|rgb-)' "$log"; then
+        # Completed command, numerical mismatch. Preserve the failure and
+        # continue independent processes. A GPU error or hang still stops.
+        status=diverged
+        failed=1
     elif ((rc == 77)) || grep -q 'blocked-.*PV' "$log"; then
         status=blocked
     elif ((rc >= 124)) || grep -Eq 'timeout|pixel-|unexpected-cache-hit|^submitted' "$log"; then
@@ -76,11 +81,25 @@ while read -r gpu; do
             echo "$gpu,$mode,1,blocked," >> "$out/results.csv"
         done
     fi
+    for feature in minimalCompute minimalFlag computeFlag renderFlag; do probe metal_features "$feature" 3 1; done
+    for feature in warmPipeline repeatedPipeline; do probe metal_features "$feature" 64 1; done
     for feature in shared managed private heap; do probe metal_features "$feature" 64 1; done
     for feature in fresh pool batch ring; do probe metal_features "$feature" 101 1; done
+    probe metal directP010 64 1
+    probe metal directNV12 64 1
+    probe metal directRGBP010 3 1
     for fmt in NV12 P010; do
-        for mode in direct table nested; do probe metal "$mode$fmt" 64 1; done
-        for mode in nested table direct; do probe metal "$mode$fmt" 64 2; done
+        for mode in tableNamed rotateNamed table directIndexed heap nestedNamed nested; do
+            probe metal "$mode$fmt" 64 1
+        done
+        for mode in nested table tableNamed direct; do probe metal "$mode$fmt" 64 2; done
+        for mode in direct tableNamed table; do
+            XE_ALIGN=1 probe metal "$mode$fmt" 3 aligned
+            XE_TALL=1 probe metal "$mode$fmt" 3 tall
+            XE_WIDE=1 probe metal "$mode$fmt" 3 wide
+            XE_FLAT=1 probe metal "$mode$fmt" 3 flat
+        done
+        probe metal "direct24$fmt" 3 1
     done
 done < <(sed -n 's/^DEVICE registry-id=\(0x[0-9a-f]*\)$/\1/p' "$out/devices.txt")
 exit "$failed"
