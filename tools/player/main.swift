@@ -143,7 +143,10 @@ private final class Storage {
             d.storageMode = useHeap ? .private : .shared
             if useHeap {
                 let size = device.heapTextureSizeAndAlign(descriptor: d)
-                guard size.size > 0, size.align > 0 else { throw Failure.planes }
+                guard size.size > 0, size.align > 0 else {
+                    fputs("heap texture size or alignment unavailable\n", stderr)
+                    throw Failure.planes
+                }
                 capacity += size.size + size.align
             }
             descriptions.append(d)
@@ -152,6 +155,7 @@ private final class Storage {
         if useHeap {
             let desc = MTLHeapDescriptor()
             desc.storageMode = .private
+            desc.hazardTrackingMode = .tracked
             desc.size = capacity
             arena = device.makeHeap(descriptor: desc)
             guard arena != nil else { throw Failure.planes }
@@ -442,7 +446,7 @@ private final class FrameStream {
         defer { condition.unlock() }
         var result: [String:Any] = [
                 "transport": options.hardware ? "videotoolbox" : input == nil ? "WXF1" :
-                    options.borrowed ? "vp9-borrowed" : options.heap ? "planar-heap" : options.planar ? "planar-shared" : "in-process",
+                    options.av1Loan ? "av1-borrowed" : options.borrowed ? "vp9-borrowed" : options.heap ? "planar-heap" : options.planar ? "planar-shared" : "in-process",
                 "depth": depth, "adaptive": options.adaptive, "queueTarget": target,
                 "emptyPolls": underruns, "planeUploadSeconds": uploadSeconds,
                 "nativeVP9": options.nativeVP9, "seekOffset": offset,
@@ -520,7 +524,9 @@ private final class FrameStream {
             guard let handle = dlopen(path, RTLD_NOW | RTLD_LOCAL) else { throw Failure.input }
             defer { pack = nil; planeAccess = nil; dlclose(handle) }
             if options.borrowed { borrowAPI = try BorrowAPI(path) }
-            guard let decodeSymbol = dlsym(handle, options.borrowed ? "xe_decode_borrowed" : "xe_decode_ex"),
+            let entry = options.av1Loan ? "xe_decode_av1_borrowed" :
+                        options.borrowed ? "xe_decode_borrowed" : "xe_decode_ex"
+            guard let decodeSymbol = dlsym(handle, entry),
                   let accessSymbol = dlsym(handle, "xe_plane"),
                   let packSymbol = dlsym(handle, "xe_pack") else { throw Failure.input }
             planeAccess = unsafeBitCast(accessSymbol, to: PlaneAccess.self)
@@ -550,7 +556,10 @@ private final class FrameStream {
                         try owner.enqueue(frame, Int(width), Int(height), Int(bits), Int(matrix),
                                           Int(codec), owner.passStart + Int64((pts * 1e6).rounded()))
                         return 0
-                    } catch { return 1 }
+                    } catch {
+                    fputs("enqueue failed: \(error)\n", stderr)
+                    return 1
+                }
                 }
                 condition.lock()
                 let stopping = cancelled
@@ -675,7 +684,7 @@ private struct Options {
     var stream = false
     var integrated = false
     var hardware = false, vtAuto = false, warmup = false
-    var borrowed = false
+    var av1Loan = false, borrowed = false
     var adaptive = false, planar = false, heap = false, nativeVP9 = false
     var limit = 0, passes = 1
     var soundtrack: URL?
@@ -700,6 +709,7 @@ private struct Options {
                 guard let raw = args.popFirst(), let n = Int(raw), (1...200).contains(n) else { throw Failure.arguments }
                 passes = n
             case "--adaptive": adaptive = true
+            case "--dav1d-planes": av1Loan = true; borrowed = true; planar = true
             case "--borrowed": borrowed = true; planar = true; nativeVP9 = true
             case "--planar": planar = true
             case "--heap": planar = true; heap = true
@@ -745,7 +755,7 @@ private struct Options {
         }
         if stream && (url != nil || ten) { throw Failure.arguments }
         if integrated && smoke == nil { audio = true }
-        guard !(borrowed && heap), passes == 1 || (integrated && smoke != nil && !audio),
+        guard !(av1Loan && nativeVP9), !(borrowed && heap), passes == 1 || (integrated && smoke != nil && !audio),
               !((planar || nativeVP9 || audio) && !integrated), !(hardware && integrated),
               !(planar && libraryURL != nil), limit == 0 || hardware else { throw Failure.arguments }
         if integrated || hardware {
@@ -1086,7 +1096,16 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     func startIntegrated(_ url: URL, at target: Double) {
         stream?.cancel()
         detachSound("off")
-        let replacement = FrameStream(options: options, input: url, seek: target, device: gpu)
+        // Do not carry a calibrated codec or allocator to a different input.
+        // Direct dav1d is sequential. Seek uses the FFmpeg path and the
+        // same three-texture shader, so no pipeline switch is needed.
+        var chosen = options
+        if replacements > 0 || (options.av1Loan && target > 0) {
+            chosen.borrowed = false
+            chosen.av1Loan = false
+            chosen.nativeVP9 = false
+        }
+        let replacement = FrameStream(options: chosen, input: url, seek: target, device: gpu)
         stream = replacement
         if url != currentFile { readDuration(url) }
         currentFile = url

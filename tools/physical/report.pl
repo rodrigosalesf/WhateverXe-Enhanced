@@ -52,7 +52,7 @@ sub record {
     my $s = $a->{stream} || {};
     my $d = $a->{presentationDrain} || {};
     my $transport = $s->{transport} // 'AVPlayer';
-    $transport = 'outro' unless $transport =~ /^(?:WXF1|in-process|planar-heap|planar-shared|vp9-borrowed|videotoolbox|AVPlayer)$/;
+    $transport = 'outro' unless $transport =~ /^(?:WXF1|in-process|planar-heap|planar-shared|vp9-borrowed|av1-borrowed|videotoolbox|AVPlayer)$/;
     my ($cpu,$wall) = timing($paired ? "$file.player" : "$file.err");
     if ($transport eq 'WXF1') {
         my ($decoder) = timing("$file.decoder");

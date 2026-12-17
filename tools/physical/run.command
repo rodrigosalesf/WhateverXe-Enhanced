@@ -126,6 +126,12 @@ if has QUICK || has STANDARD || has EXTENDED; then
                 fi
                 play "$name-native-repeat" - "$n" 90 --integrated --warmup --adaptive --planar --native-vp9
                 play "$name-native-pack-repeat" - "$n" 90 --integrated --warmup --adaptive --native-vp9
+            else
+                play "$name-dav1d-check" "$file.planar" "$n" 90 --integrated --dav1d-planes
+                if ((last == 0)); then
+                    play "$name-dav1d" - "$n" 90 --integrated --warmup --adaptive --dav1d-planes
+                    play "$name-dav1d-repeat" - "$n" 90 --integrated --warmup --adaptive --dav1d-planes
+                fi
             fi
             play "$name-planar-repeat" - "$n" 90 --integrated --warmup --adaptive --planar
             play "$name-adaptive-repeat" - "$n" 90 --integrated --warmup --adaptive
@@ -161,7 +167,7 @@ if has VIDEOTOOLBOX; then
         for mode in required auto; do
             for reg in default request; do
                 for n in 1 30; do
-                    WEX_VT_REGISTRATION=$reg play "discovery-${file##*/}-$mode-$reg-$n" - "$n" 40 "--vt-$mode" --limit "$n"
+                    WEX_VT_REGISTRATION=$reg play "discovery-${file##*/}-$mode-$reg-$n" - "$n" 40 "--vt-$mode" --warmup --limit "$n"
                     if ((last)); then break; fi
                 done
             done
