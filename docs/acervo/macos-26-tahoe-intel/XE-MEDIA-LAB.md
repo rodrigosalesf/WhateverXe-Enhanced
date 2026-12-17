@@ -120,8 +120,10 @@ retorno. Há relato de que `vp9_superframe` foi desfeito por
 `vp9_superframe_split` no caminho FFmpeg, um patch de decoder separado e
 discussão de custo para fallback e metadados. Chromium agrega cargas
 ocultas e visíveis antes da entrega ao VT. Um Vetor alt-ref do laboratório
-exerce o pacote já agrupado; decompor o mesmo superframe preservando a
-semântica de quadros ocultos é o próximo controle isolado.
+exerce o pacote agrupado e a divisão usando os mesmos quadros codificados.
+O gerador verifica as marcas de exibição, o índice do superframe e os
+dez quadros de saída do oracle FFmpeg nos dois casos. A sonda conta
+submissões ocultas e callbacks de saída separadamente.
 [Contexto e eGPU](https://trac.ffmpeg.org/ticket/9599#comment:13) · [Instrumentação](https://trac.ffmpeg.org/ticket/9599#comment:18) · [Agrupamento e discussão](https://trac.ffmpeg.org/ticket/9599#comment:27) · [Chromium](https://github.com/chromium/chromium/blob/56f7018e992fb7aab670b926531143a2b1c347ab/media/gpu/mac/video_toolbox_vp9_accelerator.cc#L212)
 
 O FFmpeg prepara `vpcC`/`av1C` e chama o registro suplementar antes da
@@ -186,6 +188,31 @@ firmware, preparar ensaio manual com boot recuperável, kext UUID idêntico,
 mesma versão, mesmos controles H.264/HEVC e apenas a variável de boot em
 questão. Identificar VCS0/VCS2/VECS separadamente pela enumeração do owner
 e por execução correlacionada. [Rotas atuais](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/9adfa29e3328467299a94574f0245769c96b34c1/WhateverXe/kern_xe.cpp#L13237)
+
+## Ensaios descartados e controle do código Intel reutilizável
+
+- O primeiro build Swift expôs que `IOObjectConformsTo` devolve
+  `boolean_t`, e o SDK Intel verificou o argumento Swift de
+  `VTDecompressionSessionCanAcceptFormatDescription`. Ambas as exigências
+  entraram na sonda. [Primeira CI](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/50101892935) · [Validação do SDK](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/50103859475)
+- A VM devolveu as dez imagens de controle H.264 com planos exatos sob
+  política software e propriedade de hardware indisponível. A primeira
+  asserção confundia pixel correto com decodificador identificado. Os
+  resultados agora preservam o estado da propriedade e o resultado de
+  conformidade. [Primeiro replay de VM](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/50102412341)
+- A primeira geração de VP9 em dois passes no FFmpeg 6 da CI deixou as
+  estatísticas sem o marcador EOS. O gerador agora deixa a entrada chegar
+  ao EOF e valida que o segundo passe forma o superframe. Localmente,
+  dois superframes formaram doze unidades codificadas para dez quadros de
+  saída. A variante dividida produziu os mesmos pixels que a agrupada no
+  decoder independente. [Primeiro ensaio VP9 alt-ref](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/50103586559)
+- O IntelMediaBridge `df49661` compilou em Linux com GCC 14.2 e passou
+  12/12 testes em RELEASE e 12/12 em DEBUG com ASan/UBSan
+  (`detect_leaks=0`). Seu executável preparou sintaxe e tiles dos cinco
+  IVF do laboratório, com 10 cabeçalhos em cada fluxo simples e 12 no VP9
+  alt-ref, sem referências sintáticas pendentes. VP8 devolveu
+  `unsupported_ivf_codec`. Esse teste valida a reutilização da preparação
+  existente e produz zero quadros decodificados. [IntelMediaBridge](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/df49661/IntelMediaBridge)
 
 ## Aceitação e próxima medição
 

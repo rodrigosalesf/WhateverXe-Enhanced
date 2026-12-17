@@ -52,13 +52,16 @@ printf 'case\tinput\tregistration\tpolicy\tselector\tasync\tframes\texit\n' > "$
 trial() {
     local case_id=$1 input=$2 registration=$3 policy=$4 selector=$5 async=$6 frames=$7 rc=0
     local name="$case_id.$input.$registration.$policy.$selector.$async.$frames"
-    local output=nv12
-    case $case_id in vp9-p2|av1-10) output=p010 ;; esac
+    local output=nv12 submissions=$frames
+    if [[ -f $kit/fixtures/$input.shown ]]; then
+        submissions=$(wc -c < "$kit/fixtures/$input.shown" | tr -d " ")
+    fi
+    case $case_id in vp9-p2|av1-10|hevc-10) output=p010 ;; esac
     cap "$name.irq-before" 5 "$kit/bin/xe-vt" --engine-receipt
     /usr/bin/time -p env WEX_VT_CODEC="${case_id%%-*}" WEX_VT_SELECTOR="$selector" \
         WEX_VT_REGISTRATION="$registration" WEX_VT_PIXELS=0 WEX_VT_ASYNC="$async" \
         /usr/bin/perl -e 'alarm 25; exec @ARGV or die "exec: $!";' "$kit/bin/xe-vt" \
-        --file "$kit/fixtures/$input" --mode "$policy" --frames "$frames" --output-format "$output" \
+        --file "$kit/fixtures/$input" --mode "$policy" --frames "$submissions" --output-format "$output" \
         > "$out/logs/$name.log" 2>&1 || rc=$?
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
         "$case_id" "$input" "$registration" "$policy" "$selector" "$async" "$frames" "$rc" >> "$out/runs.tsv"
@@ -87,6 +90,8 @@ codec_trials() {
 superframes() {
     trial vp9-p0-alt vp9-p0-alt-config.ivf request required builtin 0 10
     trial vp9-p0-alt vp9-p0-alt-config.ivf request required builtin 1 10
+    trial vp9-p0-alt vp9-p0-alt-split-config.ivf request required builtin 0 10
+    trial vp9-p0-alt vp9-p0-alt-split-config.ivf request required builtin 1 10
 }
 
 formats() {
@@ -103,7 +108,7 @@ case $profile in
     DISCOVERY|IOGVA) ;;
     APPLEGVA|VPX) codec_trials vp9-p0; superframes ;;
     H264) control h264 ;;
-    HEVC) control hevc ;;
+    HEVC) control hevc; control hevc-10 ;;
     VP9) codec_trials vp9-p0; codec_trials vp9-p2; superframes ;;
     AV1) codec_trials av1-8; codec_trials av1-10 ;;
     VP8) codec_trials vp8 ;;
@@ -111,6 +116,7 @@ case $profile in
     VIDEOTOOLBOX|HARDWARE|CONFORMANCE|FULL)
         control h264
         control hevc
+        control hevc-10
         for codec in vp9-p0 vp9-p2 av1-8 av1-10 vp8; do codec_trials "$codec"; done
         superframes
         if [[ $profile == FULL || $profile == CONFORMANCE ]]; then

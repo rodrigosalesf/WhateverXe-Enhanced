@@ -83,7 +83,8 @@ for my $line (split /\n/, content("$out/runs.tsv")) {
     my ($reported) = $log =~ /^LAB registration=\w+ reported=(true|false)$/m;
     my ($first, $last, $submitted, $decoded, $errors) = $log =~
         /^DECODE first=(\w+) last=(\w+) submitted=(\d+) decoded=(\d+) errors=(\d+)$/m;
-    my @entered = $log =~ /^LAB begin=(\w+(?: packet=\d+)?)$/mg;
+    my @entered = $log =~ /^LAB begin=(\w+(?: packet=\d+)?)(?: hidden=(?:true|false))?$/mg;
+    my @hidden = $log =~ /^LAB begin=submit packet=\d+ hidden=true$/mg;
     my @callbacks = $log =~ /^LAB callback .*? status=0 flags=\d+ surface=true$/mg;
     my ($gpu_first) = $log =~ /^VTGPU stage=first .* registryHex=(\w+)$/m;
     my ($gpu_last) = $log =~ /^VTGPU stage=drained .* registryHex=(\w+)$/m;
@@ -124,7 +125,7 @@ for my $line (split /\n/, content("$out/runs.tsv")) {
         exit => 0 + $rc, creationStatus => $create, firstNonzeroStatus => $statuses[0],
         failureStage => $failed, lastEntered => $entered[-1], hardwareReported => $reported,
         firstHardware => $first, lastHardware => $last, submitted => $submitted,
-        decoded => $decoded, callbackErrors => $errors, ioSurfaceCallbacks => scalar(@callbacks),
+        decoded => $decoded, hiddenSubmitted => scalar(@hidden), callbackErrors => $errors, ioSurfaceCallbacks => scalar(@callbacks),
         gpuFirst => $gpu_first, gpuLast => $gpu_last, targetAttribution => $attribution,
         wallSeconds => $real, cpuUserSeconds => $user, cpuSystemSeconds => $sys,
         comparedFrames => $matched, planeMismatches => \%difference,
@@ -137,7 +138,7 @@ for my $line (split /\n/, content("$out/runs.tsv")) {
 emit("$out/resultados.json", $json->encode({ inventory => $inventory, trials => \@results }));
 my @columns = qw(case input registration policy selector asynchronous expectedFrames exit
     creationStatus firstNonzeroStatus failureStage lastEntered hardwareReported
-    firstHardware lastHardware submitted decoded callbackErrors ioSurfaceCallbacks
+    firstHardware lastHardware submitted decoded hiddenSubmitted callbackErrors ioSurfaceCallbacks
     gpuFirst gpuLast targetAttribution wallSeconds cpuUserSeconds cpuSystemSeconds comparedFrames
     comparison result log);
 my @csv = (join ',', @columns);

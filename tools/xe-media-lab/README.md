@@ -9,8 +9,9 @@ resultados parciais de cada processo. Para escolher outro diretório, defina
 
 `./run.command VP9` começa pelos perfis 0 e 2, incluindo o mesmo keyframe com
 registro suplementar desligado e solicitado em processos distintos, depois dez
-quadros em modos síncrono e assíncrono. `APPLEGVA` e `VPX` fazem o recorte do
-Profile 0. `DISCOVERY` e `IOGVA` fazem apenas inventário. `FORMATS` compara
+quadros em modos síncrono e assíncrono. O fluxo Profile 0 com alt-ref
+é entregue agrupado e separado, com cargas codificadas equivalentes e
+contagem de quadros ocultos. `APPLEGVA` e `VPX` fazem o recorte do Profile 0. `DISCOVERY` e `IOGVA` fazem apenas inventário. `FORMATS` compara
 MP4, WebM, Matroska e IVF, registrando rejeições do contêiner à parte da criação
 da sessão. `H264`, `HEVC`, `AV1` e `VP8` focam um codec.
 `VIDEOTOOLBOX`, `HARDWARE` e `CONFORMANCE` incluem controles positivos.

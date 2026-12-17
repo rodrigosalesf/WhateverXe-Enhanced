@@ -13,6 +13,7 @@ WIDTH, HEIGHT, RATE, FRAMES = 96, 64, 10, 10
 CASES = {
     "h264": ("h264", 8, "libx264", ["-preset", "fast", "-bf", "0"]),
     "hevc": ("hevc", 8, "libx265", ["-tag:v", "hvc1", "-x265-params", "pools=none:frame-threads=1:log-level=error:bframes=0"]),
+    "hevc-10": ("hevc", 10, "libx265", ["-tag:v", "hvc1", "-x265-params", "pools=none:frame-threads=1:log-level=error:bframes=0"]),
     "vp9-p0": ("vp9", 8, "libvpx-vp9", ["-profile:v", "0", "-lag-in-frames", "0", "-auto-alt-ref", "0"]),
     "vp9-p0-alt": ("vp9", 8, "libvpx-vp9", ["-profile:v", "0", "-b:v", "150k", "-lag-in-frames", "15", "-auto-alt-ref", "1"]),
     "vp9-p2": ("vp9", 10, "libvpx-vp9", ["-profile:v", "2", "-lag-in-frames", "0", "-auto-alt-ref", "0"]),
@@ -102,6 +103,40 @@ def normalize_av1_ivf(path):
     path.write_bytes(output)
 
 
+def split_alt_ref_ivf(source, destination, config, key_flags, superframes):
+    # Only split the generated P0 fixture after checking both VP9 show bits
+    # and the frame lengths. A hidden component keeps its packet's timestamp.
+    spans = {row["timestamp"]: row["component_sizes"] for row in superframes}
+    header = bytearray(source[:32])
+    output = bytearray()
+    sync, shown = bytearray(), bytearray()
+    offset = 32
+    for key in key_flags:
+        size, pts = struct.unpack_from("<IQ", source, offset)
+        offset += 12
+        components = spans.get(pts, [size])
+        for index, length in enumerate(components):
+            packet = source[offset:offset + length]
+            offset += length
+            expected_shown = int(index == len(components) - 1)
+            if len(components) > 1:
+                if packet[0] >> 4 != 8 or packet[0] & 8 or ((packet[0] >> 1) & 1) != expected_shown:
+                    raise ValueError("Expected a hidden P0 alt-ref frame followed by a shown frame")
+            output.extend(struct.pack("<IQ", length, pts))
+            output.extend(packet)
+            sync.append(int(bool(key and index == 0)))
+            shown.append(expected_shown)
+        offset += size - sum(components)
+    if offset != len(source):
+        raise ValueError("Bad IVF length after split")
+    struct.pack_into("<I", header, 24, len(sync))
+    destination.write_bytes(header + output)
+    destination.with_suffix(".ivf.config").write_bytes(config)
+    destination.with_suffix(".ivf.keys").write_bytes(sync)
+    destination.with_suffix(".ivf.shown").write_bytes(shown)
+    return len(sync)
+
+
 def generate(out):
     manifest = {}
     for name, (codec, depth, encoder, opts) in CASES.items():
@@ -135,12 +170,12 @@ def generate(out):
                 inputs.append(path)
             if codec in tags:
                 tag, atom = tags[codec]
-                payload = config_from_mp4(out / f"{name}.mp4", tag, atom)
-                if codec == "vp9" and (payload[4], payload[6] >> 4) != (0 if depth == 8 else 2, depth):
+                payload_config = config_from_mp4(out / f"{name}.mp4", tag, atom)
+                if codec == "vp9" and (payload_config[4], payload_config[6] >> 4) != (0 if depth == 8 else 2, depth):
                     raise ValueError("vpcC profile or bit depth differs from the fixture")
                 configured = out / f"{name}-config.ivf"
                 configured.write_bytes(primary.read_bytes())
-                configured.with_suffix(".ivf.config").write_bytes(payload)
+                configured.with_suffix(".ivf.config").write_bytes(payload_config)
                 inputs.append(configured)
         baseline = probe(primary)
         stream, = baseline["streams"]
@@ -197,6 +232,15 @@ def generate(out):
                 if bool(superframes) != (name == "vp9-p0-alt"):
                     raise ValueError(f"Superframe coverage differs from the intended control: {name}")
                 manifest[name]["superframes"] = superframes
+                if superframes:
+                    split = out / f"{name}-split-config.ivf"
+                    count = split_alt_ref_ivf(source, split, payload_config, key_flags, superframes)
+                    split_pixels = ffmpeg("-threads", "2", "-c:v", decoder, "-i", split,
+                                          "-pix_fmt", pixel, "-threads", "1", "-f", "rawvideo", "-")
+                    if split_pixels != raw:
+                        raise ValueError("Split and packed streams differ in displayed pixels")
+                    manifest[name]["split_control"] = {"file": split.name, "packets": count,
+                                                       "displayed_frames": FRAMES}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
 
 
