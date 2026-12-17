@@ -13,6 +13,7 @@ finish() {
     trap - EXIT
     set +e
     snapshot end
+    irq_snapshot end
     if [[ -f $out/status.csv ]]; then
         perl report.pl "$out" || status=1
     fi
@@ -23,11 +24,15 @@ finish() {
 snapshot() {
     { echo "$(date -u +%FT%TZ) $1"; pmset -g batt; } >> "$out/power.txt" || :
 }
+irq_snapshot() {
+    ioreg -l -p IOService -d 1 | grep -E '"(XELPVideoIRQ(State|Ready)|WEXE6(RPSResponseEnabled|RPSEfficientEnabled|CSBPostingConfigured|RoundingPlan|ExperimentPlan)|TGLSubmitHistorySparse|TGLH264SurfacePitchReady|TGLSchedulerPushWaitReady)"[[:space:]]*=' > "$out/irq-$1.txt" || :
+}
 trap finish EXIT
 trap 'exit 130' INT TERM
 echo "$profile" > "$out/profile"
 shasum -a 256 -c SHA256SUMS > "$out/manifest.log"
-cp version "$out/"
+cp version UUIDs "$out/"
+irq_snapshot begin
 { sw_vers; uname -m; sysctl hw.memsize machdep.cpu.brand_string; pmset -g batt; pmset -g therm || :; } > "$out/system.txt"
 kmutil showloaded 2>/dev/null | grep -Ei 'WhateverXe|Lilu|Intel.*Graphics|AppleIntelTGLCompat' | sed -E 's/0x[0-9A-Fa-f]+/ADDR/g' > "$out/drivers.txt"  || :
 grep -i WhateverXe "$out/drivers.txt" | grep -Eio '[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}' > "$out/uuid.txt" || echo unknown > "$out/uuid.txt"
@@ -66,14 +71,18 @@ has() { [[ $profile == FULL || $profile == "$1" ]]; }
 play() {
     local label=$1 reference=$2 expected=$3 seconds=$4
     shift 4
-    local trace=()
-    if [[ $reference != - ]]; then trace=(--trace); fi
-    run "$label" "$((seconds+40))" "$player" --gpu "$gpu" --smoke "$seconds" "${trace[@]}" "$@" "$PWD/$file"
+    local trace=""
+    if [[ $reference != - ]]; then trace=--trace; fi
+    run "$label" "$((seconds+40))" "$player" --gpu "$gpu" --smoke "$seconds" ${trace:+"$trace"} "$@" "$PWD/$file"
     if ((last)); then return 0; fi
     if ! tail -1 "$out/$label.log" | perl -MJSON::PP -e '
         my $r=decode_json(<STDIN>); my $s=$r->{stream};
         if ($ARGV[0] ne "-") {
            open my $f,"<",$ARGV[0] or die; chomp(my $sha=<$f>);
+           if ($ARGV[0] =~ /[.]planar$/) {
+               my ($height)=$ARGV[0]=~ /-(720|1080|1440|2160)-/;
+               die "GPU codes" unless $height && $r->{firstFrameCodesVerified} == $height*$height*16/9*1.5;
+           }
            die "hash" unless $sha =~ /^[a-f0-9]{64}$/ && $s->{planeSHA256} eq $sha;
         }
         exit !($r->{smokePassed} && $s->{cleanEnd} && !$s->{pending} &&
@@ -106,9 +115,21 @@ if has QUICK || has STANDARD || has EXTENDED; then
             play "$name-adaptive" - "$n" 90 --integrated --depth 3 --warmup --adaptive
             play "$name-planar" - "$n" 90 --integrated --depth 3 --warmup --adaptive --planar
             if [[ $name == vp9* ]]; then
+                play "$name-native-pack-check" "$file.sha" "$n" 90 --integrated --native-vp9
+                play "$name-native-pack" - "$n" 90 --integrated --warmup --adaptive --native-vp9
                 play "$name-native-check" "$file.planar" "$n" 90 --integrated --planar --native-vp9
                 play "$name-native" - "$n" 90 --integrated --depth 3 --warmup --adaptive --planar --native-vp9
+                play "$name-borrowed-check" "$file.planar" "$n" 90 --integrated --borrowed
+                if ((last == 0)); then
+                    play "$name-borrowed" - "$n" 90 --integrated --warmup --adaptive --borrowed
+                    play "$name-borrowed-repeat" - "$n" 90 --integrated --warmup --adaptive --borrowed
+                fi
+                play "$name-native-repeat" - "$n" 90 --integrated --warmup --adaptive --planar --native-vp9
+                play "$name-native-pack-repeat" - "$n" 90 --integrated --warmup --adaptive --native-vp9
             fi
+            play "$name-planar-repeat" - "$n" 90 --integrated --warmup --adaptive --planar
+            play "$name-adaptive-repeat" - "$n" 90 --integrated --warmup --adaptive
+            play "$name-q3-repeat" - "$n" 90 --integrated --depth 3
             if [[ $spec == 2160-60 || $spec == 1080-60 ]]; then
                 for threads in 2 4 6; do
                     play "$name-t$threads" - "$n" 90 --integrated --depth 3 --warmup --adaptive --threads "$threads"

@@ -13,7 +13,7 @@ chdir $ARGV[0] or die "cannot open results\n";
 my (@cases, @player, @metal, @vt, %groups, %seen);
 my @columns = qw(case status transport framesRead skippedLate submitted confirmed
     invalidTimes missingCallbacks redraws confirmedInputPct cpuSeconds cpuMsPerConfirmed
-    realSeconds elapsedSeconds gpuP95ms hardwareConfirmed warmupSubmitted warmupConfirmed expectedFrames nominalSeconds wallOverNominal trace audio);
+    realSeconds elapsedSeconds gpuP95ms hardwareConfirmed warmupSubmitted warmupConfirmed expectedFrames nominalSeconds wallOverNominal trace audio firstFrameCodesVerified appUploadBytes);
 sub lines {
     my ($path, $visit) = @_;
     return if -l $path || !-f $path;
@@ -52,7 +52,7 @@ sub record {
     my $s = $a->{stream} || {};
     my $d = $a->{presentationDrain} || {};
     my $transport = $s->{transport} // 'AVPlayer';
-    $transport = 'outro' unless $transport =~ /^(?:WXF1|in-process|planar-heap|planar-shared|videotoolbox|AVPlayer)$/;
+    $transport = 'outro' unless $transport =~ /^(?:WXF1|in-process|planar-heap|planar-shared|vp9-borrowed|videotoolbox|AVPlayer)$/;
     my ($cpu,$wall) = timing($paired ? "$file.player" : "$file.err");
     if ($transport eq 'WXF1') {
         my ($decoder) = timing("$file.decoder");
@@ -90,6 +90,7 @@ sub record {
         skippedLate=>$s->{skippedLate}, submitted=>$submitted, confirmed=>$confirmed,
         invalidTimes=>$d->{invalidTimestamps}, missingCallbacks=>$d->{missingCallbacks},
         expectedFrames=>$expected, nominalSeconds=>$span, wallOverNominal=>$span && defined $wall ? decimal($wall/$span) : undef,
+        firstFrameCodesVerified=>$a->{firstFrameCodesVerified}, appUploadBytes=>$s->{appUploadBytes},
         trace=>length($s->{planeSHA256} // '') ? 1 : 0, audio=>$a->{audio} ? 1 : 0,
         redraws=>$redraws, confirmedInputPct=>$pct, cpuSeconds=>defined($cpu) ? decimal($cpu) : undef,
         cpuMsPerConfirmed=>defined($cpu) && $confirmed ? decimal(1000*$cpu/$confirmed) : undef,
