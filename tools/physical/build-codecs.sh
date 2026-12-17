@@ -3,7 +3,7 @@ set -euo pipefail
 root=$PWD
 export MACOSX_DEPLOYMENT_TARGET=13.0
 mkdir -p build/codecs Kit/XePlayer.app/Contents/Frameworks Kit/Sources
-cp tools/physical/{decode.c,wxf.c,build-codecs.sh} Kit/Sources/
+cp tools/physical/{decode.c,dav1d_planes.inc,wxf.c,build-codecs.sh} Kit/Sources/
 cd build/codecs
 prefix=$PWD/local
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig"
@@ -22,8 +22,8 @@ ninja -C dav-build install
 (cd vpx && ./configure --prefix="$prefix" --target=x86_64-darwin20-gcc --as=nasm --enable-pic --disable-examples --disable-unit-tests --disable-tools --disable-docs --disable-vp8 --disable-vp9-encoder --enable-vp9-highbitdepth && make -j4 && make install)
 (cd ffmpeg && ./configure --prefix="$prefix" --disable-autodetect --disable-network --disable-doc --disable-programs --disable-everything --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample --enable-pic --enable-libdav1d --enable-libvpx --enable-decoder=libdav1d,libvpx_vp9,vp9 --enable-parser=av1,vp9 --enable-demuxer=matroska,mov,ivf --enable-protocol=file --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib" && make -j4 && make install)
 cd "$root"
-clang -std=c11 -O3 -Wall -Wextra -dynamiclib tools/physical/decode.c \
-  $(pkg-config --static --cflags --libs libavformat libavcodec libavutil) \
+clang -std=c11 -O3 -Wall -Wextra -DXE_DAV1D -dynamiclib tools/physical/decode.c \
+  $(pkg-config --static --cflags --libs libavformat libavcodec libavutil dav1d) \
   -install_name @rpath/libXeDecode.dylib -o Kit/XePlayer.app/Contents/Frameworks/libXeDecode.dylib
 clang -O3 -std=c11 -Wall -Wextra -Werror tools/physical/wxf.c \
   -LKit/XePlayer.app/Contents/Frameworks -lXeDecode \

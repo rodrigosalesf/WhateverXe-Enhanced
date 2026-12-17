@@ -247,7 +247,7 @@ double xe_duration(const char *path) {
     return duration;
 }
 
-// Only the FFmpeg VP9 DR1 decoder can opt into these page-backed pools.
+// Page-backed pools shared by the optional VP9 DR1 and dav1d paths.
 // get_buffer2 is serialized per decoder even with frame threading. Pool
 // returns may occur concurrently on other threads, including after close.
 typedef struct {
@@ -312,22 +312,7 @@ static int createPools(AVCodecContext *decoder, AVFrame *frame, XePool *pool) {
     return 0;
 }
 
-static int getPlanes(AVCodecContext *decoder, AVFrame *frame, int flags) {
-    (void)flags;
-    XePool *pool = decoder->opaque;
-    if (!pool || frame->buf[0] || frame->buf[1] || frame->buf[2] ||
-        !dimensions(frame->width, frame->height) || !depth(frame) ||
-        frame->format != decoder->pix_fmt || frame->opaque_ref)
-        return AVERROR(EINVAL);
-    if (!pool->planes[0]) {
-        int rc = createPools(decoder, frame, pool);
-        if (rc < 0)
-            return rc;
-    }
-    if (frame->width != pool->width || frame->height != pool->height ||
-        frame->format != pool->format)
-        return AVERROR(EINVAL);
-
+static int fillPlanes(XePool *pool, AVFrame *frame) {
     XeLayout *layout = av_mallocz(sizeof(*layout));
     if (!layout)
         return AVERROR(ENOMEM);
@@ -354,6 +339,25 @@ static int getPlanes(AVCodecContext *decoder, AVFrame *frame, int flags) {
     }
     frame->extended_data = frame->data;
     return 0;
+}
+
+static int getPlanes(AVCodecContext *decoder, AVFrame *frame, int flags) {
+    (void)flags;
+    XePool *pool = decoder->opaque;
+    if (!pool || frame->buf[0] || frame->buf[1] || frame->buf[2] ||
+        !dimensions(frame->width, frame->height) || !depth(frame) ||
+        frame->format != decoder->pix_fmt || frame->opaque_ref)
+        return AVERROR(EINVAL);
+    if (!pool->planes[0]) {
+        int rc = createPools(decoder, frame, pool);
+        if (rc < 0)
+            return rc;
+    }
+    if (frame->width != pool->width || frame->height != pool->height ||
+        frame->format != pool->format)
+        return AVERROR(EINVAL);
+
+    return fillPlanes(pool, frame);
 }
 
 // Only read during the loan. Release each successful token exactly once,
@@ -390,6 +394,10 @@ void xe_release(void *token) {
     AVBufferRef *ref = token;
     av_buffer_unref(&ref);
 }
+
+#ifdef XE_DAV1D
+#include "dav1d_planes.inc"
+#endif
 
 // Seek is relative to the selected video stream, in seconds. Preroll remains
 // internal. The callback gets elapsed PTS from the requested instant, so its
@@ -661,13 +669,21 @@ int main(int argc, char **argv) {
     // comparison with the corresponding slice of an independent raw decode.
     // With a final "borrow", retain the first picture beyond decoder and pool teardown.
     int borrowed = argc == 6 && !strcmp(argv[5], "borrow");
+    int (*extended)(const char *, int, int, double, void *, XeFrame) =
+        borrowed ? xe_decode_borrowed : xe_decode_ex;
+#ifdef XE_DAV1D
+    if (argc == 6 && !strcmp(argv[5], "av1borrow")) {
+        extended = xe_decode_av1_borrowed;
+        borrowed = 1;
+    }
+#endif
     if (argc != 3 && argc != 5 && !borrowed)
         return 2;
     struct check c = {
         .cancel = !strcmp(argv[2], "cancel"), .planar = argc >= 5, .borrowed = borrowed};
     int rc = c.planar
-                 ? (borrowed ? xe_decode_borrowed : xe_decode_ex)(
-                       argv[1], atoi(argv[2]), atoi(argv[3]), strtod(argv[4], NULL), &c, output)
+                 ? extended(argv[1], c.cancel ? 2 : atoi(argv[2]), atoi(argv[3]),
+                            strtod(argv[4], NULL), &c, output)
                  : xe_decode(argv[1], c.cancel ? 2 : atoi(argv[2]), &c, output);
     for (int i = 2; i >= 0; --i) {
         if (c.copies[i] && memcmp(c.copies[i], c.bases[i], c.capacities[i]))
