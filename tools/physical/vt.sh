@@ -24,9 +24,21 @@ done
 # A mismatch is diagnostic. Separate bit-exactness from observed HW selection.
 pixel_format=$2
 frame_count=$3
+# rc=1 can indicate unknown hardware identity after a complete successful
+# drain. Compare only against FFmpeg in this case. Never promote the session
+# or label an unknown decoder as a software reference.
+complete_pixels() {
+    local trial=$1
+    case $(cat "$dir/$trial.status") in
+        0) return 0 ;;
+        1) grep -Eq "^DECODE first=(hardware|software|unknown) last=(hardware|software|unknown) submitted=$frame_count decoded=$frame_count errors=0$" "$dir/$trial.log" &&
+           grep -qx 'FAIL incomplete-or-ambiguous-evidence' "$dir/$trial.log" ;;
+        *) return 1 ;;
+    esac
+}
 compare() {
     local reference=$1 trial=$2 tag=$3
-    if [[ $(cat "$dir/$trial.status") != 0 || ( $tag == software && $(cat "$dir/software.status") != 0 ) ]]; then
+    if ! complete_pixels "$trial" || [[ $tag == software && $(cat "$dir/software.status") != 0 ]]; then
         echo "COMPARE reference=$tag trial=$trial result=inconclusive reason=session" | tee "$dir/$trial.$tag.compare"
         return
     fi
