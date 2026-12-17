@@ -102,7 +102,7 @@ private final class Storage {
          _ w: Int, _ h: Int, _ bits: Int) throws {
         var buffers = [MTLBuffer](), views = [MTLTexture](), pitches = [Int]()
         let page = Int(getpagesize())
-        guard device.hasUnifiedMemory, page > 0 else { throw Failure.planes }
+        guard page > 0 else { throw Failure.planes }
         for i in 0...2 {
             let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: bits == 8 ? .r8Unorm : .r16Unorm,
                 width: i == 0 ? w : w/2, height: i == 0 ? h : h/2, mipmapped: false)
@@ -314,6 +314,8 @@ private final class FrameStream {
     private let planePool: PlanePool?
     private var target: Int
     private var underruns = 0
+    private var phase = [Double]()
+    private var prePull = [Int:Int]()
     private var stable = 0
     private var began = false
     private var uploadSeconds = 0.0
@@ -413,6 +415,10 @@ private final class FrameStream {
         // Never move the epoch to conceal a slow producer.
         let interval = queue.count > 1 ? queue[1].pts - queue[0].pts : 0
         let deadline = clock + (options.adaptive ? min(0.004, interval * 0.22) : 0)
+        if options.trace && phase.count < 65536 {
+            phase.append((clock - queue[0].pts) * 1000)
+            prePull[queue.count, default: 0] += 1
+        }
         var ready: Picture?
         while let first = queue.first, first.pts <= deadline {
             if ready != nil { skipped += 1 }
@@ -444,6 +450,13 @@ private final class FrameStream {
                 "framesRead": count, "codecID": codecID, "queuePeak": highWater,
                 "payloadBytes": bytes, "skippedLate": skipped, "cleanEnd": finished,
                 "planeSHA256": checksum, "invalid": broken, "pending": queue.count]
+        if !phase.isEmpty {
+            let samples = phase.sorted()
+            result["clockMinusHeadMs"] = ["p05": samples[(samples.count-1)/20],
+                                          "median": samples[(samples.count-1)/2],
+                                          "p95": samples[(samples.count-1)*19/20]]
+            result["prePullDepth"] = Dictionary(uniqueKeysWithValues: prePull.map { (String($0.key), $0.value) })
+        }
         if options.borrowed {
             result["decoderPlanesMapped"] = count * 3
             result["appUploadBytes"] = 0
@@ -1290,7 +1303,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
             case "o":
                 guard stream == nil || options.integrated, options.smoke == nil else { return }
                 let panel = NSOpenPanel()
-                panel.allowedContentTypes = [.movie]
+                panel.allowedContentTypes = [.movie] + ["webm", "mkv", "ivf"].compactMap { UTType(filenameExtension: $0) }
                 if panel.runModal() == .OK, let url = panel.url { load(url) }
             case "m":
                 if stream == nil || options.integrated { player.isMuted.toggle() }
@@ -1625,6 +1638,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         summary["warmup"] = ["submitted": warmSubmitted, "completed": warmCompleted,
             "returned": warmReturned, "confirmed": warmConfirmed, "timedOut": warmTimedOut,
             "waitMs": warmWaitMs] as [String: Any]
+        summary["unifiedMemory"] = gpu.hasUnifiedMemory
         summary["firstFrameCodesVerified"] = verifiedCodes
         summary["verificationBlits"] = options.heap && verifiedCodes > 0 ? 3 : 0
         summary["seeks"] = seeks
@@ -1659,7 +1673,7 @@ private func clearMovie(_ url: URL) async throws -> AVURLAsset {
 @MainActor private enum Session { static var active: Player? }
 @MainActor private func openPlayer() async {
     do {
-        let options = try Options()
+        var options = try Options()
         if options.stream {
             if let source = options.url,
                try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile != true {
@@ -1672,9 +1686,19 @@ private func clearMovie(_ url: URL) async throws -> AVURLAsset {
         if let file = options.url { url = file }
         else {
             let panel = NSOpenPanel()
-            panel.allowedContentTypes = [.movie]
+            panel.allowedContentTypes = [.movie] + ["webm", "mkv", "ivf"].compactMap { UTType(filenameExtension: $0) }
             guard panel.runModal() == .OK, let selected = panel.url else { exit(0) }
             url = selected
+        }
+        if options.smoke == nil && ["webm", "mkv", "ivf"].contains(url.pathExtension.lowercased()),
+           let frameworks = Bundle.main.privateFrameworksURL,
+           FileManager.default.fileExists(atPath: frameworks.appendingPathComponent("libXeDecode.dylib").path) {
+            options.integrated = true
+            options.audio = true
+            options.stream = true
+            options.url = url
+            Session.active = try Player(options, url)
+            return
         }
         _ = try await clearMovie(url)
         Session.active = try Player(options, url)

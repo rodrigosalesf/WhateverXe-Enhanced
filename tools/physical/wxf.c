@@ -3,6 +3,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+
+extern int xe_profile(const char *);
 
 typedef int (*XeFrame)(void *, void *, int, int, int, int, int, double);
 extern int xe_decode(const char *, int, void *, XeFrame);
@@ -28,6 +31,8 @@ static int emit(void *ctx, void *frame, int codec, int w, int h, int bits, int m
 }
 
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "--profile"))
+        return xe_profile(argv[2]);
     if (argc != 2)
         return 2;
     struct Buffer buffer = {NULL, 3840 * 2160 * 3};

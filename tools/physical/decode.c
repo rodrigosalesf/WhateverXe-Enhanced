@@ -204,6 +204,32 @@ static int openVideo(const char *path, AVFormatContext **format) {
     return AVERROR_STREAM_NOT_FOUND;
 }
 
+// Classify only clear local video streams with a known calibration format.
+int xe_profile(const char *path) {
+    AVFormatContext *format = NULL;
+    int index = openVideo(path, &format);
+    int ok = 0;
+    if (index >= 0) {
+        AVStream *stream = format->streams[index];
+        AVCodecParameters *p = stream->codecpar;
+        const char *name = p->codec_id == AV_CODEC_ID_VP9 ? "vp9" :
+                           p->codec_id == AV_CODEC_ID_AV1 ? "av1" : NULL;
+        int bits = p->format == AV_PIX_FMT_YUV420P ? 8 :
+                   p->format == AV_PIX_FMT_YUV420P10LE ? 10 : 0;
+        if (name && dimensions(p->width, p->height)) {
+            AVRational rate = av_guess_frame_rate(format, stream, NULL);
+            double fps = rate.den ? av_q2d(rate) : 0;
+            if (bits && p->width * 9 == p->height * 16 && fps >= 1 && fps <= 120)
+                printf("%s-%d-%d-%d\n", name, bits, p->height, (int)(fps + .5));
+            else
+                puts(name);
+            ok = 1;
+        }
+    }
+    avformat_close_input(&format);
+    return !ok;
+}
+
 // Seconds for the scrubber, not proof of a complete decode. WebM frequently
 // only reports segment duration, which can include an audio tail.
 double xe_duration(const char *path) {
