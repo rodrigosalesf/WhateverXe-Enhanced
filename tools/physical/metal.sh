@@ -89,7 +89,7 @@ while read -r gpu; do
     probe metal directNV12 64 1
     probe metal directRGBP010 3 1
     for fmt in NV12 P010; do
-        for mode in tableNamed rotateNamed table directIndexed heap nestedNamed nested; do
+        for mode in tableNamed rotateNamed table directIndexedHeap directIndexed heap nestedNamed nested; do
             probe metal "$mode$fmt" 64 1
         done
         for mode in nested table tableNamed direct; do probe metal "$mode$fmt" 64 2; done
@@ -100,6 +100,7 @@ while read -r gpu; do
             XE_FLAT=1 probe metal "$mode$fmt" 3 flat
         done
         probe metal "direct24$fmt" 3 1
+        probe metal "direct30$fmt" 3 1
     done
 done < <(sed -n 's/^DEVICE registry-id=\(0x[0-9a-f]*\)$/\1/p' "$out/devices.txt")
 exit "$failed"

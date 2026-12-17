@@ -197,7 +197,7 @@ func run(_ gpu: MTLDevice, _ mode: String, _ iterations: Int) throws {
         exit(77)
     }
     let options = MTLCompileOptions()
-    options.languageVersion = mode.hasPrefix("direct24") ? .version2_4 : .version2_3
+    options.languageVersion = mode.hasPrefix("direct30") ? .version3_0 : mode.hasPrefix("direct24") ? .version2_4 : .version2_3
     print("compile")
     let library = try gpu.makeLibrary(source: source(mode), options: options)
     let function = try need(library.makeFunction(name: "planes"), "planes")
@@ -216,7 +216,7 @@ func run(_ gpu: MTLDevice, _ mode: String, _ iterations: Int) throws {
     // textures. The same indexed shader, encoder layout and samples remain.
     var uv = frames.map { $0.planes[1] }
     var heap: MTLHeap?
-    if mode.hasPrefix("heap") {
+    if mode.hasPrefix("heap") || mode.hasPrefix("directIndexedHeap") {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: uv[0].pixelFormat,
             width: width/2, height: height/2, mipmapped: false)
         d.usage = .shaderRead
@@ -321,7 +321,7 @@ func run(_ gpu: MTLDevice, _ mode: String, _ iterations: Int) throws {
                 enc.setBuffer(seq, offset: 0, index: 1)
                 for slot in 0..<slots {
                     enc.setTexture(frames[slot].planes[0], index: slot)
-                    enc.setTexture(frames[slot].planes[1], index: slots + slot)
+                    enc.setTexture(uv[slot], index: slots + slot)
                 }
             }
             enc.dispatchThreadgroups(MTLSize(width: pixels * slots / 32, height: 1, depth: 1),
@@ -365,12 +365,12 @@ func run(_ gpu: MTLDevice, _ mode: String, _ iterations: Int) throws {
 
 setbuf(stdout, nil)
 let args = CommandLine.arguments
-let modes = ["directIndexed", "direct", "table", "nested", "tableNamed", "rotateNamed", "nestedNamed", "heap", "direct24"]
+let modes = ["directIndexed", "direct", "table", "nested", "tableNamed", "rotateNamed", "nestedNamed", "heap", "direct24", "direct30", "directIndexedHeap"]
 guard args.count == 4, args[2].hasPrefix("0x"), let id = UInt64(args[2].dropFirst(2), radix: 16),
       let count = Int(args[3]), (1...1000).contains(count),
       args[1] == "directRGBP010" || modes.contains(where: { args[1] == $0+"NV12" || args[1] == $0+"P010" }),
       let gpu = MTLCopyAllDevices().first(where: { $0.registryID == id }) else { exit(2) }
-print("device=\(gpu.name) id=\(gpu.registryID) feature=\(args[1]) msl=\(args[1].hasPrefix("direct24") ? "2.4" : "2.3") tier=\(gpu.argumentBuffersSupport.rawValue + 1) unified=\(gpu.hasUnifiedMemory)")
+print("device=\(gpu.name) id=\(gpu.registryID) feature=\(args[1]) msl=\(args[1].hasPrefix("direct30") ? "3.0" : args[1].hasPrefix("direct24") ? "2.4" : "2.3") tier=\(gpu.argumentBuffersSupport.rawValue + 1) unified=\(gpu.hasUnifiedMemory)")
 do {
     try run(gpu, args[1], count)
 } catch {
