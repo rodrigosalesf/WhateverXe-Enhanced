@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""Verify staged observation and the independent H.264 software control."""
+
+import json
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+reports = [json.loads(path.read_text()) for path in root.glob("*/resultados.json")]
+assert len(reports) == 5, "Expected five codec profiles"
+assert all(report["inventory"]["registryStatus"] == 0 for report in reports)
+rows = [trial for report in reports for trial in report["trials"]]
+expected = {"vp9-p0", "vp9-p2", "av1-8", "av1-10", "vp8", "h264", "hevc"}
+assert {row["case"] for row in rows} == expected
+for name in ("vp9-p0", "vp9-p2", "av1-8", "av1-10", "vp8"):
+    pair = [row for row in rows if row["case"] == name and row["selector"] == "builtin"
+            and row["expectedFrames"] == 1 and row["policy"] == "required"]
+    assert {row["registration"] for row in pair} == {"off", "request"}, pair
+    assert all(row["creationStatus"] is not None for row in pair), pair
+for name in ("h264", "hevc"):
+    software, = [row for row in rows if row["case"] == name and row["policy"] == "software"]
+    assert software["comparison"] == "exact" and software["exit"] == 0, software
+    print(f"{name}: software control, {software['comparedFrames']} exact Y/U/V frames")

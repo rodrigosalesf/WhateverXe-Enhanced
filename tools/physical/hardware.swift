@@ -76,6 +76,9 @@ final class HardwareDecoder {
                     throw Problem("markers")
                 }, limit: limit, required: requireHardware, consume: consume)
             }
+        } catch let issue as IVF.Failure {
+            update(["stage": issue.stage, "status": issue.status, "hardwareConfirmed": false])
+            throw issue
         } catch let issue as Problem {
             update(["stage": issue.stage, "status": issue.status, "hardwareConfirmed": false])
             throw issue
@@ -217,87 +220,101 @@ final class HardwareDecoder {
         update(["stage": "complete", "hardwareConfirmed": hardware && final])
     }
 
-    // Bounded experimental demux for short, single-layer IVF fixtures. This
-    // bypasses asset-reader container admission while retaining VT selection.
-    private final class IVF {
-        private let file: FileHandle
-        private let format: CMVideoFormatDescription
-        private let scale: Int32
-        private let tick: Int64
-        private var remaining: Int
-        private static func little(_ bytes: Data, _ offset: Int, _ length: Int) -> UInt64 {
-            var value: UInt64 = 0
-            for i in 0..<length { value |= UInt64(bytes[offset + i]) << (8 * i) }
-            return value
+}
+#endif
+
+#if XE_HARDWARE || XE_MEDIA_LAB
+import CoreMedia
+import Foundation
+
+// Bounded experimental demux for short, single-layer IVF fixtures. This
+// bypasses asset-reader container admission while retaining VT selection.
+final class IVF {
+    struct Failure: Error {
+        let stage: String
+        let status: OSStatus
+        init(_ stage: String, _ status: OSStatus = 0) {
+            self.stage = stage
+            self.status = status
         }
-        init(_ url: URL) throws {
-            let source = try FileHandle(forReadingFrom: url)
-            let header = try source.read(upToCount: 32) ?? Data()
-            guard header.count == 32, header.prefix(4) == Data("DKIF".utf8),
-                  Self.little(header, 4, 4) == 0x00200000 else { throw Problem("ivf-header") }
-            let types: [String: OSType] = ["VP80": 0x76703038, "VP90": 0x76703039, "AV01": 0x61763031]
-            let tag = String(decoding: header[8..<12], as: UTF8.self)
-            let width = Self.little(header, 12, 2), height = Self.little(header, 14, 2)
-            let rate = Self.little(header, 16, 4), step = Self.little(header, 20, 4)
-            let count = Self.little(header, 24, 4)
-            guard let type = types[tag], (1...4096).contains(width), (1...2160).contains(height),
-                  (1...1000000000).contains(rate), step > 0, (1...3600).contains(count)
-            else { throw Problem("ivf-parameters") }
-            file = source
-            scale = Int32(rate)
-            tick = Int64(step)
-            remaining = Int(count)
-            var extensions: [String: Any] = [:]
-            let sidecar = url.appendingPathExtension("config")
-            if tag != "VP80", FileManager.default.fileExists(atPath: sidecar.path) {
-                let info = try sidecar.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-                guard info.isRegularFile == true, info.isSymbolicLink != true else { throw Problem("ivf-config") }
-                let reader = try FileHandle(forReadingFrom: sidecar)
-                defer { try? reader.close() }
-                guard let payload = try reader.read(upToCount: 65537), (4...65536).contains(payload.count)
-                else { throw Problem("ivf-config") }
-                let atom = tag == "AV01" ? "av1C" : "vpcC"
-                extensions[kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms as String] = [atom: payload]
-            }
-            var desc: CMVideoFormatDescription?
-            let status = CMVideoFormatDescriptionCreate(allocator: kCFAllocatorDefault, codecType: type,
-                width: Int32(width), height: Int32(height), extensions: extensions as CFDictionary,
-                formatDescriptionOut: &desc)
-            guard status == noErr, let ready = desc else { throw Problem("ivf-description", status) }
-            format = ready
+    }
+    private let file: FileHandle
+    private let format: CMVideoFormatDescription
+    private let scale: Int32
+    private let tick: Int64
+    private var remaining: Int
+    private static func little(_ bytes: Data, _ offset: Int, _ length: Int) -> UInt64 {
+        var value: UInt64 = 0
+        for i in 0..<length { value |= UInt64(bytes[offset + i]) << (8 * i) }
+        return value
+    }
+    init(_ url: URL) throws {
+        let source = try FileHandle(forReadingFrom: url)
+        let header = try source.read(upToCount: 32) ?? Data()
+        guard header.count == 32, header.prefix(4) == Data("DKIF".utf8),
+              Self.little(header, 4, 4) == 0x00200000 else { throw Failure("ivf-header") }
+        let types: [String: OSType] = ["VP80": 0x76703038, "VP90": 0x76703039, "AV01": 0x61763031]
+        let tag = String(decoding: header[8..<12], as: UTF8.self)
+        let width = Self.little(header, 12, 2), height = Self.little(header, 14, 2)
+        let rate = Self.little(header, 16, 4), step = Self.little(header, 20, 4)
+        let count = Self.little(header, 24, 4)
+        guard let type = types[tag], (1...4096).contains(width), (1...2160).contains(height),
+              (1...1000000000).contains(rate), step > 0, (1...3600).contains(count)
+        else { throw Failure("ivf-parameters") }
+        file = source
+        scale = Int32(rate)
+        tick = Int64(step)
+        remaining = Int(count)
+        var extensions: [String: Any] = [:]
+        let sidecar = url.appendingPathExtension("config")
+        if tag != "VP80", FileManager.default.fileExists(atPath: sidecar.path) {
+            let info = try sidecar.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard info.isRegularFile == true, info.isSymbolicLink != true else { throw Failure("ivf-config") }
+            let reader = try FileHandle(forReadingFrom: sidecar)
+            defer { try? reader.close() }
+            guard let payload = try reader.read(upToCount: 65537), (4...65536).contains(payload.count)
+            else { throw Failure("ivf-config") }
+            let atom = tag == "AV01" ? "av1C" : "vpcC"
+            extensions[kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms as String] = [atom: payload]
         }
-        deinit { try? file.close() }
-        func next() throws -> CMSampleBuffer? {
-            let head = try file.read(upToCount: 12) ?? Data()
-            if remaining == 0 && head.isEmpty { return nil }
-            guard remaining > 0, head.count == 12 else { throw Problem("ivf-count") }
-            var size = Int(Self.little(head, 0, 4))
-            let pts = Self.little(head, 4, 8)
-            guard (1...16777216).contains(size), pts <= UInt64(Int64.max / tick),
-                  let data = try file.read(upToCount: size), data.count == size
-            else { throw Problem("ivf-payload") }
-            var ref: CMBlockBuffer?
-            let create = CMBlockBufferCreateWithMemoryBlock(allocator: kCFAllocatorDefault, memoryBlock: nil,
-                blockLength: size, blockAllocator: kCFAllocatorDefault, customBlockSource: nil,
-                offsetToData: 0, dataLength: size, flags: 0, blockBufferOut: &ref)
-            guard create == noErr, let block = ref else { throw Problem("ivf-block", create) }
-            let copy = data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
-                CMBlockBufferReplaceDataBytes(with: bytes.baseAddress!, blockBuffer: block,
-                                              offsetIntoDestination: 0, dataLength: size)
-            }
-            guard copy == noErr else { throw Problem("ivf-copy", copy) }
-            var timing = CMSampleTimingInfo(duration: CMTime(value: tick, timescale: scale),
-                presentationTimeStamp: CMTime(value: Int64(pts) * tick, timescale: scale),
-                decodeTimeStamp: .invalid)
-            var sample: CMSampleBuffer?
-            let status = CMSampleBufferCreateReady(allocator: kCFAllocatorDefault, dataBuffer: block,
-                formatDescription: format, sampleCount: 1, sampleTimingEntryCount: 1,
-                sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &size,
-                sampleBufferOut: &sample)
-            guard status == noErr, let ready = sample else { throw Problem("ivf-sample", status) }
-            remaining -= 1
-            return ready
+        var desc: CMVideoFormatDescription?
+        let status = CMVideoFormatDescriptionCreate(allocator: kCFAllocatorDefault, codecType: type,
+            width: Int32(width), height: Int32(height), extensions: extensions as CFDictionary,
+            formatDescriptionOut: &desc)
+        guard status == noErr, let ready = desc else { throw Failure("ivf-description", status) }
+        format = ready
+    }
+    deinit { try? file.close() }
+    func next() throws -> CMSampleBuffer? {
+        let head = try file.read(upToCount: 12) ?? Data()
+        if remaining == 0 && head.isEmpty { return nil }
+        guard remaining > 0, head.count == 12 else { throw Failure("ivf-count") }
+        var size = Int(Self.little(head, 0, 4))
+        let pts = Self.little(head, 4, 8)
+        guard (1...16777216).contains(size), pts <= UInt64(Int64.max / tick),
+              let data = try file.read(upToCount: size), data.count == size
+        else { throw Failure("ivf-payload") }
+        var ref: CMBlockBuffer?
+        let create = CMBlockBufferCreateWithMemoryBlock(allocator: kCFAllocatorDefault, memoryBlock: nil,
+            blockLength: size, blockAllocator: kCFAllocatorDefault, customBlockSource: nil,
+            offsetToData: 0, dataLength: size, flags: 0, blockBufferOut: &ref)
+        guard create == noErr, let block = ref else { throw Failure("ivf-block", create) }
+        let copy = data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            CMBlockBufferReplaceDataBytes(with: bytes.baseAddress!, blockBuffer: block,
+                                          offsetIntoDestination: 0, dataLength: size)
         }
+        guard copy == noErr else { throw Failure("ivf-copy", copy) }
+        var timing = CMSampleTimingInfo(duration: CMTime(value: tick, timescale: scale),
+            presentationTimeStamp: CMTime(value: Int64(pts) * tick, timescale: scale),
+            decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        let status = CMSampleBufferCreateReady(allocator: kCFAllocatorDefault, dataBuffer: block,
+            formatDescription: format, sampleCount: 1, sampleTimingEntryCount: 1,
+            sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &size,
+            sampleBufferOut: &sample)
+        guard status == noErr, let ready = sample else { throw Failure("ivf-sample", status) }
+        remaining -= 1
+        return ready
     }
 }
 #endif
