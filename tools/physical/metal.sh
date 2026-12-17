@@ -89,11 +89,11 @@ while read -r gpu; do
     probe metal directNV12 64 1
     probe metal directRGBP010 3 1
     for fmt in NV12 P010; do
-        for mode in tableNamed rotateNamed table directIndexedSplit tableSplit directIndexedHeap directIndexed heap nestedNamed nested; do
+        for mode in tableNamed rotateNamed table tableIndexedFixed tableIndexedY tableIndexedUV tableHybrid table24 directIndexedFixed directIndexedY directIndexedUV directIndexed24 directIndexedSplit tableSplit directIndexedHeap directIndexed heap nestedNamed nested; do
             probe metal "$mode$fmt" 64 1
         done
         for mode in nested table tableNamed direct; do probe metal "$mode$fmt" 64 2; done
-        for mode in direct tableNamed table; do
+        for mode in direct directIndexed directIndexedY tableNamed table tableHybrid; do
             XE_ALIGN=1 probe metal "$mode$fmt" 3 aligned
             XE_TALL=1 probe metal "$mode$fmt" 3 tall
             XE_WIDE=1 probe metal "$mode$fmt" 3 wide

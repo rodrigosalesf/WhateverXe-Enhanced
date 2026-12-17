@@ -95,15 +95,22 @@ func source(_ mode: String) -> String {
     // same individual texture slots as the player for the direct control.
     let named = (!indirect && !mode.hasPrefix("directIndexed")) || mode.contains("Named")
     let ten = mode.hasSuffix("P010")
-    let fields = named ? """
-        texture2d<float,access::read> y0 [[id(0)]];
-        texture2d<float,access::read> y1 [[id(1)]];
-        texture2d<float,access::read> uv0 [[id(2)]];
-        texture2d<float,access::read> uv1 [[id(3)]];
-    """ : """
-        array<texture2d<float,access::read>,2> y [[id(0)]];
-        array<texture2d<float,access::read>,2> uv [[id(2)]];
-    """
+    // Keep bindings at the original indices even when only one array is
+    // dynamically addressed. In Hybrid, UV bypasses argument encoding.
+    let hybrid = mode.hasPrefix("tableHybrid")
+    let yNamed = named || mode.contains("IndexedUV")
+    let uvNamed = named || mode.contains("IndexedY") || hybrid
+    let fixed = mode.contains("IndexedFixed")
+    func declaration(_ symbol: String, _ offset: Int, _ explicit: Bool, _ field: Bool) -> String {
+        let tag = field ? "id" : "texture"
+        let end = field ? ";" : ","
+        let type = "texture2d<float,access::read>"
+        if explicit {
+            return (0..<2).map { "\(type) \(symbol)\($0) [[\(tag)(\(offset+$0))]]\(end)" }.joined(separator: " ")
+        }
+        return "array<\(type),2> \(symbol) [[\(tag)(\(offset))]]\(end)"
+    }
+    let fields = declaration("y", 0, yNamed, true) + (hybrid ? "" : declaration("uv", 2, uvNamed, true))
     let table = """
     struct Table {
         \(fields)
@@ -112,22 +119,22 @@ func source(_ mode: String) -> String {
     };
     """
     let parent = nested ? "struct Parent { constant Table *child [[id(0)]]; };" : ""
-    let args = nested ? "constant Parent &root [[buffer(0)]]" : "constant Table &t [[buffer(0)]]"
-    let direct = named ? """
-        texture2d<float,access::read> y0 [[texture(0)]],
-        texture2d<float,access::read> y1 [[texture(1)]],
-        texture2d<float,access::read> uv0 [[texture(2)]],
-        texture2d<float,access::read> uv1 [[texture(3)]],
-        device uint *dst [[buffer(0)]], constant uint *seq [[buffer(1)]]
-    """ : """
-        array<texture2d<float,access::read>,2> y [[texture(0)]],
-        array<texture2d<float,access::read>,2> uv [[texture(2)]],
-        device uint *dst [[buffer(0)]], constant uint *seq [[buffer(1)]]
-    """
+    let args = nested ? "constant Parent &root [[buffer(0)]]" :
+        (hybrid ? declaration("uv", 2, true, false) : "") + "constant Table &t [[buffer(0)]]"
+    let direct = declaration("y", 0, yNamed, false) + declaration("uv", 2, uvNamed, false) +
+        "device uint *dst [[buffer(0)]], constant uint *seq [[buffer(1)]]"
     let ref = indirect ? "t." : ""
-    let read = named ?
-        "slot == 0 ? float3(\(ref)y0.read(xy).r, \(ref)uv0.read(xy / 2u).rg) : float3(\(ref)y1.read(xy).r, \(ref)uv1.read(xy / 2u).rg)" :
-        "float3(\(ref)y[slot].read(xy).r, \(ref)uv[slot].read(xy / 2u).rg)"
+    func expression(_ name: String, _ explicit: Bool, _ coord: String, _ lanes: String) -> String {
+        let prefix = name == "uv" && hybrid ? "" : ref
+        func access(_ index: String) -> String {
+            let sub = explicit ? index : "[\(index)]"
+            return "\(prefix)\(name)\(sub).read(\(coord)).\(lanes)"
+        }
+        if !explicit && !fixed { return access("slot") }
+        return "(slot == 0 ? \(access("0")) : \(access("1")))"
+    }
+    let read = "float3(" + expression("y", yNamed, "xy", "r") + "," +
+        expression("uv", uvNamed, "xy/2u", "rg") + ")"
     let rgb = mode == "directRGBP010" ? """
         for (uint j=0; j<4; ++j) {
             bool limited = (j & 1u) != 0;
@@ -197,7 +204,7 @@ func run(_ gpu: MTLDevice, _ mode: String, _ iterations: Int) throws {
         exit(77)
     }
     let options = MTLCompileOptions()
-    options.languageVersion = mode.hasPrefix("direct30") ? .version3_0 : mode.hasPrefix("direct24") ? .version2_4 : .version2_3
+    options.languageVersion = mode.hasPrefix("direct30") ? .version3_0 : mode.contains("24") ? .version2_4 : .version2_3
     print("compile")
     let library = try gpu.makeLibrary(source: source(mode), options: options)
     let function = try need(library.makeFunction(name: "planes"), "planes")
@@ -265,7 +272,7 @@ func run(_ gpu: MTLDevice, _ mode: String, _ iterations: Int) throws {
         }
         for slot in 0..<slots {
             table.setTexture(frames[slot].planes[0], index: slot)
-            table.setTexture(uv[slot], index: slot + slots)
+            if !mode.hasPrefix("tableHybrid") { table.setTexture(uv[slot], index: slot + slots) }
         }
         if mode.hasPrefix("rotate") { dynamic = table }
         table.setBuffer(dst, offset: 0, index: 4)
@@ -322,7 +329,8 @@ func run(_ gpu: MTLDevice, _ mode: String, _ iterations: Int) throws {
                 if let heap { enc.useHeap(heap) }
                 for i in 0..<slots {
                     enc.useResource(frames[i].planes[0], usage: .read)
-                    enc.useResource(uv[i], usage: .read)
+                    if mode.hasPrefix("tableHybrid") { enc.setTexture(uv[i], index: slots+i) }
+                    else { enc.useResource(uv[i], usage: .read) }
                 }
             } else {
                 enc.setBuffer(dst, offset: 0, index: 0)
@@ -373,12 +381,14 @@ func run(_ gpu: MTLDevice, _ mode: String, _ iterations: Int) throws {
 
 setbuf(stdout, nil)
 let args = CommandLine.arguments
-let modes = ["directIndexed", "direct", "table", "nested", "tableNamed", "rotateNamed", "nestedNamed", "heap", "direct24", "direct30", "directIndexedHeap", "directIndexedSplit", "tableSplit"]
+let modes = ["directIndexed", "direct", "table", "nested", "tableNamed", "rotateNamed", "nestedNamed", "heap", "direct24", "direct30", "directIndexedHeap", "directIndexedSplit", "tableSplit",
+             "directIndexedFixed", "directIndexedY", "directIndexedUV", "directIndexed24",
+             "tableIndexedFixed", "tableIndexedY", "tableIndexedUV", "tableHybrid", "table24"]
 guard args.count == 4, args[2].hasPrefix("0x"), let id = UInt64(args[2].dropFirst(2), radix: 16),
       let count = Int(args[3]), (1...1000).contains(count),
       args[1] == "directRGBP010" || modes.contains(where: { args[1] == $0+"NV12" || args[1] == $0+"P010" }),
       let gpu = MTLCopyAllDevices().first(where: { $0.registryID == id }) else { exit(2) }
-print("device=\(gpu.name) id=\(gpu.registryID) feature=\(args[1]) msl=\(args[1].hasPrefix("direct30") ? "3.0" : args[1].hasPrefix("direct24") ? "2.4" : "2.3") tier=\(gpu.argumentBuffersSupport.rawValue + 1) unified=\(gpu.hasUnifiedMemory)")
+print("device=\(gpu.name) id=\(gpu.registryID) feature=\(args[1]) msl=\(args[1].hasPrefix("direct30") ? "3.0" : args[1].contains("24") ? "2.4" : "2.3") tier=\(gpu.argumentBuffersSupport.rawValue + 1) unified=\(gpu.hasUnifiedMemory)")
 do {
     try run(gpu, args[1], count)
 } catch {

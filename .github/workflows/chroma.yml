@@ -1,0 +1,46 @@
+name: Indexed chroma isolation
+on:
+  push:
+    branches: [lab/1009-indexed-chroma]
+permissions:
+  contents: read
+jobs:
+  chroma:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          xcrun swiftc -O -target x86_64-apple-macos13.0 tools/physical/metal.swift -o metal
+          gpu=$(swift -e 'import Metal; print("0x"+String(MTLCreateSystemDefaultDevice()!.registryID, radix:16))')
+          echo 'layout,format,mode,exit' > results.csv
+          failed=0
+          for layout in original tall aligned wide flat; do
+            export XE_ALIGN=0 XE_TALL=0 XE_WIDE=0 XE_FLAT=0
+            case "$layout" in
+              tall) export XE_TALL=1;;
+              aligned) export XE_ALIGN=1;;
+              wide) export XE_WIDE=1;;
+              flat) export XE_FLAT=1;;
+            esac
+            for fmt in NV12 P010; do
+              for mode in direct directIndexed directIndexedY directIndexedUV directIndexedFixed directIndexed24 directIndexedSplit; do
+                rc=0
+                perl -e 'alarm 60; exec @ARGV' ./metal "$mode$fmt" "$gpu" 8 > "$layout-$mode$fmt.log" 2>&1 || rc=$?
+                echo "$layout,$fmt,$mode,$rc" | tee -a results.csv
+                grep -E 'relativeBytes|Pitch|PASS|FAIL|DIVERGED|channel=' "$layout-$mode$fmt.log" || :
+                if ((rc >= 124)); then exit "$rc"; fi
+                if ((rc)) && [[ $mode == direct || $mode == directIndexedSplit ]]; then failed=1; fi
+              done
+            done
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: chroma-compare
+          path: |
+            results.csv
+            *.log
