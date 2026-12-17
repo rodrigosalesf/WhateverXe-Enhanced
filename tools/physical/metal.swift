@@ -265,34 +265,35 @@ func run(_ gpu: MTLDevice, _ mode: String, _ iterations: Int) throws {
     }
     print("setupMS=\(elapsed(setup))")
     let mask = ten ? 1023 : 255
-    var expected = [UInt32]()
+    var reference = [UInt32]()
     for slot in 0..<slots {
         for row in 0..<height {
             for col in 0..<width {
                 let luma = (slot * 131 + (flat ? 0 : row * 53 + col * 11)) & mask
                 let u = slot * 131 + 97 + (flat ? 0 : (row / 2) * 53 + (col / 2) * 22)
                 let packed = luma | ((u & mask) << 10) | (((u + 11) & mask) << 20)
-                expected.append(UInt32(packed))
+                reference.append(UInt32(packed))
             }
         }
     }
+    let swapped: [UInt32] = dynamic == nil ? [] : Array(reference[pixels...]) + Array(reference[..<pixels])
     var encode = 0.0, gpuMS = 0.0, timed = 0
     for iteration in 1...iterations {
         try autoreleasepool {
+            let expected = dynamic != nil && iteration.isMultiple(of: 2) ? swapped : reference
             let seed = UInt32(iteration) &* 2654435761
             seq.contents().storeBytes(of: seed, as: UInt32.self)
             memset(dst.contents(), 255, size)
             let t = now()
             let cmd = try need(queue.makeCommandBuffer(), "command")
             if let dynamic {
-                // The previous dispatch has completed before either table or oracle changes.
+                // The previous dispatch has completed before any table changes.
                 let shift = (iteration - 1) % slots
                 for i in 0..<slots {
                     let j = (i + shift) % slots
                     dynamic.setTexture(frames[j].planes[0], index: i)
                     dynamic.setTexture(uv[j], index: i + slots)
                 }
-                if iteration > 1 { expected = Array(expected.suffix(pixels) + expected.prefix(pixels)) }
             }
             if heap != nil {
                 let blit = try need(cmd.makeBlitCommandEncoder(), "uv-blit")
