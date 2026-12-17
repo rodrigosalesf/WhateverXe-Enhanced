@@ -499,6 +499,27 @@ int main(int argc,char **argv) {
   assert(xelpIRQState.pending==1 && lastUS>1900 && lastUS<=2000);
   stop();xelpIndependentRetry=false;
  }
+ // A late VCS0 identity arrives via VECS while VCS2 remains masked.
+ // The obsolete timer must observe the surviving deadline before wake.
+ {
+  xelpIndependentRetry=true;
+  Hardware hw;start(hw);hw.bank=1;hw.delay[0]=~0U;
+  process(bridge);checkHits(0,"initial VCS0 timeout");
+  const auto first=xelpIRQArmedTargetNS;
+  hw.ns+=300000;hw.bank=4;hw.delay[1]=~0U;
+  process(bridge);checkHits(0,"later VCS2 timeout");
+  const uint64_t second=hw.ns+1000000;
+  hw.bank=0x80000000U;hw.stale.push_back(0x80010111U);
+  process(bridge);checkHits(expect(0x80000001U),"VECS delivers the late VCS0 identity");
+  assert(xelpIRQState.pending==4 && xelpIRQArmedTargetNS==first);
+  const auto polls=hw.polls[1],wakes=hw.wakeStarts;
+  hw.ns=first;fire();checkHits(0,"retired timer owner");
+  assert(hw.wakeStarts==wakes && hw.polls[1]==polls && scheduled());
+  assert(xelpIRQArmedTargetNS==second && lastUS==(second-first+999)/1000);
+  hw.ns=second;hw.delay[1]=0;fire();checkHits(expect(4),"surviving VCS2 deadline");
+  assert(hw.wakeStarts==wakes+1 && !scheduled() && !xelpIRQState.pending);
+  stop();xelpIndependentRetry=false;
+ }
  // Exercise both installed timer backends under the independent policy.
  // The current deadline must survive 90 interrupts on a healthy peer.
  {

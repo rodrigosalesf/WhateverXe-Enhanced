@@ -24,6 +24,10 @@ struct RetrySchedule {
         uint64_t dueNS {};
         uint32_t intervalMS {};
     } slots[3] {};
+    // The schedule and its absolute minimum are updated together under
+    // the IRQ lock. A callback may still be armed for an older, earlier
+    // target. Keep that backend state separate from the live minimum.
+    uint64_t nextNS {UINT64_MAX};
     uint32_t delayUS {1000};
     static constexpr uint64_t Millisecond=1000000;
 
@@ -48,6 +52,7 @@ struct RetrySchedule {
             }
             if(slot.dueNS<nearest)nearest=slot.dueNS;
         }
+        nextNS=nearest;
         // Preserve the fractional millisecond left on a peer's deadline.
         // Round up at the backend's microsecond resolution. Keep the old
         // positive retry floor for already overdue work.

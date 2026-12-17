@@ -455,6 +455,10 @@ An armed timer covers unchanged quarantined selectors through 90 peer IRQs.
 The host compares this path with no timer (residual delay required) and a
 second timeout (new deadline required). The native fixture checks both
 timer backends through early callback and delivery.
+All six selector orders check the earliest absolute deadline across
+backoff, retirement and saturation. A late VCS0 identity via VECS leaves
+VCS2 quarantined. Both timer backends must skip ForceWake at the obsolete
+deadline and deliver VCS2 at its own deadline.
 The clock and MMIO are modeled. The `tgl_submit_history` mode
 checks paired sampling during progress, stagnation and epoch changes.
 Neither mode estimates real engine latency.
