@@ -30,7 +30,7 @@ jobs:
           done
           export XE_ALIGN=0 XE_TALL=0
           for fmt in NV12 P010; do
-            for mode in directIndexedHeap directIndexed direct30; do
+            for mode in directIndexedSplit directIndexedHeap directIndexed direct30; do
               rc=0
               perl -e 'alarm 60; exec @ARGV' ./metal "$mode$fmt" "$gpu" 3 || rc=$?
               if ((rc>=124)); then exit "$rc"; fi

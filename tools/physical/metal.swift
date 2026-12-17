@@ -216,7 +216,15 @@ func run(_ gpu: MTLDevice, _ mode: String, _ iterations: Int) throws {
     // textures. The same indexed shader, encoder layout and samples remain.
     var uv = frames.map { $0.planes[1] }
     var heap: MTLHeap?
-    if mode.hasPrefix("heap") || mode.hasPrefix("directIndexedHeap") {
+    let split = mode.hasPrefix("directIndexedSplit") || mode.hasPrefix("tableSplit")
+    if split {
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: uv[0].pixelFormat,
+            width: width/2, height: height/2, mipmapped: false)
+        d.usage = .shaderRead
+        d.storageMode = .private
+        uv = try (0..<slots).map { _ in try need(gpu.makeTexture(descriptor: d), "split-uv") }
+        print("independent chromaCopyBytesPerPass=\(width * height * slots * (ten ? 2 : 1) / 2)")
+    } else if mode.hasPrefix("heap") || mode.hasPrefix("directIndexedHeap") {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: uv[0].pixelFormat,
             width: width/2, height: height/2, mipmapped: false)
         d.usage = .shaderRead
@@ -295,7 +303,7 @@ func run(_ gpu: MTLDevice, _ mode: String, _ iterations: Int) throws {
                     dynamic.setTexture(uv[j], index: i + slots)
                 }
             }
-            if heap != nil {
+            if heap != nil || split {
                 let blit = try need(cmd.makeBlitCommandEncoder(), "uv-blit")
                 for i in 0..<slots {
                     blit.copy(from: frames[i].planes[1], sourceSlice: 0, sourceLevel: 0,
@@ -365,7 +373,7 @@ func run(_ gpu: MTLDevice, _ mode: String, _ iterations: Int) throws {
 
 setbuf(stdout, nil)
 let args = CommandLine.arguments
-let modes = ["directIndexed", "direct", "table", "nested", "tableNamed", "rotateNamed", "nestedNamed", "heap", "direct24", "direct30", "directIndexedHeap"]
+let modes = ["directIndexed", "direct", "table", "nested", "tableNamed", "rotateNamed", "nestedNamed", "heap", "direct24", "direct30", "directIndexedHeap", "directIndexedSplit", "tableSplit"]
 guard args.count == 4, args[2].hasPrefix("0x"), let id = UInt64(args[2].dropFirst(2), radix: 16),
       let count = Int(args[3]), (1...1000).contains(count),
       args[1] == "directRGBP010" || modes.contains(where: { args[1] == $0+"NV12" || args[1] == $0+"P010" }),
