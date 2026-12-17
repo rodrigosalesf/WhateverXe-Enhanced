@@ -96,7 +96,7 @@ func labInventory() -> Int32 {
         while case let entry = IOIteratorNext(iterator), entry != 0 {
             defer { IOObjectRelease(entry) }
             let isDisplay = pciWord(entry, "class-code").map { $0 >> 16 == 3 } ?? false
-            let isAccelerator = IOObjectConformsTo(entry, "IOAccelerator")
+            let isAccelerator = IOObjectConformsTo(entry, "IOAccelerator") != 0
             let property = registryProperty(entry, "IOGVAXDecode")
             guard isDisplay || isAccelerator || property != nil else { continue }
             var id: UInt64 = 0
