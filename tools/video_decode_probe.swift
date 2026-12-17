@@ -8,6 +8,10 @@ import VideoToolbox
 import Metal
 import Dispatch
 import Darwin
+#if XE_MEDIA_LAB
+import CryptoKit
+import IOKit
+#endif
 #endif
 
 enum DecodeMode: String { case required, automatic, software }
@@ -41,8 +45,8 @@ func validMediaFile(_ url: URL) throws -> Bool {
 }
 
 func qualified(_ mode: DecodeMode, requested: Int, submitted: Int, decoded: Int, errors: Int,
-               before: Bool?, after: Bool?) -> Bool {
-    guard requested > 0, submitted == requested, submitted == decoded, errors == 0,
+               before: Bool?, after: Bool?, expectedOutput: Int? = nil) -> Bool {
+    guard requested > 0, submitted == requested, decoded == (expectedOutput ?? requested), errors == 0,
           let first = before, let last = after, first == last else { return false }
     switch mode {
     case .required: return first
@@ -237,27 +241,75 @@ func nextCompressedSample(_ output: AVAssetReaderTrackOutput) throws -> CMSample
     throw ProbeFailure.reader
 }
 
-func decode(_ options: Options) throws -> Bool {
-    let url = URL(fileURLWithPath: options.path)
-    guard (try? validMediaFile(url)) == true else { throw ProbeFailure.file }
+func compressedInput(_ url: URL) throws -> (next: () throws -> CMSampleBuffer?, cleanup: () -> Void) {
     let asset = AVURLAsset(url: url)
     let tracks = asset.tracks(withMediaType: .video)
-    guard tracks.count == 1 else { throw ProbeFailure.tracks }
+    guard !asset.hasProtectedContent, tracks.count == 1 else { throw ProbeFailure.tracks }
     let reader = try AVAssetReader(asset: asset)
-    // nil requests original compressed samples, not AVFoundation-decoded frames.
     let output = AVAssetReaderTrackOutput(track: tracks[0], outputSettings: nil)
     output.alwaysCopiesSampleData = false
     guard reader.canAdd(output) else { throw ProbeFailure.reader }
     reader.add(output)
     guard reader.startReading() else { throw ProbeFailure.reader }
-    defer { reader.cancelReading() }
-    guard var sample = try nextCompressedSample(output),
+    return ({
+        let sample = try nextCompressedSample(output)
+        if sample == nil && reader.status != .completed { throw ProbeFailure.reader }
+        return sample
+    }, { reader.cancelReading() })
+}
+
+func decode(_ options: Options) throws -> Bool {
+    let url = URL(fileURLWithPath: options.path)
+    guard (try? validMediaFile(url)) == true else { throw ProbeFailure.file }
+    #if XE_MEDIA_LAB
+    let registration = ProcessInfo.processInfo.environment["WEX_VT_REGISTRATION"] ?? "off"
+    let expectedCodec = ProcessInfo.processInfo.environment["WEX_VT_CODEC"].flatMap { labCodecs[$0] }
+    guard let expectedCodec, ["off", "request"].contains(registration) else { throw ProbeFailure.format }
+    if registration == "request" { VTRegisterSupplementalVideoDecoderIfAvailable(expectedCodec) }
+    print("LAB registration=\(registration) reported=\(VTIsHardwareDecodeSupported(expectedCodec))")
+    let next: () throws -> CMSampleBuffer?
+    var displayIndex = [UInt8]()
+    var cleanup: (() -> Void)?
+    if url.pathExtension == "ivf" {
+        let index = try FileHandle(forReadingFrom: url.appendingPathExtension("keys"))
+        let bytes = try index.read(upToCount: 3601) ?? Data()
+        try index.close()
+        let displayFile = url.appendingPathExtension("shown")
+        if FileManager.default.fileExists(atPath: displayFile.path) {
+            let index = try FileHandle(forReadingFrom: displayFile)
+            defer { try? index.close() }
+            displayIndex = Array(try index.read(upToCount: 601) ?? Data())
+            guard displayIndex.count == options.frames, displayIndex.first == 1,
+                  displayIndex.allSatisfy({ $0 == 0 || $0 == 1 }) else { throw ProbeFailure.format }
+        }
+        let ivf = try IVF(url, syncPackets: Array(bytes))
+        next = ivf.next
+    } else {
+        let input = try compressedInput(url)
+        next = input.next
+        cleanup = input.cleanup
+    }
+    #else
+    let input = try compressedInput(url)
+    let next = input.next
+    let cleanup: (() -> Void)? = input.cleanup
+    #endif
+    defer { cleanup?() }
+    guard var sample = try next(),
           let format = CMSampleBufferGetFormatDescription(sample) else {
         throw ProbeFailure.firstSample
     }
     let codec = CMFormatDescriptionGetMediaSubType(format)
+    #if XE_MEDIA_LAB
+    let accepted = codec == expectedCodec
+    let atoms = CMFormatDescriptionGetExtension(format,
+        extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any] ?? [:]
+    print("LAB atoms=\(atoms.keys.sorted().joined(separator: ","))")
+    #else
+    let accepted = codec == kCMVideoCodecType_H264 || codec == kCMVideoCodecType_HEVC
+    #endif
     let dimensions = CMVideoFormatDescriptionGetDimensions(format)
-    guard (codec == kCMVideoCodecType_H264 || codec == kCMVideoCodecType_HEVC),
+    guard accepted,
           dimensions.width > 0, dimensions.width <= 4096,
           dimensions.height > 0, dimensions.height <= 2160 else {
         throw ProbeFailure.format
@@ -288,6 +340,9 @@ func decode(_ options: Options) throws -> Bool {
         [kCVPixelBufferPixelFormatTypeKey as String: $0] as CFDictionary
     }
     var created: VTDecompressionSession?
+    #if XE_MEDIA_LAB
+    print("LAB begin=create")
+    #endif
     let createStatus = VTDecompressionSessionCreate(allocator: kCFAllocatorDefault,
         formatDescription: format, decoderSpecification: specification as CFDictionary,
         imageBufferAttributes: outputAttributes, outputCallback: nil, decompressionSessionOut: &created)
@@ -296,6 +351,23 @@ func decode(_ options: Options) throws -> Bool {
         throw ProbeFailure.session
     }
     defer { VTDecompressionSessionInvalidate(session) }
+    #if XE_MEDIA_LAB
+    print("LAB end=create status=0")
+    let formatAccepted = VTDecompressionSessionCanAcceptFormatDescription(session, formatDescription: format)
+    print("LAB canAcceptSameFormat=\(formatAccepted)")
+    var supported: CFDictionary?
+    let propsStatus = VTSessionCopySupportedPropertyDictionary(session, supportedPropertyDictionaryOut: &supported)
+    let keys = (supported as? [String: Any] ?? [:]).keys.sorted()
+    print("LAB properties status=\(propsStatus) keys=\(keys.joined(separator: ","))")
+    for key in keys where key.lowercased().contains("decoderid") || key.lowercased().contains("decodername") {
+        var value: CFTypeRef?
+        let result = VTSessionCopyProperty(session, key: key as CFString,
+                                           allocator: kCFAllocatorDefault, valueOut: &value)
+        if let value = value as? String {
+            print("LAB identity key=\(key) status=\(result) value=\(String(reflecting: value))")
+        }
+    }
+    #endif
     let counts = Counts()
     var submitted = 0
     var firstHardware: Bool?
@@ -310,17 +382,45 @@ func decode(_ options: Options) throws -> Bool {
         }
         // Synchronous decode: no unbounded queue of in-flight compressed frames.
         var info = VTDecodeInfoFlags()
+        #if XE_MEDIA_LAB
+        let packet = submitted + 1
+        let hidden = !displayIndex.isEmpty && displayIndex[submitted] == 0
+        let asynchronous = ProcessInfo.processInfo.environment["WEX_VT_ASYNC"] == "1"
+        // kVTDecodeFrame_EnableAsynchronousDecompression, from VTDecompressionSession.h.
+        let flags = VTDecodeFrameFlags(rawValue: asynchronous ? 1 : 0)
+        print("LAB begin=submit packet=\(packet) hidden=\(hidden)")
+        #else
+        let flags: VTDecodeFrameFlags = []
+        let hidden = false
+        #endif
         let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample,
-            flags: [], infoFlagsOut: &info) { result, flags, image, pts, _ in
-                let valid = result == 0 && !flags.contains(.frameDropped) &&
+            flags: flags, infoFlagsOut: &info) { result, flags, image, pts, _ in
+                #if XE_MEDIA_LAB
+                let surface = image.map { CVPixelBufferGetIOSurface($0) != nil } == true
+                print("LAB callback packet=\(packet) status=\(result) flags=\(flags.rawValue) surface=\(surface)")
+                if hidden {
+                    print("LAB hiddenCallback packet=\(packet) image=\(image != nil)")
+                    if result != noErr || image != nil { counts.record(valid: false) }
+                    return
+                }
+                #endif
+                var valid = result == 0 && !flags.contains(.frameDropped) &&
                     image.map {
                         validOutput($0, width: width, height: height, format: options.output) &&
                             (!samplePixels || samples($0, format: options.output, pts: pts))
                     } == true
+                #if XE_MEDIA_LAB
+                if valid, let image {
+                    valid = frameHashes(image, format: options.output, pts: pts, packet: packet)
+                }
+                #endif
                 counts.record(valid: valid)
             }
+        #if XE_MEDIA_LAB
+        print("LAB end=submit packet=\(packet) status=\(status) flags=\(info.rawValue)")
+        #endif
         submitted += 1
-        guard status == 0, !info.contains(.frameDropped) else {
+        guard status == 0, hidden || !info.contains(.frameDropped) else {
             print("DECODE status=\(status) submitted=\(submitted)")
             throw ProbeFailure.decode
         }
@@ -330,26 +430,45 @@ func decode(_ options: Options) throws -> Bool {
         }
         if counts.snapshot().errors != 0 { throw ProbeFailure.decode }
         if submitted == options.frames { break }
-        guard let next = try nextCompressedSample(output) else {
-            guard reader.status == .completed else { throw ProbeFailure.reader }
-            break
-        }
-        sample = next
+        guard let following = try next() else { break }
+        sample = following
     }
-    guard VTDecompressionSessionFinishDelayedFrames(session) == 0,
-          VTDecompressionSessionWaitForAsynchronousFrames(session) == 0 else {
-        throw ProbeFailure.drain
-    }
+    #if XE_MEDIA_LAB
+    print("LAB begin=finish")
+    #endif
+    let finish = VTDecompressionSessionFinishDelayedFrames(session)
+    #if XE_MEDIA_LAB
+    print("LAB end=finish status=\(finish)")
+    #endif
+    guard finish == noErr else { throw ProbeFailure.drain }
+    #if XE_MEDIA_LAB
+    print("LAB begin=wait")
+    #endif
+    let wait = VTDecompressionSessionWaitForAsynchronousFrames(session)
+    #if XE_MEDIA_LAB
+    print("LAB end=wait status=\(wait)")
+    #endif
+    guard wait == noErr else { throw ProbeFailure.drain }
     let finalHardware = hardware(session, stage: "drained")
     recordGPU(session, stage: "drained")
     let result = counts.snapshot()
     let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000_000
+    #if XE_MEDIA_LAB
+    let expectedOutput = displayIndex.isEmpty ? options.frames : displayIndex.filter { $0 == 1 }.count
+    #else
+    let expectedOutput = options.frames
+    #endif
     let passed = qualified(options.mode, requested: options.frames, submitted: submitted, decoded: result.decoded,
-                           errors: result.errors, before: firstHardware, after: finalHardware)
+                           errors: result.errors, before: firstHardware, after: finalHardware,
+                           expectedOutput: expectedOutput)
     func observation(_ flag: Bool?) -> String {
         flag.map { $0 ? "hardware" : "software" } ?? "unknown"
     }
+    #if XE_MEDIA_LAB
+    let codecName = labCodecs.first(where: { $0.value == codec })?.key ?? "unknown"
+    #else
     let codecName = codec == kCMVideoCodecType_H264 ? "h264" : "hevc"
+    #endif
     print("VIDEO codec=\(codecName) width=\(width) height=\(height) mode=\(options.mode.rawValue) output=\(options.output.rawValue)")
     print("DECODE first=\(observation(firstHardware)) last=\(observation(finalHardware)) submitted=\(submitted) decoded=\(result.decoded) errors=\(result.errors)")
     print(String(format: "ELAPSED seconds=%.3f", elapsed))
@@ -359,6 +478,12 @@ func decode(_ options: Options) throws -> Bool {
 #endif
 
 let args = Array(CommandLine.arguments.dropFirst())
+#if os(macOS) && XE_MEDIA_LAB
+// Preserve the last entered API stage even when the watchdog terminates us.
+setbuf(stdout, nil)
+if args == ["--inventory"] { exit(labInventory()) }
+if args == ["--engine-receipt"] { exit(labEngineReceipt()) }
+#endif
 if args == ["--self-test"] { exit(selfTest() ? 0 : 1) }
 guard let options = Options(args) else {
     print("Usage: video_decode_probe --file local-video --mode required|automatic|software --frames 1...600 [--output-format native|nv12|p010]")
@@ -378,6 +503,12 @@ catch let failure as ProbeFailure {
     exit(1)
 }
 catch {
+    #if XE_MEDIA_LAB
+    if let failure = error as? IVF.Failure {
+        print("FAIL stage=\(failure.stage) status=\(failure.status)")
+        exit(1)
+    }
+    #endif
     // Do not export filenames, metadata or framework error descriptions.
     print("FAIL input-or-decoder-error")
     exit(1)
