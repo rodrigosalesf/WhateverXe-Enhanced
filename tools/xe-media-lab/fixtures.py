@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import struct
+import tempfile
 import subprocess
 from pathlib import Path
 
@@ -13,6 +14,7 @@ CASES = {
     "h264": ("h264", 8, "libx264", ["-preset", "fast", "-bf", "0"]),
     "hevc": ("hevc", 8, "libx265", ["-tag:v", "hvc1", "-x265-params", "pools=none:frame-threads=1:log-level=error:bframes=0"]),
     "vp9-p0": ("vp9", 8, "libvpx-vp9", ["-profile:v", "0", "-lag-in-frames", "0", "-auto-alt-ref", "0"]),
+    "vp9-p0-alt": ("vp9", 8, "libvpx-vp9", ["-profile:v", "0", "-b:v", "150k", "-lag-in-frames", "15", "-auto-alt-ref", "1"]),
     "vp9-p2": ("vp9", 10, "libvpx-vp9", ["-profile:v", "2", "-lag-in-frames", "0", "-auto-alt-ref", "0"]),
     "av1-8": ("av1", 8, "libaom-av1", ["-cpu-used", "8", "-lag-in-frames", "0"]),
     "av1-10": ("av1", 10, "libaom-av1", ["-cpu-used", "8", "-lag-in-frames", "0"]),
@@ -106,13 +108,18 @@ def generate(out):
         pixel = "yuv420p10le" if depth == 10 else "yuv420p"
         extension = "mp4" if codec in {"h264", "hevc"} else "ivf"
         primary = out / f"{name}.{extension}"
-        ffmpeg(
+        encode = [
             "-y", "-f", "lavfi", "-i", f"testsrc2=size={WIDTH}x{HEIGHT}:rate={RATE},format={pixel}",
             "-frames:v", str(FRAMES), "-threads", "2", "-c:v", encoder, *opts, "-g", str(FRAMES),
             "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-            *(["-bsf:v", "av1_metadata=td=remove"] if codec == "av1" else []),
-            primary,
-        )
+        ]
+        if name == "vp9-p0-alt":
+            with tempfile.TemporaryDirectory(dir=out) as directory:
+                log = str(Path(directory) / "pass")
+                ffmpeg(*encode, "-pass", "1", "-passlogfile", log, "-f", "null", "-")
+                ffmpeg(*encode, "-pass", "2", "-passlogfile", log, primary)
+        else:
+            ffmpeg(*encode, primary)
         if codec == "av1":
             normalize_av1_ivf(primary)
         tags = {"vp9": (b"vp09", b"vpcC"), "av1": (b"av01", b"av1C")}
@@ -143,7 +150,10 @@ def generate(out):
         packets = baseline["packets"]
         if len(packets) != FRAMES or ["K" in packet["flags"] for packet in packets] != [True] + [False] * (FRAMES - 1):
             raise ValueError(f"Expected one opening keyframe and {FRAMES - 1} non-key packets: {name}")
+        key_flags = bytes("K" in packet["flags"] for packet in packets)
         for path in inputs:
+            if path.suffix == ".ivf":
+                path.with_suffix(".ivf.keys").write_bytes(key_flags)
             hashes = [pkt["data_hash"] for pkt in probe(path)["packets"]]
             if hashes != [pkt["data_hash"] for pkt in packets]:
                 raise ValueError(f"Remux changed compressed packets: {path.name}")
@@ -161,16 +171,31 @@ def generate(out):
         if extension == "ivf":
             source = primary.read_bytes()
             start = 32
+            superframes = []
             with (out / f"{name}.packets").open("wb") as elementary:
                 for packet in packets:
                     size, timestamp = struct.unpack_from("<IQ", source, start)
                     payload = source[start + 12:start + 12 + size]
                     if packet["data_hash"].lower() != f"sha256:{digest(payload)}" or timestamp >= FRAMES:
                         raise ValueError(f"Invalid IVF packet: {name}")
+                    if codec == "vp9":
+                        marker = payload[-1]
+                        count = (marker & 7) + 1
+                        width = ((marker >> 3) & 3) + 1
+                        trailer = count * width + 2
+                        if marker >> 5 == 6 and count > 1 and len(payload) > trailer and payload[-trailer] == marker:
+                            sizes = [int.from_bytes(payload[j:j + width], "little")
+                                     for j in range(len(payload) - trailer + 1, len(payload) - 1, width)]
+                            if all(sizes) and sum(sizes) == len(payload) - trailer:
+                                superframes.append({"timestamp": timestamp, "component_sizes": sizes})
                     elementary.write(payload)
                     start += 12 + size
             if start != len(source):
                 raise ValueError(f"Trailing IVF data: {name}")
+            if codec == "vp9":
+                if bool(superframes) != (name == "vp9-p0-alt"):
+                    raise ValueError(f"Superframe coverage differs from the intended control: {name}")
+                manifest[name]["superframes"] = superframes
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
 
 

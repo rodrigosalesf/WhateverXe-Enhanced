@@ -94,15 +94,23 @@ for my $line (split /\n/, content("$out/runs.tsv")) {
     my $attribution = 'unresolved';
     if (defined($gpu_first) && defined($gpu_last) && $gpu_first eq $gpu_last && $inventory) {
         for my $device (@{$inventory->{entries} // []}) {
-            if ($device->{registryID} eq $gpu_first && ($device->{pci} // '') eq '8086:46a3') {
-                $attribution = 'io-registry-8086:46a3';
+            if ($device->{registryIDStatus} == 0 && $device->{registryID} eq $gpu_first &&
+                defined($device->{targetIdentitySource})) {
+                $attribution = $device->{targetIdentitySource};
             }
         }
     }
     my $result = 'incomplete';
     if ($rc == 0 && $comparison eq 'exact') {
-        $result = $first eq 'hardware' && $last eq 'hardware'
-            ? 'vt-hardware-exact-planes' : 'software-exact-planes';
+        if ($first eq 'hardware' && $last eq 'hardware') {
+            $result = $policy eq 'required' ? 'vt-hardware-required-exact-planes' : 'vt-auto-hardware-exact-planes';
+        } else {
+            $result = 'software-exact-planes';
+        }
+    } elsif ($policy eq 'software' && $comparison eq 'exact' &&
+             defined($first) && defined($last) && $first ne 'hardware' && $last ne 'hardware' &&
+             $errors == 0 && $log =~ /^LAB end=wait status=0$/m) {
+        $result = 'software-policy-exact-hardware-unreported';
     } elsif ($rc == 124 || $rc == 142) {
         $result = 'timeout';
     } elsif (defined($create) && $create != 0) {
@@ -121,6 +129,8 @@ for my $line (split /\n/, content("$out/runs.tsv")) {
         wallSeconds => $real, cpuUserSeconds => $user, cpuSystemSeconds => $sys,
         comparedFrames => $matched, planeMismatches => \%difference,
         comparison => $comparison, result => $result, log => "logs/$name.log",
+        engineBefore => eval { $json->decode(content("$out/logs/$name.irq-before.log")) },
+        engineAfter => eval { $json->decode(content("$out/logs/$name.irq-after.log")) },
     };
 }
 
@@ -140,7 +150,7 @@ my $report = <<'REPORT';
 # XeMediaLab
 
 A coluna de atribuição usa a identidade de GPU observada na sessão e no IORegistry.
-A classificação `vt-hardware-exact-planes` exige a propriedade de hardware e
+A classificação `vt-hardware-required-exact-planes` exige a propriedade de hardware e
 planos Y/U/V idênticos à referência. O motor físico exige correlação adicional
 com o driver proprietário da GPU. O log unificado pode conter mensagens de
 outros processos. Os tempos de CPU medem o cliente, excluindo o serviço XPC.

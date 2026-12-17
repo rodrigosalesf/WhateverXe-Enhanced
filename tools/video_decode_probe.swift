@@ -270,7 +270,10 @@ func decode(_ options: Options) throws -> Bool {
     let next: () throws -> CMSampleBuffer?
     var cleanup: (() -> Void)?
     if url.pathExtension == "ivf" {
-        let ivf = try IVF(url)
+        let index = try FileHandle(forReadingFrom: url.appendingPathExtension("keys"))
+        let bytes = try index.read(upToCount: 3601) ?? Data()
+        try index.close()
+        let ivf = try IVF(url, syncPackets: Array(bytes))
         next = ivf.next
     } else {
         let input = try compressedInput(url)
@@ -341,6 +344,8 @@ func decode(_ options: Options) throws -> Bool {
     defer { VTDecompressionSessionInvalidate(session) }
     #if XE_MEDIA_LAB
     print("LAB end=create status=0")
+    let formatAccepted = VTDecompressionSessionCanAcceptFormatDescription(session, newFormatDesc: format)
+    print("LAB canAcceptSameFormat=\(formatAccepted)")
     var supported: CFDictionary?
     let propsStatus = VTSessionCopySupportedPropertyDictionary(session, supportedPropertyDictionaryOut: &supported)
     let keys = (supported as? [String: Any] ?? [:]).keys.sorted()
@@ -455,6 +460,7 @@ let args = Array(CommandLine.arguments.dropFirst())
 // Preserve the last entered API stage even when the watchdog terminates us.
 setbuf(stdout, nil)
 if args == ["--inventory"] { exit(labInventory()) }
+if args == ["--engine-receipt"] { exit(labEngineReceipt()) }
 #endif
 if args == ["--self-test"] { exit(selfTest() ? 0 : 1) }
 guard let options = Options(args) else {

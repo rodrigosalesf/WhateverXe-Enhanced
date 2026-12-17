@@ -22,7 +22,8 @@ mkdir -p "$dest"
 out=$(mktemp -d "$dest/XeMediaLab.XXXXXXXX")
 mkdir "$out/logs"
 cp -R metadata "$out/"
-cp fixtures/manifest.json "$out/"
+mkdir "$out/reference"
+cp fixtures/manifest.json fixtures/*.planes "$out/reference/"
 printf '%s\n' "$profile" > "$out/profile.txt"
 echo "Resultados: $out"
 cap() {
@@ -53,6 +54,7 @@ trial() {
     local name="$case_id.$input.$registration.$policy.$selector.$async.$frames"
     local output=nv12
     case $case_id in vp9-p2|av1-10) output=p010 ;; esac
+    cap "$name.irq-before" 5 "$kit/bin/xe-vt" --engine-receipt
     /usr/bin/time -p env WEX_VT_CODEC="${case_id%%-*}" WEX_VT_SELECTOR="$selector" \
         WEX_VT_REGISTRATION="$registration" WEX_VT_PIXELS=0 WEX_VT_ASYNC="$async" \
         /usr/bin/perl -e 'alarm 25; exec @ARGV or die "exec: $!";' "$kit/bin/xe-vt" \
@@ -60,23 +62,31 @@ trial() {
         > "$out/logs/$name.log" 2>&1 || rc=$?
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
         "$case_id" "$input" "$registration" "$policy" "$selector" "$async" "$frames" "$rc" >> "$out/runs.tsv"
+    cap "$name.irq-after" 5 "$kit/bin/xe-vt" --engine-receipt
     echo "$name exit=$rc"
 }
 
 control() {
     trial "$1" "$1.mp4" off software default 0 10
+    trial "$1" "$1.mp4" off required default 0 10
     trial "$1" "$1.mp4" off required builtin 0 10
 }
 
 codec_trials() {
     local name=$1 input="$1-config.ivf"
     if [[ $name == vp8 ]]; then input=vp8.ivf; fi
+    trial "$name" "$input" off required default 0 1
     trial "$name" "$input" off required builtin 0 1
     trial "$name" "$input" request required builtin 0 1
     trial "$name" "$input" request required default 0 1
     trial "$name" "$input" request automatic default 0 1
     trial "$name" "$input" request required builtin 0 10
     trial "$name" "$input" request required builtin 1 10
+}
+
+superframes() {
+    trial vp9-p0-alt vp9-p0-alt-config.ivf request required builtin 0 10
+    trial vp9-p0-alt vp9-p0-alt-config.ivf request required builtin 1 10
 }
 
 formats() {
@@ -91,10 +101,10 @@ formats() {
 
 case $profile in
     DISCOVERY|IOGVA) ;;
-    APPLEGVA|VPX) codec_trials vp9-p0 ;;
+    APPLEGVA|VPX) codec_trials vp9-p0; superframes ;;
     H264) control h264 ;;
     HEVC) control hevc ;;
-    VP9) codec_trials vp9-p0; codec_trials vp9-p2 ;;
+    VP9) codec_trials vp9-p0; codec_trials vp9-p2; superframes ;;
     AV1) codec_trials av1-8; codec_trials av1-10 ;;
     VP8) codec_trials vp8 ;;
     FORMATS) formats vp9-p0 vp9-p2 av1-8 av1-10 vp8 ;;
@@ -102,6 +112,7 @@ case $profile in
         control h264
         control hevc
         for codec in vp9-p0 vp9-p2 av1-8 av1-10 vp8; do codec_trials "$codec"; done
+        superframes
         if [[ $profile == FULL || $profile == CONFORMANCE ]]; then
             formats vp9-p0 vp9-p2 av1-8 av1-10 vp8
         fi

@@ -243,12 +243,13 @@ final class IVF {
     private let scale: Int32
     private let tick: Int64
     private var remaining: Int
+    private let syncPackets: [UInt8]?
     private static func little(_ bytes: Data, _ offset: Int, _ length: Int) -> UInt64 {
         var value: UInt64 = 0
         for i in 0..<length { value |= UInt64(bytes[offset + i]) << (8 * i) }
         return value
     }
-    init(_ url: URL) throws {
+    init(_ url: URL, syncPackets: [UInt8]? = nil) throws {
         let source = try FileHandle(forReadingFrom: url)
         let header = try source.read(upToCount: 32) ?? Data()
         guard header.count == 32, header.prefix(4) == Data("DKIF".utf8),
@@ -261,6 +262,11 @@ final class IVF {
         guard let type = types[tag], (1...4096).contains(width), (1...2160).contains(height),
               (1...1000000000).contains(rate), step > 0, (1...3600).contains(count)
         else { throw Failure("ivf-parameters") }
+        if let syncPackets {
+            guard syncPackets.count == Int(count), syncPackets.first == 1,
+                  syncPackets.allSatisfy({ $0 == 0 || $0 == 1 }) else { throw Failure("ivf-sync-index") }
+        }
+        self.syncPackets = syncPackets
         file = source
         scale = Int32(rate)
         tick = Int64(step)
@@ -313,6 +319,15 @@ final class IVF {
             sampleTimingArray: &timing, sampleSizeEntryCount: 1, sampleSizeArray: &size,
             sampleBufferOut: &sample)
         guard status == noErr, let ready = sample else { throw Failure("ivf-sample", status) }
+        if let syncPackets, syncPackets[syncPackets.count - remaining] == 0 {
+            guard let attachments = CMSampleBufferGetSampleAttachmentsArray(ready,
+                                                                            createIfNecessary: true),
+                  CFArrayGetCount(attachments) == 1,
+                  let pointer = CFArrayGetValueAtIndex(attachments, 0) else { throw Failure("ivf-attachments") }
+            let dictionary = Unmanaged<CFMutableDictionary>.fromOpaque(pointer).takeUnretainedValue()
+            CFDictionarySetValue(dictionary, Unmanaged.passUnretained(kCMSampleAttachmentKey_NotSync).toOpaque(),
+                                Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+        }
         remaining -= 1
         return ready
     }

@@ -66,6 +66,43 @@ private func pciWord(_ entry: io_registry_entry_t, _ key: String) -> UInt32? {
     return data.enumerated().reduce(0) { $0 | UInt32($1.element) << (8 * $1.offset) }
 }
 
+private func displayIdentity(_ entry: io_registry_entry_t) -> [String: Any] {
+    guard let vendor = pciWord(entry, "vendor-id"), let device = pciWord(entry, "device-id") else { return [:] }
+    var output: [String: Any] = ["pci": String(format: "%04x:%04x", vendor, device)]
+    let reported = registryProperty(entry, "N97PhysicalIdentity")
+    if let reported {
+        if CFGetTypeID(reported) == CFNumberGetTypeID(), let number = reported as? NSNumber {
+            output["reportedPhysicalIdentity"] = number.stringValue
+            if vendor == 0x8086, device == 0x46a3 || device == 0x9a49, number.uint64Value == 0x46a38086 {
+                output["targetIdentitySource"] = "WhateverXe PCI configuration snapshot"
+            }
+        }
+    } else if vendor == 0x8086 && device == 0x46a3 {
+        output["targetIdentitySource"] = "display PCI registry identity"
+    }
+    var id: UInt64 = 0
+    if IORegistryEntryGetRegistryEntryID(entry, &id) == KERN_SUCCESS, id != 0 {
+        output["pciRegistryID"] = String(id, radix: 16)
+    }
+    return output
+}
+
+private func displayAncestor(_ entry: io_registry_entry_t) -> [String: Any] {
+    var current: io_registry_entry_t = 0
+    guard IORegistryEntryGetParentEntry(entry, kIOServicePlane, &current) == KERN_SUCCESS else { return [:] }
+    for _ in 0..<16 {
+        let node = current
+        defer { IOObjectRelease(node) }
+        if IOObjectConformsTo(node, "IOPCIDevice") != 0 {
+            return pciWord(node, "class-code").map { $0 >> 16 == 3 } == true
+                ? displayIdentity(node) : [:]
+        }
+        guard IORegistryEntryGetParentEntry(node, kIOServicePlane, &current) == KERN_SUCCESS else { return [:] }
+    }
+    IOObjectRelease(current)
+    return [:]
+}
+
 private func typedProperty(_ value: CFTypeRef) -> [String: Any] {
     if CFGetTypeID(value) == CFBooleanGetTypeID(), let number = value as? NSNumber {
         return ["type": "CFBoolean", "value": number.boolValue]
@@ -105,8 +142,8 @@ func labInventory() -> Int32 {
                                       "accelerator": isAccelerator,
                                       "registryIDStatus": idStatus, "registryID": String(id, radix: 16)]
             if let name = IOObjectCopyClass(entry)?.takeRetainedValue() { row["class"] = name as String }
-            if isDisplay, let vendor = pciWord(entry, "vendor-id"), let device = pciWord(entry, "device-id") {
-                row["pci"] = String(format: "%04x:%04x", vendor, device)
+            if isDisplay || isAccelerator {
+                row.merge(isDisplay ? displayIdentity(entry) : displayAncestor(entry)) { first, _ in first }
             }
             if let property { row["IOGVAXDecode"] = typedProperty(property) }
             entries.append(row)
@@ -142,4 +179,20 @@ func labInventory() -> Int32 {
     FileHandle.standardOutput.write(data)
     print()
     return status == KERN_SUCCESS ? 0 : 1
+}
+
+// This receipt captures the existing driver's ambient IRQ observation. Its
+// counters can include other clients and never attribute one command alone.
+func labEngineReceipt() -> Int32 {
+    let entry = IORegistryGetRootEntry(kIOMainPortDefault)
+    guard entry != 0 else { return 1 }
+    defer { IOObjectRelease(entry) }
+    var entries: [String: Any] = [:]
+    for key in ["XELPVideoIRQReady", "XELPVideoIRQState", "TGLHostObservationRouted"] {
+        if let value = registryProperty(entry, key) { entries[key] = typedProperty(value) }
+    }
+    guard let data = try? JSONSerialization.data(withJSONObject: entries, options: [.sortedKeys]) else { return 1 }
+    FileHandle.standardOutput.write(data)
+    print()
+    return 0
 }

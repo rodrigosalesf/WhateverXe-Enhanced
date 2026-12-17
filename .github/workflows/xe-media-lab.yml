@@ -48,7 +48,9 @@ jobs:
           (cd XeMediaLab && find . -type f ! -name SHA256SUMS -exec shasum -a 256 {} + | sort -k2 > SHA256SUMS)
           (cd XeMediaLab && shasum -a 256 -c SHA256SUMS)
           ditto -c -k --keepParent XeMediaLab "XeMediaLab-${{ matrix.config }}.zip"
-          shasum -a 256 "XeMediaLab-${{ matrix.config }}.zip" > "XeMediaLab-${{ matrix.config }}.zip.sha256"
+          shasum -a 256 "XeMediaLab-${{ matrix.config }}.zip" | tee "XeMediaLab-${{ matrix.config }}.zip.sha256"
+          cat XeMediaLab/metadata/UUIDs.txt
+          (cd XeMediaLab && shasum -a 256 bin/xe-vt)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: XeMediaLab-Intel-${{ matrix.config }}
