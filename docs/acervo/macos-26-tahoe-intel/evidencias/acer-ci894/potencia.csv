@@ -1,0 +1,6 @@
+modo,n,media,mediana,min,max,janela
+av1,60,6.406000,5.970000,4.800000,12.050000,workload=av1 elapsed=52 launches=5
+h264,60,6.861667,5.040000,4.790000,15.060000,workload=h264 elapsed=95 launches=1
+hevc,60,5.158167,4.840000,4.750000,12.880000,workload=hevc elapsed=90 launches=1
+idle,60,5.687500,4.990000,4.750000,14.660000,workload=idle elapsed=45 launches=0
+vp9,60,6.497333,5.905000,4.790000,11.780000,workload=vp9 elapsed=53 launches=5

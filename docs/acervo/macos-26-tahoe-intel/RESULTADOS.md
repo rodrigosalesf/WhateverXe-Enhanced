@@ -16,3 +16,7 @@ VTIsHardwareDecodeSupported H264/HEVC/VP9/AV1 false na VM; sessão encoder obrig
 Canvas 2D pixels corretos; WebGL 1/2 erro 37442 CONTEXT_LOST_WEBGL, não conclui causa física.
 ## HDMI/energia
 CoreAudio apenas Null Audio Device virtual, 44.1 kHz, 2 canais, 1 stream entrada/saída, sem transporte HDMI/DP. AppleGFXHDA presente não comprova áudio HDMI. Run 5 reportou 4 cores/threads, 14 GiB memória, 3.19 GHz; pmset sem sleep/display sleep em AC; telemetria física CPU/GPU indisponível. Logs de eventos não identificaram causa de desligamento; sem reboot físico.
+
+## [Acer físico · kit CI894 sobre kext CI885 · 16/12/2026](evidencias/acer-ci894/README.md)
+
+CPU total caiu 13,72% no transporte integrado, com 219 pulos contra 195. A leitura indexada NV12 divergiu no Acer. H.264 e HEVC passaram em 16/16 sessões com hardware obrigatório.

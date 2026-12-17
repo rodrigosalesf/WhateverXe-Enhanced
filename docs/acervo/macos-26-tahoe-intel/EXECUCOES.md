@@ -13,3 +13,7 @@
 | [regression-01](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48422331533) | success: staged readback, CoreImage, WebGL | [3 relatórios](evidencias/regression-01.json) | [ZIP](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48422331533/artifacts/16341823655) |
 
 Os JSON são extrações dos logs, não cópias byte a byte dos ZIP. Arquivos de compilação, stderr e conteúdo não impresso não estão incluídos. Os artefatos originais possuem retenção de 90 dias.
+
+## [Acer físico · kit CI894 sobre kext CI885 · 16/12/2026](evidencias/acer-ci894/README.md)
+
+QUICK, STANDARD, EXTENDED, ADVANCED, TRANSPORT e ENERGY. Relatório, seis CSV e hashes dos arquivos de origem.
