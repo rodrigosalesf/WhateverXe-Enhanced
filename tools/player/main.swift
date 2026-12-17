@@ -244,7 +244,7 @@ private final class FrameStream {
         depth = options.depth
         target = options.adaptive ? min(2, depth) : depth
         rate = options.halfSpeed ? 0.5 : 1
-        verify = options.trace
+        verify = options.trace && !options.hardware
         planePool = options.planar ? PlanePool(device, options.heap) : nil
     }
 
@@ -308,7 +308,15 @@ private final class FrameStream {
             }
             return (nil, finished)
         }
-        if pausedAt != nil { return (nil, false) }
+        if let pause = pausedAt {
+            guard !began else { return (nil, false) }
+            // A paused seek consumes exactly one preview. Anchor resume at its PTS.
+            began = true
+            let preview = queue.removeFirst()
+            epoch = pause - max(0, preview.pts - offset) / rate
+            condition.signal()
+            return (preview, false)
+        }
         let now = CACurrentMediaTime()
         began = true
         if let audioTime, audioTime.isFinite {
@@ -596,8 +604,8 @@ private struct Options {
                 soundtrack = URL(fileURLWithPath: path)
                 audio = true
             #if XE_HARDWARE
-            case "--vt-required": hardware = true
-            case "--vt-auto": hardware = true; vtAuto = true
+            case "--vt-required": guard !hardware else { throw Failure.arguments }; hardware = true
+            case "--vt-auto": guard !hardware else { throw Failure.arguments }; hardware = true; vtAuto = true
             case "--limit":
                 guard let raw = args.popFirst(), let n = Int(raw), (1...36000).contains(n) else { throw Failure.arguments }
                 limit = n
@@ -1197,7 +1205,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                         soundSamples += 1
                     }
                 }
-                if !ended && !paused {
+                if !ended && (!paused || (last == nil && lastPlanar == nil)) {
                     let (frame, endOfInput) = try stream.next(audioTime: clock)
                     if endOfInput && (!resized || (last == nil && lastPlanar == nil)) {
                         if !options.integrated || options.smoke != nil { stop(); return }
