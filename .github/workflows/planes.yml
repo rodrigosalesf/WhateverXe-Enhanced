@@ -1,7 +1,7 @@
 name: Xe-LP plane binding controls
 on:
   push:
-    branches: [lab/1009-xelp-physical-metal-controls, lab/1009-acer-native-planes]
+    branches: [lab/1009-xelp-physical-metal-controls, lab/1009-acer-native-planes, lab/1009-vp9-direct-planes]
 permissions:
   contents: read
 jobs:

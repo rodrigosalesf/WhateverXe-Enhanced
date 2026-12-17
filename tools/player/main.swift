@@ -35,6 +35,12 @@ private enum Failure: Error { case gpu, cache, planes, command, input, arguments
 
 // Input is native planar 4:2:0. Ten-bit samples are right-aligned, unlike P010.
 private let planarShader = """
+kernel void checkCodes(texture2d<float, access::read> src [[texture(0)]],
+                       device ushort *dst [[buffer(0)]], constant float& scale [[buffer(1)]],
+                       uint2 p [[thread_position_in_grid]]) {
+    if (p.x < src.get_width() && p.y < src.get_height())
+        dst[p.y * src.get_width() + p.x] = ushort(round(src.read(p).r * scale));
+}
 fragment float4 nativePlanes(Raster p [[stage_in]], texture2d<float> y [[texture(0)]],
                             texture2d<float> u [[texture(1)]], texture2d<float> v [[texture(2)]],
                             constant float4 *params [[buffer(0)]]) {
@@ -53,11 +59,79 @@ fragment float4 nativePlanes(Raster p [[stage_in]], texture2d<float> y [[texture
 private typealias PlaneAccess = @convention(c) (UnsafeMutableRawPointer, Int32,
     UnsafeMutablePointer<UnsafeMutableRawPointer?>, UnsafeMutablePointer<Int32>) -> Int32
 
+// Keep the dynamic library and decoder allocation alive through Metal's
+// last reference, including seeks, cancellation and command failures.
+private final class BorrowAPI {
+    typealias Acquire = @convention(c) (UnsafeMutableRawPointer, Int32,
+        UnsafeMutablePointer<UnsafeMutableRawPointer?>, UnsafeMutablePointer<Int32>,
+        UnsafeMutablePointer<Int>, UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> Int32
+    typealias Release = @convention(c) (UnsafeMutableRawPointer) -> Void
+    let handle: UnsafeMutableRawPointer
+    let acquire: Acquire
+    let release: Release
+    init(_ path: String) throws {
+        guard let h = dlopen(path, RTLD_NOW | RTLD_LOCAL) else { throw Failure.input }
+        guard let a = dlsym(h, "xe_borrow"), let r = dlsym(h, "xe_release") else {
+            dlclose(h)
+            throw Failure.input
+        }
+        handle = h
+        acquire = unsafeBitCast(a, to: Acquire.self)
+        release = unsafeBitCast(r, to: Release.self)
+    }
+    deinit { dlclose(handle) }
+}
+
+private final class Lease {
+    let owner: BorrowAPI
+    let token: UnsafeMutableRawPointer
+    init(_ owner: BorrowAPI, _ token: UnsafeMutableRawPointer) {
+        self.owner = owner
+        self.token = token
+    }
+    deinit { owner.release(token) }
+}
+
 private final class Storage {
     let textures: [MTLTexture]
     let staging: [MTLBuffer]
     let strides: [Int]
     let heap: MTLHeap?
+
+    init(_ device: MTLDevice, _ frame: UnsafeMutableRawPointer, _ api: BorrowAPI,
+         _ w: Int, _ h: Int, _ bits: Int) throws {
+        var buffers = [MTLBuffer](), views = [MTLTexture](), pitches = [Int]()
+        let page = Int(getpagesize())
+        guard device.hasUnifiedMemory, page > 0 else { throw Failure.planes }
+        for i in 0...2 {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: bits == 8 ? .r8Unorm : .r16Unorm,
+                width: i == 0 ? w : w/2, height: i == 0 ? h : h/2, mipmapped: false)
+            d.storageMode = .shared
+            d.usage = .shaderRead
+            var base: UnsafeMutableRawPointer?, token: UnsafeMutableRawPointer?
+            var stride: Int32 = 0
+            var length = 0
+            guard api.acquire(frame, Int32(i), &base, &stride, &length, &token) == 0,
+                  let token else { throw Failure.planes }
+            let lease = Lease(api, token)
+            let pitch = Int(stride), align = device.minimumLinearTextureAlignment(for: d.pixelFormat)
+            guard let base, Int(bitPattern: base) % page == 0, length % page == 0,
+                  align > 0, pitch % align == 0, pitch >= d.width*(bits == 8 ? 1 : 2),
+                  length >= pitch*d.height, length <= device.maxBufferLength,
+                  let buffer = device.makeBuffer(bytesNoCopy: base, length: length, options: .storageModeShared,
+                      deallocator: { [lease] _,_ in withExtendedLifetime(lease) {} }),
+                  buffer.contents() == base,
+                  let view = buffer.makeTexture(descriptor: d, offset: 0, bytesPerRow: pitch)
+            else { throw Failure.planes }
+            buffers.append(buffer)
+            views.append(view)
+            pitches.append(pitch)
+        }
+        textures = views
+        staging = buffers
+        strides = pitches
+        heap = nil
+    }
 
     init(_ device: MTLDevice, _ w: Int, _ h: Int, _ bits: Int, _ useHeap: Bool) throws {
         var descriptions = [MTLTextureDescriptor]()
@@ -144,15 +218,20 @@ private final class PlanePool {
 private final class PlanarFrame {
     let width, height, bits, matrix: Int
     let slot: Storage
-    private let pool: PlanePool
-    init(pool: PlanePool, frame: UnsafeMutableRawPointer, access: PlaneAccess,
+    private let pool: PlanePool?
+    init(pool: PlanePool, frame: UnsafeMutableRawPointer, access: PlaneAccess, borrow: BorrowAPI?,
          w: Int, h: Int, bits: Int, matrix: Int, verify: Bool, hash: inout SHA256) throws {
-        self.pool = pool
+        self.pool = borrow == nil ? pool : nil
         width = w
         height = h
         self.bits = bits
         self.matrix = matrix
-        slot = try pool.take(w, h, bits)
+        if let borrow {
+            slot = try Storage(pool.device, frame, borrow, w, h, bits)
+            if !verify { return }
+        } else {
+            slot = try pool.take(w, h, bits)
+        }
         for plane in 0...2 {
             var base: UnsafeMutableRawPointer?
             var srcPitch: Int32 = 0
@@ -161,7 +240,12 @@ private final class PlanarFrame {
                   let base, Int(srcPitch) >= row else { throw Failure.planes }
             let destination = slot.staging[plane].contents()
             let pitch = slot.strides[plane], rows = slot.textures[plane].height
-            if pitch == row && Int(srcPitch) == row {
+            if borrow != nil {
+                guard destination == base, pitch == Int(srcPitch) else { throw Failure.planes }
+                for y in 0..<rows {
+                    hash.update(bufferPointer: UnsafeRawBufferPointer(start: base.advanced(by: pitch*y), count: row))
+                }
+            } else if pitch == row && Int(srcPitch) == row {
                 memcpy(destination, base, rows*row)
                 if verify { hash.update(bufferPointer: UnsafeRawBufferPointer(start: destination, count: rows*row)) }
             } else {
@@ -173,7 +257,7 @@ private final class PlanarFrame {
             }
         }
     }
-    deinit { pool.recycle(slot) }
+    deinit { pool?.recycle(slot) }
     func upload(_ command: MTLCommandBuffer) throws {
         guard slot.heap != nil else { return }
         guard let blit = command.makeBlitCommandEncoder() else { throw Failure.command }
@@ -225,6 +309,7 @@ private final class FrameStream {
 
     private let options: Options
     private let offset: Double
+    private var borrowAPI: BorrowAPI?
     private var planeAccess: PlaneAccess?
     private let planePool: PlanePool?
     private var target: Int
@@ -351,7 +436,7 @@ private final class FrameStream {
         defer { condition.unlock() }
         var result: [String:Any] = [
                 "transport": options.hardware ? "videotoolbox" : input == nil ? "WXF1" :
-                    options.heap ? "planar-heap" : options.planar ? "planar-shared" : "in-process",
+                    options.borrowed ? "vp9-borrowed" : options.heap ? "planar-heap" : options.planar ? "planar-shared" : "in-process",
                 "depth": depth, "adaptive": options.adaptive, "queueTarget": target,
                 "emptyPolls": underruns, "planeUploadSeconds": uploadSeconds,
                 "nativeVP9": options.nativeVP9, "seekOffset": offset,
@@ -359,7 +444,13 @@ private final class FrameStream {
                 "framesRead": count, "codecID": codecID, "queuePeak": highWater,
                 "payloadBytes": bytes, "skippedLate": skipped, "cleanEnd": finished,
                 "planeSHA256": checksum, "invalid": broken, "pending": queue.count]
-        if let pool = planePool { result["planePool"] = pool.stats() }
+        if options.borrowed {
+            result["decoderPlanesMapped"] = count * 3
+            result["appUploadBytes"] = 0
+        } else if let pool = planePool {
+            result["planePool"] = pool.stats()
+            result["appUploadBytes"] = bytes
+        }
         #if XE_HARDWARE
         if options.hardware { result["vt"] = decoder.report() }
         #endif
@@ -415,7 +506,8 @@ private final class FrameStream {
                 .appendingPathComponent("../Frameworks/libXeDecode.dylib").standardizedFileURL.path
             guard let handle = dlopen(path, RTLD_NOW | RTLD_LOCAL) else { throw Failure.input }
             defer { pack = nil; planeAccess = nil; dlclose(handle) }
-            guard let decodeSymbol = dlsym(handle, "xe_decode_ex"),
+            if options.borrowed { borrowAPI = try BorrowAPI(path) }
+            guard let decodeSymbol = dlsym(handle, options.borrowed ? "xe_decode_borrowed" : "xe_decode_ex"),
                   let accessSymbol = dlsym(handle, "xe_plane"),
                   let packSymbol = dlsym(handle, "xe_pack") else { throw Failure.input }
             planeAccess = unsafeBitCast(accessSymbol, to: PlaneAccess.self)
@@ -492,7 +584,7 @@ private final class FrameStream {
             guard layout.isEmpty || key == layout else { throw Failure.input }
             layout = key
             let begin = CACurrentMediaTime()
-            let planes = try PlanarFrame(pool: planePool, frame: frame, access: planeAccess,
+            let planes = try PlanarFrame(pool: planePool, frame: frame, access: planeAccess, borrow: borrowAPI,
                 w: w, h: h, bits: bits, matrix: matrix, verify: verify, hash: &hash)
             condition.lock()
             defer { condition.unlock() }
@@ -570,6 +662,7 @@ private struct Options {
     var stream = false
     var integrated = false
     var hardware = false, vtAuto = false, warmup = false
+    var borrowed = false
     var adaptive = false, planar = false, heap = false, nativeVP9 = false
     var limit = 0, passes = 1
     var soundtrack: URL?
@@ -594,6 +687,7 @@ private struct Options {
                 guard let raw = args.popFirst(), let n = Int(raw), (1...200).contains(n) else { throw Failure.arguments }
                 passes = n
             case "--adaptive": adaptive = true
+            case "--borrowed": borrowed = true; planar = true; nativeVP9 = true
             case "--planar": planar = true
             case "--heap": planar = true; heap = true
             case "--native-vp9": nativeVP9 = true
@@ -638,7 +732,7 @@ private struct Options {
         }
         if stream && (url != nil || ten) { throw Failure.arguments }
         if integrated && smoke == nil { audio = true }
-        guard passes == 1 || (integrated && smoke != nil && !audio),
+        guard !(borrowed && heap), passes == 1 || (integrated && smoke != nil && !audio),
               !((planar || nativeVP9 || audio) && !integrated), !(hardware && integrated),
               !(planar && libraryURL != nil), limit == 0 || hardware else { throw Failure.arguments }
         if integrated || hardware {
@@ -768,6 +862,48 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         return source
     }
 
+    private var codeCheck: MTLComputePipelineState?
+    private var verifiedCodes = 0
+
+    // Trace only. Use the actual Metal views before drawing the first frame.
+    private func checkPlanes(_ frame: PlanarFrame, _ pipeline: MTLComputePipelineState) throws {
+        guard let command = queue.makeCommandBuffer() else { throw Failure.command }
+        try frame.upload(command)
+        var results = [MTLBuffer]()
+        var scale: Float = frame.bits == 10 ? 65535 : 255
+        for texture in frame.slot.textures {
+            guard let out = gpu.makeBuffer(length: texture.width * texture.height * 2, options: .storageModeShared),
+                  let e = command.makeComputeCommandEncoder() else { throw Failure.command }
+            e.setComputePipelineState(pipeline)
+            e.setTexture(texture, index: 0)
+            e.setBuffer(out, offset: 0, index: 0)
+            e.setBytes(&scale, length: 4, index: 1)
+            e.dispatchThreadgroups(MTLSize(width: (texture.width+7)/8, height: (texture.height+7)/8, depth: 1),
+                                   threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+            e.endEncoding()
+            results.append(out)
+        }
+        command.commit()
+        command.waitUntilCompleted()
+        guard command.status == .completed else { throw Failure.command }
+        for (i, out) in results.enumerated() {
+            let texture = frame.slot.textures[i]
+            let codes = out.contents().assumingMemoryBound(to: UInt16.self)
+            for y in 0..<texture.height {
+                let row = frame.slot.staging[i].contents().advanced(by: y * frame.slot.strides[i])
+                for x in 0..<texture.width {
+                    let expected = frame.bits == 10 ? row.load(fromByteOffset: x*2, as: UInt16.self)
+                                                    : UInt16(row.load(fromByteOffset: x, as: UInt8.self))
+                    guard expected == codes[y*texture.width+x] else {
+                        fputs("Metal plane mismatch at \(i) \(x) \(y)\n", stderr)
+                        throw Failure.planes
+                    }
+                }
+            }
+            verifiedCodes += texture.width * texture.height
+        }
+    }
+
     init(_ options: Options, _ url: URL) throws {
         self.options = options
         currentFile = url
@@ -786,6 +922,10 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
             library = try device.makeLibrary(URL: url)
         } else {
             library = try device.makeLibrary(source: shader + (options.planar ? "\n" + planarShader : ""), options: settings)
+        }
+        if options.trace && options.planar {
+            guard let kernel = library.makeFunction(name: "checkCodes") else { throw Failure.planes }
+            codeCheck = try device.makeComputePipelineState(function: kernel)
         }
         let pipeline = MTLRenderPipelineDescriptor()
         pipeline.vertexFunction = library.makeFunction(name: "triangle")
@@ -1299,6 +1439,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         if image != nil {
             wrapped = [try plane(0, ten ? .r16Unorm : .r8Unorm), try plane(1, ten ? .rg16Unorm : .rg8Unorm)]
         }
+        if let planar, let codeCheck, verifiedCodes == 0 { try checkPlanes(planar, codeCheck) }
         let textures = planar?.slot.textures ?? wrapped.map { $0.1 }
         func matches(_ key: CFString, _ expected: CFString) -> Bool {
             guard let image, let value = CVBufferGetAttachment(image, key, nil)?.takeUnretainedValue() else { return false }
@@ -1484,6 +1625,8 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         summary["warmup"] = ["submitted": warmSubmitted, "completed": warmCompleted,
             "returned": warmReturned, "confirmed": warmConfirmed, "timedOut": warmTimedOut,
             "waitMs": warmWaitMs] as [String: Any]
+        summary["firstFrameCodesVerified"] = verifiedCodes
+        summary["verificationBlits"] = options.heap && verifiedCodes > 0 ? 3 : 0
         summary["seeks"] = seeks
         summary["fileChanges"] = replacements
         if let streamStats {
