@@ -3,6 +3,7 @@
 // samples directly into locked CV planes. No staging frame or swscale pass.
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -16,6 +17,27 @@ static int dimensions(int w, int h) {
 
 static int depth(const AVFrame *f) {
     return f->format == AV_PIX_FMT_YUV420P ? 8 : f->format == AV_PIX_FMT_YUV420P10LE ? 10 : 0;
+}
+
+// Borrow read-only Y/U/V bytes until the callback returns. Native 10-bit
+// samples occupy the low bits of little-endian words, unlike P010. Upload
+// synchronously or acquire a separate reference before crossing a queue.
+int xe_plane(void *frame, int plane, void **base, int *stride) {
+    const AVFrame *f = frame;
+    if (!base || !stride)
+        return AVERROR(EINVAL);
+    *base = NULL;
+    *stride = 0;
+    if (!f || plane < 0 || plane > 2 || !dimensions(f->width, f->height) || !depth(f))
+        return AVERROR(EINVAL);
+    int pitch = f->linesize[plane];
+    int bytes = depth(f) == 10 ? 2 : 1;
+    if (!f->data[plane] || pitch < bytes * (plane ? f->width / 2 : f->width) ||
+        (bytes == 2 && (((uintptr_t)f->data[plane] | pitch) & 1)))
+        return AVERROR(EINVAL);
+    *base = f->data[plane];
+    *stride = pitch;
+    return 0;
 }
 
 // Intel little endian. Caller supplies height Y and height/2 UV rows.
@@ -148,10 +170,15 @@ finish:
     return ok;
 }
 
-int xe_decode(const char *path, int threads, void *ctx, XeFrame callback) {
+// Seek is relative to the selected video stream, in seconds. Preroll remains
+// internal. The callback gets elapsed PTS from the requested instant, so its
+// first frame may have a positive delay. Native VP9 is still CPU decoding.
+int xe_decode_ex(const char *path, int threads, int nativeVP9, double seekSeconds, void *ctx,
+                 XeFrame callback) {
     struct stat info;
     if (!path || path[0] != '/' || stat(path, &info) || !S_ISREG(info.st_mode) || !callback ||
-        threads < 1 || threads > 32)
+        threads < 1 || threads > 32 || (nativeVP9 != 0 && nativeVP9 != 1) ||
+        !isfinite(seekSeconds) || seekSeconds < 0 || seekSeconds > 1e10)
         return AVERROR(EINVAL);
     AVFormatContext *format = NULL;
     AVCodecContext *decoder = NULL;
@@ -159,6 +186,8 @@ int xe_decode(const char *path, int threads, void *ctx, XeFrame callback) {
     AVFrame *frame = NULL;
     AVDictionary *options = NULL;
     int rc, stream = -1;
+    const int64_t seek = (int64_t)(seekSeconds * AV_TIME_BASE + 0.5);
+    int64_t preroll = 0;
     int64_t origin = 0, last = -1, count = 0, samples = 0, discarded = 0;
 #define REQUIRE(ok)                                                                                \
     do {                                                                                           \
@@ -195,7 +224,9 @@ int xe_decode(const char *path, int threads, void *ctx, XeFrame callback) {
         REQUIRE(!unsupported(p->coded_side_data[i].type));
     int codec = p->codec_id == AV_CODEC_ID_AV1 ? 1 : p->codec_id == AV_CODEC_ID_VP9 ? 9 : 0;
     REQUIRE(codec);
-    const AVCodec *impl = avcodec_find_decoder_by_name(codec == 1 ? "libdav1d" : "libvpx-vp9");
+    const AVCodec *impl = avcodec_find_decoder_by_name(codec == 1  ? "libdav1d"
+                                                       : nativeVP9 ? "vp9"
+                                                                   : "libvpx-vp9");
     if (!impl) {
         rc = AVERROR_DECODER_NOT_FOUND;
         goto done;
@@ -213,6 +244,13 @@ int xe_decode(const char *path, int threads, void *ctx, XeFrame callback) {
     decoder->max_pixels = 3840 * 2160;
     decoder->err_recognition = AV_EF_EXPLODE;
     TRY(avcodec_open2(decoder, impl, NULL));
+    if (seek) {
+        REQUIRE(s->start_time != AV_NOPTS_VALUE);
+        origin = s->start_time;
+        int64_t delta = av_rescale_q_rnd(seek, AV_TIME_BASE_Q, s->time_base, AV_ROUND_DOWN);
+        REQUIRE(delta >= 0 && origin <= INT64_MAX - delta);
+        TRY(av_seek_frame(format, stream, origin + delta, AVSEEK_FLAG_BACKWARD));
+    }
     fprintf(stderr, "software decoder=%s threads=%d avcodec=%u\n", impl->name, threads,
             avcodec_version());
     for (;;) {
@@ -242,10 +280,22 @@ int xe_decode(const char *path, int threads, void *ctx, XeFrame callback) {
                 goto done;
             int m = matrix(frame);
             REQUIRE(m && frame->pts != AV_NOPTS_VALUE);
-            if (!count)
+            if (!seek && !count)
                 origin = frame->pts;
+            if (seek && frame->pts < origin) {
+                ++preroll;
+                av_frame_unref(frame);
+                continue;
+            }
             REQUIRE(frame->pts >= origin && (origin >= 0 || frame->pts <= INT64_MAX + origin));
             int64_t pts = av_rescale_q(frame->pts - origin, s->time_base, AV_TIME_BASE_Q);
+            REQUIRE(pts >= 0);
+            if (pts < seek) {
+                ++preroll;
+                av_frame_unref(frame);
+                continue;
+            }
+            pts -= seek;
             REQUIRE(pts > last);
             last = pts;
             rc = callback(ctx, frame, codec, frame->width, frame->height, depth(frame), m,
@@ -258,7 +308,9 @@ int xe_decode(const char *path, int threads, void *ctx, XeFrame callback) {
         if (drain)
             break;
     }
-    REQUIRE(count && (!s->nb_frames || (samples == s->nb_frames && count == samples - discarded)) &&
+    REQUIRE(count &&
+            (!s->nb_frames || ((seek ? samples <= s->nb_frames : samples == s->nb_frames) &&
+                               count + preroll == samples - discarded)) &&
             (!format->pb || !format->pb->error));
     rc = 0;
 done:
@@ -272,13 +324,17 @@ done:
 #undef REQUIRE
 }
 
+int xe_decode(const char *path, int threads, void *ctx, XeFrame callback) {
+    return xe_decode_ex(path, threads, 0, 0, ctx, callback);
+}
+
 #ifdef XE_DECODE_TEST
 // Host consumer for comparing all active bytes against ffmpeg -pix_fmt
 // nv12/p010le -f rawvideo, independently checking row padding, cancellation,
 // drain and PTS. This exercises CPU decode and packing only, before CoreVideo.
 #include <stdlib.h>
 struct check {
-    int frames, cancel;
+    int frames, cancel, planar;
     double last;
 };
 
@@ -286,13 +342,29 @@ static int output(void *ctx, void *f, int codec, int w, int h, int bits, int mat
     struct check *c = ctx;
     if (!c->frames)
         fprintf(stderr, "codec=%d size=%dx%d bits=%d matrix=%d\n", codec, w, h, bits, matrix);
-    if (c->frames ? pts <= c->last : pts != 0)
+    if (c->frames ? pts <= c->last : (c->planar ? pts < 0 : pts != 0))
         return 1;
     c->last = pts;
     ++c->frames;
     if (c->cancel)
         return 7;
     const int row = w * (bits == 10 ? 2 : 1);
+    if (c->planar) {
+        void *base;
+        int stride;
+        if (!xe_plane(f, -1, &base, &stride) || !xe_plane(f, 3, &base, &stride))
+            return 1;
+        for (int i = 0; i < 3; i++) {
+            if (xe_plane(f, i, &base, &stride))
+                return 1;
+            size_t bytes = i ? row / 2 : row;
+            for (int r = 0; r < (i ? h / 2 : h); r++) {
+                if (fwrite((uint8_t *)base + (size_t)r * stride, 1, bytes, stdout) != bytes)
+                    return 1;
+            }
+        }
+        return 0;
+    }
     const int ys = row + 14, uvs = row + 26;
     size_t size = (size_t)ys * h + (size_t)uvs * h / 2;
     uint8_t *y = malloc(size);
@@ -316,10 +388,14 @@ static int output(void *ctx, void *f, int codec, int w, int h, int bits, int mat
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3)
+    // FILE THREADS NATIVE_VP9 SEEK_SECONDS emits native planar YUV for
+    // comparison with the corresponding slice of an independent raw decode.
+    if (argc != 3 && argc != 5)
         return 2;
-    struct check c = {.cancel = !strcmp(argv[2], "cancel")};
-    int rc = xe_decode(argv[1], c.cancel ? 2 : atoi(argv[2]), &c, output);
+    struct check c = {.cancel = !strcmp(argv[2], "cancel"), .planar = argc == 5};
+    int rc = c.planar ? xe_decode_ex(argv[1], atoi(argv[2]), atoi(argv[3]), strtod(argv[4], NULL),
+                                     &c, output)
+                      : xe_decode(argv[1], c.cancel ? 2 : atoi(argv[2]), &c, output);
     fprintf(stderr, "frames=%d last=%.6f rc=%d\n", c.frames, c.last, rc);
     if (c.cancel)
         return !(rc == 7 && c.frames == 1);
