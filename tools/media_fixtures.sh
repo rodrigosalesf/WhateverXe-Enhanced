@@ -11,7 +11,7 @@ verify_tags() {
   echo "$1 $tags"
   test "$tags" = "$2"
 }
-for spec in 1920x1080:30 1920x1080:60 2560x1440:60 3840x2160:30 3840x2160:60; do
+for spec in 1920x1080:30 1920x1080:60 2560x1440:30 2560x1440:60 3840x2160:24 3840x2160:30 3840x2160:60; do
   for codec in h264 main main10; do
     fmt=yuv420p
     enc=(-c:v libx264 -threads 2)
@@ -58,3 +58,16 @@ ffmpeg -v error -nostdin -y -f lavfi -i "testsrc2=size=1920x1080:rate=30,$tags70
 verify_tags "$file" bt709,bt709,bt709
 ffmpeg -v error -xerror -threads 2 -i "$file" -f framemd5 -y "$file.md5"
 test "$(grep -c '^0,' "$file.md5")" = 12
+
+for codec in vp9 av1; do
+  file="$out/$codec-10bit-1920x1080-30.mp4"
+  enc=(-c:v libvpx-vp9 -profile:v 2 -deadline realtime -auto-alt-ref 0)
+  if [[ $codec == av1 ]]; then enc=(-c:v libaom-av1 -crf 35); fi
+  ffmpeg -v error -nostdin -y -f lavfi -i "testsrc2=size=1920x1080:rate=30,format=yuv420p10le,$tags709" \
+    -frames:v 12 "${enc[@]}" -threads 2 -cpu-used 8 -lag-in-frames 0 \
+    -color_range tv -colorspace bt709 -color_trc bt709 -color_primaries bt709 "$file"
+  verify_tags "$file" bt709,bt709,bt709
+  test "$(ffprobe -v error -select_streams v:0 -show_entries stream=pix_fmt -of csv=p=0 "$file")" = yuv420p10le
+  ffmpeg -v error -xerror -threads 2 -i "$file" -f framemd5 -y "$file.md5"
+  test "$(grep -c '^0,' "$file.md5")" = 12
+done

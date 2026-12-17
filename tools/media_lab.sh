@@ -2,13 +2,20 @@
 set -euo pipefail
 cd build
 mkdir -p results
-./probe --suite advanced --iterations 300 | tee results/device.txt
-gpu=$(awk '/^DEVICE / {split($2,a,"="); print a[2]; exit}' results/device.txt)
-test -n "$gpu"
+gpu=$(./probe --select-device)
+[[ $gpu =~ ^0x[0-9a-f]+$ ]]
+echo "$gpu" > results/registry-id.txt
+WEX_METAL_REGISTRY_ID="$gpu" ./probe --select-device | grep -Fx "$gpu"
+rc=0
+WEX_METAL_REGISTRY_ID=invalid ./probe --select-device || rc=$?
+test "$rc" -eq 2
+./probe --registry-id "$gpu" --suite advanced --iterations 300 | tee results/device.txt
+sdk=$(xcrun --show-sdk-path)
+grep -E '12900|12906|12913' "$sdk/System/Library/Frameworks/VideoToolbox.framework/Headers/VTErrors.h" | tee results/vt-errors.txt
 failed=0
 for feature in argument simd threadgroup heap array fence event archive indirect; do
   log="results/$feature.txt"
-  if ! ./features "$feature" 300 > "$log" 2>&1; then
+  if ! ./features "$feature" "$gpu" 300 > "$log" 2>&1; then
     echo "Feature did not complete: $feature"
     if ! grep -q '^FAIL ' "$log" || grep -Eq '^submitted|pixel-|timeout|execution' "$log"; then failed=1; fi
   fi
@@ -16,7 +23,7 @@ for feature in argument simd threadgroup heap array fence event archive indirect
 done
 for file in clips/*.mov clips/*.mp4; do
   format=nv12
-  if [[ $file == clips/main10* ]]; then format=p010; fi
+  if [[ $file == clips/main10* || $file == clips/vp9*10bit* || $file == clips/av1*10bit* ]]; then format=p010; fi
   prefix=--video709
   if [[ $file == clips/main10-bt2020* ]]; then prefix=--video2020; fi
   for mode in "$prefix-quad-split-pair" "$prefix-software-quad-split-pair"; do
@@ -32,9 +39,24 @@ for file in clips/*.mov clips/*.mp4; do
     cat "$log"
   done
 done
+# Exercise natural fallback and strict affinity independently of the main controls.
+for policy in auto software preferred required; do
+  log="results/affinity-$policy.txt"
+  rc=0
+  WEX_VT_POLICY="$policy" ./probe --video709-quad-split-pair "$gpu" 12 2 nv12 check \
+    clips/h264-1920x1080-60.mov > "$log" 2>&1 || rc=$?
+  cat "$log"
+  if [[ $rc -ne 0 ]]; then
+    if [[ $rc -eq 1 && ( $policy == required || $policy == preferred ) ]] && grep -Eq '^FAIL video709 video-(session--(12906|12913|12900)|hardware-unconfirmed|decoder-gpu)$' "$log"; then
+      echo "Decoder affinity unavailable or unconfirmed ($policy)"
+    else
+      failed=1
+    fi
+  fi
+done
 # Separate processes exercise shared device contention. The order of work
 # within each queue remains unchanged. Check the exit status of every child.
-./probe --suite advanced --iterations 1000 > results/graphics.txt 2>&1 &
+./probe --registry-id "$gpu" --suite advanced --iterations 1000 > results/graphics.txt 2>&1 &
 graphics=$!
 ./probe --video709-software-quad-split-pair "$gpu" 300 2 nv12 check clips/h264-1920x1080-60.mov > results/first.txt 2>&1 &
 first=$!

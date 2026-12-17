@@ -435,7 +435,12 @@ Throughput includes file reads and decode. It is not presentation FPS.
 The existing `xelp_video_irq_host` mode compares shared and per-engine
 retry intervals using the same VCS0 timeout and eight VECS recoveries.
 It checks mask writes, late peer delivery, retirement and the original
-deadline. The clock and MMIO are modeled. The `tgl_submit_history` mode
+deadline. The host tests also model a timer whose original owner has
+retired during ForceWake. A surviving deadline reached between clock
+samples requests a 1 µs rearm without early MMIO. A future deadline
+retains its residual interval. Late peer identities must restore the
+original low mask bits and preserve the live high half on each engine,
+including drift and ambiguous all-ones reads. The clock and MMIO are modeled. The `tgl_submit_history` mode
 checks paired sampling during progress, stagnation and epoch changes.
 Neither mode estimates real engine latency.
 

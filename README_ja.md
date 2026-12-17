@@ -149,6 +149,17 @@ python3 tools/test.py
 
 出力先は`build/`です。AppleIntelTGLCompatもここでビルドし、Graphicsで配布します。任意の実ドライバー再生試験には`--donor`・`--accelerator`で対応する原本を指定します。
 
+### XePlayer（実験版）
+
+Intel Mac の macOS 13 以降と新しい Xcode SDK で、任意の SDR プレーヤーを個別にビルドできます。AVPlayer がデコーダーを選択し、音声と同期します。Metal による表示はこのアプリ内に限られ、kext のインストールは不要です。保護されていないローカル動画を使用してください。複数の GPU がある場合は現在の Metal レジストリ ID を `--gpu 0xID` で指定し、P010 を要求するには `--ten` を追加します。スペースで一時停止と再開、左右キーで 5 秒移動、F で全画面、L でループ、Q で終了します。
+
+```sh
+xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 tools/player/main.swift -o XePlayer
+./XePlayer
+```
+
+VP9/AV1 SDR 4:2:0 を CPU でオフライン非可逆変換するには `python3 tools/codecs/prepare.py input.webm new.mp4` を実行します。FFmpeg 6 以降、ffprobe、libx264 または libx265 とハードリンク対応ファイルシステムが必要です。最初の映像と、音声がある場合は最初の音声のみを保持します。
+
 ### Enhanced v1.0.11: 繰り返しプレゼンテーション解析（未リリース）
 
 事前に取得した同一条件のウィンドウ表示 JSON キャプチャを3～10個指定します（位置引数1個と `--repeat` 2～9個）。
