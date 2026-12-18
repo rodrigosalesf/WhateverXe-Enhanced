@@ -87,6 +87,15 @@ namespace XeDataAccess {
 struct Graphics:KernelPatcher::KextInfo {Graphics(size_t i=4){loadIndex=i;id="com.apple.iokit.IOGraphicsFamily";}bool off=false;void switchOff(){off=true;}} graphics;
 KernelPatcher::KextInfo surface{"com.apple.iokit.IOSurface",6},backlight{"com.apple.driver.AppleBacklight",5},accelFamily{"com.apple.iokit.IOAcceleratorFamily2",7},kextAppleIntelTGLCompat{"org.b00t0x.AppleIntelTGLCompat",3};
 KernelPatcher::KextInfo kextIntelTGL{"com.apple.driver.AppleIntelTGLGraphics",2},kextIntelTGLFb{"com.apple.driver.AppleIntelTGLGraphicsFramebuffer",1};
+KernelPatcher::KextInfo hdaController{"com.apple.driver.AppleHDAController",99};
+KernelPatcher::KextInfo hdaMain{"com.apple.driver.AppleHDA",98};
+bool hdmiBootArg=false, audioBoardMatches=false, audioTarget=false;
+bool wexHDMIAudioTestTarget(){return audioTarget;}
+bool wexSelectHDMIAudioTestTarget(IOPCIDevice*){return audioTarget=audioBoardMatches;}
+bool wexHDAMainProcess(KernelPatcher&,size_t,mach_vm_address_t,size_t){events.push_back(98);return true;}
+bool wexFBNotifyTraceProcess(KernelPatcher&,size_t,mach_vm_address_t,size_t){return false;}
+bool checkKernelArgument(const char*arg){return hdmiBootArg && !strcmp(arg,"-wex-hdmi-audio");}
+bool wexHDADeferProcess(KernelPatcher&,size_t,mach_vm_address_t,size_t){events.push_back(99);return true;}
 using IOSimpleLock=int;int scopeLock=0;uintptr_t fakeThread=1;
 IOSimpleLock *IOSimpleLockAlloc(){return &scopeLock;}
 int IOSimpleLockLockDisableInterrupt(IOSimpleLock*){return 0;}
@@ -274,6 +283,21 @@ kmod_info_t modules[]={
  {backlight.id,0x5000,0x1000,modules+5},
  {XeDataAccess::dependency().id,0x6000,0x1000,nullptr}};
 loadedHead=modules;
+// SimpleHDA can load before graphics. Audio patching must occur before returning
+// to the native loader, while GPU initialization remains tied to Graphics.
+for(bool enabled:{false,true})for(bool boardMatches:{false,true}) {
+ XeHost host;
+ hdmiBootArg=enabled;audioBoardMatches=boardMatches;audioTarget=false;
+ events.clear();published=false;publish=true;DeviceInfo::value.videoBuiltin=&gpu;
+ host.processKext(patcher,99,0,0);
+ host.processKext(patcher,98,0,0);
+ assert(!host.kernelProcessed && !host.active && audioTarget==(enabled && boardMatches));
+ if(enabled && boardMatches)assert((events==std::vector<int>{1,9,99,98}));
+ else if(enabled)assert((events==std::vector<int>{1,9,1,9}));
+ else assert(events.empty());
+}
+hdmiBootArg=false;audioBoardMatches=false;audioTarget=false;
+
 // Dependencies notified before Graphics activation must be recovered, including
 // the Data-access sandbox and Display12 console/backlight hooks. A late duplicate
 // notification must not install a second trampoline.
