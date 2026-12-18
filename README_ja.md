@@ -2,32 +2,19 @@
 
 [English](README.md) · [Português (Brasil)](README.pt-BR.md)
 
-**Intel Xe-LP搭載Hackintoshで、より快適で信頼性の高いグラフィックス体験を目指します。**
+## HDMI 音声と VP9 ハードウェア再生
 
-[WhateverXe](https://github.com/b00t0x/WhateverXe)を基にした独立したオープンソースフォークです。
+**[ダウンロード 0.9.0 · Acer 1](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.9.0-enhanced-acer.1)** · [SimpleHDA 66](https://github.com/rodrigosalesf/SimpleHDA-Enhanced/releases/tag/v1.0.3-acer66.1) · [ソース](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.9.0-enhanced-acer.1)
 
-[![Download CI739 Community Preview](https://img.shields.io/badge/Download-CI739%20Preview-blue?style=for-the-badge)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)
+Acer Aspire 5 A515-57 で Safari と Chrome の 4K60 再生とテレビの HDMI 音声を確認しました。内蔵スピーカーとヘッドホンには別配布の SimpleHDA レイアウト 66 を使用しました。
 
-![WhateverXe-Enhanced — project concept](docs/images/WhateverXe-pagina-inicial.png)
+**Intel 8086:46A3 · 1025:1616 · macOS Tahoe 26.7.3 · Graphics 0.4.6**
 
-*プロジェクトのコンセプト画像（ポルトガル語）です。実際のサイトのスクリーンショットではありません。公開試験版はCI739で、CI741は別の開発候補です。*
+この構成向けの試験版です。VP9 には XeVP9 と信頼されたローカル署名が必要です。kext 単独では動作しません。AV1・VP8 の新規対応はありません。
 
-## 新機能 — CI739 Community Preview
+**[開発者・愛好家向けガイド](docs/TECHNICAL-GUIDE.ja.md)**
 
-**WhateverXe-Enhanced 0.8.7 · 公開試験版。** CI486以降のEnhanced開発と上流0.8.7の選択した修正を統合しました。
-
-| 分野 | 試験版の内容 |
-| --- | --- |
-| 画質 | 対応パネルの画質改善。従来の短時間試験では滑らかなグラデーションを報告。 |
-| 操作感・HiDPI | 表示とスケーリングの安定性を目指した修正。 |
-| 安定性 | グラフィックスの安定性とリソース管理の防御的な修正。 |
-| Safari/WebGL | 互換性の改善。WebGL 2の実機検証は未完了。 |
-| 動画 | 対応Tahoe構成でのH.264エンコードの任意の試験的修正（既定では無効）。 |
-| 診断 | より信頼性の高い測定。性能向上の証明ではありません。 |
-
-**[CI739をダウンロード](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050) · [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) · [復旧用CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)
-
-CI741のForceWake CCS0は含まれず、[PR #75](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/75)で検証中です。高度なMetalの研究は停止中です。長時間安定性、スリープ、HDMI音声、実機性能は未認定です。このビルドの光学測定、FPS、省電力向上は未確認です。
+![WhateverXe-Enhanced](docs/images/WhateverXe-pagina-inicial.png)
 
 ## 画質：グラデーション、色、透明効果
 
@@ -46,30 +33,19 @@ CI741のForceWake CCS0は含まれず、[PR #75](https://github.com/rodrigosales
 | Rocket Lake-S | 表示制御の追加実装が必要 |
 | Xe-LPG（Meteor Lakeを含む）、Xe2以降 | 対応予定なし |
 
-[対応macOS・GPU](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#対応範囲) · [確認済み機能と既知の問題](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#動作確認済みの機能と既知の問題) · [デバイス選択](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/docs/device-selection.md)
-
-**MIPI DSI（試験的）:** 上流の対応範囲は、検証済みのGPD MicroPC 2およびCHUWI MiniBook X N100/U300の内蔵パネルに限ります。他の機器での動作を期待しないでください。[試験版の対応情報](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#動作確認済みの機能と既知の問題)を参照してください。
-
-HDMI音声、長時間スリープ復帰と操作の安定性は引き続き検証対象です。
+[Compatibility / MIPI DSI](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.9.0-enhanced-acer.1/README.md#compatibility)
 
 ## ダウンロードと導入
 
-[CI739試験版をダウンロード](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview) · [公開版一覧](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases)
+**[ダウンロード 0.9.0 · Acer 1](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.9.0-enhanced-acer.1)** · [SimpleHDA 66](https://github.com/rodrigosalesf/SimpleHDA-Enhanced/releases/tag/v1.0.3-acer66.1) · [ソース](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.9.0-enhanced-acer.1)
 
-OpenCore、Lilu 1.7.2以降、[WhateverXe Graphics 0.4.6](https://github.com/b00t0x/WhateverXe-Graphics/releases/tag/v0.4.6)、AMFIAnchorとInjectorが必要です。選択した公開版の[導入手順](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#インストール)と[設定](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#設定)を確認してください。起動可能なEFIバックアップを保持し、WhateverGreenとWhateverXeを併用しないでください。AMFIは有効に保ちます。
+起動可能な復旧用 USB EFI を用意し、AMFI を有効に維持してください。OpenCore、Lilu 1.7.2 以降、Graphics 0.4.6 と AMFIAnchor が必要です。WhateverGreen との併用は禁止です。SHA256SUMS を確認してください。
 
 ## 愛好家向け
 
-[デバイス一覧](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/docs/device-selection.md)でPCI IDを確認し、RELEASEとSHA256SUMSを確認してください。復旧可能なEFIを保持し、画面の乱れや停止があれば元に戻してください。[Issues](https://github.com/rodrigosalesf/WhateverXe-Enhanced/issues)への報告にはビルド、OS、GPU、再現手順、匿名化したログを添えてください。
+HDMI を先にテストし、署名済みドライバの準備後に VP9 を有効にしてください。TGLDmic は独立して維持し、外部 AppleALC は併用しません。復元時は EFI に加えて VA バンドルと設定も元に戻してください。
 
-<details>
-<summary>開発候補のイメージ — CI741</summary>
-
-![CI741 development candidate artwork](docs/images/WhateverXe-banner-release.png)
-
-*CI741開発候補のイメージであり、公開版CI739ではありません。ForceWake CCS0と実機検証は継続中です。*
-
-</details>
+[開発者・愛好家向けガイド](docs/TECHNICAL-GUIDE.ja.md)
 
 ## 開発者向け
 
@@ -80,14 +56,14 @@ OpenCore、Lilu 1.7.2以降、[WhateverXe Graphics 0.4.6](https://github.com/b00
 <details>
 <summary>ビルドとテスト（開発者向け）</summary>
 
-ホームページのブランチではなく、[CI739ソースタグ](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview)を使用します。macOS、Xcode Command Line Tools、macOSのホスト試験（`tools/test.py`）にはPython 3.13以上、MacKernelSDK、Lilu 1.7.2開発用ヘッダー／ライブラリが必要です。
+ホームページのブランチではなく、[Acer 1ソースタグ](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.9.0-enhanced-acer.1)を使用します。macOS、Xcode Command Line Tools、macOSのホスト試験（`tools/test.py`）にはPython 3.13以上、MacKernelSDK、Lilu 1.7.2開発用ヘッダー／ライブラリが必要です。
 
 ```sh
 python3 tools/build.py --release
 python3 tools/test.py
 ```
 
-[詳細なビルド手順](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README_ja.md#ビルドとテスト) · [テスト契約](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/tests/README.md)
+[詳細なビルド手順](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.9.0-enhanced-acer.1/README_ja.md#ビルドとテスト) · [テスト契約](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.9.0-enhanced-acer.1/tests/README.md)
 
 </details>
 
@@ -96,3 +72,5 @@ python3 tools/test.py
 [PVS-Studio](https://pvs-studio.com/en/pvs-studio/?utm_source=website&utm_medium=github&utm_campaign=open_source) - static code analyzer for Enterprise (C, C++, C#, Go, and Java) and Web (JS and TS) development.
 
 [上流プロジェクト](https://github.com/b00t0x/WhateverXe) · [BSD-3-Clauseライセンス](LICENSE.txt) · [クレジット](docs/TECHNICAL-GUIDE.ja.md#ライセンスとクレジット)
+
+[b00t0x · WhateverXe](https://github.com/b00t0x/WhateverXe) · [Acidanthera · WhateverGreen, Lilu, AppleALC](https://github.com/acidanthera) · Kohaku & [jkbuha · HDMI](https://github.com/jkbuha/WhateverXe-contrib/commit/94b8fb60da84079d33e33ace2134d4a9d28cc88a) · [rodgod-rr · XeVP9](https://github.com/rodgod-rr/XeVP9/tree/717b5d1e182443258da5bebe6b57624fe834cb74) · [#295](https://github.com/b00t0x/WhateverXe/issues/295) · laobamac (SimpleHDA) · lgs3137 (ALC256) · TGLDmic & Enhanced contributors

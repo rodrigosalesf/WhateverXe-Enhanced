@@ -3,6 +3,50 @@
 [← Voltar à página inicial](../README.pt-BR.md)
 [English](../README.md) · [日本語](TECHNICAL-GUIDE.ja.md)
 
+## Som por HDMI e reprodução VP9 por hardware
+
+**[Baixar 0.9.0 · Acer 1](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.9.0-enhanced-acer.1)** · [SimpleHDA 66](https://github.com/rodrigosalesf/SimpleHDA-Enhanced/releases/tag/v1.0.3-acer66.1) · [Código](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.9.0-enhanced-acer.1)
+
+O Acer Aspire 5 A515-57 reproduziu vídeo 4K60 no Safari e no Chrome. A TV recebeu áudio pelo HDMI. Os alto-falantes e o fone funcionam com a atualização separada do SimpleHDA no layout 66.
+
+**Intel 8086:46A3 · 1025:1616 · macOS Tahoe 26.7.3 · Graphics 0.4.6**
+
+Prévia experimental para esta configuração. O VP9 exige o complemento XeVP9 e assinatura local confiável. A kext sozinha não ativa o recurso. Sem novo suporte a AV1 ou VP8.
+
+Guarde uma EFI de recuperação em USB e mantenha o AMFI ativo. Use OpenCore, Lilu 1.7.2+, Graphics 0.4.6 e seus componentes AMFIAnchor. Não carregue WhateverGreen junto com WhateverXe. Confira SHA256SUMS antes do teste.
+
+Teste primeiro o HDMI. Ative o VP9 só depois de preparar o driver assinado. Mantenha o TGLDmic separado e use SimpleHDA sem AppleALC externa. Para reverter o VP9, restaure o bundle VA e os arquivos de configuração originais além da EFI.
+
+| Componente | OpenCore · boot-args |
+| --- | --- |
+| HDMI · Intel 8086:281C | `-wex-hdmi-audio -wex-audio-wake -wex-audio-pinbuf` |
+| VP9 · XeVP9 717b5d1 | `-wex-acer-vp9` |
+| SimpleHDA · ALC256 | `shdaid=66` |
+
+### VideoToolbox · hardware obrigatório
+
+| Codec | Quadros verificados |
+| --- | --- |
+| VP9 P0 / P2 · 640×360 | 30/30 + 30/30 · MD5 |
+| VP9 P0 · 3840×2160 60 fps | 60/60 · MD5 |
+| H.264 / HEVC Main10 | 30/30 + 30/30 · decode |
+
+Os clipes curtos não comprovam desempenho sustentado nem HDR.
+
+```sh
+git clone --branch v0.9.0-enhanced-acer.1 https://github.com/rodrigosalesf/WhateverXe-Enhanced.git
+cd WhateverXe-Enhanced
+python3 tools/build.py --release
+python3 tools/test.py
+ioreg -lw0 | grep -E 'WEXAcerVP9Advertised|IOGVAXDecode|SimpleHDAPlatformDelivered'
+system_profiler SPAudioDataType
+```
+
+[b00t0x · WhateverXe](https://github.com/b00t0x/WhateverXe) · [Acidanthera · WhateverGreen, Lilu, AppleALC](https://github.com/acidanthera) · Kohaku & [jkbuha · HDMI](https://github.com/jkbuha/WhateverXe-contrib/commit/94b8fb60da84079d33e33ace2134d4a9d28cc88a) · [rodgod-rr · XeVP9](https://github.com/rodgod-rr/XeVP9/tree/717b5d1e182443258da5bebe6b57624fe834cb74) · [#295](https://github.com/b00t0x/WhateverXe/issues/295) · laobamac (SimpleHDA) · lgs3137 (ALC256) · TGLDmic & Enhanced contributors
+
+<details>
+<summary>Arquivo · CI739 e planos de desenvolvimento anteriores</summary>
+
 **Confiabilidade gráfica, qualidade de imagem e desempenho Intel Xe-LP no macOS.**
 
 Fork independente do [WhateverXe original](https://github.com/b00t0x/WhateverXe), derivado do WhateverGreen, baseado no Lilu e licenciado sob BSD-3-Clause. O objetivo é superar a referência original onde testes comparativos comprovarem melhorias, com implementações reais, código legível, comunicação correta com a GPU e resultados reproduzíveis.
@@ -104,3 +148,5 @@ python3 tools/test.py
 ```
 
 [Instruções completas](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#build-and-test) · [Contratos de teste](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/tests/README.md)
+
+</details>

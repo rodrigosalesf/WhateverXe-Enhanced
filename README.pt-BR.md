@@ -2,34 +2,19 @@
 
 [English](README.md) · [日本語](README_ja.md)
 
-**Uma experiência gráfica mais agradável, fluida e confiável para o seu Hackintosh Intel Xe-LP.**
+## Som por HDMI e reprodução VP9 por hardware
 
-Uma evolução independente e de código aberto do [WhateverXe original](https://github.com/b00t0x/WhateverXe), pensada para quem quer aproveitar o macOS no dia a dia com gráficos Intel compatíveis.
+**[Baixar 0.9.0 · Acer 1](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.9.0-enhanced-acer.1)** · [SimpleHDA 66](https://github.com/rodrigosalesf/SimpleHDA-Enhanced/releases/tag/v1.0.3-acer66.1) · [Código](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.9.0-enhanced-acer.1)
 
-[![Baixar CI739 Community Preview](https://img.shields.io/badge/Baixar-CI739%20Preview-blue?style=for-the-badge)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview) [![Versão estável em desenvolvimento](https://img.shields.io/badge/v1.0.0-Em%20desenvolvimento-orange?style=for-the-badge)](docs/TECHNICAL-GUIDE.pt-BR.md#roadmap-v100)
+O Acer Aspire 5 A515-57 reproduziu vídeo 4K60 no Safari e no Chrome. A TV recebeu áudio pelo HDMI. Os alto-falantes e o fone funcionam com a atualização separada do SimpleHDA no layout 66.
 
-[Download e instalação](#download-e-instalação) · [Compatibilidade](#compatibilidade) · [Guia para programadores](docs/TECHNICAL-GUIDE.pt-BR.md)
+**Intel 8086:46A3 · 1025:1616 · macOS Tahoe 26.7.3 · Graphics 0.4.6**
 
-![WhateverXe-Enhanced — project concept](docs/images/WhateverXe-pagina-inicial.png)
+Prévia experimental para esta configuração. O VP9 exige o complemento XeVP9 e assinatura local confiável. A kext sozinha não ativa o recurso. Sem novo suporte a AV1 ou VP8.
 
-*Visão do projeto — arte conceitual, não captura da página real. A CI739 é a versão pública; a CI741 permanece um candidato de desenvolvimento separado.*
+**[Guia para desenvolvedores e entusiastas](docs/TECHNICAL-GUIDE.pt-BR.md)**
 
-## Novidades — CI739 Community Preview
-
-**WhateverXe-Enhanced 0.8.7 · Versão pública experimental.** Consolida correções selecionadas do original 0.8.7 e melhorias Enhanced posteriores à CI486.
-
-| Área | O que esta versão inclui |
-| --- | --- |
-| Degradês e cores | Melhorias visuais para painéis compatíveis; testes curtos anteriores relataram gradientes mais suaves. |
-| Interface e HiDPI | Correções de exibição e escala voltadas à consistência da interface. |
-| Estabilidade gráfica | Correções defensivas de estabilidade e gerenciamento de recursos gráficos. |
-| Safari e WebGL | Melhorias de compatibilidade; WebGL 2 ainda requer validação física. |
-| Multimídia | Correção experimental opcional de codificação H.264 para configurações Tahoe elegíveis (desativada por padrão). |
-| Diagnósticos | Medições mais confiáveis para orientar otimizações; não comprovam ganho de desempenho. |
-
-**[Baixar CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [CI739 aprovada](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184776050) · [Engineering Quality #668](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/48184780733) · [Referência de recuperação CI486](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.8.6-enhanced-ci486)
-
-A CI741 ForceWake CCS0 **não está incluída**; o [PR #75](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/75) continua em revisão. Metal avançado permanece suspenso. Estabilidade prolongada, repouso, áudio HDMI e desempenho ainda exigem qualificação. Não há comparação óptica calibrada nem ganho de FPS ou bateria comprovado nesta build exata.
+![WhateverXe-Enhanced](docs/images/WhateverXe-pagina-inicial.png)
 
 ## Qualidade visual: degradês, cores e transparências
 
@@ -48,33 +33,19 @@ A Enhanced destina-se a GPUs integradas Intel Xe-LP selecionadas. A tabela resum
 | Rocket Lake-S | Requer implementação adicional de display |
 | Xe-LPG (incluindo Meteor Lake), Xe2 e posteriores | Sem suporte planejado |
 
-[Versões do macOS e GPUs](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#compatibility) · [Recursos testados e limitações](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#tested-features-and-known-issues) · [Seleção de dispositivos](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/docs/device-selection.md)
-
-**MIPI DSI (experimental):** o suporte do projeto original limita-se aos painéis internos testados do GPD MicroPC 2 e CHUWI MiniBook X N100/U300. Não espere funcionamento em outros dispositivos. Consulte a [referência de compatibilidade da preview](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#tested-features-and-known-issues).
-
-Áudio HDMI, repouso prolongado e estabilidade da interface continuam em qualificação. Confira sua GPU e seu macOS antes de instalar.
+[Compatibility / MIPI DSI](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.9.0-enhanced-acer.1/README.md#compatibility)
 
 ## Download e instalação
 
-**[Baixar CI739 — versão experimental](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)** · [Todas as versões](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases)
+**[Baixar 0.9.0 · Acer 1](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.9.0-enhanced-acer.1)** · [SimpleHDA 66](https://github.com/rodrigosalesf/SimpleHDA-Enhanced/releases/tag/v1.0.3-acer66.1) · [Código](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.9.0-enhanced-acer.1)
 
-Requisitos: OpenCore, Lilu 1.7.2 ou posterior, [WhateverXe Graphics 0.4.6](https://github.com/b00t0x/WhateverXe-Graphics/releases/tag/v0.4.6), AMFIAnchor e seu injector. Consulte o [guia de instalação da CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#installation) e o [guia de configuração](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#configuration) (em inglês). Mantenha AMFI ativo. Mantenha uma EFI de recuperação inicializável e não use WhateverGreen e WhateverXe ao mesmo tempo. A branch main não é um binário estável.
+Guarde uma EFI de recuperação em USB e mantenha o AMFI ativo. Use OpenCore, Lilu 1.7.2+, Graphics 0.4.6 e seus componentes AMFIAnchor. Não carregue WhateverGreen junto com WhateverXe. Confira SHA256SUMS antes do teste.
 
 ## Para entusiastas
 
-- Confira o PCI ID e o macOS na [lista de dispositivos](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/docs/device-selection.md).
-- Use RELEASE para testes normais e DEBUG para investigação; verifique SHA256SUMS. Utilize EFI de teste separada e preserve a EFI funcional.
-- Observe gradientes, animações, Safari e vídeo em condições iguais. Interrompa e reverta se houver artefatos ou travamentos.
-- Envie relatos reproduzíveis em [Issues](https://github.com/rodrigosalesf/WhateverXe-Enhanced/issues), com build, hardware, OS, dependências, passos e logs redigidos, sem identificadores privados.
+Teste primeiro o HDMI. Ative o VP9 só depois de preparar o driver assinado. Mantenha o TGLDmic separado e use SimpleHDA sem AppleALC externa. Para reverter o VP9, restaure o bundle VA e os arquivos de configuração originais além da EFI.
 
-<details>
-<summary>Arte de desenvolvimento — CI741</summary>
-
-![CI741 development candidate artwork](docs/images/WhateverXe-banner-release.png)
-
-*Esta arte representa o candidato experimental CI741, não a release CI739 disponível para download. ForceWake CCS0 e sua validação física continuam em revisão.*
-
-</details>
+[Guia para desenvolvedores e entusiastas](docs/TECHNICAL-GUIDE.pt-BR.md)
 
 ## Para programadores
 
@@ -87,14 +58,14 @@ O guia reúne o histórico E1–E6, roadmap completo da versão 1.0, critérios 
 <details>
 <summary>Compilação e testes (avançado)</summary>
 
-Para desenvolvedores: use a [tag de código CI739](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/enhanced-ci739-preview), não a branch da página inicial. Requisitos: macOS, ferramentas de linha de comando do Xcode, Python 3.13+ para testes host no macOS (`tools/test.py`), MacKernelSDK e cabeçalhos/biblioteca de desenvolvimento do Lilu 1.7.2.
+Para desenvolvedores: use a [tag de código Acer 1](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.9.0-enhanced-acer.1), não a branch da página inicial. Requisitos: macOS, ferramentas de linha de comando do Xcode, Python 3.13+ para testes host no macOS (`tools/test.py`), MacKernelSDK e cabeçalhos/biblioteca de desenvolvimento do Lilu 1.7.2.
 
 ```sh
 python3 tools/build.py --release
 python3 tools/test.py
 ```
 
-[Instruções completas](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/README.md#build-and-test) · [Contratos de teste](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/enhanced-ci739-preview/tests/README.md)
+[Instruções completas](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.9.0-enhanced-acer.1/README.md#build-and-test) · [Contratos de teste](https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/v0.9.0-enhanced-acer.1/tests/README.md)
 
 </details>
 
@@ -107,3 +78,5 @@ python3 tools/test.py
 O Enhanced é construído sobre o trabalho das comunidades WhateverXe, WhateverGreen e Lilu. Contribuições e relatos reproduzíveis são bem-vindos.
 
 [Projeto original](https://github.com/b00t0x/WhateverXe) · [Licença BSD-3-Clause](LICENSE.txt) · [Créditos completos](docs/TECHNICAL-GUIDE.md#license-and-credits)
+
+[b00t0x · WhateverXe](https://github.com/b00t0x/WhateverXe) · [Acidanthera · WhateverGreen, Lilu, AppleALC](https://github.com/acidanthera) · Kohaku & [jkbuha · HDMI](https://github.com/jkbuha/WhateverXe-contrib/commit/94b8fb60da84079d33e33ace2134d4a9d28cc88a) · [rodgod-rr · XeVP9](https://github.com/rodgod-rr/XeVP9/tree/717b5d1e182443258da5bebe6b57624fe834cb74) · [#295](https://github.com/b00t0x/WhateverXe/issues/295) · laobamac (SimpleHDA) · lgs3137 (ALC256) · TGLDmic & Enhanced contributors

@@ -3,6 +3,50 @@
 [← ホームへ](../README_ja.md)
 [English](../README.md) · [Português (Brasil)](TECHNICAL-GUIDE.pt-BR.md)
 
+## HDMI 音声と VP9 ハードウェア再生
+
+**[ダウンロード 0.9.0 · Acer 1](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.9.0-enhanced-acer.1)** · [SimpleHDA 66](https://github.com/rodrigosalesf/SimpleHDA-Enhanced/releases/tag/v1.0.3-acer66.1) · [ソース](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.9.0-enhanced-acer.1)
+
+Acer Aspire 5 A515-57 で Safari と Chrome の 4K60 再生とテレビの HDMI 音声を確認しました。内蔵スピーカーとヘッドホンには別配布の SimpleHDA レイアウト 66 を使用しました。
+
+**Intel 8086:46A3 · 1025:1616 · macOS Tahoe 26.7.3 · Graphics 0.4.6**
+
+この構成向けの試験版です。VP9 には XeVP9 と信頼されたローカル署名が必要です。kext 単独では動作しません。AV1・VP8 の新規対応はありません。
+
+起動可能な復旧用 USB EFI を用意し、AMFI を有効に維持してください。OpenCore、Lilu 1.7.2 以降、Graphics 0.4.6 と AMFIAnchor が必要です。WhateverGreen との併用は禁止です。SHA256SUMS を確認してください。
+
+HDMI を先にテストし、署名済みドライバの準備後に VP9 を有効にしてください。TGLDmic は独立して維持し、外部 AppleALC は併用しません。復元時は EFI に加えて VA バンドルと設定も元に戻してください。
+
+| 項目 | OpenCore · boot-args |
+| --- | --- |
+| HDMI · Intel 8086:281C | `-wex-hdmi-audio -wex-audio-wake -wex-audio-pinbuf` |
+| VP9 · XeVP9 717b5d1 | `-wex-acer-vp9` |
+| SimpleHDA · ALC256 | `shdaid=66` |
+
+### VideoToolbox · ハードウェア必須
+
+| Codec | 確認済みフレーム |
+| --- | --- |
+| VP9 P0 / P2 · 640×360 | 30/30 + 30/30 · MD5 |
+| VP9 P0 · 3840×2160 60 fps | 60/60 · MD5 |
+| H.264 / HEVC Main10 | 30/30 + 30/30 · decode |
+
+短い動画での検証です。連続再生性能と HDR は未確認です。
+
+```sh
+git clone --branch v0.9.0-enhanced-acer.1 https://github.com/rodrigosalesf/WhateverXe-Enhanced.git
+cd WhateverXe-Enhanced
+python3 tools/build.py --release
+python3 tools/test.py
+ioreg -lw0 | grep -E 'WEXAcerVP9Advertised|IOGVAXDecode|SimpleHDAPlatformDelivered'
+system_profiler SPAudioDataType
+```
+
+[b00t0x · WhateverXe](https://github.com/b00t0x/WhateverXe) · [Acidanthera · WhateverGreen, Lilu, AppleALC](https://github.com/acidanthera) · Kohaku & [jkbuha · HDMI](https://github.com/jkbuha/WhateverXe-contrib/commit/94b8fb60da84079d33e33ace2134d4a9d28cc88a) · [rodgod-rr · XeVP9](https://github.com/rodgod-rr/XeVP9/tree/717b5d1e182443258da5bebe6b57624fe834cb74) · [#295](https://github.com/b00t0x/WhateverXe/issues/295) · laobamac (SimpleHDA) · lgs3137 (ALC256) · TGLDmic & Enhanced contributors
+
+<details>
+<summary>過去の資料 · CI739 と開発計画</summary>
+
 Intel Xe-LP内蔵GPU向けの独立したWhateverXeフォークです。安定性、画質、性能、安全な開発および再現可能な検証を重視します。上流の[WhateverXe](https://github.com/b00t0x/WhateverXe)と比較し、実測で確認された改善のみを主張します。
 
 現在の公開版は[CI739 Community Preview 0.8.7（試験版）](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)です。最初の安定版v1.0.0は開発目標であり、未公開・未認定です。E1〜E6の成果を一つの製品版に統合します。
@@ -86,3 +130,5 @@ eDPの起動引継ぎ・初期化の修正では、[ann0see](https://github.com/
 MiniBook Xの任意設定60 Hzのパネルタイミングには、[minibookx-ctlの表示ガイド](https://github.com/ishad0w/minibookx-ctl/blob/main/docs/guide/display.md)も参照しています。
 
 表示復帰時のIRQ再設定とGGTT復元では[jkbuha/WhateverXe](https://github.com/jkbuha/WhateverXe)を参照しました。AUX輝度制御の調査では[JulioNectar](https://github.com/JulioNectar/Hackintosh-XPS13Plus-IrisXe-Tahoe)も参照しています。VESA実装はLinux DRMのプロトコル上の事実に基づき、NootedGreenのコードはコピーしていません。
+
+</details>
