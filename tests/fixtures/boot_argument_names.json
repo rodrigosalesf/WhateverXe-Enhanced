@@ -166,6 +166,7 @@
   "-wex-experimental-push-wait": [],
   "-wex-h264-pitch-fix": [],
   "-wex-no-edp": [],
+  "-wex-acer-vp9": [],
   "-wex-audio-wake": [],
   "-wex-audio-freq": [],
   "-wex-hda-verbtest": [],

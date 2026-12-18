@@ -18626,6 +18626,13 @@ bool XE::wrapTGLAcceleratorStart(IOService *that, IOService *provider) {
 	IORegistryEntry::getRegistryRoot()->setProperty("TGLBlitScratchAllocation",*tglBlitScratchSize,64);
 
 	auto pci = OSDynamicCast(IOPCIDevice, provider);
+	// AppleGVA registers vp09 when IOGVAXDecode is present (WhateverXe #295).
+	// The matching XeVP9 VA companion supplies the decode context on Graphics 0.4.6.
+	const bool acerVP9 = checkKernelArgument("-wex-acer-vp9") &&
+		getKernelVersion() == KernelVersion::Tahoe && pci &&
+		callbackXE->xeProfile.identity == 0x46A38086 && pci->configRead32(0x2C) == 0x16161025;
+	const bool advertisedVP9 = acerVP9 && !that->getProperty("IOGVAXDecode") &&
+		that->setProperty("IOGVAXDecode", "2");
 	auto bar = pci ? pci->getDeviceMemoryWithRegister(0x10) : nullptr;
 	__atomic_store_n(&callbackXE->tglAcceleratorOwner,that,__ATOMIC_RELEASE);
 	callbackXE->tglAcceleratorBARSize = bar ? bar->getLength() : 0;
@@ -18655,6 +18662,10 @@ bool XE::wrapTGLAcceleratorStart(IOService *that, IOService *provider) {
 	tglObserveAccelerator(that, 2, true, result, reinterpret_cast<uintptr_t>(provider));
 	tglRecordStartOrder(6,that,9,0,0,result);
 	SYSLOG("igfx", "TGL accelerator start returned %d", result);
+	if (advertisedVP9 && !result)
+		that->removeProperty("IOGVAXDecode");
+	if (acerVP9)
+		IORegistryEntry::getRegistryRoot()->setProperty("WEXAcerVP9Advertised", result && advertisedVP9);
 	if(result && callbackXE->adlnDetected && checkKernelArgument("-wex-adln-kernel-ctx"))adlnRunKernelContextTrial(that);
 	return result;
 }

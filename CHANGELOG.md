@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.0-enhanced-acer.1
+
+Experimental release for Acer Aspire 5 A515-57, 8086:46A3 / 1025:1616 on Tahoe 26.7.3 with Graphics 0.4.6. Based on Enhanced CI894 with the HDMI port and VP9 integration. Includes the prior E6 display color, power, scheduling and media work. Existing experimental switches remain optional.
+
+1. Keep a working USB recovery EFI. Use OpenCore, Lilu 1.7.2+, [Graphics 0.4.6](https://github.com/b00t0x/WhateverXe-Graphics/releases/tag/v0.4.6) and its AMFIAnchor components. Keep AMFI enabled. Replace WhateverXe.kext on a test EFI, after Lilu. Do not load WhateverGreen alongside it.
+2. **HDMI audio** — add `-wex-hdmi-audio -wex-audio-wake -wex-audio-pinbuf`. Connect the TV and select it as output. For ALC256 speakers and headphones see [SimpleHDA layout 66](https://github.com/rodrigosalesf/SimpleHDA-Enhanced/releases/tag/v1.0.3-acer66.1). Keep TGLDmic separate.
+3. **VP9 for advanced users** — back up the entire original VA bundle and any G15VP9 files outside /Library/GPUBundles. Run `python3 preparar-vp9.py --check` against the original driver. Only proceed with a signing identity already trusted by your system. Run `python3 preparar-vp9.py --identity 'Trusted identity' --output ./VP9`. Install the signed bundle and both G15VP9 files in /Library/GPUBundles with root:wheel ownership. Verify with codesign --verify --strict on the installed bundle. Add `-wex-acer-vp9` only with that matching companion. No personal certificates, EFI or Apple VA driver are included.
+4. To revert, restore the original bundle, original configuration files and EFI, removing new G15VP9 files if absent before. Restart. EFI rollback alone does not restore the driver.
+
+On this Acer, HDMI audio worked on a TV. Safari and Chrome played 4K60. Hardware-required decoding matched 30/30 reference frames for each VP9 profile 0 and 2, plus 60/60 for a 4K60 profile 0 sample with the optimized verifier. H.264 and HEVC Main10 decoded 30/30 each. Short samples do not establish sustained performance, HDR, encoding, AV1 or VP8 support.
+
+Credits: [b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe), WhateverXe Graphics, Acidanthera (WhateverGreen, Lilu, AppleALC), Kohaku and [jkbuha](https://github.com/jkbuha/WhateverXe-contrib/commit/94b8fb60da84079d33e33ace2134d4a9d28cc88a) for HDMI, [rodgod-rr/XeVP9](https://github.com/rodgod-rr/XeVP9/tree/717b5d1e182443258da5bebe6b57624fe834cb74) and [issue #295](https://github.com/b00t0x/WhateverXe/issues/295), laobamac/SimpleHDA, lgs3137, TGLDmic contributors, 91270 and the Enhanced community.
+
 ## 0.9.0
 
 WhateverXe-Enhanced 0.9.0-RC1, based on CI829 (`964ef8aa`) and upstream

@@ -245,6 +245,16 @@ unsigned bootRead(unsigned r,unsigned value){
 }
 uint8_t *image=nullptr;
 Display13OutputWiring board;
+// This replay models a non-Acer target. Audio hooks must never run.
+constexpr bool hdmiAudioTestTarget = false;
+constexpr int display13AudioSerialize = 0, wexHDASerialize = 0;
+void display13AudioProbeInstall(KernelPatcher &, size_t, uintptr_t, size_t) { abort(); }
+void display13DPAudioInstall(KernelPatcher &, size_t, uintptr_t, size_t) { abort(); }
+void display13EarlyWellsInstall(KernelPatcher &, size_t, uintptr_t, size_t) { abort(); }
+void display13AudioWake(void *) { abort(); }
+void display13HDALateSchedule(void *) { abort(); }
+void display13HDADeferNote(void *) { abort(); }
+
 struct XE {
  bool display13FramebufferRequested=true,display13BootReady=false,tglActive=true,adlpDisplaySelected=true;
  bool dsiFreePlane=false,dsiFreeScaler=false,dsiDetachPath=false,dsiRemovePath=false,dsiPipeMap=false;

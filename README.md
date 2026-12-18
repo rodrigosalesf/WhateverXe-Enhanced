@@ -1,12 +1,14 @@
 # WhateverXe
 
+[Acer 1 preview](docs/ACER1.md) · HDMI sound, VP9 prerequisites and recovery for the Acer A515-57 on Tahoe 26.7.3.
+
 [日本語](README_ja.md)
 
 **Enhanced integration candidate: 0.9.0-RC1.** This branch starts at CI829
 (`964ef8aa7017d3be99557d0f02ef5356c80413d6`) and semantically integrates upstream
 0.9.0 (`6a928354b034fa6f43eafba795d0293a6d8ea37c`). The CI829 E6 color pipeline,
 exact CMN15F5/N156HGA-EA3 panel qualification and Enhanced media/power safeguards
-remain part of the candidate. Physical validation on the reference Acer is pending.
+remain part of the candidate. See the Acer 1 notes for the tested subset.
 The upstream [hardware coverage](#tested-features-and-known-issues) is not independent qualification of this fork.
 
 See the [candidate qualification and rollback procedure](docs/integration-0.9.0/INSTALL-ROLLBACK.md).

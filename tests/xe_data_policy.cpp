@@ -38,6 +38,14 @@ int main() {
     }
     for (auto name : {"", "other", "TGLVA.old", "p", "PP", "P.old", "../MacOS/P", "../Info.plist"})
         assert(clientForFile((va+name).c_str(), true) == Client::None);
+    // The companion gets the same WebKit identity and executable map checks
+    // as TGLVA/P, and is only eligible under the experimental opt-in.
+    assert(clientForFile((va+"V9").c_str(), true) == Client::None);
+    assert(clientForFile((va+"V9").c_str(), true, true) == Client::WebKitGPU);
+    assert(clientForFile(("/System/Volumes/Data"+va+"V9").c_str(), true, true) == Client::WebKitGPU);
+    assert(clientForFile((va+"V9").c_str(), false, true) == Client::None);
+    assert(clientForFile((va+"V9.old").c_str(), true, true) == Client::None);
+    assert(clientForFile("/tmp/V9", true, true) == Client::None);
     // Same signing identifier alone is not authority: both kernel trust and
     // current signature validity are required. Other Apple services are denied.
     for (const char *identity : {static_cast<const char *>(nullptr), "", "com.apple.WebKit.GPU",

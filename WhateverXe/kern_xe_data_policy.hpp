@@ -31,7 +31,7 @@ inline bool file(const char *path, bool executable) {
     if (!strcmp(path, "MacOS/adapter.dylib") || !strcmp(path, "MacOS/libigc-tgl.dylib")) return true;
     return !executable && (!strcmp(path, "MacOS/runtime.igc64.bc") || !strcmp(path, "Info.plist"));
 }
-inline Client clientForFile(const char *path, bool executable) {
+inline Client clientForFile(const char *path, bool executable, bool acerVP9 = false) {
     if (file(path, executable)) return Client::Compiler;
     // WebKit already permits Data reads; allow executable maps of fixed GPU images.
     if (!path || !executable) return Client::None;
@@ -40,7 +40,8 @@ inline Client clientForFile(const char *path, bool executable) {
     constexpr const char va[] = "/Library/GPUBundles/AppleIntelTGLGraphicsVADriver.bundle/Contents/MacOS/";
     if (!strncmp(path, va, sizeof(va)-1)) {
         path += sizeof(va)-1;
-        return !strcmp(path, "AppleIntelTGLGraphicsVADriver") || !strcmp(path, "TGLVA") || !strcmp(path, "P") ?
+        return !strcmp(path, "AppleIntelTGLGraphicsVADriver") || !strcmp(path, "TGLVA") || !strcmp(path, "P") ||
+            (acerVP9 && !strcmp(path, "V9")) ?
             Client::WebKitGPU : Client::None;
     }
     constexpr const char metal[] = "/Library/GPUBundles/AppleIntelTGLGraphicsMTLDriver.bundle/Contents/MacOS/";

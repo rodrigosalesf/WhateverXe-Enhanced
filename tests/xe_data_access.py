@@ -12,6 +12,7 @@ harness = r'''
 #include <cstring>
 namespace KernelVersion { enum { Catalina=19, BigSur, Monterey, Ventura, Sonoma, Sequoia, Tahoe }; }
 int version=20; int getKernelVersion() { return version; }
+bool acerVP9=false;
 bool ready=true, processPresent=true, platform=true, valid=true, pathError=false;
 int nativeResult=1, nativeMaps=0, nativeOpens=0;
 int readGrants=0, mapGrants=0;
@@ -78,6 +79,16 @@ int main(int argc, char **argv) {
         assert(map(5,2)==1);
     }
     assert(mapGrants==4 && nativeOpens==2 && readGrants==0);
+    target="/Library/GPUBundles/AppleIntelTGLGraphicsVADriver.bundle/Contents/MacOS/V9";
+    assert(map(5,2)==1);
+    acerVP9=true;
+    assert(map(5,2)==0 && map(7,2)==1 && map(5,1)==1);
+    assert(checkOpen(nullptr,(void*)1,nullptr,1)==1);
+    valid=false; assert(map(5,2)==1); valid=true;
+    platform=false; assert(map(5,2)==1); platform=true;
+    identity="com.apple.WebKit.WebContent"; assert(map(5,2)==1);
+    identity="com.apple.WebKit.GPU";
+    acerVP9=false;
     target="/Library/GPUBundles/AppleIntelTGLGraphicsVADriver.bundle/Contents/MacOS/P";
     for(version=19;version<=26;++version) {
         assert(knownOS()==(version>=20&&version<=25));

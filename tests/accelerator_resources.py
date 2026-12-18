@@ -42,8 +42,18 @@ struct OSNumber:OSObject {static OSNumber *withNumber(unsigned long long,unsigne
 struct OSDictionary:OSObject {static OSDictionary *withDictionary(OSDictionary*){return nullptr;}OSObject *getObject(const char*){return nullptr;}bool setObject(const char*,OSObject*){return false;}};
 struct OSSerializer:OSObject {template<class T>static OSSerializer *forTarget(void*,T){return nullptr;}};
 // The native success path reads the donor's CCS byte at 0x1474.
-struct IOService:OSObject {uint8_t storage[0x1500]{};OSObject *getProperty(const char*){return nullptr;}template<class...T>bool setProperty(T...){return true;}};
-struct IOPCIDevice:IOService {uint32_t configRead32(unsigned){return 0x9a498086;}struct Memory {size_t getLength(){return 0;}};Memory *getDeviceMemoryWithRegister(unsigned){return nullptr;}};
+struct IOService:OSObject {
+ uint8_t storage[0x1500]{};
+ bool vp9=false;
+ OSObject *getProperty(const char *name){return vp9 && !std::strcmp(name,"IOGVAXDecode") ? this : nullptr;}
+ bool setProperty(const char *name,const char *value){
+  if(!std::strcmp(name,"IOGVAXDecode")){assert(!std::strcmp(value,"2"));vp9=true;}
+  return true;
+ }
+ template<class...T>bool setProperty(T...){return true;}
+ void removeProperty(const char *name){assert(!std::strcmp(name,"IOGVAXDecode"));vp9=false;}
+};
+struct IOPCIDevice:IOService {uint32_t subsystem=0x16161025;uint32_t configRead32(unsigned reg){return reg==0x2c ? subsystem : 0x9a498086;}struct Memory {size_t getLength(){return 0;}};Memory *getDeviceMemoryWithRegister(unsigned){return nullptr;}};
 struct IORegistryEntry {static IORegistryEntry *getRegistryRoot(){static IORegistryEntry r;return &r;}
  template<class...T>void setProperty(T...){};};
 #define OSDynamicCast(T,p) dynamic_cast<T*>(p)
@@ -52,7 +62,11 @@ struct IORegistryEntry {static IORegistryEntry *getRegistryRoot(){static IORegis
 bool selected=true;
 bool xelpSelectedDevice(IOPCIDevice *p){return p && selected;}
 bool xelpDisplay13RenderDevice(IOPCIDevice *p){return p && selected;}
-bool checkKernelArgument(const char*){return false;}
+enum class KernelVersion { Sequoia, Tahoe };
+KernelVersion os=KernelVersion::Tahoe;
+KernelVersion getKernelVersion(){return os;}
+bool vp9OptIn=false;
+bool checkKernelArgument(const char *name){return vp9OptIn && !std::strcmp(name,"-wex-acer-vp9");}
 template<class...T>void tglObserveAccelerator(T...){}
 const char *version="Darwin Kernel Version 25.6.73: arbitrary-metadata/RELEASE_X86_64";
 int kextIntelTGL,kextIntelTGLFb;
@@ -70,8 +84,8 @@ void tglHostClock(uint64_t *end){*end=0;}
 void adlnRunKernelContextTrial(IOService*){}
 bool startAlderLakeNParentBoundary(IOService*,IOService*){return false;}
 unsigned nativeCalls=0,nativeStartCalls=0;
-bool nativeStartResult=true;IOService *nativeStartThat=nullptr,*nativeStartProvider=nullptr;
-bool nativeStart(IOService *that,IOService *provider){++nativeStartCalls;nativeStartThat=that;nativeStartProvider=provider;return nativeStartResult;}
+bool nativeStartResult=true,nativeSawVP9=false;IOService *nativeStartThat=nullptr,*nativeStartProvider=nullptr;
+bool nativeStart(IOService *that,IOService *provider){++nativeStartCalls;nativeStartThat=that;nativeStartProvider=provider;nativeSawVP9=that->vp9;return nativeStartResult;}
 IOService *nativeProbe(IOService *that,IOService*,SInt32*){++nativeCalls;return that;}
 struct XE {
  static XE *callbackXE;
@@ -158,6 +172,20 @@ int main(){IOPCIDevice pci;IOService accelerator;SInt32 score=0;
    assert(!XE::wrapTGLAcceleratorStart(&accelerator,&pci));
    assert(nativeStartCalls==1);
   }
+ }
+ // The independent observations are the native start's view of the
+ // property and whether it survives a failed start.
+ XE xe;XE::callbackXE=&xe;xe.tglAcceleratorReady=true;
+ for(unsigned test=0;test<7;++test){
+  xe.xeProfile=XELP::identify(test==3 ? 0x9a498086 : 0x46a38086,1);
+  vp9OptIn=test!=1;
+  os=test==2 ? KernelVersion::Sequoia : KernelVersion::Tahoe;
+  pci.subsystem=test==4 ? 0x16151025 : 0x16161025;
+  nativeStartResult=test<5;
+  accelerator.vp9=test==6;
+  assert(XE::wrapTGLAcceleratorStart(&accelerator,&pci)==nativeStartResult);
+  assert(nativeSawVP9==(test==0 || test==5 || test==6));
+  assert(accelerator.vp9==(test==0 || test==6));
  }
  puts("PASS independent capacities reach native probe; failed ownership/readout is rejected and reported");
 }

@@ -246,6 +246,7 @@ struct IOService : OSObject {
     // A successful native start reads the donor's CCS byte at offset 0x1474.
     uint8_t storage[0x1500] {};
     OSObject *getProperty(const char *) { return nullptr; }
+    void removeProperty(const char *) {}
     template<class... T> bool setProperty(T...) { return true; }
 };
 struct IOPCIDevice : IOService {
@@ -256,6 +257,8 @@ struct IOPCIDevice : IOService {
 #define OSDynamicCast(T, p) dynamic_cast<T *>(p)
 #define FunctionCast(fn, p) reinterpret_cast<decltype(&fn)>(p)
 #define SYSLOG(...) ((void)0)
+enum class KernelVersion { Tahoe };
+KernelVersion getKernelVersion() { return KernelVersion::Tahoe; }
 bool checkKernelArgument(const char *) { return false; }
 bool xelpSelectedDevice(IOPCIDevice *pci) { return pci && pci->configRead32(0) == 0x46a38086; }
 bool xelpDisplay13RenderDevice(IOPCIDevice *pci) { return xelpSelectedDevice(pci); }
@@ -301,6 +304,7 @@ struct XE {
     bool adlsDisplaySelected = false, adlsDisplayHooksReady = true, adlsBootConsumersFailed = false;
     bool adlnDetected = false, adlnParentBoundaryReady = false, adlnNativeReady = false;
     bool tglAcceleratorRequested = true, tglAcceleratorReady = false, iosCCSOK = false;
+    struct { uint32_t identity = 0x46a38086; } xeProfile;
     IOService *tglAcceleratorOwner = nullptr;
     size_t tglAcceleratorBARSize = 0;
     uintptr_t orgTGLAcceleratorProbe = reinterpret_cast<uintptr_t>(&nativeProbe);

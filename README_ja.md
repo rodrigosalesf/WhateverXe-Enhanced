@@ -1,12 +1,14 @@
 # WhateverXe
 
+[Acer 1 試験版](docs/ACER1.md) · Tahoe 26.7.3 の Acer A515-57 向け HDMI 音声、VP9 の要件と復元手順。
+
 [English](README.md)
 
 **Enhanced統合候補：0.9.0-RC1。** このブランチはCI829
 （`964ef8aa7017d3be99557d0f02ef5356c80413d6`）を基点とし、upstream 0.9.0
 （`6a928354b034fa6f43eafba795d0293a6d8ea37c`）を機能単位で統合しています。
 CI829のE6色精度処理、CMN15F5/N156HGA-EA3専用のパネル判定、およびEnhancedの
-メディア・電源保護を維持します。基準となるAcer実機での検証は未完了です。
+メディア・電源保護を維持します。実機検証の範囲は Acer 1 の資料をご覧ください。
 upstreamの[動作確認範囲](#動作確認済みの機能と既知の問題)は、この候補の実機検証結果ではありません。
 
 [候補の検証とロールバック手順](docs/integration-0.9.0/INSTALL-ROLLBACK.md)を参照してください。

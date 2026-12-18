@@ -21,7 +21,7 @@ using Open = int (*)(void *, void *, void *, int);
 using Map = int (*)(void *, void *, void *, int, int, uint64_t, int *);
 Open originalOpen;
 Map originalMap;
-bool enabled, ready;
+bool enabled, ready, acerVP9;
 volatile SInt32 readGrants, mapGrants;
 
 bool knownOS() {
@@ -34,7 +34,7 @@ bool allowed(void *vnode, bool executable) {
     int length = sizeof(path);
     // vn_getpath does not enter the filesystem; never reopen a path in a MAC hook.
     if (getPath(vnode, path, &length)) return false;
-    const auto client = XeDataPolicy::clientForFile(path, executable);
+    const auto client = XeDataPolicy::clientForFile(path, executable, acerVP9);
     if (client == XeDataPolicy::Client::None) return false;
     auto process = currentProcess();
     if (!process) return false;
@@ -78,6 +78,7 @@ void XeDataAccess::init() {
 KernelPatcher::KextInfo &XeDataAccess::dependency() { return sandbox; }
 void XeDataAccess::processKernel(KernelPatcher &p) {
     if (!knownOS()) return;
+    acerVP9 = getKernelVersion() == KernelVersion::Tahoe && checkKernelArgument("-wex-acer-vp9");
     currentProcess = reinterpret_cast<decltype(currentProcess)>(p.solveSymbol(KernelPatcher::KernelID, "_current_proc"));
     p.clearError();
     executableVnode = reinterpret_cast<decltype(executableVnode)>(p.solveSymbol(KernelPatcher::KernelID, "_proc_getexecutablevnode"));

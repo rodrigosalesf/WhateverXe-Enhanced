@@ -6,7 +6,9 @@ import hashlib, re, subprocess, sys, tempfile
 
 root = Path(__file__).resolve().parents[1]
 source = read_source(root/'WhateverXe/kern_xe.cpp')
-owner = source[source.index('struct DSIFixedModeOwner {'):source.index('// AlderLakeN start bypasses')]
+state = read_source(root/'WhateverXe/kern_dsi_adapter_state.inc')
+assert state in source
+owner = state[state.index('struct DSIFixedModeOwner {'):]
 names = ['recordDSIClient', 'releaseDSIFixedMode', 'bindDSIFixedMode', 'wrapDSISetDetailedTimings', 'wrapDSIValidateMode',
          'wrapDSIGetModes', 'wrapDSIGetModeCount', 'wrapDSIGetModeInformation', 'wrapDSIGetCurrentMode', 'wrapDSIGetOnlineInfo', 'wrapDSIDDC']
 functions = '\n'.join(re.search(r'(?:void|bool|uint32_t) XE::'+name+r'\(.*?\n\}', source, re.S)[0] for name in names)
