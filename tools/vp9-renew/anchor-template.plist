@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>org.rodrigosalesf.AcerVP9Anchor</string>
+	<key>CFBundleName</key>
+	<string>AcerVP9Anchor</string>
+	<key>CFBundlePackageType</key>
+	<string>KEXT</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1.0.0</string>
+	<key>IOKitPersonalities</key>
+	<dict>
+		<key>org.rodrigosalesf.AcerVP9Anchor</key>
+		<dict>
+			<key>AMFIAnchorConfig</key>
+			<dict>
+				<key>Anchors</key>
+				<dict/>
+				<key>SchemaVersion</key>
+				<integer>1</integer>
+			</dict>
+			<key>AMFIAnchorProviderID</key>
+			<string>org.rodrigosalesf.AcerVP9Anchor</string>
+			<key>CFBundleIdentifier</key>
+			<string>org.b00t0x.AMFIAnchor</string>
+			<key>IOClass</key>
+			<string>AMFIAnchorProvider</string>
+			<key>IOMatchCategory</key>
+			<string>org.rodrigosalesf.AcerVP9Anchor</string>
+			<key>IOProviderClass</key>
+			<string>IOResources</string>
+			<key>IOResourceMatch</key>
+			<string>IOKit</string>
+		</dict>
+	</dict>
+	<key>OSBundleLibraries</key>
+	<dict>
+		<key>org.b00t0x.AMFIAnchor</key>
+		<string>0.1.0</string>
+	</dict>
+	<key>OSBundleRequired</key>
+	<string>Root</string>
+</dict>
+</plist>
