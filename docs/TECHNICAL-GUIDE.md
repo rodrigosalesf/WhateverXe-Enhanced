@@ -3,6 +3,50 @@
 [← Back to homepage](../README.md)
 [Português (Brasil)](TECHNICAL-GUIDE.pt-BR.md) · [日本語](TECHNICAL-GUIDE.ja.md)
 
+## HDMI sound and hardware VP9 playback
+
+**[Download 0.9.0 · Acer 1](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/v0.9.0-enhanced-acer.1)** · [SimpleHDA 66](https://github.com/rodrigosalesf/SimpleHDA-Enhanced/releases/tag/v1.0.3-acer66.1) · [Source](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/v0.9.0-enhanced-acer.1)
+
+The Acer Aspire 5 A515-57 played 4K60 video in Safari and Chrome. HDMI audio worked on a TV. Speakers and headphones work with the separate SimpleHDA layout 66 update.
+
+**Intel 8086:46A3 · 1025:1616 · macOS Tahoe 26.7.3 · Graphics 0.4.6**
+
+Experimental release for this configuration. VP9 requires the matching XeVP9 companion and a trusted local signature. The kext alone cannot enable it. No new AV1 or VP8 support.
+
+Keep a bootable USB recovery EFI and AMFI enabled. Use OpenCore, Lilu 1.7.2+, Graphics 0.4.6 and its AMFIAnchor components. Never load WhateverGreen alongside WhateverXe. Check SHA256SUMS before testing.
+
+Start with HDMI. Add VP9 only after preparing the signed driver. Keep TGLDmic separate and use SimpleHDA without external AppleALC. To roll back VP9, restore the original VA bundle and configuration files as well as the EFI.
+
+| Component | OpenCore · boot-args |
+| --- | --- |
+| HDMI · Intel 8086:281C | `-wex-hdmi-audio -wex-audio-wake -wex-audio-pinbuf` |
+| VP9 · XeVP9 717b5d1 | `-wex-acer-vp9` |
+| SimpleHDA · ALC256 | `shdaid=66` |
+
+### VideoToolbox · hardware required
+
+| Codec | Verified frames |
+| --- | --- |
+| VP9 P0 / P2 · 640×360 | 30/30 + 30/30 · MD5 |
+| VP9 P0 · 3840×2160 60 fps | 60/60 · MD5 |
+| H.264 / HEVC Main10 | 30/30 + 30/30 · decode |
+
+Short clips do not establish sustained throughput or HDR.
+
+```sh
+git clone --branch v0.9.0-enhanced-acer.1 https://github.com/rodrigosalesf/WhateverXe-Enhanced.git
+cd WhateverXe-Enhanced
+python3 tools/build.py --release
+python3 tools/test.py
+ioreg -lw0 | grep -E 'WEXAcerVP9Advertised|IOGVAXDecode|SimpleHDAPlatformDelivered'
+system_profiler SPAudioDataType
+```
+
+[b00t0x · WhateverXe](https://github.com/b00t0x/WhateverXe) · [Acidanthera · WhateverGreen, Lilu, AppleALC](https://github.com/acidanthera) · Kohaku & [jkbuha · HDMI](https://github.com/jkbuha/WhateverXe-contrib/commit/94b8fb60da84079d33e33ace2134d4a9d28cc88a) · [rodgod-rr · XeVP9](https://github.com/rodgod-rr/XeVP9/tree/717b5d1e182443258da5bebe6b57624fe834cb74) · [#295](https://github.com/b00t0x/WhateverXe/issues/295) · laobamac (SimpleHDA) · lgs3137 (ALC256) · TGLDmic & Enhanced contributors
+
+<details>
+<summary>Archive · CI739 and earlier development plans</summary>
+
 [![Latest experimental release: CI739](https://img.shields.io/badge/Download-CI739%20Preview-blue)](https://github.com/rodrigosalesf/WhateverXe-Enhanced/releases/tag/enhanced-ci739-preview)
 [![Target: v1.0.0](https://img.shields.io/badge/Target-v1.0.0%20stable-blueviolet)](#roadmap-to-v100)
 [![Status: in development](https://img.shields.io/badge/Status-in%20development-orange)](#release-acceptance)
@@ -151,3 +195,5 @@ eDP boot-handoff and startup corrections also reference the reports and patches 
 The optional MiniBook X 60 Hz panel timing also draws on the [minibookx-ctl display guide](https://github.com/ishad0w/minibookx-ctl/blob/main/docs/guide/display.md).
 
 Display wake rearming and GGTT restoration were informed by [jkbuha/WhateverXe](https://github.com/jkbuha/WhateverXe). The AUX brightness investigation also referenced [JulioNectar](https://github.com/JulioNectar/Hackintosh-XPS13Plus-IrisXe-Tahoe); the VESA implementation uses protocol facts from Linux DRM, without copying NootedGreen code.
+
+</details>
