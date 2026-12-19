@@ -31,6 +31,7 @@ FIELDS = {
     "gartUsedBytes": "bytes",
     "gartCacheBytes": "bytes",
     "gartFreeBytes": "bytes",
+    "vramFreeBytes": "texture-bytes",
     "agpTextureCreationCount": "counter",
     "iosurfaceTextureCreationCount": "counter",
     "recoveryCount": "counter",
@@ -75,6 +76,7 @@ def analyze(raw):
     return {"schema": 1, "accelerator_count": len(roots),
             "accelerators": [summarize(root.get("PerformanceStatistics")) for root in roots],
             "limitations": ["Zero is an observed value, not proof of idle GPU or zero clock.",
+                            "vramFreeBytes is an unverified driver counter; physical free VRAM is unavailable.",
                             "Missing counters or opaque units are not inferred.",
                             "Snapshots cannot establish counter semantics, GPU execution or energy savings.",
                             "No raw device names, identifiers, or unrelated registry properties are exported."]}

@@ -23,6 +23,19 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(fields["Device Utilization %"], {"status": "observed-zero", "value": 0})
         self.assertEqual(fields["Device Utilization % at cur p-state"], {"status": "missing"})
 
+    def test_hackintool_counter_is_reported_per_accelerator(self):
+        stats = [{"gartFreeBytes": 42}, {"vramFreeBytes": 0}, {"vramFreeBytes": 2**20 - 1},
+                 {"vramFreeBytes": 2**64 - 1}, {"vramFreeBytes": "0"}]
+        report = probe.analyze(plistlib.dumps([{"PerformanceStatistics": item} for item in stats]))
+        observed = [item["fields"]["vramFreeBytes"] for item in report["accelerators"]]
+        self.assertEqual(observed, [
+            {"status": "missing"},
+            {"status": "observed-zero", "value": 0},
+            {"status": "observed", "value": 2**20 - 1},
+            {"status": "suspect-all-ones"},
+            {"status": "invalid-type-or-range"},
+        ])
+
     def test_percent_boundary_and_type(self):
         for n in (1, 100):
             self.assertEqual(probe.classify(n, "percent"), {"status": "observed", "value": n})
