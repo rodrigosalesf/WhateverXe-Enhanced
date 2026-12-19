@@ -27,6 +27,7 @@
 #include <Headers/kern_crypto.hpp>
 #include "kern_alderlake_n.hpp"
 #include "kern_adlp_power_gating.hpp"
+#include "kern_adlp_l3_restore.hpp"
 #include "kern_xelp_device.hpp"
 #include "kern_xelp_memory_layout.hpp"
 #include "kern_xelp_forcewake_irq.hpp"
@@ -19384,6 +19385,9 @@ IOSimpleLock *adlGTTrialLock {};
 void *adlGTTrialOwner {};
 ADLPPowerGating::Policy adlPGPolicy;
 bool adlPGRequested {};
+bool adlL3Requested {};
+bool adlL3WithCCS {};
+ADLPL3Restore::Snapshot adlL3Snapshot;
 
 struct ADLPGTTrialIO {
     volatile uint8_t *bar;
@@ -19454,6 +19458,7 @@ void tglRetireADLPGTTrial(IOService *owner, bool rollback) {
         }
         adlGTTrialOwner = nullptr;
         adlPGPolicy = {};
+        adlL3Snapshot = {};
     }
     if (result == ADLPPowerGating::Result::RollbackFailed)
         SYSLOG("igfx", "ADL-P power gating rollback was not confirmed at stop");
@@ -19473,6 +19478,38 @@ void tglApplyADLPPowerGating(const TGLCSBIO &csb) {
         SYSLOG("igfx", "ADL-P power gating CSB initialization result=%u", static_cast<unsigned>(result));
 }
 
+void tglCaptureADLPL3(const TGLCSBIO &csb) {
+    if (!adlL3Requested || !adlGTTrialLock || csb.modeReg != ADLPL3Restore::RenderMode) return;
+    bool captured = false;
+    {
+        ADLPGTTrialGuard guard;
+        if (adlGTTrialOwner != csb.owner || csb.bar != tglHostBase() || !adlL3Snapshot.canCapture()) return;
+        ADLPGTTrialIO io {csb.bar};
+        ADLPGTTrialWake wake(csb.owner, 1);
+        if (wake.ready(io))
+            captured = adlL3Snapshot.capture(io, adlL3WithCCS) == ADLPL3Restore::Result::Captured;
+    }
+    if (captured) SYSLOG("igfx", "ADL-P L3 reset snapshot captured");
+}
+
+void tglRestoreADLPL3(const TGLCSBIO &csb) {
+    if (!adlL3Requested || !adlGTTrialLock || !ADLPL3Restore::renderDomain(csb.modeReg)) return;
+    auto result = ADLPL3Restore::Result::Unavailable;
+    {
+        ADLPGTTrialGuard guard;
+        if (adlGTTrialOwner != csb.owner || csb.bar != tglHostBase()) return;
+        // Never learn a baseline from a completion replayed after a reset.
+        adlL3Snapshot.beginReset();
+        if (adlL3Snapshot.captured()) {
+            ADLPGTTrialIO io {csb.bar};
+            ADLPGTTrialWake wake(csb.owner, 1);
+            if (wake.ready(io)) result = adlL3Snapshot.restore(io);
+        }
+    }
+    if (result != ADLPL3Restore::Result::Unchanged)
+        SYSLOG("igfx", "ADL-P L3 restore result=%u", static_cast<unsigned>(result));
+}
+
 // Native fields are read only under the existing caller's serialization.
 // The recorder never owns contexts or modifies scheduler state.
 __attribute__((noinline)) void tglCSBRecordAdmission(TGLCSBIO &io,const TGLCSBEngine &engine,
@@ -19486,7 +19523,7 @@ __attribute__((noinline)) void tglCSBRecordAdmission(TGLCSBIO &io,const TGLCSBEn
  tglCSBRecent[io.engine].append(r);
 }
 
-void tglCSBInitialize(void *streamer,uint32_t flags=0) {
+void tglCSBInitialize(void *streamer,uint32_t flags=0,bool gpuReset=false) {
  TGLCSBIO io(streamer,flags);auto &engine=tglCSBEngines[io.engine];
  // Called before the first submission, wake reset, or GPU-reset replay. Never
  // at reset's return: that method can submit GPU work before it returns.
@@ -19494,6 +19531,9 @@ void tglCSBInitialize(void *streamer,uint32_t flags=0) {
  // the same engine index must not clear the current owner's ring state.
  if (engine.streamer!=streamer)
   PANIC("igfx","CSB12 reset owner mismatch e=%u",io.engine);
+ // The native engine reset and register initialization have already run.
+ // Restore before CSB initialization and before processGPUReset can replay.
+ if (gpuReset) tglRestoreADLPL3(io);
  if (!TGLCSB::initialize(engine.state,io))
   PANIC("igfx","CSB12 reset failed e=%u error=%u",io.engine,static_cast<unsigned>(engine.state.error));
  engine.previousAcceptedRaw=TGLCSB::Sentinel;
@@ -19625,10 +19665,12 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
  tglE6CSBPostingTrial=tglE6CSBPostingTrial && ok && xeProfile.identity==0x46A38086U &&
      XELP::kernelOS(version)==XELP::OS::Tahoe && checkKernelArgument("-disablegfxfirmware");
  root->setProperty("WEXE6CSBPostingConfigured",tglE6CSBPostingTrial);
- adlPGRequested=ok && xeProfile.identity==0x46A38086U && !xeProfile.overridden() &&
-     XELP::kernelOS(version)==XELP::OS::Tahoe && checkKernelArgument("-disablegfxfirmware") &&
-     checkKernelArgument("-wex-adlp-pg");
- if (adlPGRequested) adlGTTrialLock=IOSimpleLockAlloc();
+ const bool adlGTTrialEligible=ok && xeProfile.identity==0x46A38086U && !xeProfile.overridden() &&
+     XELP::kernelOS(version)==XELP::OS::Tahoe && checkKernelArgument("-disablegfxfirmware");
+ adlPGRequested=adlGTTrialEligible && checkKernelArgument("-wex-adlp-pg");
+ adlL3Requested=adlGTTrialEligible && checkKernelArgument("-wex-adlp-l3-restore");
+ adlL3WithCCS=adlL3Requested && !checkKernelArgument("-wex-noccs");
+ if (adlPGRequested || adlL3Requested) adlGTTrialLock=IOSimpleLockAlloc();
  tglCSB12Enabled=ok;patcher.clearError();return ok;
 }
 
@@ -19651,7 +19693,7 @@ bool XE::wrapTGLCSBInit(void *streamer,void *owner,void *loop,void *scheduler,un
 }
 void XE::wrapTGLCSBWake(void *streamer) { tglCSBInitialize(streamer); }
 void XE::wrapTGLCSBReset(void *streamer) {
- tglCSBInitialize(streamer);
+ tglCSBInitialize(streamer,0,true);
  FunctionCast(wrapTGLCSBReset,callbackXE->orgTGLCSBReset)(streamer);
 }
 void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
@@ -19723,6 +19765,8 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
     tglHostCSBFatal("ElementSwitch-second-item-null",words,streamer,io.engine);
    }
   }
+  if (event.kind==TGLCSB::Kind::ActiveToIdleComplete)
+   tglCaptureADLPL3(io);
   tglCSBMethods[handler](streamer,&entry);
   if (record) {
    // Existing fixed history: native return and resulting banks, no MMIO/wait.

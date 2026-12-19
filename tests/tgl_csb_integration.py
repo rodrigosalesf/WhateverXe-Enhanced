@@ -98,6 +98,11 @@ struct TGLCSBIO {
 // Hardware policy has its own MMIO model. This fixture tests the native
 // caller boundary with the experimental boot arguments off.
 static void tglApplyADLPPowerGating(const TGLCSBIO &) {}
+static unsigned l3RestoreCalls, l3RestoreAtPointerWrites;
+static void tglRestoreADLPL3(const TGLCSBIO &io) {
+ l3RestoreAtPointerWrites=io.device.pointerWrites;
+ ++l3RestoreCalls;
+}
 
 struct XE {
  static void wrapTGLCSBWake(void *);
@@ -132,9 +137,10 @@ int main() {
     engine.resets=7;
     engine.hardwareReady=owner!=nullptr;
     nativeResets=0;
+    l3RestoreCalls=0;
     bool refused=false;
     try {entry(&stale);} catch (const Panic &) {refused=true;}
-    assert(refused && nativeResets==0 && stale.native[0x1C04 / 4]==4);
+    assert(refused && nativeResets==0 && l3RestoreCalls==0 && stale.native[0x1C04 / 4]==4);
     assert(!stale.pointerWrites && !stale.tailWrites && !stale.slotWrites && !stale.flushes);
     assert(engine.streamer==owner && engine.resets==7 && engine.hardwareReady==(owner!=nullptr));
     assert(engine.state.head==4 && engine.state.error==TGLCSB::Error::Rejected);
@@ -145,6 +151,9 @@ int main() {
    assert(engine.hardwareReady && engine.resets==8 && engine.modeAtInit==8);
    assert(owned.native[0x1C04 / 4]==11 && engine.state.head==11 && engine.state.error==TGLCSB::Error::None);
    assert(nativeResets==unsigned(entry==XE::wrapTGLCSBReset));
+
+   assert(l3RestoreCalls==unsigned(entry==XE::wrapTGLCSBReset));
+   if (l3RestoreCalls) assert(l3RestoreAtPointerWrites==0);
 
    owned.pointerAccessible=false;
    bool refused=false;
