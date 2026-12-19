@@ -71,6 +71,16 @@ The physical takeover and subsequent scanout require a separate hardware run.
 
 ## Enhanced experimental checks
 
+`gpe_diagnostic` exercises the Quick and Full report against modeled command
+responses. It covers Intel sample boundaries, partial and duplicate readings,
+duration-weighted package power, source checks at the two endpoints, separate
+historical logs, exact DMC policy length, same-node PCI identity and redaction.
+The fixture checks the fixed sampler command and verifies that a timeout still
+allows the final snapshot. It does not exercise macOS `ioreg` or `powermetrics`,
+measure GPU energy, or qualify hardware. Run
+`python3 tools/test.py --only gpe_diagnostic --require gpe_diagnostic` with the
+diagnostics dependency installed.
+
 The Metal probe's `--suite readback` checks a generated 67×35 image in private
 and shared RGBA8 and BGRA8 textures, plus BGRA8 backed by IOSurface. It checks
 every active pixel in the staged copy and reports shared-texture `getBytes`

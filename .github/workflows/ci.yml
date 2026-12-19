@@ -324,7 +324,7 @@ jobs:
           build/quality-venv/bin/ruff check tests/xelp_video_irq.py tests/display13_power_release.py tests/display13_surface_owner.py tests/tgl_h264_pitch_install.py
           build/quality-venv/bin/python -O tests/kext_build_symbols.py
           build/quality-venv/bin/python -O tests/kext_package.py
-          for module in hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe install_preflight; do
+          for module in hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpe_diagnostic gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe install_preflight; do
             build/quality-venv/bin/ruff check "tools/$module.py" "tests/$module.py"
           done
           build/quality-venv/bin/ruff check tests/xelp_flight_recorder_mutants.py
@@ -425,6 +425,7 @@ jobs:
           --require hdmi_audio_abi
           --require hdmi_hotplug_replay
           --require gpu_telemetry_probe
+          --require gpe_diagnostic
           --require gpu_frequency_probe
           --require gpu_rc6_probe
           --require display_power_probe

@@ -70,9 +70,16 @@ IOREG_KEYS = frozenset(("TGLPanelDepthLast", "TGLRetainedDepthLast",
                        "IODisplayEDID", "TGLWEGPort0DDCBase", "TGLWEGPort1DDCBase")) | frozenset(
     f"N97FB{kind}Pipe{pipe}{suffix}" for pipe in range(3)
     for kind, suffix in (("PreGamma", "UploadLast"), ("GammaUpload", "DataLast")))
+IOREG_KEYS |= {"TGLCSB12Live", "TGLPowerSample", "N97GTPowerSample", "TGLRecoveryLive",
+               "WEXEnhancedNoCCSConfigured", "WEXEnhancedPhysicalPCI", "N97FBDMCPolicy"}
+ACCELERATOR_PLIST = ('/usr/sbin/ioreg', '-a', '-r', '-d', '1', '-c', 'IOAccelerator')
+POWER_SOURCE = ('/usr/bin/pmset', '-g', 'batt')
+INTEL_POWER_SAMPLE = ('/usr/bin/sudo', '-n', '/usr/bin/powermetrics',
+                      '--samplers', 'cpu_power', '-i', '1000', '-n', '60')
 SYSTEM_COMMANDS = frozenset((('/usr/bin/kmutil', 'showloaded'),
                              ('/usr/sbin/sysctl', '-n', 'kern.bootargs'),
-                             ('/usr/bin/sw_vers', '-buildVersion')))
+                             ('/usr/bin/sw_vers', '-buildVersion'),
+                             ACCELERATOR_PLIST, POWER_SOURCE, INTEL_POWER_SAMPLE))
 
 
 def _timeout(value):
