@@ -104,6 +104,8 @@ The public CI739 preview remains experimental. Metal 2, display quality, graphic
 
 All modules below are planned release work, not completed fixes.
 
+**Proposed roadmap extension (December 15, 2026):** [0.9.0 → 1.0.0 research roadmap (PT-BR)](ROADMAP-090-1.0-pt-BR.md). Advanced Metal research is proposed to resume in isolated branches; the CI739 preview's historical status and release claims remain unchanged. Modules 1.0.13–22 extend the plan, with final qualification (1.0.12) performed after applicable work.
+
 | Module | Work and required outcome |
 | --- | --- |
 | 1.0.01 — Core Consolidation | Inventory E1–E6 commits, regressions and test evidence; reconcile the chosen baseline; retain proven fixes, eliminate duplication and reject regressions. Pin compatible dependencies and configuration. |
