@@ -1,4 +1,7 @@
 {
+  "-wex-adlp-pg": [],
+  "-wex-adlp-l3-restore": [],
+  "-wex-adlp-fence-kick": [],
   "-wex-media-deadlines": [],
   "-wex-rcs-sparse": [],
   "-wex-dsi-audit": [],

@@ -409,6 +409,8 @@ static void tglHostClock(uint64_t *q){*q=123;}
 static void *current_thread(){return tglHost.owner;}
 static void tglHostBanks(uint8_t *,uint64_t *q){for(unsigned i=0;i<12;++i)q[i]=i;}
 static void tglHostCSBFatal(const char *,const uint32_t *,void *,unsigned){std::abort();}
+// This dispatch fixture exercises the baseline with the L3 trial off.
+template <typename IO> static void tglCaptureADLPL3(const IO &) {}
 static void nativeHandler(void *,const TGLCSB::LegacyEntry *){++calls;}
 static void (*tglCSBMethods[4])(void *,const TGLCSB::LegacyEntry *)={nativeHandler,nativeHandler,nativeHandler,nativeHandler};
 static void nativeLegacy(void *,uint32_t *entry,uint32_t *index){++calls;entry[0]=17;entry[1]=23;*index=2;}

@@ -141,7 +141,11 @@ void XeHost::processLoadedDependency(KernelPatcher &patcher,KernelPatcher::KextI
   return;
  }
 }
+void wexQualifyADLPFenceHost(KernelPatcher &patcher, size_t index, mach_vm_address_t address, size_t size);
+
 void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size) {
+ if(accelFamily.loadIndex==index && checkKernelArgument("-wex-adlp-fence-kick"))
+  wexQualifyADLPFenceHost(patcher,index,address,size);
  const bool audioController = hdaController.loadIndex==index;
  const bool audioMain = hdaMain.loadIndex==index;
  if(audioController || audioMain) {
@@ -279,7 +283,8 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
   if(xe.isIntelFramebuffer(index) && xe.requiresIntelProvider() && !providerSeen)
    processLoadedDependency(patcher,kextAppleIntelTGLCompat);
   if(!graphicsSeen && (systemWakeRecovery || resetFramebuffer!=FB_NONE))processLoadedDependency(patcher,graphics);
-  if(systemWakeRecovery && !accelSeen)processLoadedDependency(patcher,accelFamily);
+  if((systemWakeRecovery && !accelSeen) || checkKernelArgument("-wex-adlp-fence-kick"))
+  processLoadedDependency(patcher,accelFamily);
   if(backlightEnabled && !backlightSeen)processLoadedDependency(patcher,backlight);
   IORegistryEntry::getRegistryRoot()->setProperty("WEXHostDependenciesSeen",dependenciesSeen(index));
   // Always install the donor's probe/start guards in this callback. Returning

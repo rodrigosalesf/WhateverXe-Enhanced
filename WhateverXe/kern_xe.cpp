@@ -28,6 +28,7 @@
 #include "kern_alderlake_n.hpp"
 #include "kern_adlp_power_gating.hpp"
 #include "kern_adlp_l3_restore.hpp"
+#include "kern_adlp_fence_notify.hpp"
 #include "kern_xelp_device.hpp"
 #include "kern_xelp_memory_layout.hpp"
 #include "kern_xelp_forcewake_irq.hpp"
@@ -2649,6 +2650,8 @@ const uint32_t tglHostRegs[] {0x2030,0x2034,0x2038,0x203C,0x2064,0x2068,
 void tglBindADLPGTTrial(IOService *owner, IOPCIDevice *pci, bool stopRouted);
 void tglRetireADLPGTTrial(IOService *owner, bool rollback);
 void tglApplyADLPPowerGating(void *owner);
+void tglBindADLPFenceNotify(IOService *owner, IOPCIDevice *pci, bool stopRouted);
+void tglRetireADLPFenceNotify(IOService *owner);
 volatile uint8_t *tglHostBase() {
  return tglHost.owner && tglHost.barSize>=0x1000000 ?
   *reinterpret_cast<volatile uint8_t **>(static_cast<uint8_t *>(tglHost.owner)+0x1240) : nullptr;
@@ -18656,6 +18659,8 @@ bool XE::wrapTGLAcceleratorStart(IOService *that, IOService *provider) {
 	tglObserveAccelerator(that, 2, false, 0, reinterpret_cast<uintptr_t>(provider));
 	SYSLOG("igfx", "TGL accelerator start entered");
 	bool result = FunctionCast(wrapTGLAcceleratorStart, callbackXE->orgTGLAcceleratorStart)(that, provider);
+	if (result && tglHost.owner==that)
+		tglBindADLPFenceNotify(that, pci, callbackXE->orgTGLAcceleratorStop != 0);
 	if (result) IORegistryEntry::getRegistryRoot()->setProperty("TGLIOSurfaceCCSAtStart",
 		*reinterpret_cast<uint8_t *>(reinterpret_cast<uint8_t *>(that)+0x1474),32);
 	if (tglHost.owner==that) {
@@ -18932,6 +18937,7 @@ bool XE::configureAlderLakeNWithGT(IOService *that, IOPCIDevice *provider, IOMem
 }
 
 void XE::wrapTGLAcceleratorStop(IOService *that,IOService *provider) {
+ tglRetireADLPFenceNotify(that);
  tglRetireADLPGTTrial(that, true);
  // Stop collecting before native teardown; the serializer only copies storage.
  // Never clear/reuse records while a pending hook can still finish its pair.
@@ -19514,6 +19520,103 @@ void tglRestoreADLPL3(const TGLCSBIO &csb) {
         SYSLOG("igfx", "ADL-P L3 restore result=%u", static_cast<unsigned>(result));
 }
 
+// The fallback calls IOAF2's existing event source synchronously. Holding
+// this lock through event delivery serializes it against native teardown.
+IOSimpleLock *adlFenceNotifyLock {};
+void *adlFenceNotifyOwner {};
+mach_vm_address_t adlFenceSignalOriginal {}, adlFenceFlushReturn {}, adlFenceKick {};
+bool adlFenceRouted {};
+
+void tglBindADLPFenceNotify(IOService *owner, IOPCIDevice *pci, bool stopRouted) {
+    if (!adlFenceRouted || !adlFenceNotifyLock || !stopRouted || !pci ||
+        pci->configRead32(0) != 0x46A38086 || pci->configRead32(0x2C) != 0x16161025) return;
+    const auto state = IOSimpleLockLockDisableInterrupt(adlFenceNotifyLock);
+    if (!adlFenceNotifyOwner) adlFenceNotifyOwner = owner;
+    IOSimpleLockUnlockEnableInterrupt(adlFenceNotifyLock, state);
+}
+
+void tglRetireADLPFenceNotify(IOService *owner) {
+    if (!adlFenceNotifyLock) return;
+    const auto state = IOSimpleLockLockDisableInterrupt(adlFenceNotifyLock);
+    if (adlFenceNotifyOwner == owner) adlFenceNotifyOwner = nullptr;
+    IOSimpleLockUnlockEnableInterrupt(adlFenceNotifyLock, state);
+}
+
+void tglADLPFenceKick(void *owner) {
+    const auto state = IOSimpleLockLockDisableInterrupt(adlFenceNotifyLock);
+    if (adlFenceNotifyOwner == owner) {
+        const auto kick = __atomic_load_n(&adlFenceKick, __ATOMIC_ACQUIRE);
+        const auto accelerator = reinterpret_cast<uintptr_t>(owner);
+        const auto machine = *reinterpret_cast<const volatile uintptr_t *>(accelerator + 0x390);
+        if (kick && TGLHangPending::kernelRange(machine, 0x88) &&
+            *reinterpret_cast<const volatile uintptr_t *>(machine + 0x10) == accelerator &&
+            *reinterpret_cast<const volatile uint32_t *>(machine + 0x84) == 100) {
+            const auto source = *reinterpret_cast<const volatile uintptr_t *>(machine + 0x30);
+            if (TGLHangPending::kernelRange(source, sizeof(uintptr_t)))
+                reinterpret_cast<void (*)(void *)>(kick)(owner);
+        }
+    }
+    IOSimpleLockUnlockEnableInterrupt(adlFenceNotifyLock, state);
+}
+
+void tglADLPFenceSignal(void *owner, const uint64_t *mask) {
+    auto native = [&] { FunctionCast(tglADLPFenceSignal, adlFenceSignalOriginal)(owner, mask); };
+    if (!owner || !mask || !adlFenceNotifyLock ||
+        reinterpret_cast<uintptr_t>(__builtin_return_address(0)) != adlFenceFlushReturn ||
+        !__atomic_load_n(&adlFenceKick, __ATOMIC_ACQUIRE)) {
+        native();
+        return;
+    }
+    const auto state = IOSimpleLockLockDisableInterrupt(adlFenceNotifyLock);
+    const bool admitted = adlFenceNotifyOwner == owner;
+    IOSimpleLockUnlockEnableInterrupt(adlFenceNotifyLock, state);
+    if (!admitted) {
+        native();
+        return;
+    }
+    const auto cache = reinterpret_cast<const volatile uint32_t *>(static_cast<uint8_t *>(owner) + 0x1478);
+    ADLPFenceNotify::deliver(*mask, [&](unsigned i) { return cache[i]; }, native,
+                            [&] { tglADLPFenceKick(owner); });
+}
+
+void tglInstallADLPFenceNotify(KernelPatcher &patcher, size_t index, mach_vm_address_t base, size_t size) {
+    const char *signal = "__ZN16IntelAccelerator17signalStampUpdateERK8IGBitSetILm64EE";
+    const char *secondary =
+        "__ZN26IGHardwareCommandStreamer535handleFlushNotifyInterruptSecondaryEP22IOInterruptEventSourcei";
+    const WEXPatchPreflight::Image image {base, size};
+    const auto method = patcher.solveSymbol<mach_vm_address_t>(index, signal, base, size);
+    const auto flush = patcher.solveSymbol<mach_vm_address_t>(index, secondary, base, size);
+    patcher.clearError();
+    // Match the ABI-bearing prologue and the actual cached-stamp comparison,
+    // plus the caller's owner load and rel32 call to the resolved method.
+    const uint8_t prologue[] {
+        0x55,0x48,0x89,0xE5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x83,0xE4,
+        0xC0,0x48,0x81,0xEC,0xC0,0,0,0,0x49,0x89,0xF6,0x49,0x89,0xFC
+    };
+    const uint8_t compare[] {0x45,0x39,0xAC,0x9C,0x78,0x14,0,0};
+    const uint8_t loadOwner[] {0x48,0x8B,0x7F,0x10,0xF6,0x87,0x95,0x11,0,0,1};
+    const uint8_t callPrefix[] {0x48,0x89,0xE6,0xE8};
+    constexpr uint32_t callSite = 0x39E9E;
+    if (!image.symbol(method, 0x2AB4E) || !image.symbol(flush, 0x39DFC) ||
+        !image.contains(0x2AB4E, 0x98 + sizeof(compare)) || !image.contains(callSite, 9) ||
+        memcmp(reinterpret_cast<const void *>(method), prologue, sizeof(prologue)) ||
+        memcmp(reinterpret_cast<const void *>(method + 0x98), compare, sizeof(compare)) ||
+        memcmp(reinterpret_cast<const void *>(flush + 0x22), loadOwner, sizeof(loadOwner)) ||
+        memcmp(reinterpret_cast<const void *>(base + callSite), callPrefix, sizeof(callPrefix))) return;
+
+    int32_t displacement;
+    memcpy(&displacement, reinterpret_cast<const void *>(base + callSite + 4), sizeof(displacement));
+    const auto resume = base + callSite + 8;
+    if (resume + displacement != method) return;
+
+    adlFenceNotifyLock = IOSimpleLockAlloc();
+    if (!adlFenceNotifyLock) return;
+    adlFenceFlushReturn = resume;
+    KernelPatcher::RouteRequest route {signal, tglADLPFenceSignal, adlFenceSignalOriginal};
+    adlFenceRouted = patcher.routeMultipleShort(index, &route, 1, base, size) && adlFenceSignalOriginal;
+    patcher.clearError();
+}
+
 // Native fields are read only under the existing caller's serialization.
 // The recorder never owns contexts or modifies scheduler state.
 __attribute__((noinline)) void tglCSBRecordAdmission(TGLCSBIO &io,const TGLCSBEngine &engine,
@@ -19566,6 +19669,20 @@ bool tglCSBSerialize(void *,void *,OSSerialize *serializer) {
  auto data=OSData::withBytes(values,sizeof(values));if (!data) return false;
  const bool ok=data->serialize(serializer);data->release();return ok;
 }
+}
+
+void wexQualifyADLPFenceHost(KernelPatcher &patcher, size_t index, mach_vm_address_t address, size_t size) {
+    const auto fn = patcher.solveSymbol<mach_vm_address_t>(
+        index, "__ZN22IOGraphicsAccelerator219signalStampsUpdatedEv", address, size);
+    patcher.clearError();
+    // IOAF2 487.4.4: this body only enqueues the existing interrupt source.
+    const uint8_t body[] {
+        0x55,0x48,0x89,0xE5,0x48,0x8B,0x87,0x90,3,0,0,0x48,0x8B,0x78,0x30,0x48,0x8B,
+        0x07,0x48,0x8B,0x80,0xD8,1,0,0,0x31,0xF6,0x31,0xD2,0x31,0xC9,0x5D,0xFF,0xE0
+    };
+    if (fn >= address && fn - address <= size && sizeof(body) <= size - (fn - address) &&
+        !memcmp(reinterpret_cast<const void *>(fn), body, sizeof(body)))
+        __atomic_store_n(&adlFenceKick, fn, __ATOMIC_RELEASE);
 }
 
 bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size) {
@@ -19675,6 +19792,8 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
  adlL3Requested=adlGTTrialEligible && checkKernelArgument("-wex-adlp-l3-restore");
  adlL3WithCCS=adlL3Requested && !checkKernelArgument("-wex-noccs");
  if (adlPGRequested || adlL3Requested) adlGTTrialLock=IOSimpleLockAlloc();
+ if (adlGTTrialEligible && checkKernelArgument("-wex-adlp-fence-kick"))
+     tglInstallADLPFenceNotify(patcher,index,address,size);
  tglCSB12Enabled=ok;patcher.clearError();return ok;
 }
 
