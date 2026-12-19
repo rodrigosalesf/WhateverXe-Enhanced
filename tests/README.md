@@ -1492,6 +1492,23 @@ scheduler enqueue capacity remain modeled. An observer bounds the native
 pending-wait case in a child. A permanently missing stamp can leave callers
 waiting. The retained state does not establish recovery, safe teardown or idle.
 
+## Acer 46A3 experimental coverage
+
+The standard CPU suite compiles the production Power Gating, L3 restore, fence
+dispatch and DMC parser headers. The register model covers VCS fuse selection,
+native bits and timers, resume reapplication and readback failure. The L3 model
+covers complete snapshot admission, rejected reads, RCS/CCS policy and idempotent
+selective restore. The existing CSB wrapper replay checks ordering before native
+reset replay. The fence model checks a single additional notification only when
+the requested native stamp cache entries were unchanged. The DMC parser checks
+stepping selection, truncation, per-engine address bounds and format identity
+without issuing MMIO; the same fixture accepts paths to the two upstream
+ADL-P blobs as optional arguments.
+
+These modes substitute memory for GPU MMIO and callbacks for the native fence
+workloop. Native ForceWake, firmware activation, scanout and physical timing
+require separate verification.
+
 ## Maintaining test contracts
 
 Apply these rules to implementation changes and test additions, corrections,
