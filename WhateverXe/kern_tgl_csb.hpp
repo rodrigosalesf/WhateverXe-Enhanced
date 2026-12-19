@@ -18,6 +18,13 @@ constexpr uint32_t pointerResetWrite(uint32_t index) {
 	return 0x0F0F0000U | (index << 8) | index;
 }
 
+// S0ix can reset the MMIO pointer while retaining the HWSP pointer. For
+// a quiesced wake, align both write pointers and the read pointer, leaving
+// bits 7:4 unmasked. Ordinary initialization preserves the HWSP nibble.
+constexpr uint32_t wakePointerResetWrite(uint32_t index) {
+    return pointerResetWrite(index) | 0xF0000000U | (index << 12);
+}
+
 // TGL format only; Xe_HP has different bit positions. A context identity has
 // both an 11-bit ID and a 6-bit submission counter. Never infer lite restore
 // from the ID alone, or from a zero low nibble in the donor's translated flags.
@@ -262,6 +269,19 @@ bool initialize(State &state, IO &io) {
 	state.head = ResetIndex;
 	state.error = Error::None;
 	return true;
+}
+
+// Native wake runs before the graphics engine reestablishes 12-entry mode
+// and HWS_PGA. Prepare only the CPU/DMA storage under native serialization.
+template<class IO>
+bool prepareDeferredWake(State &state, IO &io) {
+    if (state.draining || state.initializing) return false;
+    io.writeTail(ResetIndex);
+    for (uint32_t i = 0; i < Capacity; ++i) io.writeEntry(i, Sentinel);
+    io.flushEntriesAndTail();
+    state.head = ResetIndex;
+    state.error = Error::None;
+    return true;
 }
 
 // IO readEntry is one aligned 64-bit HWSP load. nowNs is monotonic; delayUs(1)

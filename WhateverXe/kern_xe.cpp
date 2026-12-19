@@ -19323,6 +19323,7 @@ bool xelpForceWakeIRQSerialize(void *,void *,OSSerialize *serializer) {
  const bool ok=data->serialize(serializer);data->release();return ok;
 }
 bool tglCSB12Enabled {false};
+bool adlCSBDeferredWake {};
 // Opt-in qualification: fixed image-lifetime storage, no heap or IRQ allocation.
 bool tglCSBRecentEnabled {false};
 TGLCSBRecent::History<> tglCSBRecent[6];
@@ -19330,6 +19331,7 @@ struct TGLCSBEngine {
  void *streamer {};
  TGLCSB::State state;
  bool hardwareReady {false};
+ bool wakePending {false};
  uint64_t consumed {}, retries {}, fallback {}, resets {}, lastRaw {};
  uint64_t previousAcceptedRaw {TGLCSB::Sentinel};
  uint32_t modeAtInit {UINT32_MAX};
@@ -19342,7 +19344,7 @@ struct TGLCSBIO {
  volatile uint8_t *hwsp, *bar;
  uint32_t pointerReg {}, entryReg {}, modeReg {}, sampledTail {UINT32_MAX};
  unsigned engine, wakeVariant;
- bool mmioTail, awake {false};
+ bool mmioTail, awake {false}, resetWakePointers {false};
  TGLCSBIO(void *object,uint32_t flags) : streamer(static_cast<uint8_t *>(object)),
   owner(streamer ? *reinterpret_cast<uint8_t **>(streamer+0x10) : nullptr),
   hwsp(streamer ? *reinterpret_cast<volatile uint8_t **>(streamer+0x68) : nullptr),
@@ -19374,7 +19376,11 @@ struct TGLCSBIO {
  void writeTail(uint32_t n) { *reinterpret_cast<volatile uint32_t *>(hwsp+0xBC)=n; }
  bool resetPointers(uint32_t n) {
   acquire();auto reg=reinterpret_cast<volatile uint32_t *>(bar+pointerReg);
-  *reg=TGLCSB::pointerResetWrite(n);
+  if (resetWakePointers) {
+   const auto mode=*reinterpret_cast<volatile uint32_t *>(bar+modeReg);
+   if (mode==UINT32_MAX || !(mode&8)) return false;
+   *reg=TGLCSB::wakePointerResetWrite(n);
+  } else *reg=TGLCSB::pointerResetWrite(n);
   // All ones means inaccessible MMIO, not a confirmed reset. Retain
   // the native posting read; do not add a new polling or write sequence.
   return *reg!=UINT32_MAX;
@@ -19640,13 +19646,15 @@ void tglCSBInitialize(void *streamer,uint32_t flags=0,bool gpuReset=false) {
   PANIC("igfx","CSB12 reset owner mismatch e=%u",io.engine);
  // The native engine reset and register initialization have already run.
  // Restore before CSB initialization and before processGPUReset can replay.
- if (gpuReset) tglRestoreADLPL3(io);
+ if (gpuReset && !engine.state.draining && !engine.state.initializing) tglRestoreADLPL3(io);
+ io.resetWakePointers=__atomic_load_n(&engine.wakePending,__ATOMIC_ACQUIRE);
  if (!TGLCSB::initialize(engine.state,io))
   PANIC("igfx","CSB12 reset failed e=%u error=%u",io.engine,static_cast<unsigned>(engine.state.error));
  engine.previousAcceptedRaw=TGLCSB::Sentinel;
  engine.modeAtInit=*reinterpret_cast<volatile uint32_t *>(io.bar+io.modeReg);
  *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)=engine.state.head;
  engine.hardwareReady=true;++engine.resets;
+ if (io.resetWakePointers) __atomic_store_n(&engine.wakePending,false,__ATOMIC_RELEASE);
  if (gpuReset && ADLPL3Restore::renderDomain(io.modeReg)) tglApplyADLPPowerGating(io.owner);
 }
 
@@ -19791,6 +19799,7 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
  adlPGRequested=adlGTTrialEligible && checkKernelArgument("-wex-adlp-pg");
  adlL3Requested=adlGTTrialEligible && checkKernelArgument("-wex-adlp-l3-restore");
  adlL3WithCCS=adlL3Requested && !checkKernelArgument("-wex-noccs");
+ adlCSBDeferredWake=adlGTTrialEligible && checkKernelArgument("-wex-adlp-csb-wake");
  if (adlPGRequested || adlL3Requested) adlGTTrialLock=IOSimpleLockAlloc();
  if (adlGTTrialEligible && checkKernelArgument("-wex-adlp-fence-kick"))
      tglInstallADLPFenceNotify(patcher,index,address,size);
@@ -19806,6 +19815,7 @@ bool XE::wrapTGLCSBInit(void *streamer,void *owner,void *loop,void *scheduler,un
   TGLCSBIO io(streamer,0);auto &e=tglCSBEngines[io.engine];
   if (e.state.draining) PANIC("igfx","CSB12 construction overlaps active drain e=%u",io.engine);
   e.streamer=streamer;e.hardwareReady=false;
+  __atomic_store_n(&e.wakePending,false,__ATOMIC_RELEASE);
   e.previousAcceptedRaw=TGLCSB::Sentinel;e.modeAtInit=UINT32_MAX;
   io.writeTail(TGLCSB::ResetIndex);
   for (unsigned i=0;i<TGLCSB::Capacity;++i) io.writeEntry(i,TGLCSB::Sentinel);
@@ -19814,13 +19824,34 @@ bool XE::wrapTGLCSBInit(void *streamer,void *owner,void *loop,void *scheduler,un
  }
  return ok;
 }
-void XE::wrapTGLCSBWake(void *streamer) { tglCSBInitialize(streamer); }
+void XE::wrapTGLCSBWake(void *streamer) {
+ if (!adlCSBDeferredWake) {
+  tglCSBInitialize(streamer);
+  return;
+ }
+ TGLCSBIO io(streamer,0);
+ auto &engine=tglCSBEngines[io.engine];
+ if (engine.streamer!=streamer)
+  PANIC("igfx","CSB12 wake owner mismatch e=%u",io.engine);
+ if (engine.state.draining || engine.state.initializing)
+  PANIC("igfx","CSB12 wake overlaps active ring e=%u",io.engine);
+ __atomic_store_n(&engine.wakePending,true,__ATOMIC_RELEASE);
+ engine.hardwareReady=false;
+ if (!TGLCSB::prepareDeferredWake(engine.state,io))
+  PANIC("igfx","CSB12 could not defer wake e=%u",io.engine);
+ engine.previousAcceptedRaw=TGLCSB::Sentinel;
+ *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)=engine.state.head;
+}
 void XE::wrapTGLCSBReset(void *streamer) {
  tglCSBInitialize(streamer,0,true);
  FunctionCast(wrapTGLCSBReset,callbackXE->orgTGLCSBReset)(streamer);
 }
 void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
  TGLCSBIO io(streamer,flags);auto &engine=tglCSBEngines[io.engine];
+ // Ignore interrupts until the first post-wake submission has aligned
+ // CPU and hardware pointers. Preserve the sticky guards during init.
+ if (engine.streamer==streamer && __atomic_load_n(&engine.wakePending,__ATOMIC_ACQUIRE) &&
+     !engine.state.initializing) return;
  if (engine.streamer!=streamer ||
   *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)!=engine.state.head)
   PANIC("igfx","CSB12 native/software head mismatch e=%u",io.engine);

@@ -77,7 +77,7 @@ ENGINE_TYPE
 struct Streamer {
  alignas(8) std::array<uint32_t, 0x1C08 / 4> native{};
  unsigned engine{};
- unsigned pointerWrites{}, tailWrites{}, slotWrites{}, flushes{};
+ unsigned pointerWrites{}, wakePointerWrites{}, tailWrites{}, slotWrites{}, flushes{};
  uint32_t mode=8;
  bool pointerAccessible=true;
 };
@@ -88,10 +88,15 @@ struct TGLCSBIO {
  void *owner=nullptr;
  volatile uint8_t *bar;
  unsigned engine, modeReg=0;
+ bool resetWakePointers=false;
  TGLCSBIO(void *object, uint32_t) : device(*static_cast<Streamer *>(object)),
   streamer(reinterpret_cast<uint8_t *>(device.native.data())),
   bar(reinterpret_cast<volatile uint8_t *>(&device.mode)), engine(device.engine) {}
- bool resetPointers(uint32_t) {++device.pointerWrites; return device.pointerAccessible;}
+ bool resetPointers(uint32_t) {
+  ++device.pointerWrites;
+  if (resetWakePointers) ++device.wakePointerWrites;
+  return device.pointerAccessible;
+ }
  void writeTail(uint32_t) {++device.tailWrites;}
  void writeEntry(uint32_t, uint64_t) {++device.slotWrites;}
  void flushEntriesAndTail() {++device.flushes;}
@@ -114,6 +119,7 @@ struct Panic {};
 #define PANIC(...) throw Panic{}
 #define FunctionCast(a,b) replayNativeReset
 static unsigned nativeResets;
+static bool adlCSBDeferredWake=false;
 static void replayNativeReset(void *object) {
  const auto &device=*static_cast<Streamer *>(object);
  const auto &engine=tglCSBEngines[device.engine];
@@ -124,6 +130,20 @@ static void replayNativeReset(void *object) {
 RESET_WRAPPERS
 
 int main() {
+ {
+  adlCSBDeferredWake=true;
+  Streamer wake;
+  auto &engine=tglCSBEngines[0];
+  engine.streamer=&wake;
+  engine.hardwareReady=true;
+  XE::wrapTGLCSBWake(&wake);
+  assert(engine.wakePending && !engine.hardwareReady && engine.resets==0);
+  assert(wake.pointerWrites==0 && wake.tailWrites==1 && wake.slotWrites==12);
+  tglCSBInitialize(&wake);
+  assert(!engine.wakePending && engine.hardwareReady && engine.resets==1);
+  assert(wake.pointerWrites==2 && wake.wakePointerWrites==2 && wake.tailWrites==2 && wake.slotWrites==24);
+  adlCSBDeferredWake=false;
+ }
  // Cover distinct donor engine slots, including RCS, BCS and CCS0.
  for (unsigned index : {0U, 2U, 1U}) {
   for (auto entry : {XE::wrapTGLCSBWake, XE::wrapTGLCSBReset}) {
@@ -149,7 +169,7 @@ int main() {
    }
    engine.streamer=&owned;
    entry(&owned);
-   assert(owned.pointerWrites==2 && owned.tailWrites==1 && owned.slotWrites==12 && owned.flushes==1);
+   assert(owned.pointerWrites==2 && owned.wakePointerWrites==0 && owned.tailWrites==1 && owned.slotWrites==12 && owned.flushes==1);
    assert(engine.hardwareReady && engine.resets==8 && engine.modeAtInit==8);
    assert(owned.native[0x1C04 / 4]==11 && engine.state.head==11 && engine.state.error==TGLCSB::Error::None);
    assert(nativeResets==unsigned(entry==XE::wrapTGLCSBReset));

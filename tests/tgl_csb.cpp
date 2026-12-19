@@ -253,6 +253,9 @@ static void displayIdleCycles() {
 }
 
 int main(int argc, char **argv) {
+    static_assert(wakePointerResetWrite(11) == 0xFF0FBB0BU);
+    static_assert(pointerResetWrite(11) == 0x0F0F0B0BU);
+
     displayIdleCycles();
     // Direct helper contract: invalid indices never touch the backend.
     for (uint32_t bad : {Capacity, 15U, UINT32_MAX}) {
