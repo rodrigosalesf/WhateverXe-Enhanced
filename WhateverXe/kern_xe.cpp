@@ -2648,6 +2648,7 @@ const uint32_t tglHostRegs[] {0x2030,0x2034,0x2038,0x203C,0x2064,0x2068,
 // The CSB routes and regular counted ForceWake are qualified together.
 void tglBindADLPGTTrial(IOService *owner, IOPCIDevice *pci, bool stopRouted);
 void tglRetireADLPGTTrial(IOService *owner, bool rollback);
+void tglApplyADLPPowerGating(void *owner);
 volatile uint8_t *tglHostBase() {
  return tglHost.owner && tglHost.barSize>=0x1000000 ?
   *reinterpret_cast<volatile uint8_t **>(static_cast<uint8_t *>(tglHost.owner)+0x1240) : nullptr;
@@ -19186,6 +19187,7 @@ bool XE::wrapTGLAcceleratorEngine(IOService *that) {
  auto irq=tglFBIRQBegin(3,callbackXE->tglObservationController,0,reinterpret_cast<uintptr_t>(__builtin_return_address(0)));
 	tglObserveAccelerator(that, 6, false, 0, 0);
 	const bool result = FunctionCast(wrapTGLAcceleratorEngine, callbackXE->orgTGLAcceleratorEngine)(that);
+	if (result) tglApplyADLPPowerGating(that);
 	tglObserveAccelerator(that, 6, true, result, 0);
 	tglFBIRQEnd(irq,result);
 	if (tglHost.owner==that) tglHostPublish();
@@ -19464,18 +19466,20 @@ void tglRetireADLPGTTrial(IOService *owner, bool rollback) {
         SYSLOG("igfx", "ADL-P power gating rollback was not confirmed at stop");
 }
 
-void tglApplyADLPPowerGating(const TGLCSBIO &csb) {
-    if (!adlPGRequested || !adlGTTrialLock || csb.modeReg != 0x229C) return;
+void tglApplyADLPPowerGating(void *owner) {
+    if (!adlPGRequested || !adlGTTrialLock) return;
     auto result = ADLPPowerGating::Result::Unavailable;
     {
         ADLPGTTrialGuard guard;
-        if (adlGTTrialOwner != csb.owner || csb.bar != tglHostBase() || adlPGPolicy.inhibited) return;
-        ADLPGTTrialIO io {csb.bar};
-        ADLPGTTrialWake wake(csb.owner, 4);
+        if (adlGTTrialOwner != owner || adlPGPolicy.inhibited) return;
+        auto bar = tglHostBase();
+        if (!bar) return;
+        ADLPGTTrialIO io {bar};
+        ADLPGTTrialWake wake(owner, 4);
         if (wake.ready(io)) result = adlPGPolicy.apply(io);
     }
     if (result != ADLPPowerGating::Result::Unchanged)
-        SYSLOG("igfx", "ADL-P power gating CSB initialization result=%u", static_cast<unsigned>(result));
+        SYSLOG("igfx", "ADL-P power gating result=%u", static_cast<unsigned>(result));
 }
 
 void tglCaptureADLPL3(const TGLCSBIO &csb) {
@@ -19540,7 +19544,7 @@ void tglCSBInitialize(void *streamer,uint32_t flags=0,bool gpuReset=false) {
  engine.modeAtInit=*reinterpret_cast<volatile uint32_t *>(io.bar+io.modeReg);
  *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)=engine.state.head;
  engine.hardwareReady=true;++engine.resets;
- tglApplyADLPPowerGating(io);
+ if (gpuReset && ADLPL3Restore::renderDomain(io.modeReg)) tglApplyADLPPowerGating(io.owner);
 }
 
 bool tglCSBModeSerialize(void *,void *,OSSerialize *serializer) {

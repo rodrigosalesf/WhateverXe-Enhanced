@@ -67,6 +67,7 @@ reset_wrappers = "\n".join((
 engine_type = source[source.index("struct TGLCSBEngine {"):source.index("struct TGLCSBIO {")]
 reset_fixture = r'''
 #include "kern_tgl_csb.hpp"
+#include "kern_adlp_l3_restore.hpp"
 #include <array>
 #include <cassert>
 #include <initializer_list>
@@ -84,6 +85,7 @@ struct Streamer {
 struct TGLCSBIO {
  Streamer &device;
  uint8_t *streamer;
+ void *owner=nullptr;
  volatile uint8_t *bar;
  unsigned engine, modeReg=0;
  TGLCSBIO(void *object, uint32_t) : device(*static_cast<Streamer *>(object)),
@@ -97,7 +99,7 @@ struct TGLCSBIO {
 
 // Hardware policy has its own MMIO model. This fixture tests the native
 // caller boundary with the experimental boot arguments off.
-static void tglApplyADLPPowerGating(const TGLCSBIO &) {}
+static void tglApplyADLPPowerGating(void *) {}
 static unsigned l3RestoreCalls, l3RestoreAtPointerWrites;
 static void tglRestoreADLPL3(const TGLCSBIO &io) {
  l3RestoreAtPointerWrites=io.device.pointerWrites;
