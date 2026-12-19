@@ -26,6 +26,7 @@
 #include <Headers/kern_mach.hpp>
 #include <Headers/kern_crypto.hpp>
 #include "kern_alderlake_n.hpp"
+#include "kern_adlp_power_gating.hpp"
 #include "kern_xelp_device.hpp"
 #include "kern_xelp_memory_layout.hpp"
 #include "kern_xelp_forcewake_irq.hpp"
@@ -2643,6 +2644,9 @@ bool tglIRQLiveSerialize(void *,void *,OSSerialize *serializer) {
 }
 const uint32_t tglHostRegs[] {0x2030,0x2034,0x2038,0x203C,0x2064,0x2068,
  0x2074,0x2078,0x2080,0x20A8,0x2234,0x2244,0x2510,0x2514,0x2550,0x4094};
+// The CSB routes and regular counted ForceWake are qualified together.
+void tglBindADLPGTTrial(IOService *owner, IOPCIDevice *pci, bool stopRouted);
+void tglRetireADLPGTTrial(IOService *owner, bool rollback);
 volatile uint8_t *tglHostBase() {
  return tglHost.owner && tglHost.barSize>=0x1000000 ?
   *reinterpret_cast<volatile uint8_t **>(static_cast<uint8_t *>(tglHost.owner)+0x1240) : nullptr;
@@ -18645,6 +18649,8 @@ bool XE::wrapTGLAcceleratorStart(IOService *that, IOService *provider) {
    tglHost.startThread=reinterpret_cast<uintptr_t>(current_thread());tglHost.owner=that;
   }
 	}
+	if (tglHost.owner==that)
+		tglBindADLPGTTrial(that, pci, callbackXE->orgTGLAcceleratorStop != 0);
 	tglObserveAccelerator(that, 2, false, 0, reinterpret_cast<uintptr_t>(provider));
 	SYSLOG("igfx", "TGL accelerator start entered");
 	bool result = FunctionCast(wrapTGLAcceleratorStart, callbackXE->orgTGLAcceleratorStart)(that, provider);
@@ -18656,7 +18662,10 @@ bool XE::wrapTGLAcceleratorStart(IOService *that, IOService *provider) {
    uint64_t end; tglHostClock(&end);
    IORegistryEntry::getRegistryRoot()->setProperty("TGLHostStartupEnd",end,64);
    __atomic_store_n(&tglHost.startupDone,true,__ATOMIC_RELEASE);
-  } else tglHost.owner=nullptr;
+  } else {
+   tglRetireADLPGTTrial(that, false); // Native start may already have retired the BAR.
+   tglHost.owner=nullptr;
+  }
  }
  tglHost.startingOwner=nullptr;
 	tglObserveAccelerator(that, 2, true, result, reinterpret_cast<uintptr_t>(provider));
@@ -18921,6 +18930,7 @@ bool XE::configureAlderLakeNWithGT(IOService *that, IOPCIDevice *provider, IOMem
 }
 
 void XE::wrapTGLAcceleratorStop(IOService *that,IOService *provider) {
+ tglRetireADLPGTTrial(that, true);
  // Stop collecting before native teardown; the serializer only copies storage.
  // Never clear/reuse records while a pending hook can still finish its pair.
  if (tglHost.owner==that) tglHost.owner=nullptr;
@@ -19368,6 +19378,101 @@ struct TGLCSBIO {
  }
 };
 
+// An image-lifetime lock keeps the trial state and its BAR access together
+// through IRQ submission, wake, reset and native stop.
+IOSimpleLock *adlGTTrialLock {};
+void *adlGTTrialOwner {};
+ADLPPowerGating::Policy adlPGPolicy;
+bool adlPGRequested {};
+
+struct ADLPGTTrialIO {
+    volatile uint8_t *bar;
+
+    uint32_t read(uint32_t reg) const {
+        return *reinterpret_cast<volatile uint32_t *>(bar + reg);
+    }
+
+    void write(uint32_t reg, uint32_t value) const {
+        *reinterpret_cast<volatile uint32_t *>(bar + reg) = value;
+    }
+};
+
+struct ADLPGTTrialGuard {
+    const IOInterruptState interrupts = IOSimpleLockLockDisableInterrupt(adlGTTrialLock);
+    ~ADLPGTTrialGuard() { IOSimpleLockUnlockEnableInterrupt(adlGTTrialLock, interrupts); }
+};
+
+// The established Tahoe donor uses counted ForceWake client 1, with ACK
+// mirrors at 0x130044 (GT) and 0xD84 (render). Verify the selected domain
+// before touching its registers. Keep this independent of the CSB IRQ client.
+struct ADLPGTTrialWake {
+    uint8_t *owner;
+    unsigned domain;
+    bool acquired {};
+
+    ADLPGTTrialWake(void *device, unsigned domain) : owner(static_cast<uint8_t *>(device)), domain(domain) {
+        uint64_t flags;
+        memcpy(&flags, owner + 0x1190, sizeof(flags));
+        if (XELPForceWakeIRQ::required(flags, domain)) {
+            tglCSBForceWake[0](owner, true, domain);
+            acquired = true;
+        }
+    }
+
+    ~ADLPGTTrialWake() {
+        if (acquired) tglCSBForceWake[0](owner, false, domain);
+    }
+
+    bool ready(const ADLPGTTrialIO &io) const {
+        if (!acquired) return false;
+        const auto ack = io.read(domain == 1 ? 0xD84 : 0x130044);
+        const auto references = *reinterpret_cast<volatile int32_t *>(owner + (domain == 1 ? 0x1290 : 0x1298));
+        return ack != UINT32_MAX && (ack & 2) && references > 0;
+    }
+};
+
+void tglBindADLPGTTrial(IOService *owner, IOPCIDevice *pci, bool stopRouted) {
+    if (!adlGTTrialLock || !stopRouted || !pci || pci->configRead32(0) != 0x46A38086 ||
+        pci->configRead32(0x2C) != 0x16161025 || tglHost.barSize != 0x1000000) return;
+    ADLPGTTrialGuard guard;
+    if (!adlGTTrialOwner) adlGTTrialOwner = owner;
+}
+
+void tglRetireADLPGTTrial(IOService *owner, bool rollback) {
+    if (!adlGTTrialLock) return;
+    auto result = ADLPPowerGating::Result::Unchanged;
+    {
+        ADLPGTTrialGuard guard;
+        if (adlGTTrialOwner != owner) return;
+        if (rollback && (adlPGPolicy.enableBits || adlPGPolicy.mediaIdle || adlPGPolicy.renderIdle)) {
+            result = ADLPPowerGating::Result::RollbackFailed;
+            if (auto bar = tglHostBase()) {
+                ADLPGTTrialIO io {bar};
+                ADLPGTTrialWake wake(owner, 4);
+                if (wake.ready(io)) result = adlPGPolicy.rollback(io);
+            }
+        }
+        adlGTTrialOwner = nullptr;
+        adlPGPolicy = {};
+    }
+    if (result == ADLPPowerGating::Result::RollbackFailed)
+        SYSLOG("igfx", "ADL-P power gating rollback was not confirmed at stop");
+}
+
+void tglApplyADLPPowerGating(const TGLCSBIO &csb) {
+    if (!adlPGRequested || !adlGTTrialLock || csb.modeReg != 0x229C) return;
+    auto result = ADLPPowerGating::Result::Unavailable;
+    {
+        ADLPGTTrialGuard guard;
+        if (adlGTTrialOwner != csb.owner || csb.bar != tglHostBase() || adlPGPolicy.inhibited) return;
+        ADLPGTTrialIO io {csb.bar};
+        ADLPGTTrialWake wake(csb.owner, 4);
+        if (wake.ready(io)) result = adlPGPolicy.apply(io);
+    }
+    if (result != ADLPPowerGating::Result::Unchanged)
+        SYSLOG("igfx", "ADL-P power gating CSB initialization result=%u", static_cast<unsigned>(result));
+}
+
 // Native fields are read only under the existing caller's serialization.
 // The recorder never owns contexts or modifies scheduler state.
 __attribute__((noinline)) void tglCSBRecordAdmission(TGLCSBIO &io,const TGLCSBEngine &engine,
@@ -19395,6 +19500,7 @@ void tglCSBInitialize(void *streamer,uint32_t flags=0) {
  engine.modeAtInit=*reinterpret_cast<volatile uint32_t *>(io.bar+io.modeReg);
  *reinterpret_cast<uint32_t *>(io.streamer+0x1C04)=engine.state.head;
  engine.hardwareReady=true;++engine.resets;
+ tglApplyADLPPowerGating(io);
 }
 
 bool tglCSBModeSerialize(void *,void *,OSSerialize *serializer) {
@@ -19519,6 +19625,10 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
  tglE6CSBPostingTrial=tglE6CSBPostingTrial && ok && xeProfile.identity==0x46A38086U &&
      XELP::kernelOS(version)==XELP::OS::Tahoe && checkKernelArgument("-disablegfxfirmware");
  root->setProperty("WEXE6CSBPostingConfigured",tglE6CSBPostingTrial);
+ adlPGRequested=ok && xeProfile.identity==0x46A38086U && !xeProfile.overridden() &&
+     XELP::kernelOS(version)==XELP::OS::Tahoe && checkKernelArgument("-disablegfxfirmware") &&
+     checkKernelArgument("-wex-adlp-pg");
+ if (adlPGRequested) adlGTTrialLock=IOSimpleLockAlloc();
  tglCSB12Enabled=ok;patcher.clearError();return ok;
 }
 

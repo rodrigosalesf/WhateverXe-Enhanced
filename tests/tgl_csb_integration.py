@@ -95,6 +95,10 @@ struct TGLCSBIO {
  void flushEntriesAndTail() {++device.flushes;}
 };
 
+// Hardware policy has its own MMIO model. This fixture tests the native
+// caller boundary with the experimental boot arguments off.
+static void tglApplyADLPPowerGating(const TGLCSBIO &) {}
+
 struct XE {
  static void wrapTGLCSBWake(void *);
  static void wrapTGLCSBReset(void *);
