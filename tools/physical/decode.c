@@ -1,4 +1,4 @@
-// XePlayer local SDR decoder. FFmpeg 7.1+, libdav1d and libvpx-vp9.
+// XePlayer local SDR decoder. FFmpeg 7.1+, libdav1d and libvpx VP8/VP9.
 // The callback borrows the AVFrame only until return. xe_pack writes active
 // samples directly into locked CV planes. No staging frame or swscale pass.
 #include <libavformat/avformat.h>
@@ -193,9 +193,15 @@ int xe_decode(const char *path, int threads, void *ctx, XeFrame callback) {
             s->time_base.num > 0 && s->time_base.den > 0);
     for (int i = 0; i < p->nb_coded_side_data; ++i)
         REQUIRE(!unsupported(p->coded_side_data[i].type));
-    int codec = p->codec_id == AV_CODEC_ID_AV1 ? 1 : p->codec_id == AV_CODEC_ID_VP9 ? 9 : 0;
-    REQUIRE(codec);
-    const AVCodec *impl = avcodec_find_decoder_by_name(codec == 1 ? "libdav1d" : "libvpx-vp9");
+    int codec;
+    const char *decoderName;
+    switch (p->codec_id) {
+        case AV_CODEC_ID_AV1: codec = 1; decoderName = "libdav1d"; break;
+        case AV_CODEC_ID_VP8: codec = 8; decoderName = "libvpx"; break;
+        case AV_CODEC_ID_VP9: codec = 9; decoderName = "libvpx-vp9"; break;
+        default: REQUIRE(0);
+    }
+    const AVCodec *impl = avcodec_find_decoder_by_name(decoderName);
     if (!impl) {
         rc = AVERROR_DECODER_NOT_FOUND;
         goto done;
@@ -240,6 +246,7 @@ int xe_decode(const char *path, int threads, void *ctx, XeFrame callback) {
                 break;
             if (rc < 0)
                 goto done;
+            REQUIRE(codec != 8 || depth(frame) == 8);
             int m = matrix(frame);
             REQUIRE(m && frame->pts != AV_NOPTS_VALUE);
             if (!count)

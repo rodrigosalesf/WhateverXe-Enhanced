@@ -162,9 +162,9 @@ xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 tools/player/mai
 
 For offline, lossy VP9/AV1 SDR 4:2:0 conversion on CPU, use `python3 tools/codecs/prepare.py input.webm new.mp4`. Requires FFmpeg 6+, ffprobe, libx264 or libx265 and a filesystem supporting hard links. Only the first video and first optional audio track are retained.
 
-### Original AV1 / VP9 (experimental, Intel)
+### Original AV1 / VP8 / VP9 (experimental, Intel)
 
-Local MP4/WebM, limited-range SDR 4:2:0, 8 or 10 bits up to 3840×2160. PyAV decodes and repacks on CPU. XePlayer copies into pooled IOSurfaces and renders with Metal. Video only. Space pauses, F toggles fullscreen and Q exits. No seek or loop in this mode. No kext installation required.
+Local MP4/WebM with limited-range SDR 4:2:0 up to 3840×2160. AV1 and VP9 support 8 or 10 bits. VP8 supports 8-bit WebM. PyAV decodes and repacks on CPU. XePlayer copies into pooled IOSurfaces and renders with Metal. Video only. Space pauses, F toggles fullscreen and Q exits. No seek or loop in this mode. No kext installation required.
 
 ```sh
 python3.12 -m venv .venv

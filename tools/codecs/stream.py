@@ -1,4 +1,4 @@
-"""Local AV1 / VP9 SDR video to blocking WXF1 stdout. CPU decode and packing.
+"""Local AV1 / VP8 / VP9 SDR video to blocking WXF1 stdout. CPU decode and packing.
 
 Each little-endian header is followed by tightly packed Y and interleaved UV
 planes. The depth indicates NV12 (8) or P010 (10). Only END1 signals success.
@@ -18,7 +18,7 @@ from av.video.reformatter import VideoReformatter
 HEADER = struct.Struct("<4sIIIIIq")
 MATRICES = {1: 709, 5: 601, 6: 601, 9: 2020}
 DEPTH = {"yuv420p": 8, "yuv420p10le": 10}
-CODECS = {"libdav1d": 1, "vp9": 9, "libvpx-vp9": 9}
+CODECS = {"libdav1d": 1, "vp8": 8, "libvpx": 8, "vp9": 9, "libvpx-vp9": 9}
 
 
 def dimensions(w, h):
@@ -52,7 +52,7 @@ def emit(path, out):
             raise ValueError("expected MP4 or WebM")
         video = next(iter(container.streams.video), None)
         if video is None or video.codec_context.name not in CODECS:
-            raise ValueError("expected AV1 or VP9")
+            raise ValueError("expected AV1, VP8 or VP9")
         ctx = video.codec_context
         dimensions(ctx.width, ctx.height)
         check_color(ctx)
@@ -84,7 +84,7 @@ def emit(path, out):
             ):
                 raise ValueError("HDR side data")
             bits = DEPTH.get(frame.format.name)
-            if bits is None or frame.color_range != 1:
+            if bits is None or (codec == 8 and bits != 8) or frame.color_range != 1:
                 raise ValueError(
                     f"expected limited SDR 420, got {frame.format.name} range={frame.color_range}"
                 )

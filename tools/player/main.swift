@@ -212,7 +212,8 @@ private final class FrameStream {
                          _ matrix: Int, _ codec: Int, _ stamp: Int64) throws {
         guard (2...3840).contains(w), (2...2160).contains(h),
               w % 2 == 0, h % 2 == 0, bits == 8 || bits == 10,
-              [601, 709, 2020].contains(matrix), codec == 1 || codec == 9,
+              [601, 709, 2020].contains(matrix), [1, 8, 9].contains(codec),
+              codec != 8 || bits == 8,
               stamp > previous, previous >= 0 || stamp == 0 else { throw Failure.input }
         previous = stamp
         let key = [w, h, bits, matrix, codec]

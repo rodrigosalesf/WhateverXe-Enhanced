@@ -162,9 +162,9 @@ xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 tools/player/mai
 
 VP9/AV1 SDR 4:2:0 を CPU でオフライン非可逆変換するには `python3 tools/codecs/prepare.py input.webm new.mp4` を実行します。FFmpeg 6 以降、ffprobe、libx264 または libx265 とハードリンク対応ファイルシステムが必要です。最初の映像と、音声がある場合は最初の音声のみを保持します。
 
-### 元の AV1 / VP9 ファイルを再生（実験版、Intel）
+### 元の AV1 / VP8 / VP9 ファイルを再生（実験版、Intel）
 
-ローカルの MP4/WebM、リミテッドレンジ SDR 4:2:0、8 または 10 ビット、最大 3840×2160 に対応。PyAV が CPU でデコードと再配置を行い、XePlayer がプール内の IOSurface にコピーして Metal で描画します。映像のみ。スペースで一時停止、F で全画面切替、Q で終了。このモードではシークとループは使えません。kext の導入は不要です。
+最大 3840×2160 のリミテッドレンジ SDR 4:2:0 のローカル MP4/WebM に対応。AV1 と VP9 は 8 または 10 ビット、VP8 は 8 ビットの WebM に対応します。PyAV が CPU でデコードと再配置を行い、XePlayer がプール内の IOSurface にコピーして Metal で描画します。映像のみ。スペースで一時停止、F で全画面切替、Q で終了。このモードではシークとループは使えません。kext の導入は不要です。
 
 ```sh
 python3.12 -m venv .venv

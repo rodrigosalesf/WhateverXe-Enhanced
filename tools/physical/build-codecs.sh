@@ -20,7 +20,7 @@ cp vpx/{LICENSE,PATENTS} ffmpeg/COPYING.LGPLv2.1 "$root/Kit/Sources/"
 meson setup dav-build dav1d --prefix="$prefix" --libdir=lib --buildtype=release --default-library=static -Denable_tools=false -Denable_tests=false
 ninja -C dav-build install
 (cd vpx && ./configure --prefix="$prefix" --target=x86_64-darwin20-gcc --as=nasm --enable-pic --disable-examples --disable-unit-tests --disable-tools --disable-docs --disable-vp8 --disable-vp9-encoder --enable-vp9-highbitdepth && make -j4 && make install)
-(cd ffmpeg && ./configure --prefix="$prefix" --disable-autodetect --disable-network --disable-doc --disable-programs --disable-everything --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample --enable-pic --enable-libdav1d --enable-libvpx --enable-decoder=libdav1d,libvpx_vp9 --enable-parser=av1,vp9 --enable-demuxer=matroska,mov,ivf --enable-protocol=file --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib" && make -j4 && make install)
+(cd ffmpeg && ./configure --prefix="$prefix" --disable-autodetect --disable-network --disable-doc --disable-programs --disable-everything --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample --enable-pic --enable-libdav1d --enable-libvpx --enable-decoder=libdav1d,libvpx_vp8,libvpx_vp9 --enable-parser=av1,vp8,vp9 --enable-demuxer=matroska,mov,ivf --enable-protocol=file --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib" && make -j4 && make install)
 cd "$root"
 clang -std=c11 -O3 -Wall -Wextra -dynamiclib tools/physical/decode.c \
   $(pkg-config --static --cflags --libs libavformat libavcodec libavutil) \

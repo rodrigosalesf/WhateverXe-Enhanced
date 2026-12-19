@@ -55,11 +55,13 @@ class Streaming(unittest.TestCase):
         return clip
 
     def test_pixels_and_timestamps(self):
-        for codec, number in [("libaom-av1", 1), ("libvpx-vp9", 9)]:
-            for bits, fmt in [(8, "nv12"), (10, "p010le")]:
-                for suffix in ("mp4", "webm"):
+        for codec, number in [("libaom-av1", 1), ("libvpx", 8), ("libvpx-vp9", 9)]:
+            formats = [(8, "nv12")] if number == 8 else [(8, "nv12"), (10, "p010le")]
+            containers = ("webm",) if number == 8 else ("mp4", "webm")
+            for bits, fmt in formats:
+                for suffix in containers:
                     with self.subTest(codec=codec, bits=bits, suffix=suffix):
-                        path = self.clip(codec, suffix, bits)
+                        path = self.clip(codec, suffix, bits, "smpte170m" if number == 8 else "bt709")
                         data = command(sys.executable, SCRIPT, path)
                         reference = command(
                             "ffmpeg",
@@ -98,7 +100,8 @@ class Streaming(unittest.TestCase):
                         for i, t in enumerate(times):
                             start = i * (32 + size)
                             fields = struct.unpack_from("<4sIIIIIq", data, start)
-                            self.assertEqual(fields[:-1], (b"WXF1", 318, 182, bits, 709, number))
+                            matrix = 601 if number == 8 else 709
+                            self.assertEqual(fields[:-1], (b"WXF1", 318, 182, bits, matrix, number))
                             self.assertAlmostEqual(fields[-1], (t - times[0]) * 1e6, delta=1.1)
                             self.assertTrue(
                                 data[start + 32 : start + 32 + size]
@@ -139,6 +142,7 @@ class Streaming(unittest.TestCase):
         self.reject(self.root / "missing")
         self.reject(self.clip("libx264", "mp4"))
         self.reject(self.clip("libvpx-vp9", "webm", level="full"))
+        self.reject(self.clip("libvpx", "webm", level="full"))
         for transfer in ("smpte2084", "arib-std-b67"):
             self.reject(self.clip("libvpx-vp9", "webm", 10, "bt2020nc", transfer))
         for suffix in ("webm", "mp4"):
