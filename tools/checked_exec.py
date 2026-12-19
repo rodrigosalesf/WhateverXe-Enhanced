@@ -266,8 +266,12 @@ def _run_checked(command, timeout, capture_output, check, limit, log, cancelled,
     # Do not inherit PATH, dynamic-loader, compiler/SDK, or Python injection variables.
     safe_env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"}
     remaining_time()
+    # sudo uses a controlling-terminal timestamp. Preserve that terminal for the
+    # fixed sampler, while giving cleanup an independently owned process group.
+    process_scope = {"process_group": 0} if command == INTEL_POWER_SAMPLE else {
+        "start_new_session": True}
     proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, env=safe_env, shell=False, start_new_session=True)
+                            stderr=subprocess.PIPE, env=safe_env, shell=False, **process_scope)
     code, buffers = _collect_process(proc, limit, log, remaining_time, cancelled, graceful, inspect_darwin)
     stdout, stderr = map(bytes, buffers)
     if not capture_output:

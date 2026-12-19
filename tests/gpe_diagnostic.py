@@ -251,6 +251,21 @@ class DiagnosticTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     checked_exec.system(cmd)
 
+    def test_only_sampler_keeps_the_terminal_in_its_own_process_group(self):
+        with (
+            patch.object(checked_exec.subprocess, "Popen") as spawn,
+            patch.object(checked_exec, "_collect_process", return_value=(0, (b"", b""))),
+        ):
+            checked_exec.system(COMMAND)
+            options = spawn.call_args.kwargs
+            self.assertEqual(options.get("process_group"), 0)
+            self.assertFalse(options.get("start_new_session", False))
+            self.assertEqual(options["stdin"], subprocess.DEVNULL)
+            checked_exec.system(ACCELERATOR)
+            options = spawn.call_args.kwargs
+            self.assertTrue(options["start_new_session"])
+            self.assertNotIn("process_group", options)
+
 
 if __name__ == "__main__":
     unittest.main()
