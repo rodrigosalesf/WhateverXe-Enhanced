@@ -1,0 +1,81 @@
+name: NGA Intel graphics inventory
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Verify host and collect metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          test "$(uname -m)" = x86_64
+          sw_vers | tee report/os.txt
+          uname -a >> report/os.txt
+          xcodebuild -version >> report/os.txt
+          system_profiler SPDisplaysDataType > report/display.txt || true
+          kmutil showloaded > report/loaded.txt 2>&1 || true
+          find /System/Library/Extensions -maxdepth 1 -iname '*Intel*Graphics*' > report/bundles.txt
+          find /System/Library/Extensions -maxdepth 1 -iname '*AMD*' >> report/bundles.txt
+          while IFS= read -r bundle; do
+            name="$(basename "$bundle")"
+            {
+              echo "$bundle"
+              plist="$bundle/Contents/Info.plist"
+              if test -f "$plist"; then
+                /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist" || true
+                /usr/libexec/PlistBuddy -c 'Print :OSBundleLibraries' "$plist" || true
+                exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist" 2>/dev/null || true)"
+                bin="$bundle/Contents/MacOS/$exe"
+                if test -f "$bin"; then
+                  shasum -a 256 "$bin"
+                  file "$bin"
+                  dwarfdump --uuid "$bin" || true
+                  otool -L "$bin" || true
+                  nm -g "$bin" 2>&1 | c++filt | head -n 3000 || true
+                else
+                  echo 'Executable not present as standalone file'
+                fi
+              fi
+            } > "report/$name.txt" 2>&1
+          done < report/bundles.txt
+          cat report/bundles.txt
+          test -s report/os.txt
+          test -s report/bundles.txt || echo 'No matching standalone bundles found'
+      - name: Probe Metal device and API availability
+        shell: bash
+        run: |
+          cat > /tmp/nga.swift <<'SWIFT'
+          import Metal
+          let devices = MTLCopyAllDevices()
+          print("deviceCount=\(devices.count)")
+          for d in devices {
+            print("device=\(d.name) metal3=\(d.supportsFamily(.metal3)) argumentBuffers=\(d.argumentBuffersSupport.rawValue)")
+            let h = MTLHeapDescriptor()
+            h.size = 1048576
+            print("heapCreated=\(d.makeHeap(descriptor:h) != nil)")
+            let icb = MTLIndirectCommandBufferDescriptor()
+            icb.commandTypes = .draw
+            print("icbCreated=\(d.makeIndirectCommandBuffer(descriptor:icb,maxCommandCount:1,options:[]) != nil)")
+            do { _ = try d.makeBinaryArchive(descriptor:MTLBinaryArchiveDescriptor()); print("archiveCreated=true") }
+            catch { print("archiveError=\(error)") }
+          }
+          SWIFT
+          swift /tmp/nga.swift > report/metal.txt 2>&1 || echo 'Probe failed; inspect metal.txt' >> report/metal.txt
+          cat report/metal.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga-${{ matrix.os }}
+          path: report/
+          retention-days: 14
