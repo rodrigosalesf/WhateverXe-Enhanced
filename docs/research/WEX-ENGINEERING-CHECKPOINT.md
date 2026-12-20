@@ -25,8 +25,9 @@ O build Release experimental, com Lilu `e4748cc` e MacKernelSDK `05094e5`, produ
 | WEX-SR | Sem pipeline nesta branch | Bilinear, Catmull–Rom, Lanczos-3, triângulos orientados por contraste, sharpening local e portas FP32 de EASU/RCAS | N5 nas fixtures e no benchmark isolado |
 | WEX-OF | Sem pipeline nesta branch | Pirâmide, SAD por bloco, vetores nas duas direções, erro e confiança. Referência CPU com refinamento subpixel | N5 para vetores inteiros da fixture Metal |
 | WEX-FG | Sem pipeline nesta branch | Warp inverso bidirecional de luma, consistência e fallback. Corte estimado na CPU e sinalizado ao caminho GPU | N5 para o teste sintético de translação inteira |
-| FG4 | Rotas de superfície existentes no probe | View de luma do Core Video via IOSurface e retenção até o fim do command buffer | N5 para leitura NV12 sem cópia de CPU no caminho testado |
+| FG4 | Rotas de superfície existentes no probe | Views NV12/P010 do pool Core Video via IOSurface, retenção até conclusão e validação dos bits baixos P010 | N5 para leitura de luma sem cópia de CPU |
 | XePlayer | Decodificação existente e ajustes VP8 no tip recuperado | MetalFX espacial opt-in com controles nativo e P010 | N5 para reprodução SDR curta |
+| Captura externa | Sem prévia nesta branch | Janela escolhida por ID, mailbox de um frame, EASU, 12 comandos no Acer | N5 para preview espacial de janela sintética |
 | WEX-FP, WEX-AQ e energia | Pesquisa anterior de GPE e potência | Orçamentos ainda dependem de captura, apresentação e testes pareados | Sem qualificação Motion |
 
 `tools/motion/run.sh build/physical 30` compila host e MSL 2.3, valida os pixels e grava CSV. O CSV mede encode, submit e espera de cada comando já com as texturas alocadas. GPU time é registrado quando disponível. Para a referência portátil, execute `python3 tools/motion/test_flow_reference.py build/flow-reference.json`. PSNR perfeito nos recortes sintéticos é representado por JSON nulo e MSE igual a zero.
@@ -57,8 +58,12 @@ O build Release experimental, com Lilu `e4748cc` e MacKernelSDK `05094e5`, produ
 | [CASyncFix](https://github.com/trungkiengrxer/CASyncFix) | `187e7c5c6581` | v0.9.0 | Sem identificação |
 | [SharedCacheWire](https://github.com/trungkiengrxer/SharedCacheWire) | `4fc429e8a8e3` | v0.1.1 | Sem identificação |
 
+## Reprodução da captura externa
+
+`xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos14.0 tools/motion/SpatialScaler.swift tools/motion/CapturePreview.swift -o build/wex-capture` compila a prévia. Em uma sessão com permissão de gravação de tela, `build/wex-capture --list` enumera janelas elegíveis. `build/wex-capture ID DIRETORIO/spatial.metallib easu` abre a prévia dessa janela e usa o metallib gravado por `tools/motion/run.sh`. A janela da própria prévia fica fora da listagem do processo. O teste com `--smoke 12` contou 12 comandos Metal concluídos e 12 passagens de escala sobre a janela de um XePlayer de teste. O teste ainda não mede apresentação via timestamps nem reconstrói quadros na captura.
+
 ## Próximo incremento
 
 O próximo arquivo é `tools/motion/flow.metal`. A primeira mudança é controlar divergência entre blocos com um teste de oclusão e acrescentar saída de erro por pixel antes de expandir o warp para chroma. Para vídeo colorido, reutilizar a retenção do Core Video antes de integrar interpolação ao XePlayer.
 
-FG1 ainda precisa de reconstrução temporal. FG2/FG3 precisam de refinamento GPU, validação em mais cenas, oclusões, limites de qualidade e medidas com captura e apresentação. FG4 precisa validar P010, chroma, reutilização e múltiplos frames em voo. FG5–FG10 dependem de integração de apresentação, pacing, captura, adaptação e medição física pareada de energia.
+FG1 ainda precisa de reconstrução temporal. FG2/FG3 precisam de refinamento GPU, validação em mais cenas, oclusões, limites de qualidade e medidas com captura e apresentação. FG4 precisa validar chroma, streaming de buffers reciclados e múltiplos frames em voo. Frame Generation colorido no XePlayer e na captura externa, pacing, adaptação e energia pareada seguem abertos.
