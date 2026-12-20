@@ -30,7 +30,7 @@ struct ColorMotionTests {
     }
 
     static func test(_ device: MTLDevice, library: MTLLibrary) throws {
-        let generator = try PlayerMotion(device: device, library: library)
+        let generator = try MotionCore(device: device, library: library)
         guard let queue = device.makeCommandQueue() else { throw MotionFailure("No Metal test queue") }
         func raster(_ dx: Int, _ dy: Int) -> [UInt8] {
             (0..<height).flatMap { y in (0..<width).map { x in sample(x: x - dx, y: y - dy) } }

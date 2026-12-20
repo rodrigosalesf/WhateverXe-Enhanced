@@ -1,14 +1,14 @@
 import Foundation
 
-struct FramePacer {
-    struct Pair {
-        let midpointPTS: Double
-        let midpointAt: Double
-        let originalAt: Double
-        let expiresAt: Double
+public struct FramePacer {
+    public struct Pair {
+        public let midpointPTS: Double
+        public let midpointAt: Double
+        public let originalAt: Double
+        public let expiresAt: Double
     }
 
-    enum Decision {
+    public enum Decision {
         case native
         case duplicate
         case pair(Pair)
@@ -19,9 +19,11 @@ struct FramePacer {
     private var previousRate: Double?
     private var observedPeriod: Double?
 
-    mutating func reset() { self = FramePacer() }
+    public init() {}
 
-    mutating func observe(pts: Double?, host: Double, rate: Double, refresh: Double, nominalFPS: Double? = nil) -> Decision {
+    public mutating func reset() { self = FramePacer() }
+
+    public mutating func observe(pts: Double?, host: Double, rate: Double, refresh: Double, nominalFPS: Double? = nil) -> Decision {
         guard let pts, pts.isFinite, host.isFinite, rate.isFinite, rate > 0,
               refresh.isFinite, (24...240).contains(refresh) else {
             reset()
@@ -65,4 +67,15 @@ struct FramePacer {
                           midpointAt: midpoint, originalAt: original, expiresAt: midpoint + period))
     }
 
+}
+
+public enum OriginalPriority {
+    public static func admitMidpoint(now: Double, pendingPresentations: Int, queuedOriginalDue: Bool,
+                              originalAt: Double, estimatedGPU: Double) -> Bool {
+        pendingPresentations < 2 && !queuedOriginalDue && now + estimatedGPU < originalAt
+    }
+
+    public static func originalTarget(now: Double, scheduled: Double, expiry: Double) -> Double? {
+        now > expiry ? nil : scheduled
+    }
 }

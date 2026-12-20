@@ -3,10 +3,20 @@ import CoreMedia
 import CoreVideo
 import MetalKit
 import ScreenCaptureKit
+#if WEX_CORE_MODULE
+import WEXMotionCore
+#endif
 
 private final class CaptureFrames: NSObject, SCStreamOutput {
     private let lock = NSLock()
-    private var latest: CVPixelBuffer?
+    struct Frame {
+        let image: CVPixelBuffer
+        let pts: Double
+        let arrival: Double
+    }
+    private var latest: Frame?
+    private var received = 0
+    private var replaced = 0
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen, sample.isValid, let image = sample.imageBuffer,
@@ -15,11 +25,13 @@ private final class CaptureFrames: NSObject, SCStreamOutput {
               let raw = attachments.first?[.status] as? Int,
               SCFrameStatus(rawValue: raw) == .complete else { return }
         lock.lock()
-        latest = image
+        received += 1
+        if latest != nil { replaced += 1 }
+        latest = Frame(image: image, pts: sample.presentationTimeStamp.seconds, arrival: CACurrentMediaTime())
         lock.unlock()
     }
 
-    func take() -> CVPixelBuffer? {
+    func take() -> Frame? {
         lock.lock()
         defer {
             latest = nil
@@ -27,13 +39,23 @@ private final class CaptureFrames: NSObject, SCStreamOutput {
         }
         return latest
     }
+
+    var counts: (received: Int, replaced: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (received, replaced)
+    }
 }
 
 // The Metal completion queue only releases these retained Core Video owners.
 private struct CaptureLease: @unchecked Sendable {
     let image: CVPixelBuffer
     let view: CVMetalTexture
+    let previousImage: CVPixelBuffer?
+    let previousView: CVMetalTexture?
 }
+
+private struct CutReadback: @unchecked Sendable { let buffer: MTLBuffer }
 
 private let presentationShader = """
 #include <metal_stdlib>
@@ -57,26 +79,41 @@ private final class Preview: NSObject, NSWindowDelegate, MTKViewDelegate, SCStre
     private let scaler: SpatialScaler
     private let presenter: MTLRenderPipelineState
     private let filter: SpatialFilter
+    private let core: MotionCore?
+    private var pacer = FramePacer()
+    private var pending: (CaptureFrames.Frame, Double)?
+    private var generation = false
+    private var scaling = true
+    private var fullFlow = false
+    private let hud = NSTextField(labelWithString: "")
+    private var nativeCount = 0
+    private var generatedCount = 0
+    private var holdCount = 0
+    private var latency = 0.0
+    private var firstPresented: Double?
+    private var synthesisGPU = 0.004
     private let view: MTKView
     private let window: NSWindow
     private var stream: SCStream?
     private var scaled: MTLTexture?
     private var inFlight = false
-    private var last: CVPixelBuffer?
+    private var last: CaptureFrames.Frame?
     private var needsRedraw = true
     private var closing = false
     private let smoke: Int?
-    private var completed = 0
     private var scaledCount = 0
 
-    init(device: MTLDevice, library: URL, filter: SpatialFilter, sourceSize: CGSize, smoke: Int?) throws {
+    init(device: MTLDevice, library: URL, filter: SpatialFilter, sourceSize: CGSize, smoke: Int?, generate: Bool = false) throws {
         self.smoke = smoke
+        generation = generate
         guard let queue = device.makeCommandQueue() else {
             throw MotionFailure("Could not create preview command queue")
         }
         self.queue = queue
         self.filter = filter
-        scaler = try SpatialScaler(device: device, library: device.makeLibrary(URL: library))
+        let shaders = try device.makeLibrary(URL: library)
+        scaler = try SpatialScaler(device: device, library: shaders)
+        core = try? MotionCore(device: device, library: shaders)
         var created: CVMetalTextureCache?
         guard CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &created) == kCVReturnSuccess,
               let created else {
@@ -104,8 +141,40 @@ private final class Preview: NSObject, NSWindowDelegate, MTKViewDelegate, SCStre
         view.preferredFramesPerSecond = 60
         window.contentView = view
         window.delegate = self
-        window.title = "WEX Capture Preview"
+        window.title = "WEX Motion"
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        let bar = NSTitlebarAccessoryViewController()
+        let fg = NSButton(checkboxWithTitle: "2× Frame Generation", target: self, action: #selector(toggleGeneration(_:)))
+        fg.state = generation ? .on : .off
+        fg.isEnabled = core != nil
+        let sr = NSButton(checkboxWithTitle: "Super Resolution", target: self, action: #selector(toggleScaling(_:)))
+        sr.state = .on
+        let quality = NSPopUpButton()
+        quality.addItems(withTitles: ["Baixa latência", "Qualidade"])
+        quality.target = self
+        quality.action = #selector(selectQuality(_:))
+        let stack = NSStackView(views: [fg, sr, quality, hud])
+        stack.edgeInsets = NSEdgeInsets(top: 5, left: 8, bottom: 5, right: 8)
+        stack.frame.size = NSSize(width: 620, height: 34)
+        hud.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        bar.layoutAttribute = .bottom
+        bar.view = stack
+        window.addTitlebarAccessoryViewController(bar)
         window.center()
+    }
+
+    @objc private func toggleGeneration(_ sender: NSButton) {
+        generation = sender.state == .on
+        pacer.reset()
+    }
+
+    @objc private func toggleScaling(_ sender: NSButton) {
+        scaling = sender.state == .on
+        needsRedraw = true
+    }
+
+    @objc private func selectQuality(_ sender: NSPopUpButton) {
+        fullFlow = sender.indexOfSelectedItem == 1
     }
 
     func start(window source: SCWindow) async throws {
@@ -153,28 +222,47 @@ private final class Preview: NSObject, NSWindowDelegate, MTKViewDelegate, SCStre
 
     func draw(in view: MTKView) {
         guard !closing, !inFlight else { return }
-        if let current = frames.take() {
+        let now = CACurrentMediaTime()
+        let previous = last
+        var plan: FramePacer.Pair?
+        if let pending {
+            last = pending.0
+            needsRedraw = true
+        } else if let current = frames.take() {
             last = current
             needsRedraw = true
+            if generation, previous != nil {
+                let refresh = Double(window.screen?.maximumFramesPerSecond ?? 60)
+                if case let .pair(pair) = pacer.observe(pts: current.pts, host: now, rate: 1, refresh: refresh),
+                   OriginalPriority.admitMidpoint(now: now, pendingPresentations: 0, queuedOriginalDue: false,
+                                                  originalAt: pair.originalAt, estimatedGPU: synthesisGPU) {
+                    plan = pair
+                }
+            }
         }
         guard needsRedraw, let last, let drawable = view.currentDrawable,
               let pass = view.currentRenderPassDescriptor, let command = queue.makeCommandBuffer() else { return }
         do {
-            try drawFrame(last, drawable: drawable, pass: pass, command: command)
+            let generated = try drawFrame(last, previous: plan == nil ? nil : previous,
+                                          at: plan?.midpointAt ?? pending?.1,
+                                          drawable: drawable, pass: pass, command: command)
+            pending = generated ? plan.map { (last, $0.originalAt) } : nil
             needsRedraw = false
         } catch {
-            fputs("Capture preview rendering stopped: \(error)\n", stderr)
-            view.isPaused = true
-            window.title = "WEX Capture Preview — Rendering stopped"
+            if generation {
+                generation = false
+                pacer.reset()
+                needsRedraw = true
+            } else {
+                fputs("Capture preview rendering stopped: \(error)\n", stderr)
+                view.isPaused = true
+                window.title = "WEX Motion — Erro ao apresentar"
+            }
         }
     }
 
-    private func drawFrame(
-        _ image: CVPixelBuffer, drawable: CAMetalDrawable,
-        pass: MTLRenderPassDescriptor, command: MTLCommandBuffer
-    ) throws {
-        let width = CVPixelBufferGetWidth(image)
-        let height = CVPixelBufferGetHeight(image)
+    private func texture(_ image: CVPixelBuffer) throws -> (CVMetalTexture, MTLTexture) {
+        let width = CVPixelBufferGetWidth(image), height = CVPixelBufferGetHeight(image)
         var reference: CVMetalTexture?
         let attributes = [kCVMetalTextureUsage as String: MTLTextureUsage.shaderRead.rawValue] as CFDictionary
         guard CVPixelBufferGetIOSurface(image) != nil,
@@ -183,12 +271,29 @@ private final class Preview: NSObject, NSWindowDelegate, MTKViewDelegate, SCStre
               let reference, let input = CVMetalTextureGetTexture(reference) else {
             throw MotionFailure("Window frame does not have a compatible IOSurface")
         }
+        return (reference, input)
+    }
+
+    private func drawFrame(
+        _ sample: CaptureFrames.Frame, previous: CaptureFrames.Frame?, at: Double?,
+        drawable: CAMetalDrawable, pass: MTLRenderPassDescriptor, command: MTLCommandBuffer
+    ) throws -> Bool {
+        let (reference, input) = try texture(sample.image)
+        let width = input.width, height = input.height
+        var earlier: CVMetalTexture?
+        var generated: MotionCore.Result?
+        if let previous, let core, width <= 1920, height <= 1080,
+           CVPixelBufferGetWidth(previous.image) == width, CVPixelBufferGetHeight(previous.image) == height {
+            let (ref, first) = try texture(previous.image)
+            earlier = ref
+            generated = try core.encode(first: first, second: input, in: command, scale: fullFlow ? 1 : 2) { _, _ in }
+        }
         let dw = drawable.texture.width, dh = drawable.texture.height
         let fit = min(Double(dw) / Double(width), Double(dh) / Double(height))
         let w = max(1, Int((fit * Double(width)).rounded()))
         let h = max(1, Int((fit * Double(height)).rounded()))
-        var presented = input
-        if fit > 1, w <= 3840, h <= 2160 {
+        var presented = generated?.texture ?? input
+        if scaling, fit > 1, w <= 3840, h <= 2160 {
             if scaled?.width != w || scaled?.height != h {
                 let options = MTLTextureDescriptor.texture2DDescriptor(
                     pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false
@@ -198,7 +303,7 @@ private final class Preview: NSObject, NSWindowDelegate, MTKViewDelegate, SCStre
                 scaled = queue.device.makeTexture(descriptor: options)
             }
             if let scaled {
-                try scaler.encode(filter, input: input, output: scaled, in: command)
+                try scaler.encode(filter, input: presented, output: scaled, in: command)
                 presented = scaled
                 scaledCount += 1
             }
@@ -213,28 +318,59 @@ private final class Preview: NSObject, NSWindowDelegate, MTKViewDelegate, SCStre
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
         inFlight = true
-        let lease = CaptureLease(image: image, view: reference)
+        let lease = CaptureLease(image: sample.image, view: reference, previousImage: previous?.image, previousView: earlier)
+        let wasGenerated = generated != nil
+        let cut = generated.map { CutReadback(buffer: $0.cut) }
+        let arrival = sample.arrival
+        drawable.addPresentedHandler { [weak self, cut] drawable in
+            let when = drawable.presentedTime
+            guard when > 0, when.isFinite else { return }
+            let kind = cut?.buffer.contents().load(as: UInt32.self)
+            DispatchQueue.main.async {
+                guard let self, !self.closing else { return }
+                if kind == 0 { self.generatedCount += 1 }
+                else if kind == 1 { self.holdCount += 1 }
+                else if kind == nil { self.nativeCount += 1 }
+                if self.firstPresented == nil { self.firstPresented = when }
+                let duration = max(1, when - (self.firstPresented ?? when))
+                let counts = self.frames.counts
+                self.latency = (when - arrival) * 1000
+                self.hud.stringValue = String(format: "%.0f orig/s · %.0f exib/s · FG %d · perdas %d · %.1f ms",
+                                              Double(self.nativeCount) / duration,
+                                              Double(self.nativeCount + self.generatedCount + self.holdCount) / duration,
+                                              self.generatedCount, counts.replaced, self.latency)
+                if let smoke = self.smoke, self.nativeCount + self.generatedCount + self.holdCount >= smoke {
+                    print("PASS capture originals=\(self.nativeCount) generated=\(self.generatedCount) holds=\(self.holdCount) spatial-commands=\(self.scaledCount)")
+                    self.window.close()
+                }
+            }
+        }
         command.addCompletedHandler { [weak self] result in
             withExtendedLifetime(lease) {}
             let successful = result.status == .completed
+            let elapsed = result.gpuEndTime - result.gpuStartTime
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.inFlight = false
                 if !successful {
+                    if wasGenerated {
+                        self.generation = false
+                        self.pacer.reset()
+                        self.needsRedraw = true
+                        return
+                    }
                     self.view.isPaused = true
                     self.window.title = "WEX Capture Preview — GPU error"
                     if self.smoke != nil { exit(1) }
                     return
                 }
-                self.completed += 1
-                if let smoke = self.smoke, self.completed >= smoke {
-                    print("PASS capture commands=\(self.completed) spatial-commands=\(self.scaledCount)")
-                    self.window.close()
-                }
+                if wasGenerated, elapsed > 0 { self.synthesisGPU = 0.7 * self.synthesisGPU + 0.3 * elapsed }
             }
         }
-        command.present(drawable)
+        if let at, at > CACurrentMediaTime() { command.present(drawable, atTime: at) }
+        else { command.present(drawable) }
         command.commit()
+        return wasGenerated
     }
 }
 
@@ -248,17 +384,21 @@ struct CapturePreview {
         app.setActivationPolicy(.regular)
         Task { @MainActor in
             do {
-                guard (args.count == 2 && args[1] == "--list") || args.count == 4
-                    || (args.count == 6 && args[4] == "--smoke") else {
+                guard args.count == 1 || (args.count == 2 && args[1] == "--list") || args.count == 4
+                    || ((6...7).contains(args.count) && args[4] == "--smoke") else {
                     throw MotionFailure("Usage: wex-capture --list | wex-capture window-id spatial.metallib filter [--smoke frames]")
                 }
-                guard CGPreflightScreenCaptureAccess() else {
+                if args.count == 1 {
+                    NSApp.activate(ignoringOtherApps: true)
+                } else if !CGPreflightScreenCaptureAccess() {
                     throw MotionFailure("Screen Recording access is required for this app")
                 }
                 let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
                 let windows = content.windows.filter {
                     guard let owner = $0.owningApplication else { return false }
+                    let ownBundle = Bundle.main.bundleIdentifier
                     return owner.processID != ProcessInfo.processInfo.processIdentifier
+                        && (ownBundle == nil || owner.bundleIdentifier != ownBundle)
                         && $0.frame.width > 1 && $0.frame.height > 1 && $0.windowLayer == 0
                 }
                 if args.count == 2 {
@@ -267,22 +407,52 @@ struct CapturePreview {
                     }
                     exit(0)
                 }
-                guard let id = UInt32(args[1]), let source = windows.first(where: { $0.windowID == id }),
-                      let filter = SpatialFilter(rawValue: args[3]), let device = MTLCreateSystemDefaultDevice() else {
-                    throw MotionFailure("Select a visible window listed by --list and a supported spatial filter")
+                let source: SCWindow
+                let library: URL
+                let filter: SpatialFilter
+                if args.count == 1 {
+                    guard let resource = Bundle.main.url(forResource: "Motion", withExtension: "metallib"),
+                          !windows.isEmpty else {
+                        throw MotionFailure("Nenhuma janela disponível. Verifique a permissão de gravação de tela.")
+                    }
+                    let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 420, height: 30))
+                    picker.addItems(withTitles: windows.map { "\($0.owningApplication?.applicationName ?? "") — \($0.title ?? "") [\($0.windowID)]" })
+                    let alert = NSAlert()
+                    alert.messageText = "Selecionar janela"
+                    alert.accessoryView = picker
+                    alert.addButton(withTitle: "Abrir")
+                    alert.addButton(withTitle: "Cancelar")
+                    guard alert.runModal() == .alertFirstButtonReturn, picker.indexOfSelectedItem >= 0 else { exit(0) }
+                    source = windows[picker.indexOfSelectedItem]
+                    library = resource
+                    filter = .easu
+                } else {
+                    guard let id = UInt32(args[1]), let selected = windows.first(where: { $0.windowID == id }),
+                          let requested = SpatialFilter(rawValue: args[3]) else {
+                        throw MotionFailure("Select a window from --list and a spatial filter")
+                    }
+                    source = selected
+                    library = URL(fileURLWithPath: args[2])
+                    filter = requested
                 }
+                guard let device = MTLCreateSystemDefaultDevice() else { throw MotionFailure("Metal indisponível") }
                 var smoke: Int?
-                if args.count == 6 {
+                if args.count >= 6 {
                     guard let count = Int(args[5]), (1...600).contains(count) else {
                         throw MotionFailure("Smoke frames must be an integer from 1 to 600")
                     }
                     smoke = count
                 }
-                let session = try Preview(device: device, library: URL(fileURLWithPath: args[2]),
-                                          filter: filter, sourceSize: source.frame.size, smoke: smoke)
+                let session = try Preview(device: device, library: library,
+                                          filter: filter, sourceSize: source.frame.size, smoke: smoke,
+                                          generate: args.last == "--fg")
                 preview = session
                 try await session.start(window: source)
             } catch {
+                if args.count == 1 {
+                    let alert = NSAlert(error: error)
+                    alert.runModal()
+                }
                 fputs("\(error)\n", stderr)
                 exit(1)
             }

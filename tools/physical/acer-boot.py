@@ -7,6 +7,7 @@ import json
 import plistlib
 from pathlib import Path
 import re
+import shutil
 import subprocess
 
 
@@ -115,6 +116,52 @@ def validate(manifest, evidence, deployed=None):
     print(f"Candidate UUIDs and offscreen controls verified in {evidence}")
 
 
+def stage(source, root, manifest, destination, validator):
+    """Create a new, test-only EFI. The source is opened for reading."""
+    source, root, destination = (p.resolve() for p in (source, root, destination))
+    if destination.is_relative_to(source) or source.is_relative_to(destination) or destination.exists():
+        raise ValueError("Use a new staging directory outside the source EFI")
+    if not destination.parent.is_dir():
+        raise ValueError("The staging directory parent must exist")
+    if any(path.is_symlink() for path in source.rglob("*")):
+        raise ValueError("The EFI source contains symbolic links")
+    record = json.loads(manifest.read_text())
+    if candidate(root) != record["candidate"]:
+        raise ValueError("The staging candidate does not match the boot manifest")
+    config = source / "OC/config.plist"
+    settings = plistlib.loads(config.read_bytes())
+    entries = settings["Kernel"]["Add"]
+    for name in KEXTS:
+        expected = f"{name}.kext"
+        matches = [item for item in entries if item.get("BundlePath") == expected and item.get("Enabled")]
+        if len(matches) != 1 or matches[0].get("PlistPath") != "Contents/Info.plist" or (
+            matches[0].get("ExecutablePath") != f"Contents/MacOS/{name}"
+        ):
+            raise ValueError(f"{expected}: expected one enabled entry with exact executable and plist paths")
+    lilu = [i for i, entry in enumerate(entries) if entry.get("BundlePath") == "Lilu.kext" and entry.get("Enabled")]
+    enabled = [i for i, entry in enumerate(entries) if entry.get("BundlePath") in
+               {f"{name}.kext" for name in KEXTS} and entry.get("Enabled")]
+    if len(lilu) != 1 or any(i < lilu[0] for i in enabled):
+        raise ValueError("Lilu must precede both WhateverXe bundles")
+    run(str(validator.resolve()), str(config))
+    destination.mkdir()
+    shutil.copytree(source, destination / "Original-EFI")
+    test = destination / "Test-EFI"
+    shutil.copytree(destination / "Original-EFI", test)
+    for name in KEXTS:
+        target = test / "OC/Kexts" / f"{name}.kext"
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(root / target.name, target)
+    actual = candidate(test / "OC/Kexts")
+    if actual != record["candidate"]:
+        raise ValueError("Staged files failed candidate manifest validation")
+    result = run(str(validator.resolve()), str(test / "OC/config.plist"))
+    write_json(destination / "staging.json", {"candidates": actual, "ocvalidate": result,
+                                                "config_sha256": hashlib.sha256(config.read_bytes()).hexdigest()})
+    print(f"Test-EFI and Original-EFI staged in {destination}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -125,14 +172,23 @@ def main():
     post.add_argument("manifest", type=Path)
     post.add_argument("evidence", type=Path)
     post.add_argument("--deployed", type=Path, help="optional read-only check of the folder used by OpenCore")
+    esp = commands.add_parser("stage")
+    esp.add_argument("source", type=Path, help="source EFI directory containing OC/config.plist")
+    esp.add_argument("candidate", type=Path)
+    esp.add_argument("manifest", type=Path)
+    esp.add_argument("destination", type=Path, help="new test staging directory")
+    esp.add_argument("--ocvalidate", type=Path, required=True)
     args = parser.parse_args()
     try:
         if args.command == "prepare":
             prepare(args.candidate, args.manifest)
+        elif args.command == "stage":
+            stage(args.source, args.candidate, args.manifest, args.destination, args.ocvalidate)
         else:
             validate(args.manifest, args.evidence, args.deployed)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-        parser.exit(1, f"Acer boot qualification: {error}\n")
+        detail = (error.stderr or error.stdout) if isinstance(error, subprocess.CalledProcessError) else None
+        parser.exit(1, f"Acer boot qualification: {error}\n{detail or ''}")
 
 
 if __name__ == "__main__":

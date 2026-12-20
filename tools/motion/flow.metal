@@ -104,15 +104,15 @@ float warpedLuma(texture2d<float, access::read> image, float2 p) {
 
 float3 warpPosition(float2 size,
                    texture2d<float, access::read> forward,
-                   texture2d<float, access::read> reverse, float2 p, float time) {
+                   texture2d<float, access::read> reverse, float2 p, float time, float scale = 1.0f) {
     float2 sample = p;
     for (uint iteration = 0; iteration < 2; ++iteration) {
-        sample = p - time * flowAt(forward, sample).rg;
+        sample = p - time * scale * flowAt(forward, sample / scale).rg;
     }
-    const float4 flow = flowAt(forward, sample);
-    const float2 match = sample + flow.rg;
+    const float4 flow = flowAt(forward, sample / scale);
+    const float2 match = sample + scale * flow.rg;
     if (!inFrame(sample, size) || !inFrame(match, size) || flow.b > 32.0f / 255.0f) return float3(0.0f);
-    const float4 opposite = flowAt(reverse, match);
+    const float4 opposite = flowAt(reverse, match / scale);
     if (length(flow.rg + opposite.rg) > 1.5f) return float3(0.0f);
     const float trust = smoothstep(0.02f, 0.20f, min(flow.a, opposite.a));
     return float3(sample, trust);
@@ -158,6 +158,7 @@ kernel void wex_color_scene(texture2d<float, access::read> first [[texture(0)]],
                             texture2d<float, access::read> forward [[texture(2)]],
                             texture2d<float, access::read> reverse [[texture(3)]],
                             device uint &cut [[buffer(0)]],
+                            constant float &scale [[buffer(1)]],
                             uint lane [[thread_index_in_threadgroup]]) {
     threadgroup uint votes[32];
     const float2 size(first.get_width(), first.get_height());
@@ -166,7 +167,7 @@ kernel void wex_color_scene(texture2d<float, access::read> first [[texture(0)]],
         const uint2 pixel = uint2((float2(i % 32, i / 32) + 0.5f) * size / float2(32, 16));
         const float3 difference = abs(first.read(pixel).rgb - second.read(pixel).rgb);
         const float unwarped = dot(difference, float3(0.30f, 0.40f, 0.30f));
-        const float residual = min(flowAt(forward, float2(pixel)).b, flowAt(reverse, float2(pixel)).b);
+        const float residual = min(flowAt(forward, float2(pixel) / scale).b, flowAt(reverse, float2(pixel) / scale).b);
         // The RGB delta also protects against strong isoluminant cuts.
         changes += uint((unwarped > 0.20f && residual > 0.10f) || unwarped > 0.50f);
     }
@@ -185,6 +186,7 @@ kernel void wex_color_interpolate(texture2d<float, access::sample> first [[textu
                                   texture2d<float, access::read> reverse [[texture(3)]],
                                   texture2d<float, access::write> output [[texture(4)]],
                                   const device uint &cut [[buffer(0)]],
+                            constant float &scale [[buffer(1)]],
                                   uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= output.get_width() || gid.y >= output.get_height()) return;
     const float4 a = first.read(gid), b = second.read(gid);
@@ -193,12 +195,28 @@ kernel void wex_color_interpolate(texture2d<float, access::sample> first [[textu
         return;
     }
     const float2 size(output.get_width(), output.get_height());
-    const float3 fa = warpPosition(size, forward, reverse, float2(gid), 0.5f);
-    const float3 fb = warpPosition(size, reverse, forward, float2(gid), 0.5f);
+    const float3 fa = warpPosition(size, forward, reverse, float2(gid), 0.5f, scale);
+    const float3 fb = warpPosition(size, reverse, forward, float2(gid), 0.5f, scale);
     constexpr sampler linear(coord::pixel, address::clamp_to_edge, filter::linear);
     const float wa = fa.z * 0.5f, wb = fb.z * 0.5f;
     const float4 color = first.sample(linear, fa.xy + 0.5f) * wa
         + second.sample(linear, fb.xy + 0.5f) * wb
         + mix(a, b, 0.5f) * (1.0f - wa - wb);
     output.write(color, gid);
+}
+
+kernel void wex_prepare_motion_luma(texture2d<float, access::read> input [[texture(0)]],
+                                    texture2d<float, access::write> output [[texture(1)]],
+                                    constant uint2 &settings [[buffer(0)]],
+                                    uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= output.get_width() || gid.y >= output.get_height()) return;
+    const uint2 end = uint2(input.get_width(), input.get_height()) - 1;
+    float value = 0.0f;
+    for (uint y = 0; y < settings.x; ++y) {
+        for (uint x = 0; x < settings.x; ++x) {
+            const float3 rgb = input.read(min(gid * settings.x + uint2(x, y), end)).rgb;
+            value += settings.y ? dot(rgb, float3(0.2126f, 0.7152f, 0.0722f)) : rgb.r;
+        }
+    }
+    output.write(float4(value / float(settings.x * settings.x)), gid);
 }

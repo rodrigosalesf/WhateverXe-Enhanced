@@ -2,7 +2,7 @@ name: WEX Motion Engine
 
 on:
   push:
-    branches: [experiment/wex-motion-engine, experiment/wex-player-color-pacing]
+    branches: [experiment/wex-motion-engine, experiment/wex-player-color-pacing, experiment/wex-motion-breakthrough]
     paths: [tools/motion/**, tools/player/main.swift, .github/workflows/motion.yml]
   pull_request:
     paths: [tools/motion/**, tools/player/main.swift, .github/workflows/motion.yml]
@@ -56,7 +56,7 @@ jobs:
           xcrun swiftc -warnings-as-errors tools/motion/{FramePacer,FramePacerTests}.swift -o build/motion-ci/pacer-tests
           build/motion-ci/pacer-tests | tee build/motion-ci/pacer.log
           xcrun swiftc -O -warnings-as-errors -swift-version 5 \
-            tools/motion/{SpatialScaler,BlockFlow,PlayerMotion,ColorMotionTests}.swift -o build/motion-ci/color-tests
+            tools/motion/{SpatialScaler,BlockFlow,MotionCore,ColorMotionTests}.swift -o build/motion-ci/color-tests
           code=0
           build/motion-ci/color-tests build/motion-ci/Motion.metallib > build/motion-ci/color.log 2>&1 || code=$?
           cat build/motion-ci/color.log
@@ -65,11 +65,8 @@ jobs:
           else
             exit "$code"
           fi
-      - name: Build the external capture preview
-        run: |
-          xcrun swiftc -O -warnings-as-errors -swift-version 5 -target x86_64-apple-macos14.0 \
-            tools/motion/SpatialScaler.swift tools/motion/CapturePreview.swift \
-            -o build/motion-ci/wex-capture
+      - name: Build WEX Motion.app and its standalone Core module
+        run: tools/motion/build-app.sh build/motion-ci/app
       - name: Preserve build and test evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

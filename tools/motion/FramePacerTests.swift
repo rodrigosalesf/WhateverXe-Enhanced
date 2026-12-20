@@ -46,6 +46,15 @@ struct FramePacerTests {
             expectNative(fast.observe(pts: pts, host: 12 + pts, rate: 1, refresh: 60, nominalFPS: 60))
         }
         expectNative(fast.observe(pts: 0.033, host: 11.033, rate: 0, refresh: 60))
+        precondition(OriginalPriority.admitMidpoint(now: 10, pendingPresentations: 1,
+                                                     queuedOriginalDue: false, originalAt: 10.016, estimatedGPU: 0.006))
+        precondition(!OriginalPriority.admitMidpoint(now: 10, pendingPresentations: 2,
+                                                      queuedOriginalDue: false, originalAt: 10.016, estimatedGPU: 0.006))
+        precondition(!OriginalPriority.admitMidpoint(now: 10, pendingPresentations: 0,
+                                                      queuedOriginalDue: true, originalAt: 10.016, estimatedGPU: 0.006))
+        precondition(!OriginalPriority.admitMidpoint(now: 10, pendingPresentations: 0,
+                                                      queuedOriginalDue: false, originalAt: 10.016, estimatedGPU: 0.018))
+        precondition(OriginalPriority.originalTarget(now: 10.031, scheduled: 10.016, expiry: 10.03) == nil)
         print("PASS pacing: 24/30/60 FPS, display budgets, duplicates, seeks, missing input and pause")
     }
 }

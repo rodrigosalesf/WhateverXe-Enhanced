@@ -1,26 +1,26 @@
 import Foundation
 import Metal
 
-enum SpatialFilter: String, CaseIterable {
+public enum SpatialFilter: String, CaseIterable {
     case bilinear, bicubic, lanczos, edge, easu
 }
 
-enum SpatialSharpening {
+public enum SpatialSharpening {
     case adaptive, rcas
 }
 
-struct MotionFailure: Error, CustomStringConvertible {
-    let description: String
-    init(_ description: String) { self.description = description }
+public struct MotionFailure: Error, CustomStringConvertible {
+    public let description: String
+    public init(_ description: String) { self.description = description }
 }
 
-final class SpatialScaler {
+public final class SpatialScaler {
     private let device: MTLDevice
     private let pipelines: [SpatialFilter: MTLComputePipelineState]
     private let sharpen: MTLComputePipelineState
     private let rcas: MTLComputePipelineState
 
-    init(device: MTLDevice, library: MTLLibrary) throws {
+    public init(device: MTLDevice, library: MTLLibrary) throws {
         func pipeline(_ name: String) throws -> MTLComputePipelineState {
             guard let function = library.makeFunction(name: name) else {
                 throw MotionFailure("Missing Metal function \(name)")
@@ -39,7 +39,7 @@ final class SpatialScaler {
 
     // Textures represent opaque, already color-converted SDR samples. The
     // caller owns allocation, command submission and resource lifetime.
-    func encode(
+    public func encode(
         _ filter: SpatialFilter, input: MTLTexture, output: MTLTexture,
         in command: MTLCommandBuffer, intermediate: MTLTexture? = nil, sharpness: Float = 0,
         sharpening: SpatialSharpening = .adaptive

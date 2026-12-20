@@ -17,6 +17,12 @@ O kit usa o build GPE Release de `9a81370`. `candidate/` contém os dois bundles
 python3 tools/physical/acer-boot.py prepare candidate novo-candidate.json
 ```
 
+## Preparar uma EFI de teste
+
+    python3 tools/physical/acer-boot.py stage /copia/EFI candidate candidate.json /staging/teste --ocvalidate /caminho/ocvalidate
+
+O destino precisa ser novo e externo à EFI de origem. O comando verifica o config.plist com o ocvalidate da versão correspondente, a ordem do Lilu, as entradas dos candidatos e os hashes. Gera Original-EFI, Test-EFI e staging.json na pasta nova. Use a Test-EFI somente após o comando concluir com sucesso.
+
 ## Depois do boot
 
 ```sh

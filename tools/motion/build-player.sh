@@ -12,4 +12,4 @@ xcrun -sdk macosx metal -std=macos-metal2.3 -Wall -Wextra -Werror \
 xcrun -sdk macosx metallib "$out/flow.air" -o "$out/Motion.metallib"
 xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 -DWEX_MOTION \
     "$here/../player/main.swift" "$here/SpatialScaler.swift" "$here/BlockFlow.swift" \
-    "$here/FramePacer.swift" "$here/PlayerMotion.swift" -o "$out/XePlayer"
+    "$here/FramePacer.swift" "$here/MotionCore.swift" -o "$out/XePlayer"

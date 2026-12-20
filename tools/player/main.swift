@@ -106,7 +106,7 @@ private final class FrameStream {
         } else { pausedAt = now }
     }
 
-    func next() throws -> (Picture?, Bool) {
+    func next(preserveOriginals: Bool = false, lookahead: Double = 0) throws -> (Picture?, Bool) {
         condition.lock()
         defer { condition.unlock() }
         if broken { throw Failure.input }
@@ -115,14 +115,22 @@ private final class FrameStream {
         let now = CACurrentMediaTime()
         let start = epoch ?? now
         epoch = start
-        let deadline = (now - start) * rate
+        let deadline = (now + lookahead - start) * rate
         var ready: Picture?
         while let first = queue.first, first.pts <= deadline {
             if ready != nil { skipped += 1 }
             ready = queue.removeFirst()
+            if preserveOriginals { break }
         }
         if ready != nil { condition.signal() }
         return (ready, false)
+    }
+
+    func hasDueOriginal(at host: Double) -> Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        guard let epoch, let first = queue.first else { return false }
+        return first.pts <= (host - epoch) * rate
     }
 
     func report() -> [String: Any] {
@@ -473,13 +481,19 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         let expiry: Double
     }
 
-    private let motion: PlayerMotion?
+    private let motion: MotionCore?
     private let motionDisplay: MTLRenderPipelineState?
     private var pacer = FramePacer()
     private var pendingOriginal: PendingOriginal?
     private var motionFailures = 0
     private var motionFallbacks = 0
-    private var expiredOriginals = 0
+    private var lateOriginals = 0
+    private var droppedMidpoints = 0
+    private var synthesisGPU = 0.004
+    private var decodeReadMs = [Double]()
+    private var drawableMs = [Double]()
+    private var encodeMs = [Double]()
+    private var submissionToCompleteMs = [Double]()
     private var duplicateInputs = 0
     private var motionSourceFPS: Double?
     private var playbackEpoch = 0
@@ -571,7 +585,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         motionSourceFPS = nominalFPS
         if let motionURL = options.motionURL {
             let motionLibrary = try device.makeLibrary(URL: motionURL)
-            motion = try PlayerMotion(device: device, library: motionLibrary)
+            motion = try MotionCore(device: device, library: motionLibrary)
             guard let preview = VideoUpscaler.displayPipeline(device: device, library: library) else {
                 throw MotionFailure("The player render library lacks the scaledVideo presenter")
             }
@@ -812,22 +826,20 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
 #if WEX_MOTION
         if let queued = pendingOriginal {
             let now = CACurrentMediaTime()
-            if now > queued.expiry {
-                expiredOriginals += 1
-                resetMotion()
-                last = nil
-            } else {
-                do {
-                    let result = try present(queued.image, redraw: false, pts: queued.pts,
-                                             pulledAt: queued.pulledAt, targetTime: queued.at)
-                    if result != .unavailable { pendingOriginal = nil }
-                } catch {
-                    fputs("Render error: \(error)\n", stderr)
-                    failed = true
-                    stop()
+            let target = OriginalPriority.originalTarget(now: now, scheduled: queued.at, expiry: queued.expiry)
+            do {
+                let result = try present(queued.image, redraw: false, pts: queued.pts,
+                                         pulledAt: queued.pulledAt, targetTime: target)
+                if result != .unavailable {
+                    if target == nil { lateOriginals += 1 }
+                    pendingOriginal = nil
                 }
-                return
+            } catch {
+                fputs("Render error: \(error)\n", stderr)
+                failed = true
+                stop()
             }
+            return
         }
         let previousImage = last
 #endif
@@ -837,7 +849,13 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         var nextImage: CVPixelBuffer?
         if let stream {
             do {
+#if WEX_MOTION
+                let activeMotion = motion != nil && motionFailures == 0
+                let (frame, endOfInput) = try stream.next(preserveOriginals: activeMotion,
+                                                        lookahead: activeMotion ? 1 / 60.0 : 0)
+#else
                 let (frame, endOfInput) = try stream.next()
+#endif
                 if endOfInput && !resized { stop(); return }
                 if let frame {
                     nextImage = frame.image
@@ -864,6 +882,11 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
             }
         }
         let fresh = nextImage != nil
+#if WEX_MOTION
+        if motion != nil, fresh, decodeReadMs.count < 65536 {
+            decodeReadMs.append((CACurrentMediaTime() - pullStart) * 1000)
+        }
+#endif
         if let image = nextImage {
             freshTicks += 1
             pulled = pullStart
@@ -892,7 +915,11 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                     last = previousImage
                     return
                 case .pair(let plan):
-                    if let previousImage, let currentSource {
+                    let now = CACurrentMediaTime()
+                    if let previousImage, let currentSource,
+                       OriginalPriority.admitMidpoint(now: now, pendingPresentations: submitted - callbackCount,
+                                                       queuedOriginalDue: stream?.hasDueOriginal(at: now) ?? false,
+                                                       originalAt: plan.originalAt, estimatedGPU: synthesisGPU) {
                         let result = try present(image, redraw: false, pts: currentSource,
                                                  pulledAt: pullStart, targetTime: nil,
                                                  earlier: previousImage, midpointPTS: plan.midpointPTS, midpointAt: plan.midpointAt)
@@ -900,8 +927,9 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                             pendingOriginal = PendingOriginal(image: image, pts: currentSource, pulledAt: pullStart,
                                                               at: plan.originalAt, expiry: plan.expiresAt)
                         }
-                        return
+                        if result != .unavailable { return }
                     }
+                    droppedMidpoints += 1
                 case .native:
                     break
                 }
@@ -1000,8 +1028,13 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     ) throws -> Presentation {
         let frame = try videoFrame(image)
         let w = frame.width, h = frame.height
+        let acquireStart = CACurrentMediaTime()
         guard let pass = screen.currentRenderPassDescriptor, let drawable = screen.currentDrawable
         else { missedDrawable += 1; resized = true; return .unavailable }
+        let encodeStart = CACurrentMediaTime()
+#if WEX_MOTION
+        if motion != nil, drawableMs.count < 65536 { drawableMs.append((encodeStart - acquireStart) * 1000) }
+#endif
         guard var command = queue.makeCommandBuffer() else { throw Failure.command }
         var earlierFrame: VideoFrame?
         var motionTexture: MTLTexture?
@@ -1012,7 +1045,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
            let previous = try? videoFrame(earlier), previous.sdr8, previous.width == w, previous.height == h,
            previous.format == frame.format, previous.params == frame.params {
             do {
-                let result = try motion.encode(first: previous.y.1, second: frame.y.1, in: command) { a, b in
+                let result = try motion.encode(first: previous.y.1, second: frame.y.1, in: command, scale: w >= 1280 ? 2 : 1) { a, b in
                     for (texture, source) in [(a, previous), (b, frame)] {
                         let conversion = MTLRenderPassDescriptor()
                         conversion.colorAttachments[0].texture = texture
@@ -1144,13 +1177,24 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         }
         let lease = FrameLease(frame: frame, previous: earlierFrame, scaled: scaled)
         let usesSpatialScaling = scaled != nil
+        let submittedAt = CACurrentMediaTime()
+#if WEX_MOTION
+        if motion != nil, encodeMs.count < 65536 { encodeMs.append((submittedAt - encodeStart) * 1000) }
+#endif
         command.addCompletedHandler { [weak self, lease] result in
             withExtendedLifetime(lease) {}
+            let completedAt = CACurrentMediaTime()
             let ok = result.status == .completed
             let elapsed = (result.gpuEndTime - result.gpuStartTime) * 1000
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.completed += 1
+#if WEX_MOTION
+                if self.motion != nil, self.submissionToCompleteMs.count < 65536 {
+                    self.submissionToCompleteMs.append((completedAt - submittedAt) * 1000)
+                }
+                if isMidpoint, ok, elapsed > 0 { self.synthesisGPU = 0.7 * self.synthesisGPU + 0.3 * elapsed / 1000 }
+#endif
                 if !ok {
 #if WEX_MOTION
                     if isMidpoint {
@@ -1293,7 +1337,9 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                 "presentedOriginals": fresh.count, "presentedGenerated": generated.count,
                 "presentedSceneHolds": ordered.filter { $0.kind == "cut-hold" }.count,
                 "presentedUnqualified": ordered.filter { $0.kind == "unqualified" }.count,
-                "expiredOriginals": expiredOriginals, "duplicateInputs": duplicateInputs,
+                "lateOriginalsPresented": lateOriginals, "droppedMidpoints": droppedMidpoints, "duplicateInputs": duplicateInputs,
+                "videoOutputReadMs": quantiles(decodeReadMs), "drawableAcquireMs": quantiles(drawableMs),
+                "encodeMs": quantiles(encodeMs), "submissionToCompletionMs": quantiles(submissionToCompleteMs),
                 "fallbacks": motionFallbacks, "failures": motionFailures,
                 "absolutePresentationTargetErrorMs": quantiles(errors),
                 "generatedPullToPresentMs": quantiles(generated.map { ($0.presented - $0.pulled) * 1000 }),
