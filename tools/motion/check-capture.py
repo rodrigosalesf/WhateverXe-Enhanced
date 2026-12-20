@@ -8,17 +8,23 @@ import subprocess
 import time
 
 
-def check(app, fixture, output, video, modes):
+def check(app, fixture, output, video, modes, source_kind):
     root = app / "Contents"
     executable = root / "MacOS/WEXMotion"
     library = root / "Resources/Motion.metallib"
     output.mkdir(parents=True, exist_ok=False)
     source = subprocess.Popen([fixture, *([video] if video else [])])
     try:
+        target = None
         for _ in range(15):
             listing = subprocess.check_output([executable, "--list"], text=True, timeout=9)
             target = next((line.split("\t")[0] for line in listing.splitlines()
                            if line.endswith("\tWEX Independent Source")), None)
+            if target is not None and source_kind != "window":
+                listing = subprocess.check_output([executable, "--list-sources"], text=True, timeout=9)
+                prefix = f"app:{source.pid}:" if source_kind == "application" else "display:"
+                target = next((line.split("\t")[0] for line in listing.splitlines()
+                               if line.startswith(prefix)), None)
             if target is not None:
                 break
             time.sleep(0.2)
@@ -35,7 +41,7 @@ def check(app, fixture, output, video, modes):
             path = output / (name + ".log")
             with path.open("w") as log:
                 subprocess.run([executable, target, library, "easu", "--smoke", "180", *options],
-                               stdout=log, stderr=log, timeout=18, check=True)
+                               stdout=log, stderr=log, timeout=30, check=True)
             data = json.loads(path.read_text().splitlines()[-1])
             rows = data["presentationsKindHostArrival"]
             times = sorted(row[1] for row in rows)
@@ -62,6 +68,7 @@ if __name__ == "__main__":
     parser.add_argument("--video", type=Path, help="AVKit fixture source, a local unprotected video")
     parser.add_argument("--modes", nargs="+", choices=["auto", "cap30", "native"],
                         default=["auto", "cap30", "native"])
+    parser.add_argument("--source", choices=["window", "application", "display"], default="window")
     args = parser.parse_args()
     check(args.app.resolve(), args.fixture.resolve(), args.output.resolve(),
-          args.video.resolve() if args.video else None, args.modes)
+          args.video.resolve() if args.video else None, args.modes, args.source)

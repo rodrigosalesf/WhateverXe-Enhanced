@@ -29,6 +29,17 @@ def clips(out):
            "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0",
            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", target)
     paths["cut"] = target
+
+    for label, primaries, transfer, matrix in (
+        ("p010-sdr", "bt709", "bt709", "bt709"),
+        ("p010-pq", "bt2020", "smpte2084", "bt2020nc"),
+    ):
+        target = out / f"{label}.mp4"
+        ffmpeg("-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30", "-t", "8",
+               "-vf", "format=yuv420p10le", "-c:v", "libx265", "-preset", "ultrafast",
+               "-x265-params", "pools=2:log-level=error", "-color_primaries", primaries,
+               "-color_trc", transfer, "-colorspace", matrix, "-tag:v", "hvc1", target)
+        paths[label] = target
     return paths
 
 
@@ -42,8 +53,10 @@ def validate(build, output):
         ("motion-30", "360p30", motion, True, False),
         ("motion-60", "360p60", motion, False, False),
         ("motion-1080p30", "1080p30", motion, True, False),
-        ("p010-native", "360p30", [*motion, "--ten"], False, False),
-        ("hard-cut", "cut", motion, True, True),
+        ("p010-native", "p010-sdr", [*motion, "--ten"], False, False),
+        ("p010-motion", "p010-sdr", [*motion, "--p010-fg"], True, False),
+        ("p010-pq-native", "p010-pq", [*motion, "--p010-fg"], False, False),
+        ("hard-cut", "cut", motion, False, True),
     )
     summary = {}
     for label, source, options, should_generate, should_hold in cases:
@@ -60,8 +73,10 @@ def validate(build, output):
             raise RuntimeError(f"{label}: unexpected number of generated frames. See {log}")
         if (not should_generate and fg.get("presentedGenerated", 0) != 0) or fg.get("failures", 0):
             raise RuntimeError(f"{label}: native fallback or GPU failed. See {log}")
-        if should_hold and fg.get("presentedSceneHolds", 0) < 1:
-            raise RuntimeError(f"{label}: synthetic cut was not covered by a presented hold. See {log}")
+        if should_hold and (not fg.get("presentedSceneHolds") or not fg.get("presentedUnchangedHolds")):
+            raise RuntimeError(f"{label}: expected a cut hold and unchanged holds. See {log}")
+        if label.startswith("p010-") and not any("/2016686640/" in tag for tag in data["formats"]):
+            raise RuntimeError(f"{label}: decoder did not deliver video-range P010. See {log}")
         if fg.get("presentedUnqualified", 0):
             raise RuntimeError(f"{label}: unqualified drawables were counted. See {log}")
 

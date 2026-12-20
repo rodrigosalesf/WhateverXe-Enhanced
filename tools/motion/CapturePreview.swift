@@ -122,6 +122,14 @@ private enum CaptureSource {
         }
     }
 
+    var selector: String {
+        switch self {
+        case .window(let window): return String(window.windowID)
+        case .application(let owner, let display): return "app:\(owner.processID):\(display.displayID)"
+        case .display(let display): return "display:\(display.displayID)"
+        }
+    }
+
     var title: String {
         switch self {
         case .window(let window):
@@ -608,10 +616,11 @@ struct CapturePreview {
     @MainActor private static func launch(_ args: [String]) {
         Task { @MainActor in
             do {
-                guard args.count == 1 || (args.count == 2 && args[1] == "--list") || args.count == 4
+                let listing = args.count == 2 ? args[1] : nil
+                guard args.count == 1 || listing == "--list" || listing == "--list-sources" || args.count == 4
                     || ((6...8).contains(args.count) && args[4] == "--smoke"
                         && args.dropFirst(6).allSatisfy { ["--fg", "--source-30"].contains($0) }) else {
-                    throw MotionFailure("Usage: wex-capture --list | wex-capture window-id spatial.metallib filter [--smoke frames [--fg] [--source-30]]")
+                    throw MotionFailure("Usage: wex-capture --list-sources | wex-capture source-id spatial.metallib filter [--smoke frames [--fg] [--source-30]]")
                 }
                 if args.count == 1 {
                     NSApp.activate(ignoringOtherApps: true)
@@ -626,10 +635,25 @@ struct CapturePreview {
                         && (ownBundle == nil || owner.bundleIdentifier != ownBundle)
                         && $0.frame.width > 1 && $0.frame.height > 1 && $0.windowLayer == 0
                 }
-                if args.count == 2 {
+                if listing == "--list" {
                     for window in windows {
                         print("\(window.windowID)\t\(window.owningApplication?.applicationName ?? "")\t\(window.title ?? "")")
                     }
+                    exit(0)
+                }
+                var sources = windows.map(CaptureSource.window)
+                // Associate an app with each monitor on which it owns a
+                // visible window. ScreenCaptureKit collects the app only there.
+                for display in content.displays {
+                    var included: Set<pid_t> = []
+                    for window in windows where display.frame.intersects(window.frame) {
+                        guard let owner = window.owningApplication, included.insert(owner.processID).inserted else { continue }
+                        sources.append(.application(owner, display))
+                    }
+                }
+                sources += content.displays.map(CaptureSource.display)
+                if listing == "--list-sources" {
+                    for source in sources { print("\(source.selector)\t\(source.title)") }
                     exit(0)
                 }
                 let source: CaptureSource
@@ -641,20 +665,9 @@ struct CapturePreview {
                         throw MotionFailure("Nenhuma janela disponível. Verifique a permissão de gravação de tela.")
                     }
                     let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 420, height: 30))
-                    var sources = windows.map(CaptureSource.window)
-                    // Associate an app with each monitor on which it owns a
-                    // visible window. ScreenCaptureKit collects the app only there.
-                    for display in content.displays {
-                        var included: Set<pid_t> = []
-                        for window in windows where display.frame.intersects(window.frame) {
-                            guard let owner = window.owningApplication, included.insert(owner.processID).inserted else { continue }
-                            sources.append(.application(owner, display))
-                        }
-                    }
-                    sources += content.displays.map(CaptureSource.display)
                     picker.addItems(withTitles: sources.map(\.title))
                     let alert = NSAlert()
-                    alert.messageText = "Selecionar janela"
+                    alert.messageText = "Selecionar fonte"
                     alert.accessoryView = picker
                     alert.addButton(withTitle: "Abrir")
                     alert.addButton(withTitle: "Cancelar")
@@ -663,11 +676,11 @@ struct CapturePreview {
                     library = resource
                     filter = .easu
                 } else {
-                    guard let id = UInt32(args[1]), let selected = windows.first(where: { $0.windowID == id }),
+                    guard let selected = sources.first(where: { $0.selector == args[1] }),
                           let requested = SpatialFilter(rawValue: args[3]) else {
-                        throw MotionFailure("Select a window from --list and a spatial filter")
+                        throw MotionFailure("Select a source from --list-sources and a spatial filter")
                     }
-                    source = .window(selected)
+                    source = selected
                     library = URL(fileURLWithPath: args[2])
                     filter = requested
                 }
