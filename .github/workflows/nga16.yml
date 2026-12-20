@@ -1,0 +1,98 @@
+name: NGA-16 integrated ABI and prototype laboratory
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga16.yml]
+permissions:
+  contents: read
+jobs:
+  analyze:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          sw_vers > report/os.txt
+          command -v ipsw >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install blacktop/tap/ipsw
+          git clone -q https://github.com/b00t0x/WhateverXe-Graphics.git donor
+          git -C donor checkout -q 85767abfcebaa200b4fee22a1a198d08c9bdb1b0
+          git clone -q --depth 1 --branch v0.9.0-enhanced-acer.1 https://github.com/rodrigosalesf/WhateverXe-Enhanced.git source
+          python3 - <<'PY'
+          import pathlib,subprocess,tempfile,re,json
+          out=pathlib.Path('report')
+          pattern=r'IndirectCommand|IndirectDispatch|VisibleFunction|FunctionHandle|BufferRelocation|TargetDeviceArchitecture|RawCounter|IOSurface|GPUCompiler|AIRVersion|BinaryArchive'
+          def run(args):
+           r=subprocess.run(args,capture_output=True,text=True,errors='replace')
+           return r.returncode,r.stdout+r.stderr
+          def analyze(p,n):
+           for label,cmd in [('symbols',['nm','-m']),('objc',['otool','-ov']),('deps',['otool','-L']),('disassembly',['otool','-tvV'])]:
+            rc,t=run(cmd+[str(p)])
+            lines=t.splitlines()
+            hits=[i for i,l in enumerate(lines) if re.search(pattern,l,re.I)]
+            keep={j for i in hits for j in range(max(0,i-4),min(len(lines),i+5))}
+            (out/(n+'.'+label)).write_text('\n'.join(lines[j] for j in sorted(keep)))
+            print('ABI_SCAN',n,label,rc,len(hits))
+          base=next(p for p in pathlib.Path('donor').rglob('AppleIntelTGLGraphicsMTLDriver') if p.is_file() and 'Tahoe' in str(p))
+          analyze(base,'TGL')
+          for p in pathlib.Path('source/WhateverXe').rglob('*'):
+           if p.suffix not in ('.cpp','.hpp','.h','.mm'):continue
+           for i,l in enumerate(p.read_text(errors='replace').splitlines(),1):
+            if re.search(pattern+'|routeFunction|solveSymbol|UserClient|CommandQueue',l,re.I):
+             with (out/'integration.txt').open('a') as f:f.write(f'{p}:{i}: {l}\n')
+          print('INTEGRATION_LINES',len((out/'integration.txt').read_text().splitlines()) if (out/'integration.txt').exists() else 0)
+          cache=pathlib.Path('/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64h')
+          if cache.is_file():
+           for n in ['ICL','KBL']:
+            name='AppleIntel'+n+'GraphicsMTLDriver'
+            with tempfile.TemporaryDirectory() as tmp:
+             rc,t=run(['ipsw','dyld','extract',str(cache),'/System/Library/Extensions/'+name+'.bundle/Contents/MacOS/'+name,'--output',tmp])
+             (out/(n+'.extract')).write_text(t)
+             print('EXTRACT',n,rc)
+             if rc==0:
+              for p in pathlib.Path(tmp).rglob(name):
+               if p.is_file():analyze(p,n)
+          PY
+          cat > /tmp/nga16.swift <<'SWIFT'
+          import Metal
+          import Foundation
+          guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue() else { fatalError("no device") }
+          let source = """
+          #include <metal_stdlib>
+          using namespace metal;
+          kernel void probe(device uint *a [[buffer(0)]], uint i [[thread_position_in_grid]]) { a[i] = i*3+7; }
+          """
+          let l = try d.makeLibrary(source: source, options: nil)
+          let f = l.makeFunction(name:"probe")!
+          let p = try d.makeComputePipelineState(function:f)
+          let b = d.makeBuffer(length:4096,options:.storageModeShared)!
+          let c = q.makeCommandBuffer()!
+          let e = c.makeComputeCommandEncoder()!
+          e.setComputePipelineState(p); e.setBuffer(b,offset:0,index:0)
+          e.dispatchThreadgroups(MTLSize(width:32,height:1,depth:1),threadsPerThreadgroup:MTLSize(width:32,height:1,depth:1))
+          e.endEncoding();c.commit();c.waitUntilCompleted()
+          let a=b.contents().bindMemory(to:UInt32.self,capacity:1024)
+          let ok=c.status == .completed && (0..<1024).allSatisfy { a[$0] == UInt32($0*3+7) }
+          print("NGA_COMPUTE_VERIFIED",ok)
+          let desc=MTLIndirectCommandBufferDescriptor()
+          desc.commandTypes = .concurrentDispatch
+          desc.inheritPipelineState = false
+          desc.inheritBuffers = false
+          desc.maxKernelBufferBindCount = 1
+          if let icb=d.makeIndirectCommandBuffer(descriptor:desc,maxCommandCount:1,options:[]) {
+           print("NGA_ICB_CREATED",icb.size)
+          } else { print("NGA_ICB_UNAVAILABLE") }
+          if !ok { exit(1) }
+          SWIFT
+          swift /tmp/nga16.swift > report/prototype.txt 2>&1 || { cat report/prototype.txt; exit 1; }
+          cat report/prototype.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga16-${{ matrix.os }}
+          path: report/
