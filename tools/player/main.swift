@@ -6,6 +6,7 @@ import AVFoundation
 import CoreVideo
 import IOSurface
 import MetalKit
+import MetalFX
 import CryptoKit
 import Darwin
 
@@ -28,6 +29,10 @@ fragment float4 video(Raster p [[stage_in]], texture2d<float> y [[texture(0)]],
     float r = luma + (2-2*kr)*chroma.y, b = luma + (2-2*kb)*chroma.x;
     float g = (luma-kr*r-kb*b)/(1-kr-kb);
     return float4(r,g,b,1);
+}
+fragment float4 scaledVideo(Raster p [[stage_in]], texture2d<float> rgb [[texture(0)]]) {
+    constexpr sampler s(coord::normalized, address::clamp_to_edge, filter::linear);
+    return rgb.sample(s,p.uv);
 }
 """
 
@@ -289,6 +294,7 @@ private struct Options {
     var halfSpeed = false
     var trace = false
     var ten = false
+    var spatial = false
     var url: URL?
 
     init() throws {
@@ -318,6 +324,7 @@ private struct Options {
             case "--half-speed": halfSpeed = true
             case "--trace": trace = true
             case "--ten": ten = true
+            case "--metalfx-spatial": spatial = true
             default:
                 guard !arg.hasPrefix("-"), url == nil else { throw Failure.arguments }
                 url = URL(fileURLWithPath: arg)
@@ -329,6 +336,75 @@ private struct Options {
             stream = true
         }
         if !stream && smoke != nil && url == nil { throw Failure.arguments }
+    }
+}
+
+// The cache is keyed by the decoded frame and fitted viewport. All accesses
+// are encoded on the same queue with Metal's default tracked textures.
+private final class VideoUpscaler {
+    struct Size: Equatable {
+        let width: Int
+        let height: Int
+        let fitWidth: Int
+        let fitHeight: Int
+    }
+
+    struct Resources {
+        let scaler: MTLFXSpatialScaler
+        let input: MTLTexture
+        let output: MTLTexture
+    }
+
+    let display: MTLRenderPipelineState
+    private let device: MTLDevice
+    private var lastSize: Size?
+    private var lastResources: Resources?
+
+    init?(device: MTLDevice, library: MTLLibrary) {
+        guard MTLFXSpatialScalerDescriptor.supportsDevice(device),
+              let vertex = library.makeFunction(name: "triangle"),
+              let fragment = library.makeFunction(name: "scaledVideo") else { return nil }
+        let pipeline = MTLRenderPipelineDescriptor()
+        pipeline.vertexFunction = vertex
+        pipeline.fragmentFunction = fragment
+        pipeline.colorAttachments[0].pixelFormat = .bgra8Unorm
+        guard let display = try? device.makeRenderPipelineState(descriptor: pipeline) else { return nil }
+        self.device = device
+        self.display = display
+    }
+
+    func resources(for size: Size) -> Resources? {
+        if size == lastSize { return lastResources }
+        lastSize = size
+        lastResources = nil
+        guard size.fitWidth > size.width, size.fitHeight > size.height,
+              size.fitWidth <= 3840, size.fitHeight <= 2160 else { return nil }
+        let settings = MTLFXSpatialScalerDescriptor()
+        settings.inputWidth = size.width
+        settings.inputHeight = size.height
+        settings.outputWidth = size.fitWidth
+        settings.outputHeight = size.fitHeight
+        settings.colorTextureFormat = .bgra8Unorm
+        settings.outputTextureFormat = .bgra8Unorm
+        guard let scaler = settings.makeSpatialScaler(device: device) else { return nil }
+        func texture(_ width: Int, _ height: Int, _ usage: MTLTextureUsage) -> MTLTexture? {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false
+            )
+            descriptor.storageMode = .private
+            descriptor.usage = usage
+            return device.makeTexture(descriptor: descriptor)
+        }
+        guard let input = texture(size.width, size.height, scaler.colorTextureUsage.union(.renderTarget)),
+              let output = texture(size.fitWidth, size.fitHeight, scaler.outputTextureUsage.union(.shaderRead))
+        else { return nil }
+        scaler.inputContentWidth = size.width
+        scaler.inputContentHeight = size.height
+        scaler.colorTexture = input
+        scaler.outputTexture = output
+        let resources = Resources(scaler: scaler, input: input, output: output)
+        lastResources = resources
+        return resources
     }
 }
 
@@ -375,6 +451,9 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     let screen: Screen
     let window: NSWindow
     let options: Options
+    private let upscaler: VideoUpscaler?
+    private var scaledFrames = 0
+    private var spatialFailures = 0
     var looping = false
     var ended = false
     var stopping = false
@@ -454,6 +533,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         pipeline.fragmentFunction = library.makeFunction(name: "video")
         pipeline.colorAttachments[0].pixelFormat = .bgra8Unorm
         state = try device.makeRenderPipelineState(descriptor: pipeline)
+        upscaler = options.spatial ? VideoUpscaler(device: device, library: library) : nil
         var created: CVMetalTextureCache?
         guard CVMetalTextureCacheCreate(nil, nil, device, nil, &created) == kCVReturnSuccess,
               let created else { throw Failure.cache }
@@ -726,6 +806,9 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
             guard let value = CVBufferGetAttachment(image, key, nil)?.takeUnretainedValue() else { return false }
             return CFEqual(value, expected)
         }
+        let transfer = kCVImageBufferTransferFunctionKey
+        let hdr = matches(transfer, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ) ||
+            matches(transfer, kCVImageBufferTransferFunction_ITU_R_2100_HLG)
         let matrix = kCVImageBufferYCbCrMatrixKey
         let sd = matches(matrix, kCVImageBufferYCbCrMatrix_ITU_R_601_4)
         let wide = matches(matrix, kCVImageBufferYCbCrMatrix_ITU_R_2020)
@@ -745,20 +828,36 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         ]
         guard let pass = screen.currentRenderPassDescriptor, let drawable = screen.currentDrawable
         else { missedDrawable += 1; resized = true; return }
-        guard let command = queue.makeCommandBuffer(),
-              let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { throw Failure.command }
+        guard let command = queue.makeCommandBuffer() else { throw Failure.command }
         let dx = Double(drawable.texture.width), dy = Double(drawable.texture.height)
         let fit = min(dx/Double(w), dy/Double(h))
         let width = fit*Double(w), height = fit*Double(h)
+        let fitSize = VideoUpscaler.Size(width: w, height: h,
+                                          fitWidth: Int(width.rounded()), fitHeight: Int(height.rounded()))
+        var scaled: VideoUpscaler.Resources?
+        if !ten, !wide, !hdr, spatialFailures == 0, let upscaler, let resources = upscaler.resources(for: fitSize) {
+            let conversion = MTLRenderPassDescriptor()
+            conversion.colorAttachments[0].texture = resources.input
+            conversion.colorAttachments[0].loadAction = .dontCare
+            conversion.colorAttachments[0].storeAction = .store
+            if let encoder = command.makeRenderCommandEncoder(descriptor: conversion) {
+                encodeVideo(encoder, luma: y.1, chroma: uv.1, params: params)
+                encoder.endEncoding()
+                resources.scaler.encode(commandBuffer: command)
+                scaled = resources
+                scaledFrames += 1
+            }
+        }
+        guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { throw Failure.command }
         encoder.setViewport(MTLViewport(originX: max(0, (dx-width)/2), originY: max(0, (dy-height)/2),
                                         width: width, height: height, znear: 0, zfar: 1))
-        encoder.setRenderPipelineState(state)
-        encoder.setFragmentTexture(y.1, index: 0)
-        encoder.setFragmentTexture(uv.1, index: 1)
-        params.withUnsafeBytes { bytes in
-            encoder.setFragmentBytes(bytes.baseAddress!, length: bytes.count, index: 0)
+        if let scaled, let upscaler {
+            encoder.setRenderPipelineState(upscaler.display)
+            encoder.setFragmentTexture(scaled.output, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        } else {
+            encodeVideo(encoder, luma: y.1, chroma: uv.1, params: params)
         }
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
         let label = sd ? "601" : wide ? "2020" : hd ? "709" : "assumed709"
         formats.insert("\(w)x\(h)/\(format)/\(label) -> \(Int(dx))x\(Int(dy))")
@@ -802,14 +901,23 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                 self.finishIfReady()
             }
         }
-        command.addCompletedHandler { [weak self] result in
-            withExtendedLifetime((image, y, uv)) {}
+        command.addCompletedHandler { [weak self, scaled] result in
+            withExtendedLifetime((image, y, uv, scaled)) {}
             let ok = result.status == .completed
             let elapsed = (result.gpuEndTime - result.gpuStartTime) * 1000
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.completed += 1
-                if !ok { self.failed = true; self.stop() }
+                if !ok {
+                    if scaled != nil {
+                        self.spatialFailures += 1
+                        self.resized = true
+                        fputs("MetalFX spatial command failed. Resuming native scaling.\n", stderr)
+                    } else {
+                        self.failed = true
+                        self.stop()
+                    }
+                }
                 if elapsed.isFinite && elapsed > 0 && self.gpuTimes.count < 65536 {
                     self.gpuTimes.append(elapsed)
                 }
@@ -818,6 +926,18 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         }
         command.present(drawable)
         command.commit()
+    }
+
+    private func encodeVideo(
+        _ encoder: MTLRenderCommandEncoder, luma: MTLTexture, chroma: MTLTexture, params: [SIMD4<Float>]
+    ) {
+        encoder.setRenderPipelineState(state)
+        encoder.setFragmentTexture(luma, index: 0)
+        encoder.setFragmentTexture(chroma, index: 1)
+        params.withUnsafeBytes { bytes in
+            encoder.setFragmentBytes(bytes.baseAddress!, length: bytes.count, index: 0)
+        }
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
     func stop() {
@@ -896,6 +1016,11 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
             "firstConfirmed": firstConfirmed, "lastConfirmed": submitted > 0 && mostRecentConfirmed == submitted,
             "idCoverageThrough": min(submitted, 65536)
         ] as [String: Any]
+        if options.spatial {
+            summary["metalFXSpatialFrames"] = scaledFrames
+            summary["nativeScaleFrames"] = submitted - scaledFrames
+            summary["metalFXSpatialFailures"] = spatialFailures
+        }
         summary["seeks"] = seeks
         summary["fileChanges"] = replacements
         if let streamStats {
@@ -939,7 +1064,7 @@ private func clearMovie(_ url: URL) async throws -> AVURLAsset {
         _ = try await clearMovie(url)
         Session.active = try Player(options, url)
     } catch {
-        fputs("XePlayer: \(error). Usage: XePlayer [--gpu HEX] [--smoke SECONDS] [--ten] [--trace] [--half-speed] [--library path] [file | --stream | --integrated file]\n", stderr)
+        fputs("XePlayer: \(error). Usage: XePlayer [--gpu HEX] [--smoke SECONDS] [--ten] [--metalfx-spatial] [--trace] [--half-speed] [--library path] [file | --stream | --integrated file]\n", stderr)
         exit(2)
     }
 }

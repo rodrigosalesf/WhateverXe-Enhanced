@@ -3,9 +3,9 @@ name: WEX Motion Engine
 on:
   push:
     branches: [experiment/wex-motion-engine]
-    paths: [tools/motion/**, .github/workflows/motion.yml]
+    paths: [tools/motion/**, tools/player/main.swift, .github/workflows/motion.yml]
   pull_request:
-    paths: [tools/motion/**, .github/workflows/motion.yml]
+    paths: [tools/motion/**, tools/player/main.swift, .github/workflows/motion.yml]
   workflow_dispatch:
 
 permissions:
@@ -44,6 +44,13 @@ jobs:
           else
             exit "$code"
           fi
+      - name: Build XePlayer and optional MetalFX probe
+        run: |
+          mkdir -p build/motion-ci
+          xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 \
+            tools/player/main.swift -o build/motion-ci/XePlayer
+          xcrun swiftc -O -warnings-as-errors -swift-version 5 \
+            tools/motion/SpatialScaler.swift tools/motion/MetalFXProbe.swift -o build/motion-ci/metalfx
       - name: Preserve build and test evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
