@@ -867,15 +867,25 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                 return
             }
         } else {
-            var sampleHost = pullStart
 #if WEX_MOTION
+            var sampleHost = pullStart
+            var extraLookahead = 0.0
             let refresh = Double(window.screen?.maximumFramesPerSecond ?? 60)
             if motion != nil, motionFailures == 0, !options.ten, player.rate > 0,
                let motionSourceFPS, motionSourceFPS * Double(player.rate) <= refresh / 1.8 {
                 sampleHost += 1 / refresh
+                if (last.map(CVPixelBufferGetWidth) ?? 0) >= 1280 { extraLookahead = 1 / refresh }
             }
+#else
+            let sampleHost = pullStart
+            let extraLookahead = 0.0
 #endif
-            let pts = output.itemTime(forHostTime: sampleHost)
+            var pts = output.itemTime(forHostTime: sampleHost)
+            // Take a nearer decoded original first. A farther probe is only
+            // useful if that nearer request still maps to the previous frame.
+            if extraLookahead > 0, !output.hasNewPixelBuffer(forItemTime: pts) {
+                pts = output.itemTime(forHostTime: sampleHost + extraLookahead)
+            }
             if output.hasNewPixelBuffer(forItemTime: pts) {
                 nextImage = output.copyPixelBuffer(forItemTime: pts, itemTimeForDisplay: &displayTime)
                 if nextImage == nil { nilCopies += 1; return }

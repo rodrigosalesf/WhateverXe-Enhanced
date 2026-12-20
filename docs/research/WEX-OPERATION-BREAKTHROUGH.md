@@ -9,7 +9,7 @@ A captura de janelas usa ScreenCaptureKit e IOSurface BGRA. O núcleo estima mov
 | Frente | Antes | Resultado do ciclo | Maturidade |
 | --- | --- | --- | --- |
 | Prioridade WXF1 | 60 originais na rodada histórica, 56 na repetição com a revisão antiga | 71 originais, 7 sínteses e zero descartes tardios na fila do transporte | N6 |
-| XePlayer 1080p30 | 51,37 ms de atraso mediano no relógio do item, GPU P95 13,07 ms | 38,63 ms de atraso, GPU P95 5,92 ms e 158 gerados | N6 |
+| XePlayer 1080p30 | 51,37 ms de atraso mediano no relógio do item, GPU P95 13,07 ms | 17,54 ms de atraso, GPU P95 5,91 ms e 151 gerados | N6 |
 | Motion Core | Compilado junto ao laboratório | Biblioteca estática, Swift module e shaders MSL 2.3 | N5 |
 | Captura independente | Prévia CLI com SR | App com seleção de janela e FG + EASU. A prévia apresentou originais e gerados de uma janela AppKit externa | N5 |
 | Boot da kext | Identidade e pós-boot | Staging com cópia de rollback, hashes e config validado em fixture pelo ocvalidate 1.0.8 | N4 para staging |

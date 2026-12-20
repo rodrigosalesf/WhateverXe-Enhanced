@@ -143,6 +143,32 @@ def stage(source, root, manifest, destination, validator):
                {f"{name}.kext" for name in KEXTS} and entry.get("Enabled")]
     if len(lilu) != 1 or any(i < lilu[0] for i in enabled):
         raise ValueError("Lilu must precede both WhateverXe bundles")
+    for boot_file in ("OC/OpenCore.efi", "BOOT/BOOTx64.efi"):
+        if not (source / boot_file).is_file():
+            raise ValueError(f"Source EFI is missing {boot_file}")
+    kext_dir = source / "OC/Kexts"
+    for entry in entries:
+        if not entry.get("Enabled"):
+            continue
+        relative = Path(entry["BundlePath"])
+        override = relative.name in {f"{name}.kext" for name in KEXTS} and len(relative.parts) == 1
+        base = ((root if override else kext_dir) / relative).resolve()
+        if not base.is_relative_to(root if override else kext_dir.resolve()):
+            raise ValueError(f"Bundle path escapes the EFI: {relative}")
+        for field in ("PlistPath", "ExecutablePath"):
+            value = entry.get(field)
+            if field == "ExecutablePath" and not value:
+                continue
+            path = (base / value).resolve()
+            if not path.is_relative_to(base) or not path.is_file():
+                raise ValueError(f"{relative}: missing or unsafe {field}")
+    lilu_info = plistlib.loads((kext_dir / "Lilu.kext/Contents/Info.plist").read_bytes())
+    wex_info = plistlib.loads((root / "WhateverXe.kext/Contents/Info.plist").read_bytes())
+    minimum = wex_info["OSBundleLibraries"]["as.vit9696.Lilu"]
+    if lilu_info["CFBundleIdentifier"] != "as.vit9696.Lilu" or (
+        tuple(map(int, lilu_info["CFBundleVersion"].split("."))) < tuple(map(int, minimum.split(".")))
+    ):
+        raise ValueError(f"WhateverXe requires Lilu {minimum} or later")
     run(str(validator.resolve()), str(config))
     destination.mkdir()
     shutil.copytree(source, destination / "Original-EFI")
