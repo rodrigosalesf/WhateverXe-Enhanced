@@ -19,8 +19,9 @@ qualificação completa verifica 1.024 pixels.
 O ID acima corresponde à GPU ativa do Acer no ensaio de referência. Consulte o
 ID do dispositivo Metal no ambiente do candidato antes de iniciar. A saída 77
 indica que o runtime ICL traduzido está ausente do processo. A opção
-`--diagnose` permite medir o ponto de falha de outro runtime sem qualificar o
-candidato. A opção `--control` verifica o mesmo shader e readback por render
+`--diagnose` testa separadamente a PSO com `supportIndirectCommandBuffers` ativo
+e a criação do ICB no runtime selecionado. A execução e o reset exigem uma PSO
+compatível e um ICB real com a capacidade e o dispositivo solicitados. A opção `--control` verifica o mesmo shader e readback por render
 direto em uma execução independente. O teste não instala bundles nem modifica o
 boot. [Codificação de ICB no Metal](https://developer.apple.com/documentation/metal/encoding-indirect-command-buffers-on-the-cpu)
 

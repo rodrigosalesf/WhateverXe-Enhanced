@@ -30,7 +30,8 @@ static const Pixel black = {{0, 0, 0, 255}};
 
 static int fail(const char *phase, NSError *error) {
     const char *description = error.localizedDescription.UTF8String;
-    fprintf(stderr, "FAIL phase=%s detail=%s\n", phase, description ?: "unavailable");
+    fprintf(stderr, "FAIL phase=%s domain=%s code=%ld detail=%s\n", phase,
+            error.domain.UTF8String ?: "-", (long)error.code, description ?: "unavailable");
     return 1;
 }
 
@@ -151,20 +152,6 @@ static int run(id<MTLDevice> device, NSURL *shader, BOOL control, BOOL diagnose)
         return fail("setup", nil);
     }
 
-    id<MTLIndirectCommandBuffer> icb = nil;
-    if (!control) {
-        MTLIndirectCommandBufferDescriptor *descriptor = [MTLIndirectCommandBufferDescriptor new];
-        descriptor.commandTypes = MTLIndirectCommandTypeDraw;
-        descriptor.inheritPipelineState = YES;
-        descriptor.inheritBuffers = NO;
-        descriptor.maxVertexBufferBindCount = 1;
-        descriptor.maxFragmentBufferBindCount = 0;
-        icb = [device newIndirectCommandBufferWithDescriptor:descriptor maxCommandCount:2 options:MTLResourceStorageModeShared];
-        if (!icb || icb.size != 2 || icb.device != device) {
-            return fail("native-allocation", nil);
-        }
-    }
-
     NSError *error = nil;
     id<MTLLibrary> library = [device newLibraryWithURL:shader error:&error];
     if (!library) {
@@ -179,8 +166,40 @@ static int run(id<MTLDevice> device, NSURL *shader, BOOL control, BOOL diagnose)
     request.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm;
     request.supportIndirectCommandBuffers = !control;
     id<MTLRenderPipelineState> pipeline = [device newRenderPipelineStateWithDescriptor:request error:&error];
-    if (!pipeline || (!control && !pipeline.supportIndirectCommandBuffers)) {
-        return fail("native-pipeline", error);
+    if (!control && pipeline && !pipeline.supportIndirectCommandBuffers) {
+        error = [NSError errorWithDomain:@"WexRenderICB" code:1
+                                userInfo:@{NSLocalizedDescriptionKey: @"Metal did not return an ICB-compatible pipeline"}];
+        pipeline = nil;
+    }
+    if (control && !pipeline) {
+        return fail("direct-pipeline", error);
+    }
+    if (!control) {
+        if (pipeline) {
+            printf("PASS phase=native-pipeline supportIndirectCommandBuffers=true\n");
+        } else {
+            fail("native-pipeline", error);
+        }
+    }
+    id<MTLIndirectCommandBuffer> icb = nil;
+    if (!control) {
+        MTLIndirectCommandBufferDescriptor *descriptor = [MTLIndirectCommandBufferDescriptor new];
+        descriptor.commandTypes = MTLIndirectCommandTypeDraw;
+        descriptor.inheritPipelineState = YES;
+        descriptor.inheritBuffers = NO;
+        descriptor.maxVertexBufferBindCount = 1;
+        descriptor.maxFragmentBufferBindCount = 0;
+        icb = [device newIndirectCommandBufferWithDescriptor:descriptor maxCommandCount:2 options:MTLResourceStorageModeShared];
+        if (!icb || icb.size != 2 || icb.device != device) {
+            fail("native-allocation", nil);
+            icb = nil;
+        } else {
+            printf("PASS phase=native-allocation capacity=2\n");
+        }
+        if (!pipeline || !icb) {
+            fprintf(stderr, "BLOCKED phase=native-readback reset=not-reached\n");
+            return 1;
+        }
     }
     if (control) {
         return submit(first, pipeline, nil, NSMakeRange(0, 2), geometry, red, green, "direct-control") ? 0 : 1;
