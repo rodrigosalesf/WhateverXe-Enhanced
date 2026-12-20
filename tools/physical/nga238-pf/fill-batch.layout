@@ -1,0 +1,26 @@
+L0:
+(W) mov (8|M0) r127.0<1>:f r127.0<8;8,1>:f {Compacted}
+(W) mov (1|M0) null<1>:ud 0x4E470000:ud
+(W) mov (8|M0) r3.0<1>:ud r0.0<1;1,0>:ud
+(W) mov (1|M0) null<1>:ud 0x4E470001:ud
+(W) or (1|M0) cr0.0<1>:ud cr0.0<0;1,0>:ud 0x4C0:uw {@1}
+(W) mov (1|M0) r8.0<1>:f 0.0:f {Compacted,@1}
+(W) mul (1|M0) acc0.0<1>:d r8.2<0;1,0>:d r3.2<0;1,0>:uw {@4}
+(W) mov (8|M0) r127.0<1>:f r3.0<8;8,1>:f {Compacted}
+(W) mov (1|M0) dbg0.0<1>:ud 0:w
+(W) send.dc0 (1|M0) r7 r8 null 0x0 0x02110801 {@4,$0}
+(W) mach (1|M0) r4.0<1>:d r8.2<0;1,0>:d r3.1<0;1,0>:d
+add (16|M0) r5.0<1>:d r4.0<0;1,0>:d r1.0<16;16,1>:uw {@1}
+add (16|M16) r9.0<1>:d r4.0<0;1,0>:d r2.0<16;16,1>:uw
+mul (16|M0) r11.0<1>:d r5.0<8;8,1>:d @index {Compacted,@2}
+mul (16|M16) r13.0<1>:d r9.0<8;8,1>:d @index {Compacted,@2}
+shl (16|M0) r15.0<1>:d r5.0<8;8,1>:d 2:w {Compacted}
+shl (16|M16) r17.0<1>:d r9.0<8;8,1>:d 2:w {Compacted}
+(W) mul (1|M0) r4.1<1>:d r7.0<0;1,0>:d @seed {Compacted,$0.dst}
+xor (16|M0) r11.0<1>:d r11.0<8;8,1>:d r4.1<0;1,0>:d {Compacted,@1}
+xor (16|M16) r13.0<1>:d r13.0<8;8,1>:d r4.1<0;1,0>:d {Compacted,@5}
+xor (16|M0) r11.0<1>:d r11.0<8;8,1>:d @mask {@2}
+xor (16|M16) r13.0<1>:d r13.0<8;8,1>:d @mask {@2}
+send.dc1 (16|M0) null r15 r11 0x80 0x04025E00 {@2,$0}
+send.dc1 (16|M16) null r17 r13 0x80 0x04025E00 {@1,$1}
+(W) send.ts (8|M0) null r127 null 0x0 0x02000010 {EOT,$2}
