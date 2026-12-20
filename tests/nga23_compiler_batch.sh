@@ -20,8 +20,13 @@ for round in 1 2; do
 done
 if "$probe" "$gpu" "$out/batch.metallib" compute 0 > "$out/invalid-count.txt" 2>&1; then
     exit 1
+else
+    [[ $? == 2 ]] || exit 1
 fi
 printf 'corrupt test metallib\n' > "$out/corrupt.metallib"
 if "$probe" "$gpu" "$out/corrupt.metallib" compute 1 > "$out/invalid-library.txt" 2>&1; then
     exit 1
+else
+    [[ $? == 1 ]] || exit 1
 fi
+grep -Fq '"domain":"MTLLibraryErrorDomain"' "$out/invalid-library.txt"

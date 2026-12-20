@@ -34,6 +34,10 @@ jobs:
               air="$RUNNER_TEMP/nga23-$version.air"
               if xcrun metal "-std=macos-metal$version" -c tools/physical/nga23_batch.metal -o "$air" >> report/metal.txt 2>&1; then
                 shasum -a 256 < "$air" | awk -v v="$version" '{print v, $1}' >> report/air-sha256.txt
+                ir="$RUNNER_TEMP/nga23-$version.ll"
+                if xcrun metal "-std=macos-metal$version" -S -emit-llvm tools/physical/nga23_batch.metal -o "$ir" >> report/metal.txt 2>&1; then
+                  awk -v v="$version" '/^target triple|^!air\.language_version/ {print v, $0}' "$ir" >> report/air-metadata.txt
+                fi
               else
                 printf '%s compile-failed\n' "$version" >> report/air-sha256.txt
               fi
