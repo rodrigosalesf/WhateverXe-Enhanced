@@ -70,13 +70,34 @@ private func run(device: MTLDevice, library: MTLLibrary, capacity: Int, trialCou
         }
     }
 
-    func trial(grouped: Bool) throws -> Double {
+    enum Submission: String, CaseIterable {
+        case grouped = "one-command-buffer"
+        case queued = "queued-command-buffers"
+        case serial = "wait-per-command-buffer"
+    }
+
+    func trial(_ submission: Submission) throws -> Double {
         words.update(repeating: sentinel, count: capacity * 64)
         let start = DispatchTime.now().uptimeNanoseconds
-        if grouped {
+        switch submission {
+        case .grouped:
             try awaitCompletion(batch.encode(queue: queue, pipeline: pipeline,
                                               threadsPerThreadgroup: group, via: transport))
-        } else {
+        case .queued:
+            let commands = try individual.map {
+                try $0.encode(queue: queue, pipeline: pipeline, threadsPerThreadgroup: group, via: transport)
+            }
+            let completed = DispatchGroup()
+            for command in commands {
+                completed.enter()
+                command.addCompletedHandler { _ in completed.leave() }
+                command.commit()
+            }
+            guard completed.wait(timeout: .now() + 15) == .success else { throw Validation.timeout }
+            for command in commands where command.status != .completed {
+                throw command.error ?? Validation.noResource
+            }
+        case .serial:
             for list in individual {
                 try awaitCompletion(list.encode(queue: queue, pipeline: pipeline,
                                                  threadsPerThreadgroup: group, via: transport))
@@ -87,17 +108,13 @@ private func run(device: MTLDevice, library: MTLLibrary, capacity: Int, trialCou
         return Double(elapsed) / 1_000_000
     }
 
-    _ = try trial(grouped: false)
-    _ = try trial(grouped: true)
-    var grouped: [Double] = []
-    var separate: [Double] = []
+    let submissions = Submission.allCases
+    for route in submissions { _ = try trial(route) }
+    var samples: [Submission: [Double]] = [:]
     for trialIndex in 0..<trialCount {
-        if trialIndex.isMultiple(of: 2) {
-            grouped.append(try trial(grouped: true))
-            separate.append(try trial(grouped: false))
-        } else {
-            separate.append(try trial(grouped: false))
-            grouped.append(try trial(grouped: true))
+        for offset in submissions.indices {
+            let route = submissions[(trialIndex + offset) % submissions.count]
+            samples[route, default: []].append(try trial(route))
         }
     }
 
@@ -155,11 +172,13 @@ private func run(device: MTLDevice, library: MTLLibrary, capacity: Int, trialCou
     }
 
     print("route=\(transport.rawValue) binding=\(argumentBinding ? "argument" : "flat") slots=\(capacity) count=\(trialCount)")
-    for (label, samples) in [("one-command-buffer", grouped), ("separate-command-buffers", separate)] {
+    for submission in submissions {
+        guard let samples = samples[submission] else { continue }
+        let label = submission.rawValue
         print("\(label) median_ms=\(percentile(samples, 0.50)) p95_ms=\(percentile(samples, 0.95)) p99_ms=\(percentile(samples, 0.99))")
         print("\(label) samples_ms=\(samples.map { String($0) }.joined(separator: ","))")
     }
-    print("PASS measured_words=\(trialCount * 2 * capacity * 64) reset=verified snapshot=verified retained_binding=verified second_queue=verified")
+    print("PASS measured_words=\(trialCount * submissions.count * capacity * 64) reset=verified snapshot=verified retained_binding=verified second_queue=verified")
 }
 
 let cli = CommandLine.arguments
