@@ -19,16 +19,16 @@ def run(args, directory=None, seconds=120):
             args, cwd=directory, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=seconds
         )
     except subprocess.TimeoutExpired as exc:
-        return 124, (exc.stdout or b"").decode(errors="replace")
+        return "timed-out", (exc.stdout or b"").decode(errors="replace")
     return proc.returncode, proc.stdout
 
 
 def classify(status, inspect_status, slices, target):
-    if status == 124:
+    if status == "timed-out":
         return "timeout"
     if status is None:
         return "tool-missing"
-    if status < 0 or status >= 128:
+    if status < 0:
         return "crashed"
     if status != 0:
         return "rejected"
@@ -63,19 +63,58 @@ def inventory(directory):
                 records[name][label] = {"status": code, "text": message}
         else:
             records[name] = {"status": status, "text": path}
+    if "resolved" in records["metal-tt"]:
+        for name in ("intelgpu-nt", "applegpu-nt"):
+            native = Path(records["metal-tt"]["resolved"]).with_name(name)
+            if native.is_file():
+                records[name] = {
+                    "path": str(native), "resolved": str(native.resolve()), "sha256": sha256(native),
+                    "version": run([str(native), "--version"])[1],
+                    "uuid": run(["xcrun", "dwarfdump", "--uuid", str(native)])[1],
+                    "dependencies": run(["otool", "-L", str(native)])[1],
+                }
     (directory / "tools.json").write_text(json.dumps(records, indent=2) + "\n")
     return records
 
 
 def commands(records, minimum, sdk):
-    metal_tt = records["metal-tt"].get("path")
     for target in TARGETS:
         vendor = target.split("_", 1)[0]
-        native = Path(metal_tt).resolve().with_name(f"{vendor}-nt") if metal_tt else None
-        if native is not None and native.is_file():
-            yield target, [str(native), "-arch", target, "-platform_version", "macos", minimum, sdk]
+        native = records.get(f"{vendor}-nt")
+        if native:
+            yield target, [native["path"], "-arch", target, "-platform_version", "macos", minimum, sdk]
         else:
             yield target, None
+
+
+def airp_receipt(status, paths):
+    files = []
+    for path in sorted(paths):
+        with path.open("rb") as artifact:
+            header = artifact.read(8)
+        files.append({
+            "bytes": path.stat().st_size, "magic": header[4:8].hex(), "sha256": sha256(path),
+        })
+    if status != 0:
+        result = classify(status, None, "", "")
+    elif not files:
+        result = "missing-output"
+    elif all(item["magic"] == "41495250" for item in files):
+        result = "airp-identified"
+    else:
+        result = "unrecognized-output"
+    return {"result": result, "files": files}
+
+
+def materialize(directory, script, command):
+    stage = directory / f"materialize-{script.stem}"
+    stage.mkdir()
+    shutil.copyfile(script, stage / script.name)
+    shutil.copyfile(directory / "batch.metallib", stage / "batch.metallib")
+    args = command + ["-save-temps", "-stop-after", "materialize", "-N", script.name]
+    status, log = run(args, stage)
+    (directory / f"{stage.name}.log").write_text(log)
+    return {"pipeline": script.stem, "command": args, **airp_receipt(status, stage.glob("*.airp"))}
 
 
 def compile_matrix(directory, records, minimum, sdk):
@@ -107,6 +146,7 @@ def compile_matrix(directory, records, minimum, sdk):
         shutil.copyfile(script, directory / script.name)
 
     rows = []
+    stages = []
     for target, command in commands(records, minimum, sdk):
         selected = scripts if target in TARGETS[:3] else [PIPELINES / "compute.mtlp-json"]
         for script in selected:
@@ -119,13 +159,17 @@ def compile_matrix(directory, records, minimum, sdk):
                 if status == 0 and artifact.is_file():
                     inspect_status, slices = run(["xcrun", "metal-lipo", artifact.name, "-archs"], directory)
                     (directory / f"{name}.slices").write_text(slices)
+                    if target == TARGETS[0]:
+                        stages.append(materialize(directory, script, command))
             rows.append({
                 "pipeline": script.stem, "target": target, "compiler_status": status,
                 "inspection_status": inspect_status, "slices": slices.split() if inspect_status == 0 else [],
                 "result": classify(status, inspect_status, slices, target),
                 "sha256": sha256(artifact) if artifact.is_file() else None,
+                "command": command,
             })
     (directory / "matrix.json").write_text(json.dumps(rows, indent=2) + "\n")
+    (directory / "materialization.json").write_text(json.dumps(stages, indent=2) + "\n")
     for row in rows:
         print(row["pipeline"], row["target"], row["result"])
 

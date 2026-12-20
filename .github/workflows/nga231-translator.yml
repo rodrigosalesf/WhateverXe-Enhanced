@@ -6,6 +6,7 @@ on:
       - .github/workflows/nga231-translator.yml
       - tests/nga231_translator.py
       - tools/physical/nga23*
+      - tools/physical/nga231-pipelines/**
   workflow_dispatch:
 
 permissions:
