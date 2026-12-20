@@ -1,0 +1,56 @@
+# Checkpoint de engenharia WEX
+
+## Retomada e proveniência
+
+- `experiment/gpe-acer-46a3` e `experiment/gpe-acer-46a3-r2-validation` estavam em `f9851ca61ffd9c885f33e93559d5fac3a54f52b3`. O [comparador GitHub](https://github.com/rodrigosalesf/WhateverXe-Enhanced/compare/c6a947f...f9851ca) confirma que essa linha já inclui a base comum `c6a947f`.
+- `main` estava em `d0065a4` após o [PR #115](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/115). O [PR #113](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/113) é uma linha paralela de mídia com CI própria. O [PR #109](https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/109) é a matriz anterior de dispositivos Metal.
+- O último pacote verde recuperado na linha GPE é o Release/Debug de `4736421` no [run 50547635755](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/50547635755). O [run 50552019443](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/50552019443) falhou na etapa CPU; o [run 50552619431](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/50552619431) registrou os três erros de fixtures detalhados abaixo.
+- O [run histórico 49719390894](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49719390894) é o laboratório Metal 2.3 de `33927c2`. A baseline física complementar está no [acervo Intel Tahoe em 11d37a4](https://github.com/rodrigosalesf/WhateverXe-Enhanced/tree/11d37a4/docs/acervo/macos-26-tahoe-intel).
+- Os checkouts locais inspecionados tinham trabalho anterior de HDMI e mídia. O histórico desktop consultado não continha a sessão cloud interrompida. A retomada usa o estado publicado de Git e Actions.
+
+## FG0
+
+A branch `experiment/gpe-acer-46a3-continuation` contém a correção dos replays `host_publication`, `accelerator_resources` e `tgl_iosurface_install` em `9a81370`. A falha era de link/compilação após a introdução dos novos pontos de chamada ADL-P. As fixtures compilam o trecho de produção e agora detectam entrada indevida nas novas rotas quando a captura de startup e o boot-arg de fence estão ausentes. Os três modos passaram com os controles existentes de admissão, ownership, rollback e mutações. O funcionamento dos hooks ADL-P exige validação própria.
+
+O build Release experimental, com Lilu `e4748cc` e MacKernelSDK `05094e5`, produziu ambas as kexts. UUID de WhateverXe `DC745998-3E54-3209-A02A-BFF1776263D0`. SHA-256 do pacote `edbfbb09b6f458b4c62a8af2b7a4d69f0d05a19bee0a3689ac808a2f32f7b3fe`.
+
+`tools/physical/validate-acer-metal.sh build/physical` registra identidade e versões carregadas e executa sondas offscreen com timeout por processo. A execução local no Acer 46A3 com macOS 26.7.3 (25G342) verificou compute/render, readback BGRA via IOSurface e pixels NV12/P010. A pilha instalada correspondia a WhateverXe 0.9.0, UUID `60C21DD8-73B5-3E66-A588-13E560934558`. O resultado valida o caminho offscreen dessa pilha com display conectado. A qualificação do pacote recém-compilado, a operação com display indisponível e o caminho funcional de Argument Buffers Tier 2 ainda precisam de evidência separada.
+
+## WEX Motion Engine
+
+| Frente | Antes | Evidência atual | Maturidade |
+| --- | --- | --- | --- |
+| GPE e fixtures | CI falhava antes do build | Três replays direcionados, build Release empacotado | N4 para os replays |
+| Metal offscreen | Baseline anterior por CI/acervo | Compute/render, IOSurface e NV12/P010 no Acer ativo | N5 na pilha carregada |
+| WEX-SR | Sem pipeline nesta branch | Bilinear, Catmull–Rom, Lanczos-3, triângulos orientados por contraste e sharpening local | N5 nas fixtures e no benchmark isolado |
+| WEX-OF | Sem pipeline nesta branch | Pirâmide, SAD por bloco, vetores nas duas direções, erro e confiança. Referência CPU com refinamento subpixel | N5 para vetores inteiros da fixture Metal |
+| WEX-FG | Sem pipeline nesta branch | Warp inverso bidirecional de luma, consistência e fallback. Corte estimado na CPU e sinalizado ao caminho GPU | N5 para o teste sintético de translação inteira |
+| FG4 | Rotas de superfície existentes no probe | View de luma do Core Video via IOSurface e retenção até o fim do command buffer | N5 para leitura NV12 sem cópia de CPU no caminho testado |
+| XePlayer | Decodificação existente e ajustes VP8 no tip recuperado | Checkpoint de continuidade preserva esses commits | Integração Motion pendente |
+| WEX-FP, WEX-AQ e energia | Pesquisa anterior de GPE e potência | Orçamentos ainda dependem de captura, apresentação e testes pareados | Sem qualificação Motion |
+
+`tools/motion/run.sh build/physical 30` compila host e MSL 2.3, valida os pixels e grava CSV. O CSV mede encode, submit e espera de cada comando já com as texturas alocadas. GPU time é registrado quando disponível. Para a referência portátil, execute `python3 tools/motion/test_flow_reference.py build/flow-reference.json`. PSNR perfeito nos recortes sintéticos é representado por JSON nulo e MSE igual a zero.
+
+## Decisões e fontes
+
+- O caminho inicial usa shaders independentes em MSL. Para portar FidelityFX, a tradução automática ajuda a comparar código gerado, a tradução manual preserva melhor os contratos de sampling e precisão, e uma implementação independente reduz dependências no primeiro bring-up. A alternativa híbrida pode manter um oráculo de referência de EASU/RCAS e rotinas locais de apresentação. A etapa atual implementa filtros próprios. [FidelityFX Frame Interpolation](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/frame-interpolation/) · [FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) · [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)
+- XeSS-FG integra motion vectors, profundidade, constantes do frame e XeLL com o swapchain. Esse contrato orienta a futura rota integrada ao renderizador. O fallback DP4a de XeSS-SR não estabelece suporte para XeSS-FG. [XeSS-FG Developer Guide](https://www.intel.com/content/www/us/en/developer/articles/technical/xess-fg-developer-guide.html)
+- A rota de captura externa deve produzir sua própria estimativa de movimento e separar UI sempre que houver dados apropriados. A rota integrada pode receber UI, profundidade e vetores diretamente. [Lossless Scaling](https://store.steampowered.com/app/993090/Lossless_Scaling/) · [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit) · [NVIDIA DLSS](https://developer.nvidia.com/rtx/dlss) · [MetalFX](https://developer.apple.com/documentation/metalfx)
+- Repositórios consultados pelo GitHub. Licença ausente no campo de metadados precisa de verificação por arquivo antes de reutilização. Nenhum código ou binário desta tabela foi incorporado neste ciclo.
+
+| Referência | HEAD de main | Tag listada | Licença do GitHub |
+| --- | --- | --- | --- |
+| [Mine2Metal](https://github.com/HoshizoraAkira/Mine2Metal) | `014690c2d9e1` | v0.0.2 | MIT |
+| [XeAV1](https://github.com/AbyanDimas/XeAV1) | `4e5be600f264` | v1.0.3 | MIT |
+| [XeVPx](https://github.com/AbyanDimas/XeVPx) | `ef4734cec9e0` | v1.2.0 | MIT |
+| [VP8MetalDecoder](https://github.com/medkintos/VP8MetalDecoder) | `d50764f8dd96` | v1.0.1 | Sem identificação |
+| [VPXFixUp](https://github.com/medkintos/VPXFixUp) | `2105a570eb33` | v1.0.1 | Sem identificação |
+| [XePlus](https://github.com/tsuchinaka/XePlus) | `971e8f35225e` | v0.0.4 | BSD-3-Clause |
+| [CASyncFix](https://github.com/trungkiengrxer/CASyncFix) | `187e7c5c6581` | v0.9.0 | Sem identificação |
+| [SharedCacheWire](https://github.com/trungkiengrxer/SharedCacheWire) | `4fc429e8a8e3` | v0.1.1 | Sem identificação |
+
+## Próximo incremento
+
+O próximo arquivo é `tools/motion/flow.metal`. A primeira mudança é controlar divergência entre blocos com um teste de oclusão e acrescentar saída de erro por pixel antes de expandir o warp para chroma. Em paralelo, `tools/player/main.swift` é o ponto de entrada para uma rota opt-in após a conversão SDR, com dimensionamento no drawable e fallback de apresentação nativa. Reutilizar a retenção do Core Video em vez de adaptar a kext.
+
+FG1 ainda precisa de EASU/RCAS e reconstrução temporal. FG2/FG3 precisam de refinamento GPU, cenas naturais com ground truth, oclusões, limites de qualidade e medição de latência em resolução real. FG4 precisa validar P010, chroma, reutilização e múltiplos frames em voo. FG5–FG10 dependem de integração de apresentação, pacing, captura, adaptação e medição física pareada de energia.
