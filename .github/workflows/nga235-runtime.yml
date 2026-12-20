@@ -1,0 +1,33 @@
+name: NGA-23.5 Metal command lists
+on:
+  push:
+    branches: [codex/nga23-5-make-it-happen]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-26-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build static command library and Metal client
+        shell: bash
+        run: |
+          bash tools/physical/nga235-runtime/build.sh "$RUNNER_TEMP/nga235"
+          rc=0
+          "$RUNNER_TEMP/nga235/bin/wex_compute_batch" || rc=$?
+          test "$rc" = 2
+      - name: Test previously qualified compiler contracts
+        run: |
+          python3 -B tests/nga231_translator.py
+          python3 -B tests/nga232_airp.py
+          python3 -B tests/nga233_patchtokens.py
+          python3 -B tests/nga233_guard.py
+          python3 -B tests/nga234_state.py
