@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Verify the campaign preserves completed, signaled and timed-out probes."""
 import json
+import os
+import subprocess
+import time
 import sys
 import tempfile
 import unittest
@@ -33,6 +36,48 @@ class Stability(unittest.TestCase):
                     pass
             with guard.device_lock(0x112233, folder):
                 pass
+
+    def test_sigterm_reaps_child_and_records_cancellation(self):
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            probe = folder / "probe"
+            probe.write_text("#!/bin/sh\nexec sleep 20\n")
+            probe.chmod(0o700)
+            log = folder / "journal"
+            command = [sys.executable, str(Path(guard.__file__)), str(log), str(folder),
+                       str(probe), "0x123456789"]
+            with subprocess.Popen(command, stderr=subprocess.DEVNULL) as process:
+                end = time.monotonic() + 4
+                child = None
+                while time.monotonic() < end and process.poll() is None:
+                    if log.exists():
+                        for line in log.read_text().splitlines():
+                            try:
+                                row = json.loads(line)
+                            except json.JSONDecodeError:
+                                continue
+                            if row.get("event") == "started":
+                                child = row["pid"]
+                    if child:
+                        break
+                    time.sleep(0.02)
+                try:
+                    self.assertIsNotNone(child)
+                    process.terminate()
+                    self.assertEqual(process.wait(timeout=3), 1)
+                    rows = [json.loads(line) for line in log.read_text().splitlines()]
+                    self.assertEqual([r["event"] for r in rows][-2:], ["interrupted", "stopped"])
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(child, 0)
+                    self.assertFalse((folder / "adapter-read.txt").exists())
+                finally:
+                    if child:
+                        try:
+                            os.killpg(child, 9)
+                        except ProcessLookupError:
+                            pass
+                    if process.poll() is None:
+                        process.kill()
 
     def test_timeout_retains_output_and_stops_before_read(self):
         with tempfile.TemporaryDirectory() as name:

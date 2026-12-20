@@ -26,6 +26,23 @@ class Contracts(unittest.TestCase):
         self.assertEqual(kernels[0].surface, b"sur!")
         self.assertEqual(kernels[0].patch, b"bag")
 
+    def test_metal_section_must_fit_owning_segment(self):
+        payload = program()
+        end = 20 + len(payload)
+        section = struct.pack("<5I", 1, 1, 16, end, 4) + payload + bytes((-end) % 16)
+        offset = 32 + 72 + 80
+        header = struct.pack("<IiiIIIII", 0xfeedfacf, 0x01000015, 0, 2, 1, 152, 0, 0)
+        segment = struct.pack("<II16sQQQQiiII", 0x19, 152, b"__TEXT", 0, len(section),
+                              offset, len(section), 1, 1, 1, 0)
+        descriptor = struct.pack("<16s16sQQ8I", b"__compute", b"__TEXT", 0, len(section),
+                                 offset, 0, 0, 0, 0, 0, 0, 0)
+        blob = header + segment + descriptor + section
+        self.assertEqual(tokens.metal(blob)[1][0].name, "add")
+        size_field = 32 + 48
+        invalid = blob[:size_field] + bytes(8) + blob[size_field + 8:]
+        with self.assertRaisesRegex(tokens.FormatError, "owning segment"):
+            tokens.metal(invalid)
+
     def test_truncation_and_invalid_lengths(self):
         blob = program()
         for size in range(len(blob)):

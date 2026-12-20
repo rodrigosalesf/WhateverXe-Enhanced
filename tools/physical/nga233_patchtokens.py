@@ -89,6 +89,8 @@ def compute_section(blob):
         if command == 0x19:
             if length < 72:
                 raise FormatError("invalid Mach-O segment")
+            segname = span(blob, position + 8, 16).rstrip(b"\0")
+            file_offset, file_size = struct.unpack_from("<QQ", blob, position + 40)
             sections = struct.unpack_from("<I", blob, position + 64)[0]
             if 72 + sections * SECTION.size != length:
                 raise FormatError("invalid Mach-O section count")
@@ -96,6 +98,8 @@ def compute_section(blob):
                 fields = SECTION.unpack_from(blob, position + 72 + index * SECTION.size)
                 name, segment, _, section_size, offset = fields[:5]
                 if (segment.rstrip(b"\0"), name.rstrip(b"\0")) == (b"__TEXT", b"__compute"):
+                    if segname != b"__TEXT" or offset < file_offset or offset + section_size > file_offset + file_size:
+                        raise FormatError("compute section outside its owning segment")
                     if result is not None or offset < commands_end:
                         raise FormatError("invalid or repeated compute section")
                     result = span(blob, offset, section_size)

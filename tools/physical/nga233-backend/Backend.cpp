@@ -18,9 +18,15 @@ uint32_t pciVendor(uint64_t registry) {
     auto service = IOServiceGetMatchingService(kIOMainPortDefault, IORegistryEntryIDMatching(registry));
     if (service == IO_OBJECT_NULL)
         throw std::runtime_error("Metal registry service was not found");
-    auto property = IORegistryEntrySearchCFProperty(service, kIOServicePlane, CFSTR("vendor-id"),
-                                                    kCFAllocatorDefault,
-                                                    kIORegistryIterateParents | kIORegistryIterateRecursively);
+    while (!IOObjectConformsTo(service, "IOPCIDevice")) {
+        io_registry_entry_t parent = IO_OBJECT_NULL;
+        const auto result = IORegistryEntryGetParentEntry(service, kIOServicePlane, &parent);
+        IOObjectRelease(service);
+        if (result != KERN_SUCCESS)
+            throw std::runtime_error("Metal registry service has no PCI device parent");
+        service = parent;
+    }
+    auto property = IORegistryEntryCreateCFProperty(service, CFSTR("vendor-id"), kCFAllocatorDefault, 0);
     IOObjectRelease(service);
     uint32_t vendor = 0;
     if (property) {
