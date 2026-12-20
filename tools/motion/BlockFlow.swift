@@ -1,6 +1,15 @@
 import Metal
 
 final class BlockFlow {
+    enum Encoding: String {
+        case separate, batched
+    }
+
+    fileprivate enum Dispatch {
+        case downsample(input: MTLTexture, output: MTLTexture)
+        case match(level: Level, parent: MTLTexture?)
+    }
+
     struct Level {
         let source: MTLTexture
         let target: MTLTexture
@@ -13,18 +22,20 @@ final class BlockFlow {
         }
     }
 
+    let encoding: Encoding
     private let device: MTLDevice
     private let downsample: MTLComputePipelineState
     private let match: MTLComputePipelineState
     private let interpolate: MTLComputePipelineState
 
-    init(device: MTLDevice, library: MTLLibrary) throws {
+    init(device: MTLDevice, library: MTLLibrary, encoding: Encoding = .separate) throws {
         guard let half = library.makeFunction(name: "wex_flow_half"),
               let blocks = library.makeFunction(name: "wex_flow_match"),
               let warp = library.makeFunction(name: "wex_flow_interpolate") else {
             throw MotionFailure("Missing Metal flow kernels")
         }
         self.device = device
+        self.encoding = encoding
         downsample = try device.makeComputePipelineState(function: half)
         match = try device.makeComputePipelineState(function: blocks)
         interpolate = try device.makeComputePipelineState(function: warp)
@@ -80,9 +91,12 @@ final class BlockFlow {
         let forward: [Level]
         let reverse: [Level]
 
+        fileprivate let stages: [[Dispatch]]
+
         fileprivate init(forward: [Level], reverse: [Level]) {
             self.forward = forward
             self.reverse = reverse
+            stages = BlockFlow.pyramidStages(forward) + BlockFlow.matchStages(forward) + BlockFlow.matchStages(reverse)
         }
     }
 
@@ -96,44 +110,72 @@ final class BlockFlow {
     }
 
     func encode(_ levels: [Level], in command: MTLCommandBuffer) throws {
-        try encodePyramid(levels, in: command)
-        try encodeMatches(levels, in: command)
+        try encode(Self.pyramidStages(levels) + Self.matchStages(levels), in: command)
     }
 
     func encode(_ levels: BidirectionalLevels, in command: MTLCommandBuffer) throws {
-        try encodePyramid(levels.forward, in: command)
-        try encodeMatches(levels.forward, in: command)
-        try encodeMatches(levels.reverse, in: command)
+        try encode(levels.stages, in: command)
     }
 
-    private func encodePyramid(_ levels: [Level], in command: MTLCommandBuffer) throws {
-        for index in levels.indices.dropFirst() {
+    private static func pyramidStages(_ levels: [Level]) -> [[Dispatch]] {
+        levels.indices.dropFirst().map { index in
             let previous = levels[index - 1]
             let next = levels[index]
-            for (input, output) in [(previous.source, next.source), (previous.target, next.target)] {
-                guard let encoder = command.makeComputeCommandEncoder() else {
-                    throw MotionFailure("Could not encode luma pyramid")
-                }
-                encoder.setComputePipelineState(downsample)
-                encoder.setTexture(input, index: 0)
-                encoder.setTexture(output, index: 1)
-                encoder.dispatchThreadgroups(
-                    MTLSize(width: (output.width + 7) / 8, height: (output.height + 3) / 4, depth: 1),
-                    threadsPerThreadgroup: MTLSize(width: 8, height: 4, depth: 1)
-                )
-                encoder.endEncoding()
-            }
+            return [
+                .downsample(input: previous.source, output: next.source),
+                .downsample(input: previous.target, output: next.target),
+            ]
         }
     }
 
-    private func encodeMatches(_ levels: [Level], in command: MTLCommandBuffer) throws {
-        for index in levels.indices.reversed() {
-            let level = levels[index]
+    private static func matchStages(_ levels: [Level]) -> [[Dispatch]] {
+        levels.indices.reversed().map { index in
             let parent = index + 1 < levels.count ? levels[index + 1].field : nil
-            var hasParent: UInt32 = parent == nil ? 0 : 1
-            guard let encoder = command.makeComputeCommandEncoder() else {
-                throw MotionFailure("Could not encode block matching")
+            return [.match(level: levels[index], parent: parent)]
+        }
+    }
+
+    private func encode(_ stages: [[Dispatch]], in command: MTLCommandBuffer) throws {
+        guard command.device === device else {
+            throw MotionFailure("Block flow command buffer belongs to another Metal device")
+        }
+        guard !stages.isEmpty else { return }
+        switch encoding {
+        case .separate:
+            for step in stages.joined() {
+                guard let encoder = command.makeComputeCommandEncoder() else {
+                    throw MotionFailure("Could not encode block flow dispatch")
+                }
+                dispatch(step, with: encoder)
+                encoder.endEncoding()
             }
+        case .batched:
+            guard let encoder = command.makeComputeCommandEncoder() else {
+                throw MotionFailure("Could not encode batched block flow")
+            }
+            encoder.label = "WEX Motion block flow"
+            for (index, stage) in stages.enumerated() {
+                // Each pyramid pair writes two disjoint textures. Later stages
+                // read the previous luma level or their parent motion field.
+                if index != 0 { encoder.memoryBarrier(scope: .textures) }
+                for step in stage { dispatch(step, with: encoder) }
+            }
+            encoder.endEncoding()
+        }
+    }
+
+    private func dispatch(_ step: Dispatch, with encoder: MTLComputeCommandEncoder) {
+        switch step {
+        case let .downsample(input, output):
+            encoder.setComputePipelineState(downsample)
+            encoder.setTexture(input, index: 0)
+            encoder.setTexture(output, index: 1)
+            encoder.dispatchThreadgroups(
+                MTLSize(width: (output.width + 7) / 8, height: (output.height + 3) / 4, depth: 1),
+                threadsPerThreadgroup: MTLSize(width: 8, height: 4, depth: 1)
+            )
+        case let .match(level, parent):
+            var hasParent: UInt32 = parent == nil ? 0 : 1
             encoder.setComputePipelineState(match)
             encoder.setTexture(level.source, index: 0)
             encoder.setTexture(level.target, index: 1)
@@ -144,7 +186,6 @@ final class BlockFlow {
                 MTLSize(width: level.field.width, height: level.field.height, depth: 1),
                 threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1)
             )
-            encoder.endEncoding()
         }
     }
 

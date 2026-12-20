@@ -23,14 +23,16 @@ public final class MotionCore {
     private let prepareLuma: MTLComputePipelineState
     private var cached: Workspace?
 
-    public init(device: MTLDevice, library: MTLLibrary) throws {
+    public var flowEncoding: String { flow.encoding.rawValue }
+
+    public init(device: MTLDevice, library: MTLLibrary, batchedFlow: Bool = false) throws {
         guard let classify = library.makeFunction(name: "wex_color_scene"),
               let color = library.makeFunction(name: "wex_color_interpolate"),
               let luma = library.makeFunction(name: "wex_prepare_motion_luma") else {
             throw MotionFailure("Missing color Motion Engine functions")
         }
         self.device = device
-        flow = try BlockFlow(device: device, library: library)
+        flow = try BlockFlow(device: device, library: library, encoding: batchedFlow ? .batched : .separate)
         scene = try device.makeComputePipelineState(function: classify)
         warp = try device.makeComputePipelineState(function: color)
         prepareLuma = try device.makeComputePipelineState(function: luma)

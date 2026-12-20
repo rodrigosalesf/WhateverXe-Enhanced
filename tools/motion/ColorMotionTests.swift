@@ -29,8 +29,8 @@ struct ColorMotionTests {
         return texture
     }
 
-    static func test(_ device: MTLDevice, library: MTLLibrary) throws {
-        let generator = try MotionCore(device: device, library: library)
+    static func test(_ device: MTLDevice, library: MTLLibrary, batchedFlow: Bool) throws {
+        let generator = try MotionCore(device: device, library: library, batchedFlow: batchedFlow)
         guard let queue = device.makeCommandQueue() else { throw MotionFailure("No Metal test queue") }
         func raster(_ dx: Int, _ dy: Int) -> [UInt8] {
             (0..<height).flatMap { y in (0..<width).map { x in sample(x: x - dx, y: y - dy) } }
@@ -90,10 +90,10 @@ struct ColorMotionTests {
                 }
             }
         }
-        print("PASS color BGRA midpoint, hard cut and sampled unchanged classification on \(device.name)")
+        print("PASS color BGRA midpoint, hard cut and sampled unchanged classification on \(device.name) (\(generator.flowEncoding))")
     }
 
-    static func testP010Precision(_ device: MTLDevice, library: MTLLibrary) throws {
+    static func testP010Precision(_ device: MTLDevice, library: MTLLibrary, batchedFlow: Bool) throws {
         let size = MTLSize(width: 32, height: 16, depth: 1)
         func texture(_ format: MTLPixelFormat, _ word: UInt16, _ bytes: Int) throws -> MTLTexture {
             let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: 32, height: 16, mipmapped: false)
@@ -107,7 +107,7 @@ struct ColorMotionTests {
             }
             return result
         }
-        let core = try MotionCore(device: device, library: library)
+        let core = try MotionCore(device: device, library: library, batchedFlow: batchedFlow)
         let first = try texture(.r16Unorm, 512 << 6, 2), next = try texture(.r16Unorm, 513 << 6, 2)
         let a = try texture(.rgba16Float, 0x3802, 8)
         let b = try texture(.rgba16Float, 0x3806, 8)
@@ -139,7 +139,7 @@ struct ColorMotionTests {
         guard (0..<(32 * 16 * 4)).allSatisfy({ data[$0] == expected }) else {
             throw MotionFailure("P010 sub-8-bit distinction lost in midpoint")
         }
-        print("PASS P010 luma input preserves a sub-8-bit midpoint in RGBA16Float")
+        print("PASS P010 luma input preserves a sub-8-bit midpoint in RGBA16Float (\(core.flowEncoding))")
     }
 
     static func main() throws {
@@ -150,7 +150,9 @@ struct ColorMotionTests {
             exit(77)
         }
         let library = try device.makeLibrary(URL: URL(fileURLWithPath: arguments[1]))
-        try test(device, library: library)
-        try testP010Precision(device, library: library)
+        for batchedFlow in [false, true] {
+            try test(device, library: library, batchedFlow: batchedFlow)
+            try testP010Precision(device, library: library, batchedFlow: batchedFlow)
+        }
     }
 }

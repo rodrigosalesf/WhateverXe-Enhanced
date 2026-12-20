@@ -602,7 +602,8 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         motionSourceFPS = nominalFPS
         if let motionURL = options.motionURL {
             let motionLibrary = try device.makeLibrary(URL: motionURL)
-            motion = try MotionCore(device: device, library: motionLibrary)
+            let batchedFlow = ProcessInfo.processInfo.environment["WEX_MOTION_BATCHED"] == "1"
+            motion = try MotionCore(device: device, library: motionLibrary, batchedFlow: batchedFlow)
             guard let preview = VideoUpscaler.displayPipeline(device: device, library: library) else {
                 throw MotionFailure("The player render library lacks the scaledVideo presenter")
             }
@@ -1405,6 +1406,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                 frame.scheduled.map { abs(frame.presented - $0) * 1000 }
             }
             summary["frameGeneration"] = [
+                "flowEncoding": motion?.flowEncoding ?? "unavailable",
                 "presentedOriginals": fresh.count, "presentedGenerated": generated.count,
                 "presentedSceneHolds": ordered.filter { $0.kind == "cut-hold" }.count,
                 "presentedUnchangedHolds": ordered.filter { $0.kind == "unchanged-hold" }.count,

@@ -425,9 +425,12 @@ do {
     }
     fputs("Metal device: \(device.name), registry ID: \(device.registryID)\n", stderr)
     let library = try device.makeLibrary(URL: URL(fileURLWithPath: arguments[1]))
+    let flowEncoding: BlockFlow.Encoding = ProcessInfo.processInfo.environment["WEX_MOTION_BATCHED"] == "1"
+        ? .batched : .separate
+    fputs("Block flow encoding: \(flowEncoding.rawValue)\n", stderr)
     let probe = MotionProbe(device: device, queue: queue,
                             scaler: try SpatialScaler(device: device, library: library),
-                            flow: try BlockFlow(device: device, library: library))
+                            flow: try BlockFlow(device: device, library: library, encoding: flowEncoding))
     if sequence {
         guard let width = Int(arguments[4]), let height = Int(arguments[5]), let frames = Int(arguments[6]),
               (1...1920).contains(width), (1...1080).contains(height),
