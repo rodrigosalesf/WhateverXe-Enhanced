@@ -1,0 +1,73 @@
+name: NGA-07 R3 executable section comparison
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga7r3.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          git clone --depth 1 --branch v0.4.6 https://github.com/b00t0x/WhateverXe-Graphics.git graphics
+          test "$(git -C graphics rev-parse HEAD)" = 85767abfcebaa200b4fee22a1a198d08c9bdb1b0
+          python3 - <<'PY'
+          import pathlib,struct,hashlib,json,itertools
+          def sections(b):
+           assert b[:4]==b'\xcf\xfa\xed\xfe', 'expected thin little endian Mach-O64'
+           n=struct.unpack_from('<I',b,16)[0]; pos=32; out={}
+           for _ in range(n):
+            cmd,size=struct.unpack_from('<II',b,pos)
+            assert size>=8 and pos+size<=len(b)
+            if cmd==0x19:
+             count=struct.unpack_from('<I',b,pos+64)[0]
+             for i in range(count):
+              off=pos+72+i*80
+              assert off+80<=pos+size
+              name,seg,addr,length,offset=struct.unpack_from('<16s16sQQI',b,off)
+              flags=struct.unpack_from('<I',b,off+64)[0]
+              if flags&255 in (1,12,18): continue
+              assert offset+length<=len(b)
+              out[seg.rstrip(b'\0').decode()+','+name.rstrip(b'\0').decode()]=b[offset:offset+length]
+            pos+=size
+           return out
+          # Synthetic fixture: reject truncated load command, preserve exact section bytes.
+          h=struct.pack('<8I',0xfeedfacf,0x1000007,3,2,1,152,0,0)
+          seg=bytearray(152);struct.pack_into('<II',seg,0,0x19,152);struct.pack_into('<I',seg,64,1)
+          struct.pack_into('<16s16sQQI',seg,72,b'__text',b'__TEXT',0,4,184)
+          assert sections(h+seg+b'abcd')['__TEXT,__text']==b'abcd'
+          try: sections(h+seg[:-1])
+          except AssertionError: pass
+          else: raise AssertionError('truncation accepted')
+          print('PARSER_FIXTURE_OK')
+          root=pathlib.Path('graphics/payloads')
+          report={}
+          for name in ['AppleIntelTGLGraphics','AppleIntelTGLGraphicsFramebuffer','AppleIntelTGLGraphicsMTLDriver']:
+           items={}
+           for p in root.rglob(name):
+            if p.is_file():
+             try: items[p.relative_to(root).parts[0]]=sections(p.read_bytes())
+             except AssertionError as e: print('PARSE_UNAVAILABLE',p,e)
+           pairs=[]
+           for a,b in itertools.combinations(sorted(items),2):
+            x,y=items[a],items[b]
+            for key in sorted(x.keys()&y.keys()):
+             u,v=x[key],y[key]
+             diff=sum(i!=j for i,j in zip(u,v))+abs(len(u)-len(v))
+             row=dict(a=a,b=b,section=key,bytes_a=len(u),bytes_b=len(v),different_bytes=diff,sha_a=hashlib.sha256(u).hexdigest(),sha_b=hashlib.sha256(v).hexdigest())
+             pairs.append(row)
+             if key=='__TEXT,__text': print('TEXT_DIFF',name,json.dumps(row))
+           report[name]=pairs
+           assert any(r['section']=='__TEXT,__text' and 'Tahoe' in (r['a'],r['b']) for r in pairs),name
+          pathlib.Path('report/section-diff.json').write_text(json.dumps(report,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga7r3-sections
+          path: report/
