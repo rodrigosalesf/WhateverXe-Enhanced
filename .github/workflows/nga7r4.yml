@@ -1,0 +1,74 @@
+name: NGA-07 R4 patch site localization
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga7r4.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          git clone --depth 1 --branch v0.4.6 https://github.com/b00t0x/WhateverXe-Graphics.git graphics
+          test "$(git -C graphics rev-parse HEAD)" = 85767abfcebaa200b4fee22a1a198d08c9bdb1b0
+          python3 - <<'PY'
+          import pathlib,struct,subprocess,json,re
+          def text_section(b):
+           assert b[:4]==bytes.fromhex('cffaedfe')
+           pos=32
+           for _ in range(struct.unpack_from('<I',b,16)[0]):
+            cmd,size=struct.unpack_from('<II',b,pos)
+            assert size>=8 and pos+size<=len(b)
+            if cmd==25:
+             for i in range(struct.unpack_from('<I',b,pos+64)[0]):
+              off=pos+72+80*i
+              n,s,a,l,o=struct.unpack_from('<16s16sQQI',b,off)
+              if n.rstrip(bytes(1))==b'__text' and s.rstrip(bytes(1))==b'__TEXT':
+               assert o+l<=len(b)
+               return a,b[o:o+l]
+            pos+=size
+           raise ValueError('text absent')
+          root=pathlib.Path('graphics/payloads')
+          paths={v:next((root/v).rglob('AppleIntelTGLGraphicsMTLDriver')) for v in ['Big Sur','Monterey','Tahoe']}
+          rows=[]
+          for old,new in [('Big Sur','Monterey'),('Monterey','Tahoe'),('Big Sur','Tahoe')]:
+           a,x=text_section(paths[old].read_bytes());b,y=text_section(paths[new].read_bytes())
+           assert len(x)==len(y)
+           offsets=[i for i,(u,v) in enumerate(zip(x,y)) if u!=v]
+           assert len(offsets)==(2 if old=='Monterey' else 3)
+           for version,base in [(old,a),(new,b)]:
+            p=paths[version]
+            r=subprocess.run(['otool','-arch','x86_64','-tvV',str(p)],capture_output=True,text=True)
+            lines=r.stdout.splitlines()
+            for offset in offsets:
+             target=base+offset
+             hits=[]
+             for i,line in enumerate(lines):
+              m=re.match(r'^\s*([0-9a-fA-F]{8,16})\s',line)
+              if m and abs(int(m.group(1),16)-target)<=16: hits.append(i)
+             context=[lines[i] for i in hits]
+             row=dict(old=old,new=new,version=version,offset=offset,address=hex(target),context=context)
+             rows.append(row);print('PATCH_SITE',json.dumps(row))
+          pathlib.Path('report/patch-sites.json').write_text(json.dumps(rows,indent=2))
+          for p in root.rglob('*.dylib'):
+           if p.name not in ['impostor.dylib','descriptor.dylib','adapter.dylib']:continue
+           key=str(p.relative_to(root)).replace('/','_')
+           for label,args in [('imports',['nm','-u']),('exports',['nm','-gU']),('deps',['otool','-L'])]:
+            r=subprocess.run(args+[str(p)],capture_output=True,text=True)
+            pathlib.Path('report',key+'.'+label).write_text(r.stdout+r.stderr)
+          PY
+          # Locate cache extraction tooling and ICL executable without modifying system.
+          for p in /System/Library/Extensions/AppleIntelICLGraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelICLGraphicsMTLDriver /usr/bin/dyld_info; do
+           if test -f "$p"; then file "$p"; else echo "MISSING $p"; fi
+          done
+          xcrun --find dyld_shared_cache_util > report/cache-tool.txt 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga7r4-sites
+          path: report/
