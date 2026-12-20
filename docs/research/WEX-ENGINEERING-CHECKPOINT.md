@@ -67,3 +67,7 @@ O build Release experimental, com Lilu `e4748cc` e MacKernelSDK `05094e5`, produ
 O próximo arquivo é `tools/motion/flow.metal`. A primeira mudança é controlar divergência entre blocos com um teste de oclusão e acrescentar saída de erro por pixel antes de expandir o warp para chroma. Para vídeo colorido, reutilizar a retenção do Core Video antes de integrar interpolação ao XePlayer.
 
 FG1 ainda precisa de reconstrução temporal. FG2/FG3 precisam de refinamento GPU, validação em mais cenas, oclusões, limites de qualidade e medidas com captura e apresentação. FG4 precisa validar chroma, streaming de buffers reciclados e múltiplos frames em voo. Frame Generation colorido no XePlayer e na captura externa, pacing, adaptação e energia pareada seguem abertos.
+
+## Continuação de 5bf64db
+
+A branch `experiment/wex-player-color-pacing` adiciona Frame Generation BGRA no XePlayer, classificação GPU de cortes, fila de um original e métricas separadas de PTS nativo e sintetizado. Ver a [validação do XePlayer](WEX-XEPLAYER-FRAME-GENERATION.md) e o [procedimento de boot com identificação por UUID](WEX-ACER-BOOT-VALIDATION.md). A validação do novo boot permanece pendente.

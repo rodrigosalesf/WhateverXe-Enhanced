@@ -33,6 +33,22 @@ final class BlockFlow {
         }
     }
 
+    private func make(_ width: Int, _ height: Int, _ format: MTLPixelFormat, cpuReadable: Bool = false) throws -> MTLTexture {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: format, width: width, height: height, mipmapped: false
+        )
+        descriptor.storageMode = cpuReadable ? (device.hasUnifiedMemory ? .shared : .managed) : .private
+        descriptor.usage = [.shaderRead, .shaderWrite]
+        guard let texture = device.makeTexture(descriptor: descriptor) else {
+            throw MotionFailure("Could not allocate a flow texture")
+        }
+        return texture
+    }
+
+    private func field(for image: MTLTexture, cpuReadable: Bool) throws -> MTLTexture {
+        try make((image.width + 7) / 8, (image.height + 7) / 8, .rgba32Float, cpuReadable: cpuReadable)
+    }
+
     // Allocate once per resolution. Each invocation needs its own writable
     // levels until the command buffer completes. Flow is source -> target.
     func makeLevels(source: MTLTexture, target: MTLTexture, count: Int) throws -> [Level] {
@@ -46,22 +62,11 @@ final class BlockFlow {
               source.height == target.height, (1...4).contains(count) else {
             throw MotionFailure("Invalid block flow inputs")
         }
-        func make(_ width: Int, _ height: Int, _ format: MTLPixelFormat, cpuReadable: Bool = false) throws -> MTLTexture {
-            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-                pixelFormat: format, width: width, height: height, mipmapped: false
-            )
-            descriptor.storageMode = cpuReadable ? (device.hasUnifiedMemory ? .shared : .managed) : .private
-            descriptor.usage = [.shaderRead, .shaderWrite]
-            guard let texture = device.makeTexture(descriptor: descriptor) else {
-                throw MotionFailure("Could not allocate a flow texture")
-            }
-            return texture
-        }
         var levels: [Level] = []
         var a = source
         var b = target
         for index in 0..<count {
-            let field = try make((a.width + 7) / 8, (a.height + 7) / 8, .rgba32Float, cpuReadable: index == 0)
+            let field = try field(for: a, cpuReadable: index == 0)
             levels.append(Level(source: a, target: b, field: field))
             if index + 1 < count {
                 a = try make((a.width + 1) / 2, (a.height + 1) / 2, a.pixelFormat)
@@ -71,7 +76,37 @@ final class BlockFlow {
         return levels
     }
 
+    struct BidirectionalLevels {
+        let forward: [Level]
+        let reverse: [Level]
+
+        fileprivate init(forward: [Level], reverse: [Level]) {
+            self.forward = forward
+            self.reverse = reverse
+        }
+    }
+
+    func makeBidirectional(source: MTLTexture, target: MTLTexture, count: Int) throws -> BidirectionalLevels {
+        let forward = try makeLevels(source: source, target: target, count: count)
+        let reverse = try forward.enumerated().map { index, level in
+            try Level(source: level.target, target: level.source,
+                      field: field(for: level.target, cpuReadable: index == 0))
+        }
+        return BidirectionalLevels(forward: forward, reverse: reverse)
+    }
+
     func encode(_ levels: [Level], in command: MTLCommandBuffer) throws {
+        try encodePyramid(levels, in: command)
+        try encodeMatches(levels, in: command)
+    }
+
+    func encode(_ levels: BidirectionalLevels, in command: MTLCommandBuffer) throws {
+        try encodePyramid(levels.forward, in: command)
+        try encodeMatches(levels.forward, in: command)
+        try encodeMatches(levels.reverse, in: command)
+    }
+
+    private func encodePyramid(_ levels: [Level], in command: MTLCommandBuffer) throws {
         for index in levels.indices.dropFirst() {
             let previous = levels[index - 1]
             let next = levels[index]
@@ -89,6 +124,9 @@ final class BlockFlow {
                 encoder.endEncoding()
             }
         }
+    }
+
+    private func encodeMatches(_ levels: [Level], in command: MTLCommandBuffer) throws {
         for index in levels.indices.reversed() {
             let level = levels[index]
             let parent = index + 1 < levels.count ? levels[index + 1].field : nil

@@ -90,8 +90,8 @@ float4 flowAt(texture2d<float, access::read> field, float2 p) {
     return field.read(uint2(clamp(int2(floor(p / float(blockSize))), int2(0), limit)));
 }
 
-bool inFrame(float2 p, texture2d<float, access::read> image) {
-    return all(p >= 0.0f) && all(p <= float2(image.get_width(), image.get_height()) - 1.0f);
+bool inFrame(float2 p, float2 size) {
+    return all(p >= 0.0f) && all(p <= size - 1.0f);
 }
 
 float warpedLuma(texture2d<float, access::read> image, float2 p) {
@@ -102,7 +102,7 @@ float warpedLuma(texture2d<float, access::read> image, float2 p) {
     return mix(top, bottom, f.y);
 }
 
-float2 acceptedWarp(texture2d<float, access::read> image,
+float3 warpPosition(float2 size,
                    texture2d<float, access::read> forward,
                    texture2d<float, access::read> reverse, float2 p, float time) {
     float2 sample = p;
@@ -111,11 +111,18 @@ float2 acceptedWarp(texture2d<float, access::read> image,
     }
     const float4 flow = flowAt(forward, sample);
     const float2 match = sample + flow.rg;
-    if (!inFrame(sample, image) || !inFrame(match, image) || flow.b > 32.0f / 255.0f) return float2(0.0f);
+    if (!inFrame(sample, size) || !inFrame(match, size) || flow.b > 32.0f / 255.0f) return float3(0.0f);
     const float4 opposite = flowAt(reverse, match);
-    if (length(flow.rg + opposite.rg) > 1.5f) return float2(0.0f);
+    if (length(flow.rg + opposite.rg) > 1.5f) return float3(0.0f);
     const float trust = smoothstep(0.02f, 0.20f, min(flow.a, opposite.a));
-    return float2(warpedLuma(image, sample), trust);
+    return float3(sample, trust);
+}
+
+float2 acceptedWarp(texture2d<float, access::read> image,
+                   texture2d<float, access::read> forward,
+                   texture2d<float, access::read> reverse, float2 p, float time) {
+    const float3 warp = warpPosition(float2(image.get_width(), image.get_height()), forward, reverse, p, time);
+    return float2(warpedLuma(image, warp.xy), warp.z);
 }
 
 kernel void wex_flow_interpolate(texture2d<float, access::read> first [[texture(0)]],
@@ -142,4 +149,56 @@ kernel void wex_flow_interpolate(texture2d<float, access::read> first [[texture(
     }
     if (p010) value = round(value * (65535.0f / 64.0f)) * (64.0f / 65535.0f);
     output.write(float4(value), gid);
+}
+
+// Detect a hard cut when most of a sparse image grid disagrees both before
+// and after motion estimation. Limit the work to one group per pair.
+kernel void wex_color_scene(texture2d<float, access::read> first [[texture(0)]],
+                            texture2d<float, access::read> second [[texture(1)]],
+                            texture2d<float, access::read> forward [[texture(2)]],
+                            texture2d<float, access::read> reverse [[texture(3)]],
+                            device uint &cut [[buffer(0)]],
+                            uint lane [[thread_index_in_threadgroup]]) {
+    threadgroup uint votes[32];
+    const float2 size(first.get_width(), first.get_height());
+    uint changes = 0;
+    for (uint i = lane; i < 512; i += 32) {
+        const uint2 pixel = uint2((float2(i % 32, i / 32) + 0.5f) * size / float2(32, 16));
+        const float3 difference = abs(first.read(pixel).rgb - second.read(pixel).rgb);
+        const float unwarped = dot(difference, float3(0.30f, 0.40f, 0.30f));
+        const float residual = min(flowAt(forward, float2(pixel)).b, flowAt(reverse, float2(pixel)).b);
+        // The RGB delta also protects against strong isoluminant cuts.
+        changes += uint((unwarped > 0.20f && residual > 0.10f) || unwarped > 0.50f);
+    }
+    votes[lane] = changes;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (lane == 0) {
+        uint sum = 0;
+        for (uint i = 0; i < 32; ++i) sum += votes[i];
+        cut = uint(sum >= 320);
+    }
+}
+
+kernel void wex_color_interpolate(texture2d<float, access::sample> first [[texture(0)]],
+                                  texture2d<float, access::sample> second [[texture(1)]],
+                                  texture2d<float, access::read> forward [[texture(2)]],
+                                  texture2d<float, access::read> reverse [[texture(3)]],
+                                  texture2d<float, access::write> output [[texture(4)]],
+                                  const device uint &cut [[buffer(0)]],
+                                  uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= output.get_width() || gid.y >= output.get_height()) return;
+    const float4 a = first.read(gid), b = second.read(gid);
+    if (cut) {
+        output.write(a, gid);
+        return;
+    }
+    const float2 size(output.get_width(), output.get_height());
+    const float3 fa = warpPosition(size, forward, reverse, float2(gid), 0.5f);
+    const float3 fb = warpPosition(size, reverse, forward, float2(gid), 0.5f);
+    constexpr sampler linear(coord::pixel, address::clamp_to_edge, filter::linear);
+    const float wa = fa.z * 0.5f, wb = fb.z * 0.5f;
+    const float4 color = first.sample(linear, fa.xy + 0.5f) * wa
+        + second.sample(linear, fb.xy + 0.5f) * wb
+        + mix(a, b, 0.5f) * (1.0f - wa - wb);
+    output.write(color, gid);
 }

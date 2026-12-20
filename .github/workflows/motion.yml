@@ -2,7 +2,7 @@ name: WEX Motion Engine
 
 on:
   push:
-    branches: [experiment/wex-motion-engine]
+    branches: [experiment/wex-motion-engine, experiment/wex-player-color-pacing]
     paths: [tools/motion/**, tools/player/main.swift, .github/workflows/motion.yml]
   pull_request:
     paths: [tools/motion/**, tools/player/main.swift, .github/workflows/motion.yml]
@@ -44,13 +44,27 @@ jobs:
           else
             exit "$code"
           fi
-      - name: Build XePlayer and optional MetalFX probe
+      - name: Build XePlayer with the color Motion Engine and the MetalFX probe
         run: |
           mkdir -p build/motion-ci
-          xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 \
-            tools/player/main.swift -o build/motion-ci/XePlayer
+          tools/motion/build-player.sh build/motion-ci
           xcrun swiftc -O -warnings-as-errors -swift-version 5 \
             tools/motion/SpatialScaler.swift tools/motion/MetalFXProbe.swift -o build/motion-ci/metalfx
+      - name: Verify frame pacing and color interpolation
+        shell: bash
+        run: |
+          xcrun swiftc -warnings-as-errors tools/motion/{FramePacer,FramePacerTests}.swift -o build/motion-ci/pacer-tests
+          build/motion-ci/pacer-tests | tee build/motion-ci/pacer.log
+          xcrun swiftc -O -warnings-as-errors -swift-version 5 \
+            tools/motion/{SpatialScaler,BlockFlow,PlayerMotion,ColorMotionTests}.swift -o build/motion-ci/color-tests
+          code=0
+          build/motion-ci/color-tests build/motion-ci/Motion.metallib > build/motion-ci/color.log 2>&1 || code=$?
+          cat build/motion-ci/color.log
+          if [[ "$code" == 77 ]]; then
+            echo "::warning::Color interpolation requires a visible Metal device."
+          else
+            exit "$code"
+          fi
       - name: Build the external capture preview
         run: |
           xcrun swiftc -O -warnings-as-errors -swift-version 5 -target x86_64-apple-macos14.0 \
