@@ -107,3 +107,7 @@ O probe apresentou clears Metal em uma janela no painel interno. Houve 90 tentat
 | Limite 1, rodada 3 | 81 | 77 | 16,67 | 49,82 | 1066,55 |
 
 O ensaio registra recibos do probe, com lacunas longas. A comparação entre kexts e o efeito sobre WindowServer aguardam boots identificados e séries emparelhadas com condições de carga equivalentes.
+
+## Resultado da CI
+
+A execução 50593568063 concluiu com sucesso para `0765eeb`. Passaram os testes de CPU, a compilação dos diagnósticos Metal, as builds DEBUG e RELEASE, a análise estática, o empacotamento e as auditorias somente leitura de HDMI e do pacote. A execução não selecionou os jobs de player, a matriz nativa específica do release nem a publicação de release. Os replays locais e os ensaios no Acer permanecem identificados individualmente acima. [Execução 50593568063](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/50593568063)
