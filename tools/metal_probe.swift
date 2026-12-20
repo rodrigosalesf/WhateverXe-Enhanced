@@ -430,18 +430,20 @@ func probeMipmaps(_ device: MTLDevice, iterations: Int) throws -> [Timing] {
 // The client owns the destination, submission and presentation. Retain both
 // CoreVideo views and the source until Metal has finished reading the planes.
 final class Planar709 {
-    private let cache: CVMetalTextureCache
+    private let cache: CVMetalTextureCache?
     private let pipeline: MTLComputePipelineState
     private let quad: Bool
     private let tuned: Bool
     let wide: Bool
-    init(_ device: MTLDevice, quad: Bool = false, tuned: Bool = false, wide: Bool = false) throws {
+    init(_ device: MTLDevice, quad: Bool = false, tuned: Bool = false, wide: Bool = false, direct: Bool = false) throws {
         self.wide = wide
         self.tuned = tuned
         self.quad = quad
         var created: CVMetalTextureCache?
-        guard CVMetalTextureCacheCreate(nil, nil, device, nil, &created) == kCVReturnSuccess,
-              let created else { throw advancedFailure("planar-cache") }
+        if !direct {
+            guard CVMetalTextureCacheCreate(nil, nil, device, nil, &created) == kCVReturnSuccess,
+                  created != nil else { throw advancedFailure("planar-cache") }
+        }
         cache = created
         let source = """
         #include <metal_stdlib>
@@ -491,21 +493,46 @@ final class Planar709 {
         let ten = format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
         guard ten || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
               command.device === pipeline.device, output.device === pipeline.device,
-              command.status == .notEnqueued, CVPixelBufferGetIOSurface(image) != nil,
+              command.status == .notEnqueued, let backing = CVPixelBufferGetIOSurface(image),
               CVPixelBufferGetPlaneCount(image) == 2, (2...3840).contains(width),
               (2...2160).contains(height), width % 2 == 0, height % 2 == 0,
               output.length >= width * height * 4 else { throw advancedFailure("planar-input") }
-        func view(_ plane: Int, _ pixel: MTLPixelFormat) throws -> (CVMetalTexture, MTLTexture) {
+        func view(_ plane: Int, _ pixel: MTLPixelFormat) throws -> (CVMetalTexture?, MTLTexture) {
             let w = width >> plane, h = height >> plane
-            var ref: CVMetalTexture?
             guard CVPixelBufferGetWidthOfPlane(image, plane) == w,
-                  CVPixelBufferGetHeightOfPlane(image, plane) == h,
-                  CVMetalTextureCacheCreateTextureFromImage(nil, cache, image, nil, pixel,
-                                                            w, h, plane, &ref) == kCVReturnSuccess,
-                  let ref, let texture = CVMetalTextureGetTexture(ref) else {
-                throw advancedFailure("planar-view-\(plane)")
+                  CVPixelBufferGetHeightOfPlane(image, plane) == h else {
+                throw advancedFailure("planar-geometry-\(plane)")
             }
-            return (ref, texture)
+            if let cache {
+                var ref: CVMetalTexture?
+                guard CVMetalTextureCacheCreateTextureFromImage(nil, cache, image, nil, pixel,
+                                                                w, h, plane, &ref) == kCVReturnSuccess,
+                      let ref, let texture = CVMetalTextureGetTexture(ref) else {
+                    throw advancedFailure("planar-view-\(plane)")
+                }
+                return (ref, texture)
+            }
+
+            // Bind the same Core Video allocation without a CPU mapping or upload.
+            let surface = backing.takeUnretainedValue()
+            let elementBytes = (ten ? 2 : 1) << plane
+            guard IOSurfaceGetPlaneCount(surface) == 2,
+                  IOSurfaceGetWidthOfPlane(surface, plane) == w,
+                  IOSurfaceGetHeightOfPlane(surface, plane) == h,
+                  IOSurfaceGetBytesPerElementOfPlane(surface, plane) == elementBytes,
+                  IOSurfaceGetBytesPerRowOfPlane(surface, plane) >= w * elementBytes else {
+                throw advancedFailure("planar-iosurface-layout-\(plane)")
+            }
+            let desc = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: pixel, width: w, height: h, mipmapped: false)
+            desc.storageMode = .shared
+            desc.usage = .shaderRead
+            guard let texture = pipeline.device.makeTexture(descriptor: desc, iosurface: surface, plane: plane),
+                  let imported = texture.iosurface, IOSurfaceGetID(imported) == IOSurfaceGetID(surface),
+                  texture.iosurfacePlane == plane else {
+                throw advancedFailure("planar-iosurface-view-\(plane)")
+            }
+            return (nil, texture)
         }
         let y = try view(0, ten ? .r16Unorm : .r8Unorm)
         let uv = try view(1, ten ? .rg16Unorm : .rg8Unorm)
@@ -531,9 +558,9 @@ final class Planar709 {
     }
 }
 
-func probePlanes(_ device: MTLDevice, iterations: Int, quad: Bool) throws -> [Timing] {
+func probePlanes(_ device: MTLDevice, iterations: Int, quad: Bool, direct: Bool = false) throws -> [Timing] {
     let width = 130, height = 66
-    let converter = try Planar709(device, quad: quad)
+    let converter = try Planar709(device, quad: quad, direct: direct)
     guard let queue = device.makeCommandQueue(),
           let out = device.makeBuffer(length: width*height*4, options: .storageModeShared)
     else { throw advancedFailure("planar-output") }
@@ -568,6 +595,7 @@ func probePlanes(_ device: MTLDevice, iterations: Int, quad: Bool) throws -> [Ti
             do { try fill() } catch { CVPixelBufferUnlockBaseAddress(buffer, []); throw error }
             guard CVPixelBufferUnlockBaseAddress(buffer, []) == kCVReturnSuccess,
                   let command = queue.makeCommandBuffer() else { throw advancedFailure("planar-command") }
+            out.contents().initializeMemory(as: UInt8.self, repeating: 0, count: out.length)
             try converter.encode(buffer, into: out, on: command)
             timings.append(try completedTiming(command, "planar-timeout"))
             let bytes = out.contents().assumingMemoryBound(to: UInt8.self)
@@ -974,7 +1002,8 @@ private func displayPCI(_ id: UInt64) -> String {
 }
 
 private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int,
-                      ten: Bool, verify: Bool, pair: Bool, quad: Bool, split: Bool, software: Bool, tuned: Bool, wide: Bool) throws {
+                      ten: Bool, verify: Bool, pair: Bool, quad: Bool, split: Bool, software: Bool, tuned: Bool, wide: Bool,
+                      direct: Bool) throws {
     let url = URL(fileURLWithPath: file)
     let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
     guard info.isRegularFile == true, let size = info.fileSize, (1...536870912).contains(size)
@@ -1140,7 +1169,7 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
         }
         if policy == "required", match != "true" { throw advancedFailure("video-decoder-gpu") }
     }
-    let converter = try Planar709(device, quad: quad, tuned: tuned, wide: wide)
+    let converter = try Planar709(device, quad: quad, tuned: tuned, wide: wide, direct: direct)
     let slots = try (0..<depth).map { _ in try VideoSlot(device: device, bytes: width * height * 4) }
     let audit = DeliveryAudit()
     var tickets = [DecodeTicket?](repeating: nil, count: depth)
@@ -1292,6 +1321,7 @@ private func runVideo(_ device: MTLDevice, file: String, frames: Int, depth: Int
     let inputBytes = width * height * 3 / 2 * (ten ? 2 : 1)
     print("resources peakSingleSurfaceBytes=\(largestSurfaceBytes) repeatedIDs=\(completed-surfaces.count) planeViews=\(completed*2) rgbaBuffers=\(slots.count) nominalInputBytesPerFrame=\(inputBytes) rgbaWriteBytesPerFrame=\(width*height*4)")
     print("host-ns demuxSamples=\(demuxNS) decodeSubmit=\(submitNS) metalEncodeSubmit=\(encodeNS) explicitBlits=0 decoderCopies=unknown")
+    if direct { print("plane-import=iosurface-direct") }
     print("PASS VT \(decoder) → Metal presentation=none wide=\(wide) msl=2.3 rgbaBytes=\(width*height*4*depth) id=\(device.registryID) \(width)x\(height) frames=\(completed) depth=\(depth) checked=\(verify) seconds=\(elapsed) commands=\(batch.commands) split=\(split) decodeTakeNS=\(decodeNS) retireNS=\(retireNS)")
 }
 
@@ -1313,7 +1343,7 @@ if let rawMode = args.first, rawMode.hasPrefix("--video709") || rawMode.hasPrefi
     let prefix = wide ? "--video2020" : "--video709"
     let software = rawMode.hasPrefix(prefix + "-software")
     let mode = "--video709" + String(rawMode.dropFirst(prefix.count + (software ? "-software".count : 0)))
-    guard ["--video709-tuned-quad-split", "--video709-tuned-quad-split-pair", "--video709", "--video709-pair", "--video709-quad", "--video709-quad-pair",
+    guard ["--video709-tuned-quad-split", "--video709-tuned-quad-split-pair", "--video709", "--video709-direct", "--video709-pair", "--video709-quad", "--video709-quad-pair",
                            "--video709-split-pair", "--video709-quad-split-pair"].contains(mode) else { exit(2) }
     let pair = mode.hasSuffix("-pair")
     let split = mode.contains("-split")
@@ -1321,14 +1351,14 @@ if let rawMode = args.first, rawMode.hasPrefix("--video709") || rawMode.hasPrefi
           let frames = Int(args[2]), (1...36000).contains(frames),
           let depth = Int(args[3]), (1...3).contains(depth), (!split || depth >= 2), (!pair || depth == 3 || (split && depth == 2)),
           ["nv12", "p010"].contains(args[4]), ["check", "timed"].contains(args[5]) else {
-        fputs("Usage: metal_probe --video709 hexRegistryID frames depth nv12|p010 check|timed file\n", stderr)
+        fputs("Usage: metal_probe --video709[-direct] hexRegistryID frames depth nv12|p010 check|timed file\n", stderr)
         exit(2)
     }
     guard let gpu = MTLCopyAllDevices().first(where: { $0.registryID == registry }) else { exit(1) }
     DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(frames > 1000 ? 1200 : 90)) { _exit(124) }
     do {
         try runVideo(gpu, file: args[6], frames: frames, depth: depth,
-                     ten: args[4] == "p010", verify: args[5] == "check", pair: pair, quad: mode.contains("-quad"), split: split, software: software, tuned: mode.contains("-tuned"), wide: wide)
+                     ten: args[4] == "p010", verify: args[5] == "check", pair: pair, quad: mode.contains("-quad"), split: split, software: software, tuned: mode.contains("-tuned"), wide: wide, direct: mode == "--video709-direct")
         exit(0)
     } catch {
         print("FAIL video709 \(error.localizedDescription)")
@@ -1363,7 +1393,7 @@ if args == ["--self-test"] {
     exit(0)
 }
 func usage() -> Never {
-    fputs("Usage: metal_probe [--registry-id decimal-or-0xhex] [--iterations 1...1000] [--suite standard|advanced|readback|planar|quad|stream]\n", stderr)
+    fputs("Usage: metal_probe [--registry-id decimal-or-0xhex] [--iterations 1...1000] [--suite standard|advanced|readback|planar|planar-direct|quad|stream]\n", stderr)
     exit(2)
 }
 var requested: UInt64? = nil
@@ -1383,7 +1413,7 @@ while index < args.count {
         guard let n = Int(value), (1...1000).contains(n) else { usage() }
         iterations = n
     case "--suite":
-        guard ["standard", "advanced", "readback", "planar", "quad", "stream"].contains(value) else { usage() }
+        guard ["standard", "advanced", "readback", "planar", "planar-direct", "quad", "stream"].contains(value) else { usage() }
         suite = value
     default: usage()
     }
@@ -1420,10 +1450,11 @@ for device in selected {
         }
         continue
     }
-    if suite == "planar" || suite == "quad" {
+    if ["planar", "planar-direct", "quad"].contains(suite) {
         do {
-            let samples = try probePlanes(device, iterations: iterations, quad: suite == "quad")
-            report(suite == "quad" ? "quad-709" : "planar-709", id, samples)
+            let samples = try probePlanes(device, iterations: iterations, quad: suite == "quad",
+                                          direct: suite == "planar-direct")
+            report("\(suite)-709", id, samples)
             print("PASS registry-id=\(id) NV12 and P010 pixels verified")
         } catch {
             failures += 1

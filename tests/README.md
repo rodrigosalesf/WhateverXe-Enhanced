@@ -1482,6 +1482,25 @@ scheduler enqueue capacity remain modeled. An observer bounds the native
 pending-wait case in a child. A permanently missing stamp can leave callers
 waiting. The retained state does not establish recovery, safe teardown or idle.
 
+## NGA physical planar conversion and kernel collection inventory
+
+Build the existing probe with `xcrun swiftc -O tools/metal_probe.swift -o /tmp/metal_probe`.
+Run `bash tests/nga_planar_direct.sh /tmp/metal_probe <Metal-registry-ID>` on
+the intended GPU. Append paths to 24-frame-or-longer BT.709 limited-range H.264
+and HEVC Main10 clips to check hardware VideoToolbox decode followed by Metal
+conversion. The synthetic run checks all output pixels. The video run checks
+an independent CPU conversion on a grid in every decoded frame. Both exercise
+the default Core Video texture cache and direct IOSurface plane import.
+The direct path checks the imported surface identity and specific plane.
+The result covers GPU conversion and command retirement without presentation.
+
+Run `python3 tools/test.py --only kc_fileset --require kc_fileset` for the
+offline parser. Fixtures check exact identifier and symbol lookup,
+collection-relative section ranges, zero-fill, architecture and malformed
+records. `python3 tools/kc_inventory.py <collection.kc> --entry <bundle-ID>
+--symbol _kmod_info` emits metadata and executable-section hashes. Symbol table
+records alone establish neither live addresses nor callable signatures.
+
 ## Maintaining test contracts
 
 Apply these rules to implementation changes and test additions, corrections,
