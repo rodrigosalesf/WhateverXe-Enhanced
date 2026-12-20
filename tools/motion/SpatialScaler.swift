@@ -46,9 +46,10 @@ final class SpatialScaler {
     ) throws {
         func valid(_ texture: MTLTexture) -> Bool {
             texture.device === device && texture.textureType == .type2D
-                && texture.pixelFormat == .rgba8Unorm
+                && [.rgba8Unorm, .bgra8Unorm].contains(texture.pixelFormat)
         }
         guard command.device === device, valid(input), valid(output),
+              input.pixelFormat == output.pixelFormat,
               input !== output, output.width >= input.width, output.height >= input.height,
               input.usage.contains(.shaderRead), output.usage.contains(.shaderWrite),
               (0...1).contains(sharpness), let state = pipelines[filter] else {
@@ -57,7 +58,8 @@ final class SpatialScaler {
 
         let scaled: MTLTexture
         if sharpness > 0 {
-            guard let intermediate, valid(intermediate), intermediate !== input, intermediate !== output,
+            guard let intermediate, valid(intermediate), intermediate.pixelFormat == output.pixelFormat,
+                  intermediate !== input, intermediate !== output,
                   intermediate.width == output.width, intermediate.height == output.height,
                   intermediate.usage.contains([.shaderRead, .shaderWrite]) else {
                 throw MotionFailure("Sharpening requires a distinct output-sized intermediate")

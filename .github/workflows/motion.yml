@@ -51,6 +51,11 @@ jobs:
             tools/player/main.swift -o build/motion-ci/XePlayer
           xcrun swiftc -O -warnings-as-errors -swift-version 5 \
             tools/motion/SpatialScaler.swift tools/motion/MetalFXProbe.swift -o build/motion-ci/metalfx
+      - name: Build the external capture preview
+        run: |
+          xcrun swiftc -O -warnings-as-errors -swift-version 5 -target x86_64-apple-macos14.0 \
+            tools/motion/SpatialScaler.swift tools/motion/CapturePreview.swift \
+            -o build/motion-ci/wex-capture
       - name: Preserve build and test evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
