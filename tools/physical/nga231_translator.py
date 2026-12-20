@@ -7,6 +7,11 @@ import shutil
 import subprocess
 from pathlib import Path
 
+if __package__:
+    from . import nga232_airp
+else:
+    import nga232_airp
+
 HERE = Path(__file__).resolve().parent
 PIPELINES = HERE / "nga231-pipelines"
 TARGETS = ("intelgpu_icl_1x8x8r7", "intelgpu_kbl_gt2r4", "applegpu_g13g", "intelgpu_tgl", "intelgpu_adl")
@@ -106,8 +111,8 @@ def airp_receipt(status, paths):
     return {"result": result, "files": files}
 
 
-def materialize(directory, script, command):
-    stage = directory / f"materialize-{script.stem}"
+def materialize(directory, script, command, stage_name=None):
+    stage = directory / (stage_name or f"materialize-{script.stem}")
     stage.mkdir()
     shutil.copyfile(script, stage / script.name)
     shutil.copyfile(directory / "batch.metallib", stage / "batch.metallib")
@@ -117,7 +122,30 @@ def materialize(directory, script, command):
     return {"pipeline": script.stem, "command": args, **airp_receipt(status, stage.glob("*.airp"))}
 
 
-def compile_matrix(directory, records, minimum, sdk):
+def compile_validated(directory, script, target, command, artifact):
+    stage_name = f"materialize-{script.stem}.{target}"
+    receipt = materialize(directory, script, command, stage_name)
+    stage = directory / stage_name
+    candidates = sorted(stage.glob("*.airp"))
+    compiled = stage / "verified.airp"
+    if receipt["result"] != "airp-identified" or len(candidates) != 1:
+        return receipt, None, "expected a single materialized AIRP"
+    try:
+        blob = candidates[0].read_bytes()
+        receipt["decoded"] = nga232_airp.verify(blob, json.loads(script.read_text()))
+    except (ValueError, OSError) as exc:
+        return receipt, None, str(exc)
+    # The backend receives the bytes that passed comparison and the same library
+    # input used to materialize them. No JSON is rematerialized at this stage.
+    with compiled.open("xb") as verified:
+        verified.write(blob)
+    args = command + ["-N", compiled.name, "batch.metallib", "-o", str(artifact)]
+    status, log = run(args, stage)
+    receipt["backend_command"] = args
+    return receipt, status, log
+
+
+def compile_matrix(directory, records, minimum, sdk, validated_airp=False):
     for name, args in (
         ("toolchain", ["xcodebuild", "-version"]),
         ("host", ["sw_vers"]),
@@ -154,17 +182,24 @@ def compile_matrix(directory, records, minimum, sdk):
             artifact = directory / f"{name}.metallib"
             status, inspect_status, slices = None, None, ""
             if command:
-                status, log = run(command + ["-N", script.name, "-o", artifact.name], directory)
+                if validated_airp and target in TARGETS[:3]:
+                    receipt, status, log = compile_validated(directory, script, target, command, artifact)
+                    stages.append(receipt)
+                    if status is None:
+                        (directory / f"{name}.validation-error.txt").write_text(log + "\n")
+                else:
+                    status, log = run(command + ["-N", script.name, "-o", artifact.name], directory)
                 (directory / f"{name}.log").write_text(log)
                 if status == 0 and artifact.is_file():
                     inspect_status, slices = run(["xcrun", "metal-lipo", artifact.name, "-archs"], directory)
                     (directory / f"{name}.slices").write_text(slices)
-                    if target == TARGETS[0]:
+                    if not validated_airp and target == TARGETS[0]:
                         stages.append(materialize(directory, script, command))
             rows.append({
                 "pipeline": script.stem, "target": target, "compiler_status": status,
                 "inspection_status": inspect_status, "slices": slices.split() if inspect_status == 0 else [],
-                "result": classify(status, inspect_status, slices, target),
+                "result": "materialization-rejected" if command and status is None else
+                classify(status, inspect_status, slices, target),
                 "sha256": sha256(artifact) if artifact.is_file() else None,
                 "command": command,
             })
@@ -178,13 +213,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="new directory for local artifacts and receipts")
     parser.add_argument("--minimum", default="13.0", help="macOS deployment version")
+    parser.add_argument("--validated-airp", action="store_true", help="verify AIRP before replaying it into the vendor backend")
     args = parser.parse_args()
     status, sdk = run(["xcrun", "-sdk", "macosx", "--show-sdk-version"])
     if status:
         parser.error(sdk.strip())
     directory = args.output.resolve()
     directory.mkdir()
-    compile_matrix(directory, inventory(directory), args.minimum, sdk.strip())
+    compile_matrix(directory, inventory(directory), args.minimum, sdk.strip(), args.validated_airp)
 
 
 if __name__ == "__main__":

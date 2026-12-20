@@ -1,0 +1,151 @@
+import Dispatch
+import Foundation
+import Metal
+
+enum ComputeRoute: String {
+    case direct, indirect
+    case preferICB = "prefer-icb"
+    case inherited = "native-inherited"
+    case explicit = "native-explicit"
+    case width = "native-width"
+}
+
+struct ComputeFailure: Error, CustomStringConvertible {
+    let description: String
+    init(_ reason: String) { description = reason }
+}
+
+struct ComputeRuntime {
+    static let wordCount = 64
+    static let group = MTLSize(width: 32, height: 1, depth: 1)
+    static let grid = MTLSize(width: 2, height: 1, depth: 1)
+
+    private let gpu: MTLDevice
+    private let queue: MTLCommandQueue
+    private let pipeline: MTLComputePipelineState
+    private let prepare: MTLComputePipelineState?
+    let route: ComputeRoute
+    let fallbackReason: String?
+
+    init(gpu: MTLDevice, library: MTLLibrary, request: ComputeRoute) throws {
+        guard library.device.registryID == gpu.registryID else {
+            throw ComputeFailure("library belongs to a different Metal device")
+        }
+        self.gpu = gpu
+        guard let function = library.makeFunction(name: "storeWords") else {
+            throw ComputeFailure("missing storeWords")
+        }
+        let descriptor = MTLComputePipelineDescriptor()
+        descriptor.computeFunction = function
+        descriptor.supportIndirectCommandBuffers = request != .direct && request != .indirect
+        descriptor.threadGroupSizeIsMultipleOfThreadExecutionWidth = request == .width
+        var actual = request == .preferICB ? .inherited : request
+        var reason: String?
+        do {
+            pipeline = try gpu.makeComputePipelineState(descriptor: descriptor, options: [], reflection: nil)
+        } catch {
+            let error = error as NSError
+            guard request == .preferICB, error.domain == "CompilerError", error.code == 2,
+                  error.localizedDescription == "Xe compiler unsupported compute state" else { throw error }
+            reason = error.localizedDescription
+            actual = .indirect
+            descriptor.supportIndirectCommandBuffers = false
+            pipeline = try gpu.makeComputePipelineState(descriptor: descriptor, options: [], reflection: nil)
+        }
+        if descriptor.supportIndirectCommandBuffers && !pipeline.supportIndirectCommandBuffers {
+            throw ComputeFailure("PSO did not report ICB support")
+        }
+        guard pipeline.maxTotalThreadsPerThreadgroup >= Self.group.width,
+              request != .width || Self.group.width % pipeline.threadExecutionWidth == 0 else {
+            throw ComputeFailure("pipeline does not support the qualified threadgroup width")
+        }
+        if actual == .indirect {
+            guard let generator = library.makeFunction(name: "prepareGrid") else {
+                throw ComputeFailure("missing prepareGrid")
+            }
+            prepare = try gpu.makeComputePipelineState(function: generator)
+        } else {
+            prepare = nil
+        }
+        guard let queue = gpu.makeCommandQueue() else { throw ComputeFailure("no command queue") }
+        self.queue = queue
+        route = actual
+        fallbackReason = reason
+    }
+
+    func execute() throws -> [UInt32] {
+        let count = Self.wordCount
+        guard let buffer = gpu.makeBuffer(length: count * MemoryLayout<UInt32>.stride,
+                                          options: .storageModeShared),
+              let command = queue.makeCommandBuffer() else {
+            throw ComputeFailure("no output buffer or command buffer")
+        }
+        let words = buffer.contents().bindMemory(to: UInt32.self, capacity: count)
+        words.initialize(repeating: 0xdeadbeef, count: count)
+
+        var arguments: MTLBuffer?
+        if let prepare {
+            guard let buffer = gpu.makeBuffer(length: 3 * MemoryLayout<UInt32>.stride, options: .storageModeShared),
+                  let encoder = command.makeComputeCommandEncoder() else {
+                throw ComputeFailure("no indirect argument resources")
+            }
+            encoder.setComputePipelineState(prepare)
+            encoder.setBuffer(buffer, offset: 0, index: 0)
+            let unit = MTLSize(width: 1, height: 1, depth: 1)
+            encoder.dispatchThreadgroups(unit, threadsPerThreadgroup: unit)
+            encoder.endEncoding()
+            arguments = buffer
+        }
+
+        guard let encoder = command.makeComputeCommandEncoder() else {
+            throw ComputeFailure("no compute encoder")
+        }
+        var indirectCommands: MTLIndirectCommandBuffer?
+        switch route {
+        case .inherited, .explicit, .width:
+            let descriptor = MTLIndirectCommandBufferDescriptor()
+            descriptor.commandTypes = .concurrentDispatch
+            let inherited = route != .explicit
+            descriptor.inheritPipelineState = inherited
+            descriptor.inheritBuffers = inherited
+            descriptor.maxKernelBufferBindCount = inherited ? 0 : 1
+            guard let commands = gpu.makeIndirectCommandBuffer(descriptor: descriptor, maxCommandCount: 1, options: []) else {
+                encoder.endEncoding()
+                throw ComputeFailure("no indirect command buffer")
+            }
+            let entry = commands.indirectComputeCommandAt(0)
+            if inherited {
+                encoder.setComputePipelineState(pipeline)
+                encoder.setBuffer(buffer, offset: 0, index: 0)
+            } else {
+                entry.setComputePipelineState(pipeline)
+                entry.setKernelBuffer(buffer, offset: 0, at: 0)
+            }
+            encoder.useResource(buffer, usage: .write)
+            entry.concurrentDispatchThreadgroups(Self.grid, threadsPerThreadgroup: Self.group)
+            encoder.executeCommandsInBuffer(commands, range: 0..<1)
+            indirectCommands = commands
+        case .direct, .indirect:
+            encoder.setComputePipelineState(pipeline)
+            encoder.setBuffer(buffer, offset: 0, index: 0)
+            if let arguments {
+                encoder.dispatchThreadgroups(indirectBuffer: arguments, indirectBufferOffset: 0,
+                                             threadsPerThreadgroup: Self.group)
+            } else {
+                encoder.dispatchThreadgroups(Self.grid, threadsPerThreadgroup: Self.group)
+            }
+        case .preferICB:
+            encoder.endEncoding()
+            throw ComputeFailure("route was not selected before encoding")
+        }
+        encoder.endEncoding()
+        try withExtendedLifetime((arguments, indirectCommands)) {
+            let done = DispatchSemaphore(value: 0)
+            command.addCompletedHandler { _ in done.signal() }
+            command.commit()
+            guard done.wait(timeout: .now() + 15) == .success else { throw ComputeFailure("GPU completion timed out") }
+            guard command.status == .completed else { throw command.error ?? ComputeFailure("GPU command failed") }
+        }
+        return Array(UnsafeBufferPointer(start: words, count: count))
+    }
+}

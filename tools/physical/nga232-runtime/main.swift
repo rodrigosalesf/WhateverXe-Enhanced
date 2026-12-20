@@ -1,0 +1,36 @@
+import Darwin
+import Foundation
+import Metal
+
+let args = CommandLine.arguments
+guard args.count == 5,
+      let registry = UInt64(args[1].hasPrefix("0x") ? String(args[1].dropFirst(2)) : args[1], radix: 16),
+      let route = ComputeRoute(rawValue: args[3]),
+      let repetitions = Int(args[4]), (1...64).contains(repetitions) else {
+    print("usage: wex_compute registry-id Compute.metallib route repetitions")
+    exit(2)
+}
+do {
+    guard let gpu = MTLCopyAllDevices().first(where: { $0.registryID == registry }) else {
+        throw ComputeFailure("Metal device not found")
+    }
+    print("device=\(gpu.name) registry=\(String(registry, radix: 16)) requested=\(route.rawValue)")
+    let library = try gpu.makeLibrary(URL: URL(fileURLWithPath: args[2]))
+    let runtime = try ComputeRuntime(gpu: gpu, library: library, request: route)
+    print("route=\(runtime.route.rawValue)")
+    if let reason = runtime.fallbackReason { print("fallback=\(reason)") }
+    for _ in 0..<repetitions {
+        let words = try runtime.execute()
+        for (index, actual) in words.enumerated() {
+            let expected = (UInt32(index) * 37) ^ 0x2320
+            guard actual == expected else {
+                throw ComputeFailure("word \(index) read \(actual), expected \(expected)")
+            }
+        }
+    }
+    print("PASS verified_words=\(ComputeRuntime.wordCount * repetitions)")
+} catch {
+    print("FAIL \(error as NSError)")
+    if let failure = error as? ComputeFailure { print(failure.description) }
+    exit(1)
+}
