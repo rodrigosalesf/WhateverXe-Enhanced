@@ -71,3 +71,7 @@ FG1 ainda precisa de reconstrução temporal. FG2/FG3 precisam de refinamento GP
 ## Continuação de 5bf64db
 
 A branch `experiment/wex-player-color-pacing` adiciona Frame Generation BGRA no XePlayer, classificação GPU de cortes, fila de um original e métricas separadas de PTS nativo e sintetizado. Ver a [validação do XePlayer](WEX-XEPLAYER-FRAME-GENERATION.md) e o [procedimento de boot com identificação por UUID](WEX-ACER-BOOT-VALIDATION.md). A validação do novo boot permanece pendente.
+
+## Operation Breakthrough
+
+A branch experiment/wex-motion-breakthrough parte de 6d4e9e5. A menor resolução de fluxo no caminho 1080p30 reduz o custo sem mover processamento para o kernel. O WXF1 usa FIFO para os originais no modo Motion e recua da síntese quando há originais vencidos ou apresentação acumulada. A aplicação WEX Motion usa o módulo independente e ScreenCaptureKit para BGRA com FG e EASU. A EFI de origem permanece preservada. O próximo gargalo é a fase de apresentação/antecipação da chegada de quadros a 1080p30, seguido por captura de cadência irregular e avaliação colorida de P010. [Relatório e reprodução](WEX-OPERATION-BREAKTHROUGH.md)
