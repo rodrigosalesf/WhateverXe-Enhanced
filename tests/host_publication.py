@@ -15,6 +15,7 @@ code=r'''
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
+#include <cstdlib>
 #include <cassert>
 #include <cstdio>
 #include <vector>
@@ -28,9 +29,33 @@ code=r'''
 #include "kern_host_power_contract.hpp"
 #include "kern_host_graphics_abi.hpp"
 #include "kern_xelp_native_placement.hpp"
-size_t hostInstructionSize(const uint8_t*,size_t){return 0;}
+// Only the instructions emitted by the synthetic sleep and mode functions.
+// Native instruction decoding has its own original-input replay.
+size_t hostInstructionSize(const uint8_t *bytes,size_t available){
+ if(!available)return 0;
+ size_t length=0;
+ switch(bytes[0]){
+  case 0x48:
+   if(available<2)return 0;
+   if(bytes[1]==0x89)length=3;
+   if(bytes[1]==0x8b)length=7;
+   break;
+  case 0xe8:length=5;break;
+  case 0x41:case 0x8d:length=3;break;
+  case 0x85:case 0x74:length=2;break;
+  case 0x89:length=6;break;
+  case 0x8b:
+   if(available<2)return 0;
+   length=bytes[1]==0x47?3:6;
+   break;
+  case 0xc3:length=1;break;
+ }
+ return length<=available?length:0;
+}
 size_t hostFunctionExtent(uintptr_t,uintptr_t,size_t){return 0;}
 using mach_vm_address_t=uintptr_t;
+void *IOMalloc(size_t n){return std::malloc(n);}
+void IOFree(void *p,size_t){std::free(p);}
 void clock_get_uptime(uint64_t *value){*value=0;}
 struct IORegistryEntry {static IORegistryEntry *getRegistryRoot(){static IORegistryEntry r;return &r;}void setProperty(const char*,bool){}void setProperty(const char*,const void*,size_t){}};
 std::vector<int> events;bool publish=true,published=false;uint32_t identity=0x9a498086;uint8_t revision=0;
@@ -57,9 +82,10 @@ namespace WIOKit {bool awaitPublishing(IOPCIDevice *){events.push_back(1);publis
 struct kmod_info_t {const char *name;uintptr_t address=0x1000;size_t size=0x1000;kmod_info_t *next=nullptr;};
 kmod_info_t *loadedHead=nullptr;bool validImage=true;unsigned imageUpdates=0;
 std::map<std::string,uintptr_t> symbols;
-uintptr_t shortRead=0;
+uintptr_t shortRead=0;size_t shortReadLength=0;
+bool applySleepRoute=true;unsigned sleepRoutes=0;
 uint64_t nofault(uint64_t src,uint64_t dst,uint64_t size) {
- if(src==shortRead)size/=2;
+ if(src==shortRead && size>shortReadLength)size=shortReadLength;
  memcpy(reinterpret_cast<void *>(dst),reinterpret_cast<const void *>(src),size);
  return size;
 }
@@ -77,7 +103,10 @@ struct KernelPatcher {
  template<class T>T solveSymbol(size_t,const char *name,mach_vm_address_t,size_t){return (T)symbols[name];}
  struct RouteRequest {template<class T>RouteRequest(const char*,T,uintptr_t&) {}};
  bool routeMultiple(size_t,RouteRequest*,unsigned,mach_vm_address_t,size_t){return true;}
- void routeBlock(uintptr_t,const uint8_t*,size_t){}
+ void routeBlock(uintptr_t address,const uint8_t *bytes,size_t length){
+  ++sleepRoutes;
+  if(applySleepRoute)memcpy(reinterpret_cast<void *>(address),bytes,length);
+ }
  void clearError(){error=Error::NoError;}
 };
 bool PE_parse_boot_argn(const char*,void*,size_t){return false;}
@@ -145,7 +174,8 @@ struct XeHost {
  bool tglRequested=false,display13FramebufferRequested=false,adlpLoadOnly=false;
  void setHostSurfaceABI(unsigned,unsigned);
  void setHostFramebufferEvent(uintptr_t){}
- void setHostSleepReady(bool){}
+ bool hostSleepReady=false;
+ void setHostSleepReady(bool ready){hostSleepReady=ready;}
  void setHostWakeRecoveryReady(bool){}
  std::vector<IOService*> owned;bool ownedDisplay13Framebuffer(IOService *f)const{return std::find(owned.begin(),owned.end(),f)!=owned.end();}
  IOFramebuffer *degraded=nullptr; bool failedDSIWakeFor(IOFramebuffer *f) const {return f && f==degraded;}
@@ -265,7 +295,7 @@ exercised.sleepScopes=nullptr;
 // through the real setter, not a fixture setter that silently discards them.
 // Synthesized leaf getters follow the retained IOSurface field contracts.
 for(bool original:{false,true})for(unsigned padding:{0U,17U,34U})for(bool framed:{false,true})
-for(unsigned bad=0;bad<5;++bad){
+for(unsigned bad=0;bad<6;++bad){
  using A=XELPNative::SurfaceABI;
  std::array<uint8_t,512> image{};symbols.clear();
  const char *names[]={"__ZNK9IOSurface14getPixelFormatEv","__ZNK9IOSurface13getPlaneCountEv",
@@ -283,13 +313,76 @@ for(unsigned bad=0;bad<5;++bad){
   memcpy(image.data()+128*i,bytes.data(),bytes.size());
   symbols[names[i]]=reinterpret_cast<uintptr_t>(image.data()+128*i);
  }
- shortRead=bad==4?symbols[names[0]]:0;
+ shortRead=(bad==4 || bad==5)?symbols[names[0]]:0;
+ shortReadLength=bad==4?1:padding+(framed?5:0)+7;
  XeHost host;host.kernelProcessed=true;host.active=true;host.processKext(patcher,6,reinterpret_cast<uintptr_t>(image.data()),image.size());
  shortRead=0;
  const auto fb=(bad==1 || bad==3 || bad==4)?A::Unknown:original?A::Original:A::RelocatedFields;
  const auto accel=(bad==1 || bad==2 || bad==4)?A::Unknown:original?A::Original:A::Attachment6A;
  assert(tglHostSurfaceABI[0]==fb && tglHostSurfaceABI[1]==accel);
 }
+symbols.clear();
+// The normal callback resolves all three accelerator functions and installs
+// the wrapper only after the two calls, mode fields and written slot qualify.
+enum SleepCase { InlineGetter, NativeGetter, UnreadableGetter, WrongCallee,
+                 SleepPrefixWithReturn, SleepPrefixWithoutReturn,
+                 ModePrefixWithReturn, ModePrefixWithoutReturn, MissingPatch };
+for(auto test:{InlineGetter,NativeGetter,UnreadableGetter,WrongCallee,
+               SleepPrefixWithReturn,SleepPrefixWithoutReturn,
+               ModePrefixWithReturn,ModePrefixWithoutReturn,MissingPatch}){
+ // Keep the test image in rel32 reach of the compiled wrapper.
+ static std::array<uint8_t,512> image{};
+ image.fill(0);
+ constexpr size_t modeOffset=128,countOffset=256;
+ constexpr uint8_t sleep[]{
+  0x48,0x89,0xfb,                     // save this in rbx
+  0x48,0x8b,0xbb,0x78,0x03,0,0,       // load the display machine
+  0xe8,0,0,0,0,                       // getFramebufferCount
+  0x41,0xb4,1,0x85,0xc0,0x74,12,      // set success flag; skip empty loop
+  0x48,0x8b,0xbb,0x78,0x03,0,0,
+  0xe8,0,0,0,0,0xc3                   // loop bound and return
+ };
+ constexpr uint8_t mode[]{
+  0x48,0x89,0xfb,
+  0x8b,0x83,0x0c,1,0,0,0x8d,0x48,1,0x89,0x8b,0x0c,1,0,0,0xc3
+ };
+ constexpr uint8_t inlineGetter[]{0x8b,0x87,0x08,0x01,0,0,0xc3};
+ constexpr uint8_t nativeGetter[]{0x8b,0x47,0x14,0xc3};
+ memcpy(image.data(),sleep,sizeof(sleep));
+ memcpy(image.data()+modeOffset,mode,sizeof(mode));
+ if(test==NativeGetter)memcpy(image.data()+countOffset,nativeGetter,sizeof(nativeGetter));
+ else memcpy(image.data()+countOffset,inlineGetter,sizeof(inlineGetter));
+ for(int32_t call:{10,29}){
+  const int32_t relative=int32_t(countOffset)-(call+5)+(test==WrongCallee && call==29);
+  memcpy(image.data()+call+1,&relative,sizeof(relative));
+ }
+ const auto base=reinterpret_cast<uintptr_t>(image.data());
+ symbols["__ZNK21IOAccelDisplayMachine19getFramebufferCountEv"]=base+countOffset;
+ symbols["__ZN22IOGraphicsAccelerator217system_will_sleepEib"]=base;
+ symbols["__ZN21IOAccelDisplayMachine24display_mode_will_changeEj"]=base+modeOffset;
+ if(test==UnreadableGetter){shortRead=base+countOffset;shortReadLength=0;}
+ if(test==SleepPrefixWithReturn || test==SleepPrefixWithoutReturn){
+  shortRead=base;shortReadLength=sizeof(sleep)-(test==SleepPrefixWithoutReturn);
+ }
+ if(test==ModePrefixWithReturn || test==ModePrefixWithoutReturn){
+  shortRead=base+modeOffset;shortReadLength=sizeof(mode)-(test==ModePrefixWithoutReturn);
+ }
+ applySleepRoute=test!=MissingPatch;
+ sleepRoutes=0;
+ XeHost host;
+ host.kernelProcessed=host.active=host.systemWakeRecovery=true;
+ host.processKext(patcher,accelFamily.loadIndex,base,image.size());
+ const bool ready=test==InlineGetter || test==NativeGetter ||
+                  test==SleepPrefixWithReturn || test==ModePrefixWithReturn;
+ assert(host.xe.hostSleepReady==ready);
+ assert(sleepRoutes==unsigned(ready || test==MissingPatch));
+ if(ready){
+  assert(image[3]==0x48 && image[4]==0x89 && image[5]==0xdf && image[6]==0xe8);
+  assert(host.sleepCountInline==(test!=NativeGetter));
+ }
+ shortRead=0;
+}
+applySleepRoute=true;
 symbols.clear();
 // A donor imports loaded hosts, but a KC host can have no load notification.
 // All native dependencies exist before each donor callback. Notification order

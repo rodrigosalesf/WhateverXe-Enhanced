@@ -292,7 +292,7 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
   }
   IORegistryEntry::getRegistryRoot()->setProperty("WEXDSIDarkWakeReady",ready);
   IORegistryEntry::getRegistryRoot()->setProperty("WEXHostSleepCountInline",ready && sleepCountInline);
-  const uint32_t detail[] {1,static_cast<uint32_t>(count.status),static_cast<uint32_t>(sleep.status),
+  uint32_t detail[] {1,static_cast<uint32_t>(count.status),static_cast<uint32_t>(sleep.status),
       static_cast<uint32_t>(mode.status),fields,ready,rollbackFailed};
   IORegistryEntry::getRegistryRoot()->setProperty("WEXHostSleepResolution",detail,sizeof(detail));
   xe.setHostSleepReady(ready);accelSeen=true;
