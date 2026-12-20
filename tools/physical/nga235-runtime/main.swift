@@ -84,14 +84,22 @@ private func run(device: MTLDevice, library: MTLLibrary, capacity: Int, trialCou
             try awaitCompletion(batch.encode(queue: queue, pipeline: pipeline,
                                               threadsPerThreadgroup: group, via: transport))
         case .queued:
-            let commands = try individual.map {
-                try $0.encode(queue: queue, pipeline: pipeline, threadsPerThreadgroup: group, via: transport)
-            }
             let completed = DispatchGroup()
-            for command in commands {
-                completed.enter()
-                command.addCompletedHandler { _ in completed.leave() }
-                command.commit()
+            var commands: [MTLCommandBuffer] = []
+            commands.reserveCapacity(individual.count)
+            do {
+                for list in individual {
+                    let command = try list.encode(queue: queue, pipeline: pipeline,
+                                                   threadsPerThreadgroup: group, via: transport)
+                    completed.enter()
+                    command.addCompletedHandler { _ in completed.leave() }
+                    command.commit()
+                    commands.append(command)
+                }
+            } catch {
+                // Keep the failed trial's writes ordered before the caller can reuse its output.
+                guard completed.wait(timeout: .now() + 15) == .success else { throw Validation.timeout }
+                throw error
             }
             guard completed.wait(timeout: .now() + 15) == .success else { throw Validation.timeout }
             for command in commands where command.status != .completed {
