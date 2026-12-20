@@ -94,6 +94,9 @@ bool wexHDMIAudioTestTarget(){return audioTarget;}
 bool wexSelectHDMIAudioTestTarget(IOPCIDevice*){return audioTarget=audioBoardMatches;}
 bool wexHDAMainProcess(KernelPatcher&,size_t,mach_vm_address_t,size_t){events.push_back(98);return true;}
 bool wexFBNotifyTraceProcess(KernelPatcher&,size_t,mach_vm_address_t,size_t){return false;}
+// Fence qualification is outside this host publication replay. Its boot
+// argument is absent here, so reaching the callback is a regression.
+void wexQualifyADLPFenceHost(KernelPatcher &,size_t,mach_vm_address_t,size_t){assert(false);}
 bool checkKernelArgument(const char*arg){return hdmiBootArg && !strcmp(arg,"-wex-hdmi-audio");}
 bool wexHDADeferProcess(KernelPatcher&,size_t,mach_vm_address_t,size_t){events.push_back(99);return true;}
 using IOSimpleLock=int;int scopeLock=0;uintptr_t fakeThread=1;

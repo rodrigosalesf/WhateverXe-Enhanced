@@ -92,6 +92,7 @@ cases.append(
 )
 
 harness = r"""
+#include <cstdlib>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -297,6 +298,11 @@ bool nativeStart(IOService *that, IOService *provider) {
     nativeStartThat = that; nativeStartProvider = provider;
     return nativeStartResult;
 }
+// These admission cases run without the optional startup capture. Any call
+// into the ADL-P trials shows that admission crossed that boundary.
+void tglBindADLPGTTrial(IOService *, IOPCIDevice *, bool) { std::abort(); }
+void tglBindADLPFenceNotify(IOService *, IOPCIDevice *, bool) { std::abort(); }
+void tglRetireADLPGTTrial(IOService *, bool) { std::abort(); }
 struct XE {
     static XE *callbackXE;
     bool tglGT2Detected = false, tglGT2Ready = false;
@@ -308,6 +314,7 @@ struct XE {
     IOService *tglAcceleratorOwner = nullptr;
     size_t tglAcceleratorBARSize = 0;
     uintptr_t orgTGLAcceleratorProbe = reinterpret_cast<uintptr_t>(&nativeProbe);
+    uintptr_t orgTGLAcceleratorStop = 0;
     uintptr_t orgTGLAcceleratorStart = reinterpret_cast<uintptr_t>(&nativeStart);
     PREREQUISITES
     void report() { AGGREGATE TRANSFER }

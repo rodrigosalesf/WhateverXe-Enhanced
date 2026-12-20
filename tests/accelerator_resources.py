@@ -29,6 +29,7 @@ completionCacheOK contextCacheOK copyOK cpsOK dmaWriteOK ffModeOK flushOK
 ggttOK gucOK hangOK hizReady heapDepthReady hostOK iosCCSOK observed ok recoveryOK scratchOK
 semaphoreTLBOK skuReady surfaceABIReady tglMMIOUCReady tlbPreparserOK urbReady videoRoutingReady""".split()
 code=r'''
+#include <cstdlib>
 #include "kern_xelp_gt_resources.hpp"
 #include "kern_alderlake_n.hpp"
 #include "kern_xelp_platform.hpp"
@@ -87,6 +88,11 @@ unsigned nativeCalls=0,nativeStartCalls=0;
 bool nativeStartResult=true,nativeSawVP9=false;IOService *nativeStartThat=nullptr,*nativeStartProvider=nullptr;
 bool nativeStart(IOService *that,IOService *provider){++nativeStartCalls;nativeStartThat=that;nativeStartProvider=provider;nativeSawVP9=that->vp9;return nativeStartResult;}
 IOService *nativeProbe(IOService *that,IOService*,SInt32*){++nativeCalls;return that;}
+// These admission cases run without the optional startup capture. Any call
+// into the ADL-P trials shows that admission crossed that boundary.
+void tglBindADLPGTTrial(IOService *, IOPCIDevice *, bool) { std::abort(); }
+void tglBindADLPFenceNotify(IOService *, IOPCIDevice *, bool) { std::abort(); }
+void tglRetireADLPGTTrial(IOService *, bool) { std::abort(); }
 struct XE {
  static XE *callbackXE;
  bool tglGT2Detected=false,tglGT2Ready=false,display12SmallGTDetected=false,display12SmallGTReady=false;
@@ -108,6 +114,7 @@ struct XE {
  static IOService *wrapTGLAcceleratorProbe(IOService*,IOService*,SInt32*);
  bool adlnParentBoundaryReady=false,adlnNativeReady=false;
  IOService *tglAcceleratorOwner=nullptr;size_t tglAcceleratorBARSize=0;
+ uintptr_t orgTGLAcceleratorStop = 0;
  uintptr_t orgTGLAcceleratorStart=reinterpret_cast<uintptr_t>(&nativeStart);
  static bool wrapTGLAcceleratorStart(IOService*,IOService*);
 };
