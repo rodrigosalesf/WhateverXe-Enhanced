@@ -86,6 +86,25 @@ class FilesetTest(unittest.TestCase):
         self.assertEqual(member["fixup_chains"]["formats"], [8])
         self.assertEqual([p["file_offset"] for p in member["fixup_chains"]["pointers"]], [640, 648])
 
+    def test_collection_root_owns_selected_vtable_fixups(self):
+        data = with_fixups()
+        root_size, = struct.unpack_from("<I", data, 20)
+        member_size, = struct.unpack_from("<I", data, 276)
+        member_fixups = 288 + member_size - 16
+        root_segment = struct.pack("<II16s4Q4I", 0x19, 72, b"__TEXT",
+                                   0x1000, 0x200, 640, 16, 5, 5, 0, 0)
+        root_end = 32 + root_size
+        data[root_end:root_end + 88] = root_segment + data[member_fixups:member_fixups + 16]
+        struct.pack_into("<II", data, 16, 3, root_size + 88)
+        struct.pack_into("<II", data, 272, 2, member_size - 16)
+        struct.pack_into("<IBBHQ", data, 656, 1, 0x0F, 1, 0, 0x1000)
+        data[672:684] = b"\0__ZTV1A\0".ljust(12, b"\0")
+        member, = inspect(data, symbols=["__ZTV1A"], cache_level=1, vtable_slots=2)["entries"]
+        slots = member["symbols"]["__ZTV1A"][0]["vtable_slots"]
+        self.assertEqual(slots[0]["target_address"], 0x1058)
+        self.assertEqual(slots[1]["target_cache_level"], 2)
+        self.assertNotIn("fixup_chains", member)
+
     def test_named_vtable_stops_at_next_definition(self):
         record = {
             "symtab": {"offset": 0, "count": 2},

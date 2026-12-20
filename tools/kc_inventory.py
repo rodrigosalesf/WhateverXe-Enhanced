@@ -99,7 +99,7 @@ def lookup_symbols(data, table, names):
         require(begin < strings_end, "symbol name outside string table")
         end = data.find(b"\0", begin, strings_end)
         require(end >= 0, "unterminated symbol name")
-        name = queries.get(data[begin:end])
+        name = queries.get(bytes(data[begin:end]))
         if name is not None:
             matches[name].append({"type": kind, "section": section,
                                   "description": desc, "value": value})
@@ -138,7 +138,7 @@ def page_heads(table, offset, total, pages, page):
     raise ValueError("unterminated fixup overflow list")
 
 
-def read_chains(data, record, collection_base, cache_level):
+def read_chains(data, record, collection_base, cache_level, selected_offsets=None):
     """Walk the data slots in kernel-cache format 8 or x86_64 format 11."""
     region = record["fixups"]
     begin = region["offset"]
@@ -158,13 +158,17 @@ def read_chains(data, record, collection_base, cache_level):
     for segment, relative in zip(record["segments"], offsets):
         if not relative:
             continue
+        if selected_offsets is not None and not any(
+            segment["offset"] <= pos < segment["offset"] + segment["size"] for pos in selected_offsets
+        ):
+            continue
         info = start + relative
         table_floor = start + 4 + count * 4
         check_range(info, START_SEGMENT.size, table_floor, end, "fixup segment header")
         length, page_size, fmt, segment_offset, _, pages = START_SEGMENT.unpack_from(data, info)
         require(fmt in KERNEL_CHAIN_STRIDE and page_size in (4096, 16384),
                 "unsupported kernel chain format or page size")
-        require(segment_offset == segment["address"] - record["address"],
+        require(segment_offset == ((segment["address"] - record["address"]) & ((1 << 64) - 1)),
                 "fixup segment address mismatch")
         formats.add(fmt)
         table = info + START_SEGMENT.size
@@ -176,6 +180,8 @@ def read_chains(data, record, collection_base, cache_level):
         for page in range(pages):
             page_start = segment["offset"] + page * page_size
             page_end = min(page_start + page_size, segment["offset"] + segment["size"])
+            if selected_offsets is not None and not any(page_start <= pos < page_end for pos in selected_offsets):
+                continue
             visited = set()
             for head in page_heads(data, table, total, pages, page):
                 pos = page_start + head
@@ -188,14 +194,15 @@ def read_chains(data, record, collection_base, cache_level):
                     level = (raw >> 30) & 3
                     target = raw & ((1 << 30) - 1)
                     next_delta = ((raw >> 51) & 0xFFF) * stride
-                    pointers.append({
-                        "file_offset": pos,
-                        "address": segment["address"] + pos - segment["offset"],
-                        "target_cache_level": level,
-                        "target_offset": target,
-                        "target_address": collection_base + target if level == cache_level else None,
-                        "authenticated": bool(raw >> 63),
-                    })
+                    if selected_offsets is None or pos in selected_offsets:
+                        pointers.append({
+                            "file_offset": pos,
+                            "address": segment["address"] + pos - segment["offset"],
+                            "target_cache_level": level,
+                            "target_offset": target,
+                            "target_address": collection_base + target if level == cache_level else None,
+                            "authenticated": bool(raw >> 63),
+                        })
                     if not next_delta:
                         break
                     pos += next_delta
@@ -290,14 +297,43 @@ def inspect(data, identifiers=(), symbols=(), cache_level=None, vtable_slots=0):
             record["symbols"] = lookup_symbols(data, record.get("symtab"), symbols)
             map_symbol_offsets(record)
         if cache_level is not None and "fixups" in record:
-            chains = read_chains(data, record, collection_base, cache_level)
-            if vtable_slots:
-                pointers = {pointer["file_offset"]: pointer for pointer in chains["pointers"]}
-                attach_vtables(data, record, pointers, vtable_slots)
-                record["fixup_chains"] = {"formats": chains["formats"], "count": len(pointers)}
-            else:
-                record["fixup_chains"] = chains
+            record["fixup_chains"] = read_chains(data, record, collection_base, cache_level)
         records.append(record)
+
+    if vtable_slots:
+        starts = {
+            match["file_offset"] + i * 8
+            for record in records
+            for name, matches in record.get("symbols", {}).items() if name.startswith("__ZTV")
+            for match in matches if "file_offset" in match
+            for i in range(vtable_slots)
+        }
+        root_pointers = {}
+        root_fixups = [(pos, length) for opcode, pos, length in root if opcode == 0x80000034]
+        if starts and root_fixups:
+            require(len(root_fixups) == 1 and root_fixups[0][1] == LINKEDIT_DATA.size,
+                    "invalid root LC_DYLD_CHAINED_FIXUPS")
+            _, _, pos, size = LINKEDIT_DATA.unpack_from(data, root_fixups[0][0])
+            check_range(pos, size, 0, len(data), "root chained fixups")
+            root_record = {
+                "segments": [segment(data, pos, length) for opcode, pos, length in root if opcode == 0x19],
+                "address": collection_base,
+                "fixups": {"offset": pos, "size": size},
+            }
+            chains = read_chains(data, root_record, collection_base, cache_level, starts)
+            root_pointers = {pointer["file_offset"]: pointer for pointer in chains["pointers"]}
+        for record in records:
+            pointers = dict(root_pointers)
+            member = record.get("fixup_chains")
+            if member is not None:
+                member_pointers = member.pop("pointers")
+                member["count"] = len(member_pointers)
+                for pointer in member_pointers:
+                    file_offset = pointer["file_offset"]
+                    require(file_offset not in pointers or pointers[file_offset] == pointer,
+                            "conflicting root and member fixups")
+                    pointers[file_offset] = pointer
+            attach_vtables(data, record, pointers, vtable_slots)
     return {"cpu_type": cpu, "cpu_subtype": subtype, "member_count": len(members), "entries": records}
 
 
