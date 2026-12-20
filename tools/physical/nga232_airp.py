@@ -195,7 +195,9 @@ def verify(data, request):
         raise
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise FormatError("unsupported or malformed pipeline request") from exc
-    differences = [key for key in actual if type(actual[key]) is not type(expected.get(key)) or actual[key] != expected[key]]
+    if actual.keys() != expected.keys():
+        raise FormatError("pipeline stage mismatch")
+    differences = [key for key in actual if type(actual[key]) is not type(expected[key]) or actual[key] != expected[key]]
     if differences:
         raise FormatError("descriptor mismatch: " + ", ".join(differences))
     return actual

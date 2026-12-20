@@ -88,8 +88,11 @@ class CompilerGate(unittest.TestCase):
         with self.assertRaisesRegex(airp.FormatError, "invalid library label"):
             airp.verify(compute_fixture(), bad)
         bad = {"libraries": LIBRARIES, "pipelines": {"render_pipelines": [
-            {"vertex_function": "alias:Batch#add", "color_attachments": {}}
+            {"vertex_function": "alias:Batch#add"}
         ]}}
+        with self.assertRaisesRegex(airp.FormatError, "pipeline stage mismatch"):
+            airp.verify(compute_fixture(), bad)
+        bad["pipelines"]["render_pipelines"][0]["color_attachments"] = {}
         with self.assertRaisesRegex(airp.FormatError, "unverified color attachment"):
             airp.properties(bad)
         desc = request["pipelines"]["compute_pipelines"][0]
