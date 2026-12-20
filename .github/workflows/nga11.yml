@@ -1,0 +1,66 @@
+name: NGA-11 DEXT dissection and extractor trial
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga11.yml]
+permissions:
+  contents: read
+jobs:
+  dissect:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          sw_vers > report/os.txt
+          uname -m > report/arch.txt
+          python3 - <<'PY'
+          import pathlib,plistlib,subprocess,hashlib,json,re
+          rows=[]
+          for p in sorted(pathlib.Path('/System/Library/DriverExtensions').glob('*.dext')):
+           dest=pathlib.Path('report')/p.name;dest.mkdir()
+           files=[]
+           for f in p.rglob('*'):
+            if not f.is_file():continue
+            try:
+             b=f.read_bytes()
+            except OSError:continue
+            files.append(dict(path=str(f.relative_to(p)),size=len(b),sha256=hashlib.sha256(b).hexdigest()))
+            if f.name=='Info.plist':
+             (dest/'Info.plist').write_bytes(b)
+            if b[:4].hex() not in ['cffaedfe','feedfacf','cafebabe','cafebabf','bebafeca','bfbafeca']:continue
+            key=str(f.relative_to(p)).replace('/','_')
+            for label,args in [('symbols',['nm','-m']),('imports',['nm','-u']),('deps',['otool','-L']),('headers',['otool','-l']),('entitlements',['codesign','-d','--entitlements',':-'])]:
+             r=subprocess.run(args+[str(f)],capture_output=True,text=True,errors='replace')
+             (dest/(key+'.'+label)).write_text(r.stdout+r.stderr)
+            print('DEXT_BINARY',p.name,key,len(b))
+           rows.append(dict(bundle=p.name,files=files))
+           print('DEXT_FILES',p.name,len(files))
+          pathlib.Path('report/manifest.json').write_text(json.dumps(rows,indent=2))
+          assert rows
+          PY
+          # Try an alternative extractor from the runner package manager.
+          if ! command -v ipsw >/dev/null; then
+           HOMEBREW_NO_AUTO_UPDATE=1 brew install blacktop/tap/ipsw > report/ipsw-install.txt 2>&1 || true
+          fi
+          if command -v ipsw >/dev/null; then
+           ipsw version > report/ipsw-version.txt 2>&1 || true
+           ipsw dyld extract --help > report/ipsw-extract-help.txt 2>&1 || true
+           for cache in /System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64h /System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e; do
+            test -f "$cache" || continue
+            ipsw dyld info "$cache" > "report/$(basename "$cache").info.txt" 2>&1 || true
+           done
+          else
+           echo IPSW_UNAVAILABLE | tee report/extractor-status.txt
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga11-${{ matrix.os }}
+          path: report/
