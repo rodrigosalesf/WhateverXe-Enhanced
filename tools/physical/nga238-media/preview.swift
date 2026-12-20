@@ -4,16 +4,17 @@ import AVKit
 import CoreVideo
 import Darwin
 import Metal
+import UniformTypeIdentifiers
 import WexVideoEffects
 
 @MainActor
 private final class Preview: NSObject, NSApplicationDelegate {
-    let input: URL
+    let input: URL?
     let smoke: Bool
     private var window: NSWindow?
     private var player: AVPlayer?
 
-    init(input: URL, smoke: Bool) {
+    init(input: URL?, smoke: Bool) {
         self.input = input
         self.smoke = smoke
     }
@@ -31,8 +32,21 @@ private final class Preview: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     private func open() async throws {
+        let video: URL
+        if let input {
+            video = input
+        } else {
+            let picker = NSOpenPanel()
+            picker.allowedContentTypes = [.movie]
+            picker.allowsMultipleSelection = false
+            guard picker.runModal() == .OK, let selected = picker.url else {
+                NSApplication.shared.terminate(nil)
+                return
+            }
+            video = selected
+        }
         guard let device = MTLCreateSystemDefaultDevice() else { throw PreviewError.device }
-        let asset = AVURLAsset(url: input)
+        let asset = AVURLAsset(url: video)
         let composer = VideoComposer(backend: .metal(device))
         let item = AVPlayerItem(asset: asset)
         item.videoComposition = try await composer.composition(for: asset, effect: VideoEffect(saturation: 0))
@@ -50,7 +64,7 @@ private final class Preview: NSObject, NSApplicationDelegate {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 450),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
-        window.title = "\(input.lastPathComponent) — Monochrome"
+        window.title = "\(video.lastPathComponent) — Monochrome"
         window.contentView = view
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -114,14 +128,15 @@ private struct App {
     @MainActor
     static func main() {
         let values = Array(CommandLine.arguments.dropFirst())
-        guard values.count == 1 || (values.count == 2 && values[0] == "--smoke"),
-              let file = values.last else {
+        guard values.isEmpty || (values.count == 1 && !values[0].hasPrefix("--"))
+                || (values.count == 2 && values[0] == "--smoke") else {
             fputs("Usage: WexVideoPreview [--smoke] input\n", stderr)
             exit(2)
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
-        let delegate = Preview(input: URL(fileURLWithPath: file), smoke: values.count == 2)
+        let input = values.last.map { URL(fileURLWithPath: $0) }
+        let delegate = Preview(input: input, smoke: values.count == 2)
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
     }

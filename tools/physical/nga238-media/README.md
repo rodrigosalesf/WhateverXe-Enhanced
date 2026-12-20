@@ -12,5 +12,5 @@ Run the Intel release or build using build.sh and a new output directory.
 The wex_video_effect tool accepts saturation, exposure, input and a new
 MP4 destination. Use --metal followed by the registry ID for exact device
 selection. Use --cpu for the software reference. WexVideoPreview.app
-accepts a local video path on its command line and offers playback controls.
+opens a file picker from Finder or accepts a local video path on its command line.
 The --smoke option checks composed AVPlayer frames by readback.

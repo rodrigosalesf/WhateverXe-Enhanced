@@ -13,8 +13,8 @@ import subprocess
 import sys
 
 
-def run(argv, log, timeout=90):
-    result = subprocess.run([str(item) for item in argv], capture_output=True, text=True, timeout=timeout)
+def run(argv, log, timeout=90, env=None):
+    result = subprocess.run([str(item) for item in argv], capture_output=True, text=True, timeout=timeout, env=env)
     log.write_text(result.stdout + result.stderr)
     if result.returncode != 0:
         raise RuntimeError(f"{argv[0]} exited {result.returncode}; see {log}")
@@ -126,6 +126,19 @@ def qualify_media(root, out, registry, runs, preview):
         require("readback frames=12" in evidence and registry.lower() in evidence.lower(),
                 "AVPlayerView did not confirm filtered frames on the requested device")
         results["preview"] = "12 composed AVPlayerView frames read back"
+        player = root / "renaissance/player"
+        motion_env = dict(os.environ, WEX_MOTION_BATCHED="1", WEX_DIRECT_IOSURFACE="0")
+        evidence = run([player / "XePlayer", "--gpu", registry, "--smoke", "6", "--trace",
+                        "--frame-gen", player / "Motion.metallib", source],
+                       out / "xeplayer.txt", 35, env=motion_env)
+        smoke = next(json.loads(line) for line in reversed(evidence.splitlines()) if line.startswith("{"))
+        motion = smoke["frameGeneration"]
+        require(smoke["smokePassed"] and int(smoke["registryID"], 16) == int(registry, 16)
+                and motion["flowEncoding"] == "batched" and motion["presentedGenerated"] > 20
+                and not motion["failures"] and not motion["fallbacks"],
+                "XePlayer Motion did not present generated frames through the batched runtime")
+        results["xeplayer"] = {"presented": smoke["positivePresentationTimes"],
+                               "generated": motion["presentedGenerated"], "mode": motion["flowEncoding"]}
     return results
 
 
@@ -169,11 +182,13 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("registry")
     parser.add_argument("output", type=Path)
-    parser.add_argument("--pairs", type=int, choices=range(1, 6), default=1)
+    parser.add_argument("--pairs", type=int, default=1)
     parser.add_argument("--preview", action="store_true", help="also open the candidate preview and verify its readback")
     args = parser.parse_args()
     if not re.fullmatch(r"0x[0-9a-fA-F]+", args.registry) or int(args.registry, 16) == 0:
         parser.error("provide the exact hexadecimal Metal registry ID")
+    if args.pairs < 1:
+        parser.error('select at least one benchmark pair')
     root, out = args.candidate.resolve(), args.output.resolve()
     if out.exists():
         parser.error('evidence directory must not exist')
