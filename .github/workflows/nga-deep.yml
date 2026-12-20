@@ -1,0 +1,83 @@
+name: NGA-02 deep graphics architecture
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga-deep.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deep:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - name: Inventory graphics ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          test "$(uname -m)" = x86_64
+          sw_vers | tee report/os.txt
+          find /System/Library/Extensions -maxdepth 1 \( -iname '*Intel*Graphics*' -o -iname '*IOAccelerator*' -o -iname '*IOSurface*' \) > report/paths.txt
+          while IFS= read -r p; do
+            n="$(basename "$p")"
+            plist="$p/Contents/Info.plist"
+            {
+              echo "$p"
+              if test -f "$plist"; then
+                plutil -p "$plist"
+                exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist" 2>/dev/null || true)"
+                b="$p/Contents/MacOS/$exe"
+                if test -f "$b"; then
+                  file "$b"
+                  shasum -a 256 "$b"
+                  otool -l "$b" || true
+                  nm -m "$b" 2>&1 | c++filt || true
+                  strings -a "$b" | grep -Ei 'AIR|binary.?archive|indirect.?command|argument.?buffer|heap|residency|fence|pipeline|vtable|userclient' || true
+                else
+                  echo STANDALONE_EXECUTABLE_MISSING
+                fi
+              fi
+            } > "report/$n.txt" 2>&1
+          done < report/paths.txt
+          cat report/paths.txt
+          test -s report/paths.txt
+      - name: Kernel collections and shared cache
+        shell: bash
+        run: |
+          set -u
+          for p in /System/Library/KernelCollections /System/Library/dyld /System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld; do
+            if test -d "$p"; then ls -lah "$p"; fi
+          done | tee report/cache-paths.txt
+          kmutil inspect --help > report/kmutil-help.txt 2>&1 || true
+          kmutil inspect -V release > report/kmutil-inspect.txt 2>&1 || true
+          for t in dyld_shared_cache_util dyld_info metal metallib metal-ar; do
+            xcrun --find "$t" >> report/tools.txt 2>&1 || true
+          done
+          for root in /System/Library/Frameworks/Metal.framework /System/Library/PrivateFrameworks/GPUCompiler.framework /System/Library/PrivateFrameworks/MetalTools.framework; do
+            if test -d "$root"; then find "$root" -maxdepth 5 -type f; fi
+          done > report/framework-paths.txt
+          cat report/tools.txt
+      - name: Summarize evidence
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          files=list(Path("report").glob("*.txt"))
+          for p in sorted(files):
+              s=p.read_text(errors="replace")
+              if p.name.endswith((".kext.txt",".bundle.txt")):
+                  print(p.name, "standalone_missing="+str("STANDALONE_EXECUTABLE_MISSING" in s), "matched_lines="+str(sum(bool(re.search(r"binary.?archive|indirect.?command|argument.?buffer|residency|heap|pipeline",l,re.I)) for l in s.splitlines())))
+          assert Path("report/os.txt").stat().st_size > 0
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga-deep-${{ matrix.os }}
+          path: report/
+          retention-days: 14
