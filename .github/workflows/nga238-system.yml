@@ -1,0 +1,39 @@
+name: NGA-23.8 System Ascension
+on:
+  push:
+    branches: [codex/nga23-8-operation-system-ascension]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify tools
+        run: |
+          xcodebuild -version
+          xcrun --find metal || xcodebuild -downloadComponent MetalToolchain
+      - name: Build pipeline, semantic backend and shared media consumers
+        shell: bash
+        run: |
+          bash tools/physical/nga238-pipeline/build.sh "$RUNNER_TEMP/pipeline"
+          bash tools/physical/nga238-pf/build.sh "$RUNNER_TEMP/wex_pf_fill"
+          bash tools/physical/nga238-media/build.sh "$RUNNER_TEMP/media"
+          codesign --verify --strict "$RUNNER_TEMP/media/WexVideoPreview.app"
+          "$RUNNER_TEMP/pipeline/wex_pipeline" --host
+          file "$RUNNER_TEMP/pipeline/wex_pipeline" "$RUNNER_TEMP/wex_pf_fill" \
+              "$RUNNER_TEMP/media/bin/wex_video_effect"
+      - name: Verify prior archive and compiler contracts
+        run: |
+          python3 -B tests/nga233_patchtokens.py
+          python3 -B tests/nga234_state.py
+          python3 -B tests/nga236_toolchain.py
+          python3 -B tools/physical/nga236-archive/test_campaign.py
