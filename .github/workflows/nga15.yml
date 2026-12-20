@@ -1,0 +1,77 @@
+name: NGA-15 semantic import intersection
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga15.yml]
+permissions:
+  contents: read
+jobs:
+  analyze:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          sw_vers > report/os.txt
+          command -v ipsw >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install blacktop/tap/ipsw
+          git clone -q https://github.com/b00t0x/WhateverXe-Graphics.git donor
+          git -C donor checkout -q 85767abfcebaa200b4fee22a1a198d08c9bdb1b0
+          python3 - <<'PY'
+          import pathlib,subprocess,tempfile,re,json
+          out=pathlib.Path('report')
+          def imports(t):
+           return {m.group(1) for l in t.splitlines() if (m:=re.search(r'(?:\(undefined\).*?external\s+|^\s*U\s+)(\S+)',l))}
+          assert imports('(undefined) external _foo (from Metal)\n U _bar')=={'_foo','_bar'}
+          def run(args):
+           r=subprocess.run(args,capture_output=True,text=True,errors='replace')
+           return r.returncode,r.stdout+r.stderr
+          def analyze(p,n):
+           rc,t=run(['nm','-m',str(p)])
+           (out/(n+'.symbols')).write_text(t)
+           assert rc==0
+           syms=imports(t)
+           assert syms
+           return syms
+          base=next(p for p in pathlib.Path('donor').rglob('AppleIntelTGLGraphicsMTLDriver') if p.is_file() and 'Tahoe' in str(p))
+          sets={'TGL':analyze(base,'TGL')}
+          root=pathlib.Path('/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld')
+          cache=root/'dyld_shared_cache_x86_64h'
+          if cache.is_file():
+           for n in ['ICL','KBL']:
+            name='AppleIntel'+n+'GraphicsMTLDriver'
+            target='/System/Library/Extensions/'+name+'.bundle/Contents/MacOS/'+name
+            with tempfile.TemporaryDirectory() as tmp:
+             rc,t=run(['ipsw','dyld','extract',str(cache),target,'--output',tmp])
+             (out/(n+'.extract')).write_text(t)
+             if rc==0:
+              p=next((p for p in pathlib.Path(tmp).rglob(name) if p.is_file()),None)
+              if p:sets[n]=analyze(p,n)
+           if {'ICL','KBL'}<=sets.keys():
+            a=sets['ICL']-sets['TGL'];b=sets['KBL']-sets['TGL']
+            groups={'common':a&b,'icl_only':a-b,'kbl_only':b-a,'tgl_only':sets['TGL']-(sets['ICL']|sets['KBL'])}
+            for label,items in groups.items():
+             print('GROUP',label,len(items))
+             (out/(label+'.txt')).write_text('\n'.join(sorted(items)))
+             for sym in sorted(items):print('SYMBOL',label,sym)
+           else:raise RuntimeError('Intel extraction incomplete')
+          else:
+           print('NO_INTEL_CACHE')
+           for p in sorted(pathlib.Path('/System/Library/DriverExtensions').glob('*.dext')):
+            f=p/p.stem
+            if not f.is_file():continue
+            rc,t=run(['nm','-m',str(f)])
+            syms=imports(t)
+            for sym in sorted(syms):
+             if re.search('DMA|MemoryDescriptor|Interrupt|PCIDevice|UserClient|DispatchQueue|WorkLoop',sym,re.I):print('DRIVERKIT',p.stem,sym)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga15-${{ matrix.os }}
+          path: report/
