@@ -254,12 +254,7 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
   }
   bool ready=false;
   bool rollbackFailed=false;
-  if(!sleepScopeLock)sleepScopeLock=IOSimpleLockAlloc();
-  KernelPatcher::RouteRequest notification("__ZN18IOAccelDisplayPipe22display_change_handlerEPvP13IOFramebufferiS0_",
-      wrapDisplayChange,orgDisplayChange);
-  const bool notifications=sleepScopeLock && patcher.routeMultiple(index,&notification,1,address,size);
-  patcher.clearError();
-  if(notifications && fields) {
+  if(fields) {
    // Pass this accelerator in rdi. The host compiler may keep it in rbx or
    // r14; the matched count query establishes which register owns it.
    uint8_t code[]={0x48,0x89,0xdf,0xe8,0,0,0,0,0x90,0x90,0x90,0x90,0x90};
@@ -269,27 +264,41 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
    uint8_t observed[sizeof(originalSite)] {};
    const auto observedLength = image.readPrefix(slot,observed,sizeof(observed));
    const auto distance=static_cast<int64_t>(reinterpret_cast<uintptr_t>(pendingSleepDisplays)-(target+8));
+   const char *notificationName="__ZN18IOAccelDisplayPipe22display_change_handlerEPvP13IOFramebufferiS0_";
+   auto notification=image.resolve(lookup,notificationName);
+   uint8_t entry[32] {};
+   const auto entryLength=image.readPrefix(notification,entry,sizeof(entry));
+   const bool separate=notification.address+entryLength<=target ||
+       target+site.length<=notification.address;
    if(observedLength==site.length && !memcmp(observed,originalSite,site.length) &&
-      distance==static_cast<int32_t>(distance)) {
-    const auto rel=static_cast<int32_t>(distance);memcpy(code+4,&rel,4);
-    patcher.routeBlock(target,code,site.length);
-    const bool written=patcher.getError()==KernelPatcher::Error::NoError;
+      distance==static_cast<int32_t>(distance) && entryLength==sizeof(entry) &&
+      separate && hostInstructionSize(entry,entryLength)) {
+    if(!sleepScopeLock)sleepScopeLock=IOSimpleLockAlloc();
+    KernelPatcher::RouteRequest route(notificationName,wrapDisplayChange,orgDisplayChange);
+    const bool notifications=sleepScopeLock && patcher.routeMultiple(index,&route,1,address,size);
     patcher.clearError();
-    const bool readBack=image.readPrefix(slot,observed,sizeof(observed))==site.length;
-    ready=written && readBack && !memcmp(observed,code,site.length);
-    if(!ready && (!readBack || memcmp(observed,originalSite,site.length))) {
-     bool owned=readBack;
-     for(size_t i=0;owned && i<site.length;++i)
-      owned=observed[i]==originalSite[i] || observed[i]==code[i];
-     if(owned) {
-      patcher.routeBlock(target,originalSite,site.length);
-      patcher.clearError();
+    if(notifications) {
+     const auto rel=static_cast<int32_t>(distance);memcpy(code+4,&rel,4);
+     patcher.routeBlock(target,code,site.length);
+     const bool written=patcher.getError()==KernelPatcher::Error::NoError;
+     patcher.clearError();
+     const bool readBack=image.readPrefix(slot,observed,sizeof(observed))==site.length;
+     ready=written && readBack && !memcmp(observed,code,site.length);
+     if(!ready && (!readBack || memcmp(observed,originalSite,site.length))) {
+      bool owned=readBack;
+      for(size_t i=0;owned && i<site.length;++i)
+       owned=observed[i]==originalSite[i] || observed[i]==code[i];
+      if(owned) {
+       patcher.routeBlock(target,originalSite,site.length);
+       patcher.clearError();
+      }
+      rollbackFailed=!owned || image.readPrefix(slot,observed,sizeof(observed))!=site.length ||
+         memcmp(observed,originalSite,site.length);
      }
-     rollbackFailed=!owned || image.readPrefix(slot,observed,sizeof(observed))!=site.length ||
-        memcmp(observed,originalSite,site.length);
     }
    }
   }
+  __atomic_store_n(&sleepHookReady,ready,__ATOMIC_RELEASE);
   IORegistryEntry::getRegistryRoot()->setProperty("WEXDSIDarkWakeReady",ready);
   IORegistryEntry::getRegistryRoot()->setProperty("WEXHostSleepCountInline",ready && sleepCountInline);
   uint32_t detail[] {1,static_cast<uint32_t>(count.status),static_cast<uint32_t>(sleep.status),
@@ -358,6 +367,8 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
 // controller-wide asleep flag cannot identify which subscriber already woke.
 IOReturn XeHost::wrapDisplayChange(void *pipe,void *reference,IOFramebuffer *fb,int event,void *argument) {
  auto h=callbackHost;
+ if(!__atomic_load_n(&h->sleepHookReady,__ATOMIC_ACQUIRE))
+  return FunctionCast(wrapDisplayChange,h->orgDisplayChange)(pipe,reference,fb,event,argument);
  const bool tracked=(event==3 || event==4) && !argument && h->xe.ownedDisplay13Framebuffer(fb);
  if((event!=3 && event!=4) || argument)
   return FunctionCast(wrapDisplayChange,h->orgDisplayChange)(pipe,reference,fb,event,argument);

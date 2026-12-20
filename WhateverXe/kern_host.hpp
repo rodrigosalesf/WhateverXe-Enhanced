@@ -16,7 +16,7 @@ private:
   (!systemWakeRecovery || (graphicsSeen && accelSeen));}
  void processLoadedDependency(KernelPatcher &,KernelPatcher::KextInfo &);
  mach_vm_address_t sleepFBCount {};
- bool sleepCountInline {};
+ bool sleepCountInline {},sleepHookReady {};
  uint32_t repeatedSleep {},sleepNotifications {},wakeNotifications {};
  IOSimpleLock *sleepScopeLock {};
  struct SleepEntry {IOService *fb {};bool pending {};};

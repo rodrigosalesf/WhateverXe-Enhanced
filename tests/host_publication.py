@@ -48,7 +48,7 @@ size_t hostInstructionSize(const uint8_t *bytes,size_t available){
    if(available<2)return 0;
    length=bytes[1]==0x47?3:6;
    break;
-  case 0xc3:length=1;break;
+  case 0x90:case 0xc3:length=1;break;
  }
  return length<=available?length:0;
 }
@@ -83,7 +83,7 @@ struct kmod_info_t {const char *name;uintptr_t address=0x1000;size_t size=0x1000
 kmod_info_t *loadedHead=nullptr;bool validImage=true;unsigned imageUpdates=0;
 std::map<std::string,uintptr_t> symbols;
 uintptr_t shortRead=0;size_t shortReadLength=0;
-bool applySleepRoute=true;unsigned sleepRoutes=0;
+bool applySleepRoute=true;unsigned sleepRoutes=0,notificationRoutes=0;
 uint64_t nofault(uint64_t src,uint64_t dst,uint64_t size) {
  if(src==shortRead && size>shortReadLength)size=shortReadLength;
  memcpy(reinterpret_cast<void *>(dst),reinterpret_cast<const void *>(src),size);
@@ -101,8 +101,14 @@ struct KernelPatcher {
  }
  size_t updateRunningInfo(size_t,uintptr_t,size_t size){++imageUpdates;error=validImage?Error::NoError:Error::BadImage;return size;}
  template<class T>T solveSymbol(size_t,const char *name,mach_vm_address_t,size_t){return (T)symbols[name];}
- struct RouteRequest {template<class T>RouteRequest(const char*,T,uintptr_t&) {}};
- bool routeMultiple(size_t,RouteRequest*,unsigned,mach_vm_address_t,size_t){return true;}
+ struct RouteRequest {
+  const char *name;
+  template<class T>RouteRequest(const char *symbol,T,uintptr_t&) : name(symbol) {}
+ };
+ bool routeMultiple(size_t,RouteRequest *route,unsigned,mach_vm_address_t,size_t){
+  if(strstr(route->name,"display_change_handler"))++notificationRoutes;
+  return true;
+ }
  void routeBlock(uintptr_t address,const uint8_t *bytes,size_t length){
   ++sleepRoutes;
   if(applySleepRoute)memcpy(reinterpret_cast<void *>(address),bytes,length);
@@ -149,7 +155,7 @@ struct XeHost {
  static XeHost *callbackHost;
  HOST_STATE
  void processLoadedDependency(KernelPatcher&,KernelPatcher::KextInfo&);
- bool sleepCountInline=false;
+ bool sleepCountInline=false,sleepHookReady=false;
  uintptr_t sleepFBCount=0,sleepFBAt=0;uint32_t repeatedSleep=0,sleepNotifications=0,wakeNotifications=0;
  IOSimpleLock *sleepScopeLock=nullptr;
  struct SleepEntry {IOService *fb=nullptr;bool pending=false;};SleepEntry sleepEntries[3]{};
@@ -241,6 +247,7 @@ assert(XeHost::pendingSleepDisplays(accel)==7);
 exercised.sleepCountInline=false;
 assert(XeHost::pendingSleepDisplays(accel)==3);
 exercised.sleepScopeLock=&scopeLock;
+exercised.sleepHookReady=true;
 IOPCIDevice fb[3],foreign;exercised.xe.owned={fb,fb+1,fb+2};
 for(unsigned i=0;i<3;++i)reinterpret_cast<IOService**>(machine)[i]=fb+i;
 exercised.sleepFBAt=reinterpret_cast<uintptr_t>(+[](void *m,unsigned i)->IOService*{assert(i<3);return static_cast<IOService**>(m)[i];});
@@ -326,14 +333,14 @@ symbols.clear();
 // the wrapper only after the two calls, mode fields and written slot qualify.
 enum SleepCase { InlineGetter, NativeGetter, UnreadableGetter, WrongCallee,
                  SleepPrefixWithReturn, SleepPrefixWithoutReturn,
-                 ModePrefixWithReturn, ModePrefixWithoutReturn, MissingPatch };
+                 ModePrefixWithReturn, ModePrefixWithoutReturn, ForeignNotification, UnreadableNotification, MissingPatch };
 for(auto test:{InlineGetter,NativeGetter,UnreadableGetter,WrongCallee,
                SleepPrefixWithReturn,SleepPrefixWithoutReturn,
-               ModePrefixWithReturn,ModePrefixWithoutReturn,MissingPatch}){
+               ModePrefixWithReturn,ModePrefixWithoutReturn,ForeignNotification,UnreadableNotification,MissingPatch}){
  // Keep the test image in rel32 reach of the compiled wrapper.
  static std::array<uint8_t,512> image{};
  image.fill(0);
- constexpr size_t modeOffset=128,countOffset=256;
+ constexpr size_t modeOffset=128,countOffset=256,notifyOffset=384;
  constexpr uint8_t sleep[]{
   0x48,0x89,0xfb,                     // save this in rbx
   0x48,0x8b,0xbb,0x78,0x03,0,0,       // load the display machine
@@ -360,6 +367,10 @@ for(auto test:{InlineGetter,NativeGetter,UnreadableGetter,WrongCallee,
  symbols["__ZNK21IOAccelDisplayMachine19getFramebufferCountEv"]=base+countOffset;
  symbols["__ZN22IOGraphicsAccelerator217system_will_sleepEib"]=base;
  symbols["__ZN21IOAccelDisplayMachine24display_mode_will_changeEj"]=base+modeOffset;
+ memset(image.data()+notifyOffset,0x90,32);
+ symbols["__ZN18IOAccelDisplayPipe22display_change_handlerEPvP13IOFramebufferiS0_"]=
+  test==ForeignNotification?base+image.size():base+notifyOffset;
+ if(test==UnreadableNotification){shortRead=base+notifyOffset;shortReadLength=0;}
  if(test==UnreadableGetter){shortRead=base+countOffset;shortReadLength=0;}
  if(test==SleepPrefixWithReturn || test==SleepPrefixWithoutReturn){
   shortRead=base;shortReadLength=sizeof(sleep)-(test==SleepPrefixWithoutReturn);
@@ -368,7 +379,7 @@ for(auto test:{InlineGetter,NativeGetter,UnreadableGetter,WrongCallee,
   shortRead=base+modeOffset;shortReadLength=sizeof(mode)-(test==ModePrefixWithoutReturn);
  }
  applySleepRoute=test!=MissingPatch;
- sleepRoutes=0;
+ sleepRoutes=notificationRoutes=0;
  XeHost host;
  host.kernelProcessed=host.active=host.systemWakeRecovery=true;
  host.processKext(patcher,accelFamily.loadIndex,base,image.size());
@@ -376,6 +387,7 @@ for(auto test:{InlineGetter,NativeGetter,UnreadableGetter,WrongCallee,
                   test==SleepPrefixWithReturn || test==ModePrefixWithReturn;
  assert(host.xe.hostSleepReady==ready);
  assert(sleepRoutes==unsigned(ready || test==MissingPatch));
+ assert(notificationRoutes==unsigned(ready || test==MissingPatch));
  if(ready){
   assert(image[3]==0x48 && image[4]==0x89 && image[5]==0xdf && image[6]==0xe8);
   assert(host.sleepCountInline==(test!=NativeGetter));
