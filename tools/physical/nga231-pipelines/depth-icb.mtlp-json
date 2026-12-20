@@ -1,0 +1,19 @@
+{
+  "libraries": {
+    "paths": [
+      {
+        "label": "Batch",
+        "path": "./batch.metallib"
+      }
+    ]
+  },
+  "pipelines": {
+    "render_pipelines": [
+      {
+        "vertex_function": "alias:Batch#batchVertex",
+        "depth_attachment_pixel_format": "Depth32Float",
+        "support_indirect_command_buffers": true
+      }
+    ]
+  }
+}

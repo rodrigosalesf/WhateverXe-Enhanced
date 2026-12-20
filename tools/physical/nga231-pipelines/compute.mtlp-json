@@ -1,0 +1,18 @@
+{
+  "libraries": {
+    "paths": [
+      {
+        "label": "Batch",
+        "path": "./batch.metallib"
+      }
+    ]
+  },
+  "pipelines": {
+    "compute_pipelines": [
+      {
+        "compute_function": "alias:Batch#fillBatch",
+        "support_indirect_command_buffers": false
+      }
+    ]
+  }
+}

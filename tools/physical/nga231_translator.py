@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""Compile paired Metal pipeline scripts and record the actual GPU slices."""
+import argparse
+import hashlib
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PIPELINES = HERE / "nga231-pipelines"
+TARGETS = ("intelgpu_icl_1x8x8r7", "intelgpu_kbl_gt2r4", "applegpu_g13g", "intelgpu_tgl", "intelgpu_adl")
+TOOLS = ("metal", "metallib", "metal-tt", "metal-config", "metal-lipo", "metal-source", "metal-ar", "llvm-objdump")
+
+
+def run(args, directory=None, seconds=120):
+    try:
+        proc = subprocess.run(
+            args, cwd=directory, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=seconds
+        )
+    except subprocess.TimeoutExpired as exc:
+        return 124, (exc.stdout or b"").decode(errors="replace")
+    return proc.returncode, proc.stdout
+
+
+def classify(status, inspect_status, slices, target):
+    if status == 124:
+        return "timeout"
+    if status is None:
+        return "tool-missing"
+    if status < 0 or status >= 128:
+        return "crashed"
+    if status != 0:
+        return "rejected"
+    if inspect_status != 0:
+        return "inspection-failed"
+    return "native-slice" if target in slices.split() else "wrong-slice"
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def inventory(directory):
+    records = {}
+    for name in TOOLS:
+        status, path = run(["xcrun", "--find", name])
+        if status == 0:
+            resolved = Path(path.strip()).resolve(strict=True)
+            records[name] = {"path": path.strip(), "resolved": str(resolved), "sha256": sha256(resolved)}
+            for label, args in (
+                ("file", ["file", str(resolved)]),
+                ("uuid", ["xcrun", "dwarfdump", "--uuid", str(resolved)]),
+                ("links", ["otool", "-L", str(resolved)]),
+                ("version", ["xcrun", name, "-version" if name in ("metal-tt", "metal-lipo") else "--version"]),
+                ("help", ["xcrun", name, "-help" if name == "metal-tt" else "--help"]),
+            ):
+                code, message = run(args)
+                records[name][label] = {"status": code, "text": message}
+        else:
+            records[name] = {"status": status, "text": path}
+    (directory / "tools.json").write_text(json.dumps(records, indent=2) + "\n")
+    return records
+
+
+def commands(records, minimum, sdk):
+    metal_tt = records["metal-tt"].get("path")
+    for target in TARGETS:
+        vendor = target.split("_", 1)[0]
+        native = Path(metal_tt).resolve().with_name(f"{vendor}-nt") if metal_tt else None
+        if native is not None and native.is_file():
+            yield target, [str(native), "-arch", target, "-platform_version", "macos", minimum, sdk]
+        else:
+            yield target, None
+
+
+def compile_matrix(directory, records, minimum, sdk):
+    for name, args in (
+        ("toolchain", ["xcodebuild", "-version"]),
+        ("host", ["sw_vers"]),
+        ("machine", ["uname", "-m"]),
+        ("architectures", ["xcrun", "metal-config", "--native-archs"]),
+        ("target-mac2", ["xcrun", "metal-config", "--native-archs-supported", "macos", minimum, "--gpu-family", "mac2"]),
+        ("air-architectures", ["xcrun", "metal-config", "--air-archs"]),
+        ("legacy-toolchains", ["xcrun", "metal-config", "--all-legacy-toolchains"]),
+    ):
+        _, log = run(args)
+        (directory / f"{name}.txt").write_text(log)
+
+    compile_args = ["xcrun", "-sdk", "macosx", "metal", "-std=macos-metal2.3", f"-mmacosx-version-min={minimum}"]
+    status, log = run(compile_args + ["-S", "-emit-llvm", str(HERE / "nga23_batch.metal"), "-o", "batch.ll"], directory)
+    (directory / "air.log").write_text(log)
+    if status != 0:
+        raise RuntimeError("AIR generation failed")
+    status, log = run(compile_args + ["-c", str(HERE / "nga23_batch.metal"), "-o", "batch.air"], directory)
+    if status == 0:
+        status, log = run(["xcrun", "metallib", "batch.air", "-o", "batch.metallib"], directory)
+    (directory / "library.log").write_text(log)
+    if status != 0:
+        raise RuntimeError("offline Metal library generation failed")
+    scripts = sorted(PIPELINES.glob("*.mtlp-json"))
+    for script in scripts:
+        shutil.copyfile(script, directory / script.name)
+
+    rows = []
+    for target, command in commands(records, minimum, sdk):
+        selected = scripts if target in TARGETS[:3] else [PIPELINES / "compute.mtlp-json"]
+        for script in selected:
+            name = f"{script.stem}.{target}"
+            artifact = directory / f"{name}.metallib"
+            status, inspect_status, slices = None, None, ""
+            if command:
+                status, log = run(command + ["-N", script.name, "-o", artifact.name], directory)
+                (directory / f"{name}.log").write_text(log)
+                if status == 0 and artifact.is_file():
+                    inspect_status, slices = run(["xcrun", "metal-lipo", artifact.name, "-archs"], directory)
+                    (directory / f"{name}.slices").write_text(slices)
+            rows.append({
+                "pipeline": script.stem, "target": target, "compiler_status": status,
+                "inspection_status": inspect_status, "slices": slices.split() if inspect_status == 0 else [],
+                "result": classify(status, inspect_status, slices, target),
+                "sha256": sha256(artifact) if artifact.is_file() else None,
+            })
+    (directory / "matrix.json").write_text(json.dumps(rows, indent=2) + "\n")
+    for row in rows:
+        print(row["pipeline"], row["target"], row["result"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="new directory for local artifacts and receipts")
+    parser.add_argument("--minimum", default="13.0", help="macOS deployment version")
+    args = parser.parse_args()
+    status, sdk = run(["xcrun", "-sdk", "macosx", "--show-sdk-version"])
+    if status:
+        parser.error(sdk.strip())
+    directory = args.output.resolve()
+    directory.mkdir()
+    compile_matrix(directory, inventory(directory), args.minimum, sdk.strip())
+
+
+if __name__ == "__main__":
+    main()

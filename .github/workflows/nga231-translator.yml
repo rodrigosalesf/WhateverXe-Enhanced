@@ -1,0 +1,50 @@
+name: NGA-23.1 Metal translator
+on:
+  push:
+    branches: [codex/nga23-1-compiler-resurrection]
+    paths:
+      - .github/workflows/nga231-translator.yml
+      - tests/nga231_translator.py
+      - tools/physical/nga23*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  translator:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            minimum: '13.0'
+          - runner: macos-26-intel
+            minimum: '26.0'
+          - runner: macos-26
+            minimum: '26.0'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test and collect compiler receipts
+        env:
+          DEPLOYMENT: ${{ matrix.minimum }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir report
+          python3 tests/nga231_translator.py
+          python3 tools/physical/nga231_translator.py "$RUNNER_TEMP/matrix" --minimum "$DEPLOYMENT"
+          cp "$RUNNER_TEMP/matrix/"{*.json,*.txt,*.slices,*.log} report/
+          awk '/^target triple|^target datalayout|^!air\.(version|language_version)/' "$RUNNER_TEMP/matrix/batch.ll" > report/air-metadata.txt
+          shasum -a 256 < "$RUNNER_TEMP/matrix/batch.air" > report/air-sha256.txt
+          xcrun swiftc -O -warnings-as-errors tools/physical/nga23_compiler.swift -o "$RUNNER_TEMP/nga23_compiler"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: nga231-${{ matrix.runner }}
+          path: report
+          if-no-files-found: error

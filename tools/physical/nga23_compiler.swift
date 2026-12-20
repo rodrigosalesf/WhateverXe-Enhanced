@@ -259,16 +259,26 @@ let mode = asynchronous ? String(requested.dropLast(6)) : requested
 guard cli.count == 5,
       let id = UInt64(cli[1].hasPrefix("0x") ? String(cli[1].dropFirst(2)) : cli[1], radix: 16),
       let repetitions = UInt32(cli[4]), (1...64).contains(repetitions),
-      ["compute", "color", "depth", "native-compute", "native-color", "native-depth", "archive"].contains(mode),
+      ["compute", "color", "depth", "native-compute", "native-color", "native-depth", "archive", "archive-url"].contains(mode),
       !asynchronous || mode.hasPrefix("native-") else {
-    print("usage: nga23_compiler registry-id metallib compute|color|depth|native-compute|native-color|native-depth|archive repetitions (optional -async on native modes)")
+    print("usage: nga23_compiler registry-id metallib compute|color|depth|native-compute|native-color|native-depth|archive|archive-url repetitions (optional -async on native modes)")
     exit(2)
 }
 DispatchQueue.global().asyncAfter(deadline: .now() + 90) { exit(124) }
 do {
     let gpu = try require(MTLCopyAllDevices().first { $0.registryID == id }, "device")
     print("device=\(gpu.name) registry=\(gpu.registryID) class=\(type(of: gpu))")
-    let library = try gpu.makeLibrary(URL: URL(fileURLWithPath: cli[2]))
+    let libraryURL = URL(fileURLWithPath: cli[2])
+    if mode == "archive-url" {
+        archiveProviders(gpu)
+        let descriptor = MTLBinaryArchiveDescriptor()
+        descriptor.url = libraryURL
+        print("phase=archive-open")
+        _ = try gpu.makeBinaryArchive(descriptor: descriptor)
+        print("phase=archive-opened verification=admission-only")
+        exit(0)
+    }
+    let library = try gpu.makeLibrary(URL: libraryURL)
     print("phase=library-loaded")
     if mode == "archive" {
         archiveProviders(gpu)
