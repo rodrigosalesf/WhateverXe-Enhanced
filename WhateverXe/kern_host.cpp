@@ -12,6 +12,7 @@
 #include <Headers/kern_api.hpp>
 #include <Headers/kern_iokit.hpp>
 #include <IOKit/pci/IOPCIDevice.h>
+#include <IOKit/IOLib.h>
 static size_t hostInstructionSize(const uint8_t *bytes,size_t length) {
  if(!bytes || !length)return 0;
  uint8_t code[32] {};memcpy(code,bytes,length<sizeof(code)?length:sizeof(code));
@@ -205,7 +206,7 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
   uint32_t detail[5] {1};
   for(unsigned i=0;i<4;++i) {
    auto symbol = image.resolve(lookup,names[i]);
-   lengths[i] = image.snapshot(symbol,windows[i]);
+   lengths[i] = image.readPrefix(symbol,windows[i],sizeof(windows[i]));
    detail[i+1] = static_cast<uint32_t>(symbol.status);
   }
   IORegistryEntry::getRegistryRoot()->setProperty("WEXHostSurfaceResolution",detail,sizeof(detail));
@@ -223,39 +224,77 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
   // Leave its subsequent orphan cleanup and the hardware sleep phase native.
   const auto image = captureImage();
   auto count = image.resolve(lookup,"__ZNK21IOAccelDisplayMachine19getFramebufferCountEv");
-  const auto sleep = image.resolve(lookup,"__ZN22IOGraphicsAccelerator217system_will_sleepEib").address;
-  const auto mode = image.resolve(lookup,"__ZN21IOAccelDisplayMachine24display_mode_will_changeEj").address;
+  auto sleep = image.resolve(lookup,"__ZN22IOGraphicsAccelerator217system_will_sleepEib");
+  auto mode = image.resolve(lookup,"__ZN21IOAccelDisplayMachine24display_mode_will_changeEj");
   uint8_t countBytes[32] {};
-  const auto countSize = image.snapshot(count,countBytes);
-  // Tahoe's retained leaf returns this exact unsigned field. An unrecognized
-  // implementation keeps the existing native call after the caller qualifies.
+  const auto countSize = image.readPrefix(count,countBytes,sizeof(countBytes));
+  // Tahoe's proven leaf is an unsigned scalar load. A different readable
+  // getter keeps the native call after both native call sites qualify.
   sleepCountInline = XELPNative::surfaceGetter(countBytes,countSize,"\x8b\x87\x08\x01\0\0",6);
-  sleepFBCount = count.address;
-  const auto sleepLength=hostFunctionExtent(sleep,address,size);
-  const auto modeLength=hostFunctionExtent(mode,address,size);
-  const auto site=HostPowerContract::sleepSite(reinterpret_cast<const uint8_t *>(sleep),sleepLength,sleep,sleepFBCount,hostInstructionSize);
+  const bool nativeCount = HostPowerContract::extent(countBytes,countSize,hostInstructionSize) ||
+      (countSize==sizeof(countBytes) && hostInstructionSize(countBytes,countSize));
+  sleepFBCount = nativeCount || sleepCountInline ? count.address : 0;
+  constexpr size_t capacity = 2048;
+  HostPowerContract::SleepSite site {};
+  bool fields = false;
+  uint8_t originalSite[13] {};
+  if(sleepFBCount && sleep.address && mode.address) {
+   if(auto *windows = static_cast<uint8_t *>(IOMalloc(2*capacity))) {
+    auto *modeBytes = windows+capacity;
+    const auto sleepLength = HostPowerContract::extent(windows,
+        image.readPrefix(sleep,windows,capacity),hostInstructionSize);
+    const auto modeLength = HostPowerContract::extent(modeBytes,
+        image.readPrefix(mode,modeBytes,capacity),hostInstructionSize);
+    site = HostPowerContract::sleepSite(windows,sleepLength,sleep.address,sleepFBCount,hostInstructionSize);
+    fields = site.valid && site.length <= sizeof(originalSite) && HostPowerContract::sleepFields(
+        windows,sleepLength,modeBytes,modeLength,hostInstructionSize,site.owner);
+    if(fields)memcpy(originalSite,windows+site.offset,site.length);
+    IOFree(windows,2*capacity);
+   }
+  }
   bool ready=false;
+  bool rollbackFailed=false;
   if(!sleepScopeLock)sleepScopeLock=IOSimpleLockAlloc();
   KernelPatcher::RouteRequest notification("__ZN18IOAccelDisplayPipe22display_change_handlerEPvP13IOFramebufferiS0_",
       wrapDisplayChange,orgDisplayChange);
   const bool notifications=sleepScopeLock && patcher.routeMultiple(index,&notification,1,address,size);
   patcher.clearError();
-  if(notifications && sleepFBCount && site.valid && HostPowerContract::sleepFields(
-     reinterpret_cast<const uint8_t *>(sleep),sleepLength,reinterpret_cast<const uint8_t *>(mode),modeLength,hostInstructionSize,site.owner)) {
+  if(notifications && fields) {
    // Pass this accelerator in rdi. The host compiler may keep it in rbx or
    // r14; the matched count query establishes which register owns it.
    uint8_t code[]={0x48,0x89,0xdf,0xe8,0,0,0,0,0x90,0x90,0x90,0x90,0x90};
    code[0]=0x48|(site.owner>=8 ? 4 : 0);code[2]=0xC7|((site.owner&7)<<3);
-   const auto target=sleep+site.offset;
+   const auto target=sleep.address+site.offset;
+   HostGraphicsABI::Symbol slot {target,site.length,HostGraphicsABI::Status::Resolved};
+   uint8_t observed[sizeof(originalSite)] {};
+   const auto observedLength = image.readPrefix(slot,observed,sizeof(observed));
    const auto distance=static_cast<int64_t>(reinterpret_cast<uintptr_t>(pendingSleepDisplays)-(target+8));
-   if(distance==static_cast<int32_t>(distance)) {
+   if(observedLength==site.length && !memcmp(observed,originalSite,site.length) &&
+      distance==static_cast<int32_t>(distance)) {
     const auto rel=static_cast<int32_t>(distance);memcpy(code+4,&rel,4);
     patcher.routeBlock(target,code,site.length);
-    ready=patcher.getError()==KernelPatcher::Error::NoError && !memcmp(reinterpret_cast<void *>(target),code,site.length);patcher.clearError();
+    const bool written=patcher.getError()==KernelPatcher::Error::NoError;
+    patcher.clearError();
+    const bool readBack=image.readPrefix(slot,observed,sizeof(observed))==site.length;
+    ready=written && readBack && !memcmp(observed,code,site.length);
+    if(!ready && (!readBack || memcmp(observed,originalSite,site.length))) {
+     bool owned=readBack;
+     for(size_t i=0;owned && i<site.length;++i)
+      owned=observed[i]==originalSite[i] || observed[i]==code[i];
+     if(owned) {
+      patcher.routeBlock(target,originalSite,site.length);
+      patcher.clearError();
+     }
+     rollbackFailed=!owned || image.readPrefix(slot,observed,sizeof(observed))!=site.length ||
+        memcmp(observed,originalSite,site.length);
+    }
    }
   }
   IORegistryEntry::getRegistryRoot()->setProperty("WEXDSIDarkWakeReady",ready);
   IORegistryEntry::getRegistryRoot()->setProperty("WEXHostSleepCountInline",ready && sleepCountInline);
+  const uint32_t detail[] {1,static_cast<uint32_t>(count.status),static_cast<uint32_t>(sleep.status),
+      static_cast<uint32_t>(mode.status),fields,ready,rollbackFailed};
+  IORegistryEntry::getRegistryRoot()->setProperty("WEXHostSleepResolution",detail,sizeof(detail));
   xe.setHostSleepReady(ready);accelSeen=true;
   return;
  }

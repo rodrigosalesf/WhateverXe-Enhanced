@@ -13,7 +13,8 @@ enum class Status : uint32_t {
     OutsideImage,
     Unreadable,
     Captured,
-    Resolved
+    Resolved,
+    PartialPrefix
 };
 
 struct Symbol {
@@ -42,17 +43,17 @@ public:
         return {address, size - (address - base), Status::Resolved};
     }
 
-    template <size_t N>
-    size_t snapshot(Symbol &symbol, uint8_t (&buffer)[N]) const {
+    size_t readPrefix(Symbol &symbol, uint8_t *buffer, size_t capacity) const {
         if (!symbol.address)
             return 0;
-        const auto count = symbol.available < N ? symbol.available : N;
-        if (!copy || copy(symbol.address, reinterpret_cast<uintptr_t>(buffer), count) != count) {
+        const auto count = symbol.available < capacity ? symbol.available : capacity;
+        const auto copied = copy ? copy(symbol.address, reinterpret_cast<uintptr_t>(buffer), count) : 0;
+        if (!copied || copied > count) {
             symbol.status = Status::Unreadable;
             return 0;
         }
-        symbol.status = Status::Captured;
-        return count;
+        symbol.status = copied == count ? Status::Captured : Status::PartialPrefix;
+        return static_cast<size_t>(copied);
     }
 };
 }
