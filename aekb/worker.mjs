@@ -140,7 +140,7 @@ export default {async fetch(req,env){
  if(url.pathname==="/health"&&req.method==="GET")return json({service:"aekb",version:VERSION,catalog:DOCS.length});
  if(!["/mcp","/admin/reindex"].includes(url.pathname))return json({error:"not_found"},404);
  if(req.headers.has("origin"))return json({error:"origin_not_allowed"},403);
- if(!await authorized(req,env))return new Response("Unauthorized",{status:401,headers:{"www-authenticate":"Bearer","cache-control":"no-store"}});
+ if(!await authorized(req,url.pathname==="/admin/reindex"?{MCP_TOKEN:env.ADMIN_TOKEN}:env))return new Response("Unauthorized",{status:401,headers:{"www-authenticate":"Bearer","cache-control":"no-store"}});
  if(req.method!=="POST")return new Response("Method not allowed",{status:405,headers:{allow:"POST"}});
  if(url.pathname==="/admin/reindex"){try{return json({status:"submitted",mutation:await reindex(DOCS,env)});}catch{return json({error:"index_failed"},503);}}
  if(!req.headers.get("content-type")?.toLowerCase().startsWith("application/json"))return json({error:"unsupported_media_type"},415);
