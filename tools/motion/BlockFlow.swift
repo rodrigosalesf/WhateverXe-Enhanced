@@ -38,9 +38,11 @@ final class BlockFlow {
     func makeLevels(source: MTLTexture, target: MTLTexture, count: Int) throws -> [Level] {
         func valid(_ texture: MTLTexture) -> Bool {
             texture.device === device && texture.textureType == .type2D
-                && texture.pixelFormat == .r8Unorm && texture.usage.contains(.shaderRead)
+                && [.r8Unorm, .r16Unorm].contains(texture.pixelFormat)
+                && texture.usage.contains(.shaderRead)
         }
-        guard valid(source), valid(target), source.width == target.width,
+        guard valid(source), valid(target), source.pixelFormat == target.pixelFormat,
+              source.width == target.width,
               source.height == target.height, (1...4).contains(count) else {
             throw MotionFailure("Invalid block flow inputs")
         }
@@ -62,8 +64,8 @@ final class BlockFlow {
             let field = try make((a.width + 7) / 8, (a.height + 7) / 8, .rgba32Float, cpuReadable: index == 0)
             levels.append(Level(source: a, target: b, field: field))
             if index + 1 < count {
-                a = try make((a.width + 1) / 2, (a.height + 1) / 2, .r8Unorm)
-                b = try make((b.width + 1) / 2, (b.height + 1) / 2, .r8Unorm)
+                a = try make((a.width + 1) / 2, (a.height + 1) / 2, a.pixelFormat)
+                b = try make((b.width + 1) / 2, (b.height + 1) / 2, b.pixelFormat)
             }
         }
         return levels
@@ -114,7 +116,7 @@ final class BlockFlow {
     ) throws {
         guard (0...1).contains(time), forward.source === reverse.target, forward.target === reverse.source,
               output !== forward.source, output !== forward.target, output.device === device,
-              output.textureType == .type2D, output.pixelFormat == .r8Unorm,
+              output.textureType == .type2D, output.pixelFormat == forward.source.pixelFormat,
               output.width == forward.source.width, output.height == forward.source.height,
               output.usage.contains(.shaderWrite) else {
             throw MotionFailure("Invalid flow interpolation resources or time")
@@ -124,6 +126,7 @@ final class BlockFlow {
         }
         var fraction = time
         var sceneCut: UInt32 = cut ? 1 : 0
+        var p010: UInt32 = output.pixelFormat == .r16Unorm ? 1 : 0
         encoder.setComputePipelineState(interpolate)
         encoder.setTexture(forward.source, index: 0)
         encoder.setTexture(forward.target, index: 1)
@@ -132,6 +135,7 @@ final class BlockFlow {
         encoder.setTexture(output, index: 4)
         encoder.setBytes(&fraction, length: MemoryLayout<Float>.size, index: 0)
         encoder.setBytes(&sceneCut, length: MemoryLayout<UInt32>.size, index: 1)
+        encoder.setBytes(&p010, length: MemoryLayout<UInt32>.size, index: 2)
         encoder.dispatchThreadgroups(
             MTLSize(width: (output.width + 7) / 8, height: (output.height + 3) / 4, depth: 1),
             threadsPerThreadgroup: MTLSize(width: 8, height: 4, depth: 1)

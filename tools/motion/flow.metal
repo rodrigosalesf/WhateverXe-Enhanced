@@ -125,6 +125,7 @@ kernel void wex_flow_interpolate(texture2d<float, access::read> first [[texture(
                                  texture2d<float, access::write> output [[texture(4)]],
                                  constant float &time [[buffer(0)]],
                                  constant uint &cut [[buffer(1)]],
+                                 constant uint &p010 [[buffer(2)]],
                                  uint2 gid [[thread_position_in_grid]]) {
     if (gid.x >= output.get_width() || gid.y >= output.get_height()) return;
     float value;
@@ -139,5 +140,6 @@ kernel void wex_flow_interpolate(texture2d<float, access::read> first [[texture(
         const float trust = weightA + weightB;
         value = a.x * weightA + b.x * weightB + (1.0f - trust) * fallback;
     }
+    if (p010) value = round(value * (65535.0f / 64.0f)) * (64.0f / 65535.0f);
     output.write(float4(value), gid);
 }

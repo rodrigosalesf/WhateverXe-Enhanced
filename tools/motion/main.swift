@@ -67,47 +67,79 @@ struct MotionProbe {
 
     func verifyVideoLuma() throws {
         let cache = try VideoLumaCache(device: device)
-        var buffer: CVPixelBuffer?
-        let attributes = [
-            kCVPixelBufferIOSurfacePropertiesKey as String: [:],
-            kCVPixelBufferMetalCompatibilityKey as String: true,
-        ] as CFDictionary
-        let status = CVPixelBufferCreate(kCFAllocatorDefault, 32, 32,
-                                         kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                                         attributes, &buffer)
-        guard status == kCVReturnSuccess, let buffer else {
-            throw MotionFailure("CVPixelBufferCreate returned \(status)")
-        }
-        let lock = CVPixelBufferLockBaseAddress(buffer, [])
-        guard lock == kCVReturnSuccess else {
-            throw MotionFailure("CVPixelBufferLockBaseAddress returned \(lock)")
-        }
-        if let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) {
-            memset(base, 73, CVPixelBufferGetBytesPerRowOfPlane(buffer, 0) * 32)
-        }
-        CVPixelBufferUnlockBaseAddress(buffer, [])
-        let view = try cache.luma(of: buffer)
-        let forward = try flow.makeLevels(source: view.texture, target: view.texture, count: 1)
-        let midpoint = try texture(32, 32, format: .r8Unorm)
-        guard let command = queue.makeCommandBuffer() else {
-            throw MotionFailure("Could not create command buffer for luma validation")
-        }
-        view.retain(until: command)
-        try flow.encode(forward, in: command)
-        try flow.encodeInterpolation(forward: forward[0], reverse: forward[0], output: midpoint,
-                                     time: 0.5, cut: false, in: command)
-        if midpoint.storageMode == .managed {
-            guard let blit = command.makeBlitCommandEncoder() else {
-                throw MotionFailure("Could not synchronize luma readback")
+        for (format, metal, code) in [
+            (kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, MTLPixelFormat.r8Unorm, UInt16(73)),
+            (kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, MTLPixelFormat.r16Unorm, UInt16(303 << 6)),
+        ] {
+            let attributes = [
+                kCVPixelBufferIOSurfacePropertiesKey as String: [:],
+                kCVPixelBufferMetalCompatibilityKey as String: true,
+                kCVPixelBufferPixelFormatTypeKey as String: format,
+                kCVPixelBufferWidthKey as String: 32,
+                kCVPixelBufferHeightKey as String: 32,
+            ] as CFDictionary
+            var pool: CVPixelBufferPool?
+            guard CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes, &pool) == kCVReturnSuccess,
+                  let pool else {
+                throw MotionFailure("Could not create Core Video pool")
             }
-            blit.synchronize(resource: midpoint)
-            blit.endEncoding()
+            func makeBuffer(_ value: UInt16) throws -> CVPixelBuffer {
+                var buffer: CVPixelBuffer?
+                guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer) == kCVReturnSuccess,
+                      let buffer, CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else {
+                    throw MotionFailure("Could not allocate and lock a pooled video buffer")
+                }
+                defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+                guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else {
+                    throw MotionFailure("Pooled video buffer has no luma base address")
+                }
+                let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+                if metal == .r8Unorm {
+                    memset(base, Int32(value), stride * 32)
+                } else {
+                    base.assumingMemoryBound(to: UInt16.self).update(repeating: value, count: stride * 16)
+                }
+                return buffer
+            }
+            let step: UInt16 = metal == .r8Unorm ? 4 : 64
+            let first = try cache.luma(of: makeBuffer(code))
+            let second = try cache.luma(of: makeBuffer(code + step))
+            let forward = try flow.makeLevels(source: first.texture, target: second.texture, count: 2)
+            let reverse = try flow.makeLevels(source: second.texture, target: first.texture, count: 2)
+            let midpoint = try texture(32, 32, format: metal)
+            guard let command = queue.makeCommandBuffer() else {
+                throw MotionFailure("Could not create command buffer for luma validation")
+            }
+            first.retain(until: command)
+            second.retain(until: command)
+            try flow.encode(forward, in: command)
+            try flow.encode(reverse, in: command)
+            try flow.encodeInterpolation(forward: forward[0], reverse: reverse[0], output: midpoint,
+                                         time: 0.5, cut: false, in: command)
+            if midpoint.storageMode == .managed {
+                guard let blit = command.makeBlitCommandEncoder() else {
+                    throw MotionFailure("Could not synchronize luma readback")
+                }
+                blit.synchronize(resource: midpoint)
+                blit.endEncoding()
+            }
+            try submit(command)
+            if metal == .r8Unorm {
+                guard pixels(midpoint, channels: 1).allSatisfy({ $0 == UInt8(code + step / 2) }) else {
+                    throw MotionFailure("Zero-copy NV12 luma input mismatch")
+                }
+            } else {
+                let expected = code + step
+                let packed = pixels(midpoint, channels: 2)
+                guard stride(from: 0, to: packed.count, by: 2).allSatisfy({
+                    let value = UInt16(packed[$0]) | UInt16(packed[$0 + 1]) << 8
+                    return value == expected
+                }) else {
+                    throw MotionFailure("Zero-copy P010 luma input or packing mismatch")
+                }
+            }
         }
-        try submit(command)
-        guard pixels(midpoint, channels: 1).allSatisfy({ $0 == 73 }) else {
-            throw MotionFailure("Zero-copy NV12 luma input mismatch")
-        }
-        print("PASS IOSurface-backed NV12 luma through CVMetalTextureCache")
+        print("PASS IOSurface-backed NV12 and P010 luma through CVMetalTextureCache and pool")
     }
 
     func verifyFlow() throws {
