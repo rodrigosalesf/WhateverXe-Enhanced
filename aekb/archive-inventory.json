@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "source": "https://api.github.com/repos/rodrigosalesf/WhateverXe-Enhanced/contents/docs/research?ref=docs%2Fintel-macos-driver-research",
+  "retrieved_on": "2026-12-20",
+  "records": [
+    {
+      "name": "CROSS-ARCHITECTURE-GPU-RESEARCH-2026-12-08.md",
+      "path": "docs/research/CROSS-ARCHITECTURE-GPU-RESEARCH-2026-12-08.md",
+      "sha": "7a2eaaca226a20be1fa90dc62e224920b4d37a04",
+      "size": 8092,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/CROSS-ARCHITECTURE-GPU-RESEARCH-2026-12-08.md"
+    },
+    {
+      "name": "INTEL-MACOS-DRIVER-REFERENCES.md",
+      "path": "docs/research/INTEL-MACOS-DRIVER-REFERENCES.md",
+      "sha": "5001110144cbf982707ac5bb479ec0dfcdc1328c",
+      "size": 11421,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/INTEL-MACOS-DRIVER-REFERENCES.md"
+    },
+    {
+      "name": "NGA-01-19-ARCHITECTURE-RESEARCH.md",
+      "path": "docs/research/NGA-01-19-ARCHITECTURE-RESEARCH.md",
+      "sha": "eb0640a69d055415e0227553b4f4c444ceaf9e9a",
+      "size": 9717,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/NGA-01-19-ARCHITECTURE-RESEARCH.md"
+    },
+    {
+      "name": "NGA-20-IOSURFACE-E-KERNEL-COLLECTIONS.md",
+      "path": "docs/research/NGA-20-IOSURFACE-E-KERNEL-COLLECTIONS.md",
+      "sha": "8f721ae99f1b716f90640a19870e5e3e31604d98",
+      "size": 7379,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/NGA-20-IOSURFACE-E-KERNEL-COLLECTIONS.md"
+    },
+    {
+      "name": "NGA-21-DEEP-GRAPHICS-ARCHITECTURE.md",
+      "path": "docs/research/NGA-21-DEEP-GRAPHICS-ARCHITECTURE.md",
+      "sha": "5db82561284bf8fe157bdb43f981709857c096bd",
+      "size": 9846,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/NGA-21-DEEP-GRAPHICS-ARCHITECTURE.md"
+    },
+    {
+      "name": "NGA-22-OPERATION-GRAPHICS-RENAISSANCE.md",
+      "path": "docs/research/NGA-22-OPERATION-GRAPHICS-RENAISSANCE.md",
+      "sha": "5988836be5ba4339482cb030f1e488f7cc6c4a10",
+      "size": 13374,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/NGA-22-OPERATION-GRAPHICS-RENAISSANCE.md"
+    },
+    {
+      "name": "NGA-23-OPERATION-COMPILER-BREAKTHROUGH.md",
+      "path": "docs/research/NGA-23-OPERATION-COMPILER-BREAKTHROUGH.md",
+      "sha": "6b08d6b49abae809258022f4350f1e9d767951d6",
+      "size": 14042,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/NGA-23-OPERATION-COMPILER-BREAKTHROUGH.md"
+    },
+    {
+      "name": "NGA-23.1-OPERATION-COMPILER-RESURRECTION.md",
+      "path": "docs/research/NGA-23.1-OPERATION-COMPILER-RESURRECTION.md",
+      "sha": "7ff98c56ff48a73efd5b84409fd117bf75943b2e",
+      "size": 12734,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/NGA-23.1-OPERATION-COMPILER-RESURRECTION.md"
+    },
+    {
+      "name": "NGA-23.2-OPERATION-GRAPHICS-DNA.md",
+      "path": "docs/research/NGA-23.2-OPERATION-GRAPHICS-DNA.md",
+      "sha": "e5faea3a48f46509273f8a182f2e1983debadb61",
+      "size": 14871,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/NGA-23.2-OPERATION-GRAPHICS-DNA.md"
+    },
+    {
+      "name": "NGA-23.3-OPERATION-BREAK-THE-LIMITS.md",
+      "path": "docs/research/NGA-23.3-OPERATION-BREAK-THE-LIMITS.md",
+      "sha": "54d8c7a34c8ac9e4705cfa9146c4f2abb9b9f47d",
+      "size": 12237,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/NGA-23.3-OPERATION-BREAK-THE-LIMITS.md"
+    },
+    {
+      "name": "NGA-23.4-OPERATION-TRANSCENDENCE.md",
+      "path": "docs/research/NGA-23.4-OPERATION-TRANSCENDENCE.md",
+      "sha": "9f7be4d823c8459840ec48d9d57bba65d4324459",
+      "size": 8513,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/NGA-23.4-OPERATION-TRANSCENDENCE.md"
+    },
+    {
+      "name": "NGA-23.5-OPERATION-MAKE-IT-HAPPEN.md",
+      "path": "docs/research/NGA-23.5-OPERATION-MAKE-IT-HAPPEN.md",
+      "sha": "9dadc9beaf00062c371aca51380b02783af4873d",
+      "size": 7328,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/NGA-23.5-OPERATION-MAKE-IT-HAPPEN.md"
+    },
+    {
+      "name": "NGA-23.6-OPERATION-PROMETHEUS.md",
+      "path": "docs/research/NGA-23.6-OPERATION-PROMETHEUS.md",
+      "sha": "d4125918785121e2d4b195f009a8d7a09ca1293f",
+      "size": 8104,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/NGA-23.6-OPERATION-PROMETHEUS.md"
+    },
+    {
+      "name": "UPSTREAM-ACCELERATION-RESEARCH-2026-12-08.md",
+      "path": "docs/research/UPSTREAM-ACCELERATION-RESEARCH-2026-12-08.md",
+      "sha": "c302c4b7857c10c620133627b3d8e2a90f552375",
+      "size": 15761,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/UPSTREAM-ACCELERATION-RESEARCH-2026-12-08.md"
+    },
+    {
+      "name": "UPSTREAM-INVENTORY-2026-12-08.md",
+      "path": "docs/research/UPSTREAM-INVENTORY-2026-12-08.md",
+      "sha": "b8d2f1e61ebd058402ccc2de033c3c83f3a18325",
+      "size": 151377,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/UPSTREAM-INVENTORY-2026-12-08.md"
+    },
+    {
+      "name": "UPSTREAM-VISUAL-PERFORMANCE-AUDIT-2026-12-08.md",
+      "path": "docs/research/UPSTREAM-VISUAL-PERFORMANCE-AUDIT-2026-12-08.md",
+      "sha": "ed7d32a92e20d480d81bf15c11fd409f7b6f7631",
+      "size": 15407,
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/blob/docs/intel-macos-driver-research/docs/research/UPSTREAM-VISUAL-PERFORMANCE-AUDIT-2026-12-08.md"
+    }
+  ]
+}
