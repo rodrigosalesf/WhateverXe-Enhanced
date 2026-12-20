@@ -4,6 +4,7 @@ import argparse
 import json
 import statistics
 import subprocess
+from fractions import Fraction
 from pathlib import Path
 from struct import unpack_from
 
@@ -23,7 +24,13 @@ def probe(path):
     data = json.loads(run("ffprobe", "-v", "error", "-count_frames", "-show_streams", "-of", "json", path))
     video, = (stream for stream in data["streams"] if stream["codec_type"] == "video")
     audio, = (stream for stream in data["streams"] if stream["codec_type"] == "audio")
-    return video, audio
+    frame_data = json.loads(run(
+        "ffprobe", "-v", "error", "-select_streams", "v:0",
+        "-show_entries", "frame=best_effort_timestamp", "-of", "json", path
+    ))
+    time_base = Fraction(video["time_base"])
+    timestamps = [int(frame["best_effort_timestamp"]) * time_base for frame in frame_data["frames"]]
+    return video, audio, timestamps
 
 
 def readback(path):
@@ -54,16 +61,19 @@ def qualify(exporter, registry, out):
         "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-c:a", "aac", source)
     reference, reference_chroma = readback(source)
     require(len(set(reference)) == 128 and reference_chroma == 52, "Invalid source fixture")
+    _, _, reference_timestamps = probe(source)
+    require(reference_timestamps == [Fraction(i, 24) for i in range(FRAMES)], "Invalid fixture cadence")
     results = {}
     for name, flags, saturation in (
         ("legacy", [], "1"), ("main10", ["--main10"], "1"), ("monochrome", ["--main10"], "0")
     ):
         output = out / f"{name}.mp4"
         render = json.loads(run(exporter, "--metal", registry, *flags, saturation, "0", source, output))
-        video, audio = probe(output)
+        video, audio, timestamps = probe(output)
         require(registry.lower() in render["renderer"].lower(), "Wrong Metal device")
         require((video["width"], video["height"], video["avg_frame_rate"], int(video["nb_read_frames"]))
                 == (WIDTH, HEIGHT, "24/1", FRAMES), f"{name}: video dimensions or cadence changed")
+        require(timestamps == reference_timestamps, f"{name}: presentation timestamps changed")
         require(audio["codec_name"] == "aac" and abs(float(audio["duration"]) - 1.0) < 0.05,
                 f"{name}: missing or shortened audio")
 
@@ -85,7 +95,7 @@ def qualify(exporter, registry, out):
             require(chroma <= 2, "Monochrome effect was not applied")
         results[name] = dict(render=render, profile=video["profile"], lumaLevels=levels,
                              lumaMAE=mae, chromaDistance=chroma, frames=int(video["nb_read_frames"]),
-                             audioDuration=float(audio["duration"]))
+                             audioDuration=float(audio["duration"]), timestampsMatched=True)
 
     denied = out / "denied.mp4"
     message = run(exporter, "--metal", registry, "--main10", "1", "0",
