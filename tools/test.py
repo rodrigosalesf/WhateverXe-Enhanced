@@ -50,6 +50,7 @@ dsi_restart dsi_panel dsi_command_adapter dsi_irq_live dsi_surface_adapter dsi_a
 display13_shutdown display13_wake_notifications display13_scanout_observer released_physical_admission released_topology
 accelerator_resources display13_power_dispatch tgl_recovery test_runner_contract kext_build_symbols kext_package sleepable_delay
 hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe xelp_flight_recorder_mutants install_preflight tgl_csb_integration tgl_csb_guard_mutants tgl_rps_notify e51_qualification e6_display_probe e6_qualification e6_ui_probe e6_visual_model plist_safe checked_exec pvs_gate_test
+nga233_patchtokens nga234_state
 """.split()
 MACOS_HOST_TESTS = set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter'.split())
 FAMILIES = {'BigSur':'bigsur', 'Monterey':'monterey', 'Ventura':'ventura',
