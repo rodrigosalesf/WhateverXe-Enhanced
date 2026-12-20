@@ -1490,8 +1490,12 @@ the intended GPU. Append paths to 24-frame-or-longer BT.709 limited-range H.264
 and HEVC Main10 clips to check hardware VideoToolbox decode followed by Metal
 conversion. The synthetic run checks all output pixels. The video run checks
 an independent CPU conversion on a grid in every decoded frame. Both exercise
-the default Core Video texture cache and direct IOSurface plane import.
-The direct path checks the imported surface identity and specific plane.
+the default Core Video texture cache and direct IOSurface plane import, with
+and without reusing imported textures. The direct path checks the imported
+surface identity and specific plane. The reuse test requires hits while the
+fixture varies input pixels, and checks continued correctness with reused
+decoder surfaces. The cache retains at most four allocations and 64 MiB of
+IOSurface backing per converter, separate from outstanding GPU work.
 The result covers GPU conversion and command retirement without presentation.
 
 Run `python3 tools/test.py --only kc_fileset --require kc_fileset` for the
