@@ -3,7 +3,7 @@
 #include <array>
 #include <charconv>
 #include <fcntl.h>
-#include <cstdio>
+#include <cerrno>
 #include <iostream>
 #include <unistd.h>
 #include <sys/stat.h>
@@ -24,20 +24,32 @@ Bytes load(const char *path) {
     const int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     if (fd == -1)
         throw ArchiveError("cache file missing or could not be opened");
-    std::unique_ptr<FILE, decltype(&fclose)> stream(fdopen(fd, "rb"), fclose);
-    if (!stream) {
-        close(fd);
-        throw ArchiveError("cache file could not be read");
-    }
+    struct CloseOnExit {
+        int handle;
+        ~CloseOnExit() { close(handle); }
+    } opened{fd};
     struct stat info{};
     if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_uid != geteuid() ||
-        (info.st_mode & 077) != 0 || info.st_size < 0 ||
+        (info.st_mode & 077) != 0 || info.st_size < static_cast<off_t>(ArchiveHeaderSize) ||
         info.st_size > static_cast<off_t>(BinaryLimit + ArchiveHeaderSize))
         throw ArchiveError("cache file is not a bounded private regular file");
     Bytes bytes(static_cast<size_t>(info.st_size));
-    if (fread(bytes.data(), 1, bytes.size(), stream.get()) != bytes.size() ||
-        fgetc(stream.get()) != EOF || ferror(stream.get()))
-        throw ArchiveError("cache file changed while reading");
+    size_t done = 0;
+    while (done < bytes.size()) {
+        const auto count = read(fd, bytes.data() + done, bytes.size() - done);
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count <= 0)
+            throw ArchiveError("cache file truncated or unreadable");
+        done += static_cast<size_t>(count);
+    }
+    uint8_t trailing{};
+    ssize_t count;
+    do {
+        count = read(fd, &trailing, 1);
+    } while (count < 0 && errno == EINTR);
+    if (count != 0)
+        throw ArchiveError("cache file grew or became unreadable");
     return bytes;
 }
 
