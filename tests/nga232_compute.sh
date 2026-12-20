@@ -18,7 +18,12 @@ for route in direct indirect prefer-icb; do
 done
 grep -Fxq 'route=direct' "$out/direct.txt"
 grep -Fxq 'route=indirect' "$out/indirect.txt"
-grep -Eq '^route=(native-inherited|indirect)$' "$out/prefer-icb.txt"
+if grep -Fxq 'route=indirect' "$out/prefer-icb.txt"; then
+    grep -Fxq 'fallback=Xe compiler unsupported compute state' "$out/prefer-icb.txt"
+else
+    grep -Fxq 'route=native-inherited' "$out/prefer-icb.txt"
+    ! grep -q '^fallback=' "$out/prefer-icb.txt"
+fi
 for route in native-inherited native-explicit native-width; do
     if "$out/wex_compute" "$gpu" "$out/Compute.metallib" "$route" 12 > "$out/$route.txt" 2>&1; then
         grep -Eq 'PASS verified_words=768' "$out/$route.txt"
@@ -26,6 +31,7 @@ for route in native-inherited native-explicit native-width; do
     else
         status=$?
         [[ $status == 1 ]]
+        grep -Fxq 'error_domain=CompilerError error_code=2' "$out/$route.txt"
         grep -Fq 'Xe compiler unsupported compute state' "$out/$route.txt"
         ! grep -Fq 'PASS ' "$out/$route.txt"
         printf '%s\tblocked-at-pso\n' "$route"

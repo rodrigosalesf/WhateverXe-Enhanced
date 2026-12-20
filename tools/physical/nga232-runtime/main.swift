@@ -30,7 +30,9 @@ do {
     }
     print("PASS verified_words=\(ComputeRuntime.wordCount * repetitions)")
 } catch {
-    print("FAIL \(error as NSError)")
+    let failure = error as NSError
+    print("error_domain=\(failure.domain) error_code=\(failure.code)")
+    print("FAIL \(failure)")
     if let failure = error as? ComputeFailure { print(failure.description) }
     exit(1)
 }
