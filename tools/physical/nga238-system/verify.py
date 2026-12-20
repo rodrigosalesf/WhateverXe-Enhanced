@@ -142,7 +142,7 @@ def qualify_media(root, out, registry, runs, preview):
     return results
 
 
-def qualify(root, out, registry, runs, preview):
+def qualify(root, out, registry, runs, preview, main10=False):
     out.mkdir()
     run(["shasum", "-a", "256", "-c", root / "SHA256SUMS.txt"],
         out / "candidate-hashes.txt")
@@ -172,6 +172,13 @@ def qualify(root, out, registry, runs, preview):
         else:
             require(write_fingerprint == fingerprint, "semantic archive changed during reopen")
     report["media"] = qualify_media(root, out / "media", registry, runs, preview)
+    if main10:
+        main10_evidence = out / "main10"
+        stage("qualify-main10", [
+            sys.executable, root / "media/qualify_main10.py", root / "media/bin/wex_video_effect",
+            registry, main10_evidence,
+        ], timeout=360)
+        report["main10"] = json.loads((main10_evidence / "report.json").read_text())
     report["limits"] = {"native_icb": "unqualified", "native_metal_archive": "unqualified",
                         "raw_isa": "not submitted", "system_wide": "unqualified"}
     return report
@@ -184,6 +191,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--pairs", type=int, default=1)
     parser.add_argument("--preview", action="store_true", help="also open the candidate preview and verify its readback")
+    parser.add_argument("--main10", action="store_true", help="also qualify 10-bit export with FFmpeg and libx265")
     args = parser.parse_args()
     if not re.fullmatch(r"0x[0-9a-fA-F]+", args.registry) or int(args.registry, 16) == 0:
         parser.error("provide the exact hexadecimal Metal registry ID")
@@ -195,7 +203,7 @@ def main():
     try:
         # All manifest names are bundle-relative. Preserve absolute evidence paths.
         os.chdir(root)
-        result = qualify(root, out, args.registry, args.pairs, args.preview)
+        result = qualify(root, out, args.registry, args.pairs, args.preview, args.main10)
         (out / "report.json").write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps({"status": "pass", "report": str(out / "report.json"), "media": result["media"]}))
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
