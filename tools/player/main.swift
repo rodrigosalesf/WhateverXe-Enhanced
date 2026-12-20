@@ -304,6 +304,7 @@ private struct Options {
     var ten = false
     var spatial = false
     var motionURL: URL?
+    var p010Motion = false
     var url: URL?
 
     init() throws {
@@ -335,6 +336,7 @@ private struct Options {
             case "--ten": ten = true
             case "--metalfx-spatial": spatial = true
 #if WEX_MOTION
+            case "--p010-fg": p010Motion = true; ten = true
             case "--frame-gen":
                 guard let path = args.popFirst(), motionURL == nil else { throw Failure.arguments }
                 motionURL = URL(fileURLWithPath: path)
@@ -344,6 +346,7 @@ private struct Options {
                 url = URL(fileURLWithPath: arg)
             }
         }
+        if p010Motion && motionURL == nil { throw Failure.arguments }
         if stream && (url != nil || ten) { throw Failure.arguments }
         if integrated {
             guard !stream, url != nil, !ten else { throw Failure.arguments }
@@ -483,6 +486,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
 
     private let motion: MotionCore?
     private let motionDisplay: MTLRenderPipelineState?
+    private let motionFloatConversion: MTLRenderPipelineState?
     private var pacer = FramePacer()
     private var pendingOriginal: PendingOriginal?
     private var motionFailures = 0
@@ -590,9 +594,19 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                 throw MotionFailure("The player render library lacks the scaledVideo presenter")
             }
             motionDisplay = preview
+            if options.p010Motion {
+                let precision = MTLRenderPipelineDescriptor()
+                precision.vertexFunction = pipeline.vertexFunction
+                precision.fragmentFunction = pipeline.fragmentFunction
+                precision.colorAttachments[0].pixelFormat = .rgba16Float
+                motionFloatConversion = try device.makeRenderPipelineState(descriptor: precision)
+            } else {
+                motionFloatConversion = nil
+            }
         } else {
             motion = nil
             motionDisplay = nil
+            motionFloatConversion = nil
         }
 #endif
         var created: CVMetalTextureCache?
@@ -803,7 +817,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         guard motion != nil, let layer = screen.layer as? CAMetalLayer else { return }
         let refresh = Double(window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60)
         let fps = (motionSourceFPS ?? 0) * (options.halfSpeed ? 0.5 : 1)
-        layer.maximumDrawableCount = !options.ten && fps <= refresh / 1.8 ? 2 : 3
+        layer.maximumDrawableCount = (!options.ten || options.p010Motion) && fps <= refresh / 1.8 ? 2 : 3
 #endif
     }
 
@@ -871,7 +885,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
             var sampleHost = pullStart
             var extraLookahead = 0.0
             let refresh = Double(window.screen?.maximumFramesPerSecond ?? 60)
-            if motion != nil, motionFailures == 0, !options.ten, player.rate > 0,
+            if motion != nil, motionFailures == 0, (!options.ten || options.p010Motion), player.rate > 0,
                let motionSourceFPS, motionSourceFPS * Double(player.rate) <= refresh / 1.8 {
                 sampleHost += 1 / refresh
                 if (last.map(CVPixelBufferGetWidth) ?? 0) >= 1280 { extraLookahead = 1 / refresh }
@@ -964,6 +978,9 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         let colorLabel: String
         let params: [SIMD4<Float>]
         let sdr8: Bool
+        let motionSDR: Bool
+        let transferTag: String?
+        let primariesTag: String?
     }
 
     // Only retained by the command completion handler; all texture access is
@@ -1029,7 +1046,10 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         ]
         return VideoFrame(image: image, y: y, uv: uv, surfaceID: IOSurfaceGetID(surface.takeUnretainedValue()),
                           width: w, height: h, format: format, colorLabel: sd ? "601" : wide ? "2020" : hd ? "709" : "assumed709",
-                          params: params, sdr8: !ten && !wide && !hdr)
+                          params: params, sdr8: !ten && !wide && !hdr,
+                          motionSDR: !wide && !hdr && (!ten || options.p010Motion),
+                          transferTag: CVBufferCopyAttachment(image, transfer, nil) as? String,
+                          primariesTag: CVBufferCopyAttachment(image, kCVImageBufferColorPrimariesKey, nil) as? String)
     }
 
     private func present(
@@ -1051,9 +1071,11 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         var cutBuffer: MTLBuffer?
         var displayPipeline: MTLRenderPipelineState?
 #if WEX_MOTION
-        if let earlier, midpointPTS != nil, let motion, frame.sdr8, w <= 1920, h <= 1080,
-           let previous = try? videoFrame(earlier), previous.sdr8, previous.width == w, previous.height == h,
-           previous.format == frame.format, previous.params == frame.params {
+        if let earlier, midpointPTS != nil, let motion, frame.motionSDR, w <= 1920, h <= 1080,
+           let previous = try? videoFrame(earlier), previous.motionSDR, previous.width == w, previous.height == h,
+           previous.format == frame.format, previous.params == frame.params,
+           previous.transferTag == frame.transferTag, previous.primariesTag == frame.primariesTag {
+            let conversionPipeline = frame.y.1.pixelFormat == .r16Unorm ? motionFloatConversion : state
             do {
                 let result = try motion.encode(first: previous.y.1, second: frame.y.1, in: command, scale: w >= 1280 ? 2 : 1) { a, b in
                     for (texture, source) in [(a, previous), (b, frame)] {
@@ -1064,7 +1086,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                         guard let encoder = command.makeRenderCommandEncoder(descriptor: conversion) else {
                             throw Failure.command
                         }
-                        self.encodeVideo(encoder, luma: source.y.1, chroma: source.uv.1, params: source.params)
+                        self.encodeVideo(encoder, luma: source.y.1, chroma: source.uv.1, params: source.params, pipeline: conversionPipeline)
                         encoder.endEncoding()
                     }
                 }
@@ -1143,6 +1165,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                 switch readback.cut.contents().load(as: UInt32.self) {
                 case 0: kind = "generated"
                 case 1: kind = "cut-hold"
+                case 2: kind = "unchanged-hold"
                 default: kind = "unqualified"
                 }
             } else {
@@ -1241,9 +1264,10 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     }
 
     private func encodeVideo(
-        _ encoder: MTLRenderCommandEncoder, luma: MTLTexture, chroma: MTLTexture, params: [SIMD4<Float>]
+        _ encoder: MTLRenderCommandEncoder, luma: MTLTexture, chroma: MTLTexture, params: [SIMD4<Float>],
+        pipeline: MTLRenderPipelineState? = nil
     ) {
-        encoder.setRenderPipelineState(state)
+        encoder.setRenderPipelineState(pipeline ?? state)
         encoder.setFragmentTexture(luma, index: 0)
         encoder.setFragmentTexture(chroma, index: 1)
         params.withUnsafeBytes { bytes in
@@ -1346,6 +1370,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
             summary["frameGeneration"] = [
                 "presentedOriginals": fresh.count, "presentedGenerated": generated.count,
                 "presentedSceneHolds": ordered.filter { $0.kind == "cut-hold" }.count,
+                "presentedUnchangedHolds": ordered.filter { $0.kind == "unchanged-hold" }.count,
                 "presentedUnqualified": ordered.filter { $0.kind == "unqualified" }.count,
                 "lateOriginalsPresented": lateOriginals, "droppedMidpoints": droppedMidpoints, "duplicateInputs": duplicateInputs,
                 "videoOutputReadMs": quantiles(decodeReadMs), "drawableAcquireMs": quantiles(drawableMs),
@@ -1416,7 +1441,7 @@ private func clearMovie(_ url: URL) async throws -> AVURLAsset {
         Session.active = try Player(options, url)
 #endif
     } catch {
-        fputs("XePlayer: \(error). Usage: XePlayer [--gpu HEX] [--smoke SECONDS] [--ten] [--metalfx-spatial] [--frame-gen Motion.metallib] [--trace] [--half-speed] [--library path] [file | --stream | --integrated file]\n", stderr)
+        fputs("XePlayer: \(error). Usage: XePlayer [--gpu HEX] [--smoke SECONDS] [--ten] [--metalfx-spatial] [--frame-gen Motion.metallib] [--p010-fg] [--trace] [--half-speed] [--library path] [file | --stream | --integrated file]\n", stderr)
         exit(2)
     }
 }

@@ -2,10 +2,10 @@ name: WEX Motion Engine
 
 on:
   push:
-    branches: [experiment/wex-motion-engine, experiment/wex-player-color-pacing, experiment/wex-motion-breakthrough]
-    paths: [tools/motion/**, tools/player/main.swift, .github/workflows/motion.yml]
+    branches: [experiment/wex-motion-engine, experiment/wex-player-color-pacing, experiment/wex-motion-breakthrough, experiment/wex-native-experience]
+    paths: [tools/motion/**, tools/system-fluidity/**, tools/player/main.swift, .github/workflows/motion.yml]
   pull_request:
-    paths: [tools/motion/**, tools/player/main.swift, .github/workflows/motion.yml]
+    paths: [tools/motion/**, tools/system-fluidity/**, tools/player/main.swift, .github/workflows/motion.yml]
   workflow_dispatch:
 
 permissions:
@@ -67,6 +67,13 @@ jobs:
           fi
       - name: Build WEX Motion.app and its standalone Core module
         run: tools/motion/build-app.sh build/motion-ci/app
+      - name: Build native pacing and external capture fixtures
+        run: |
+          xcrun swiftc -O -warnings-as-errors -parse-as-library -swift-version 5 -target x86_64-apple-macos14.0 \
+            tools/system-fluidity/NativePacingProbe.swift -o build/motion-ci/wex-native-pacing
+          xcrun swiftc -O -warnings-as-errors -parse-as-library -swift-version 5 -target x86_64-apple-macos14.0 \
+            tools/motion/CaptureFixture.swift -o build/motion-ci/wex-capture-fixture
+          codesign --verify --strict "build/motion-ci/app/WEX Motion.app"
       - name: Preserve build and test evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

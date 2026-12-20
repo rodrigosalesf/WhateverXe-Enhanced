@@ -161,22 +161,30 @@ kernel void wex_color_scene(texture2d<float, access::read> first [[texture(0)]],
                             constant float &scale [[buffer(1)]],
                             uint lane [[thread_index_in_threadgroup]]) {
     threadgroup uint votes[32];
+    threadgroup uint changedSample[32];
     const float2 size(first.get_width(), first.get_height());
     uint changes = 0;
+    uint different = 0;
     for (uint i = lane; i < 512; i += 32) {
         const uint2 pixel = uint2((float2(i % 32, i / 32) + 0.5f) * size / float2(32, 16));
         const float3 difference = abs(first.read(pixel).rgb - second.read(pixel).rgb);
+        different |= uint(any(difference > 0.0f));
         const float unwarped = dot(difference, float3(0.30f, 0.40f, 0.30f));
         const float residual = min(flowAt(forward, float2(pixel) / scale).b, flowAt(reverse, float2(pixel) / scale).b);
         // The RGB delta also protects against strong isoluminant cuts.
         changes += uint((unwarped > 0.20f && residual > 0.10f) || unwarped > 0.50f);
     }
     votes[lane] = changes;
+    changedSample[lane] = different;
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (lane == 0) {
         uint sum = 0;
-        for (uint i = 0; i < 32; ++i) sum += votes[i];
-        cut = uint(sum >= 320);
+        uint motion = 0;
+        for (uint i = 0; i < 32; ++i) {
+            sum += votes[i];
+            motion |= changedSample[i];
+        }
+        cut = motion == 0 ? 2 : uint(sum >= 320);
     }
 }
 

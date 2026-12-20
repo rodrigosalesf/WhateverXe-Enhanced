@@ -39,8 +39,10 @@ public final class MotionCore {
         }
     }
 
-    private func workspace(width: Int, height: Int, scale: Int) throws -> Workspace {
-        if let cached, cached.output.width == width, cached.output.height == height, cached.scale == scale { return cached }
+    private func workspace(width: Int, height: Int, scale: Int, highPrecision: Bool) throws -> Workspace {
+        let colorFormat: MTLPixelFormat = highPrecision ? .rgba16Float : .bgra8Unorm
+        let lumaFormat: MTLPixelFormat = highPrecision ? .r16Unorm : .r8Unorm
+        if let cached, cached.output.pixelFormat == colorFormat, cached.output.width == width, cached.output.height == height, cached.scale == scale { return cached }
         func texture(_ format: MTLPixelFormat, _ usage: MTLTextureUsage, width: Int = width, height: Int = height) throws -> MTLTexture {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(
                 pixelFormat: format, width: width, height: height, mipmapped: false
@@ -53,13 +55,13 @@ public final class MotionCore {
             return result
         }
 
-        let a = try texture(.r8Unorm, [.shaderRead, .shaderWrite],
+        let a = try texture(lumaFormat, [.shaderRead, .shaderWrite],
                             width: (width + scale - 1) / scale, height: (height + scale - 1) / scale)
-        let b = try texture(.r8Unorm, [.shaderRead, .shaderWrite], width: a.width, height: a.height)
+        let b = try texture(lumaFormat, [.shaderRead, .shaderWrite], width: a.width, height: a.height)
         let result = try Workspace(lumaA: a, lumaB: b,
-                                   colorA: texture(.bgra8Unorm, [.renderTarget, .shaderRead]),
-                                   colorB: texture(.bgra8Unorm, [.renderTarget, .shaderRead]),
-                                   output: texture(.bgra8Unorm, [.shaderWrite, .shaderRead]),
+                                   colorA: texture(colorFormat, [.renderTarget, .shaderRead]),
+                                   colorB: texture(colorFormat, [.renderTarget, .shaderRead]),
+                                   output: texture(colorFormat, [.shaderWrite, .shaderRead]),
                                    levels: flow.makeBidirectional(source: a, target: b, count: 3), scale: scale)
         cached = result
         return result
@@ -75,10 +77,10 @@ public final class MotionCore {
         let w = first.width, h = first.height
         guard (1...2).contains(scale), w == second.width, h == second.height, w <= 1920, h <= 1080,
               first.device === device, second.device === device, command.device === device,
-              first.pixelFormat == second.pixelFormat, [.r8Unorm, .bgra8Unorm].contains(first.pixelFormat) else {
+              first.pixelFormat == second.pixelFormat, [.r8Unorm, .r16Unorm, .bgra8Unorm].contains(first.pixelFormat) else {
             throw MotionFailure("Frame generation requires matching SDR textures up to 1080p")
         }
-        let pair = try workspace(width: w, height: h, scale: scale)
+        let pair = try workspace(width: w, height: h, scale: scale, highPrecision: first.pixelFormat == .r16Unorm)
         let rgb = first.pixelFormat == .bgra8Unorm
         var sampling: SIMD2<UInt32> = SIMD2(UInt32(scale), rgb ? 1 : 0)
         guard let prep = command.makeComputeCommandEncoder() else {
