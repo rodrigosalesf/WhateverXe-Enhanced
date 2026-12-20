@@ -1,0 +1,53 @@
+name: WEX Motion Engine
+
+on:
+  push:
+    branches: [experiment/wex-motion-engine]
+    paths: [tools/motion/**, .github/workflows/motion.yml]
+  pull_request:
+    paths: [tools/motion/**, .github/workflows/motion.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  flow-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/motion/test_flow_reference.py flow-reference.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wex-motion-flow-reference
+          path: flow-reference.json
+          if-no-files-found: error
+  spatial:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Locate Metal toolchain
+        run: xcrun --find metal || xcodebuild -downloadComponent MetalToolchain
+      - name: Compile Metal 2.3 shaders and run pixel assertions if a GPU is visible
+        shell: bash
+        run: |
+          code=0
+          tools/motion/run.sh build/motion-ci || code=$?
+          if [[ "$code" == 77 ]]; then
+            echo "::warning::Shaders and host built. GPU pixel assertions skipped because no device was visible."
+          else
+            exit "$code"
+          fi
+      - name: Preserve build and test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wex-motion-spatial
+          path: build/motion-ci/
+          if-no-files-found: warn
