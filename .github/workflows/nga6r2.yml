@@ -1,0 +1,83 @@
+name: NGA-06 R2 isolated backend probes
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga6r2.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          sw_vers | tee report/os.txt
+          uname -m | tee report/arch.txt
+          for p in /System/Library/Extensions/AppleParavirt*Metal*.bundle; do
+           test -f "$p/Contents/Info.plist" || continue
+           n="$(basename "$p")"
+           exe="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$p/Contents/Info.plist")"
+           b="$p/Contents/MacOS/$exe"
+           test -f "$b" || continue
+           { file "$b"; shasum -a 256 "$b"; otool -L "$b"; } > "report/$n.meta"
+           nm -m "$b" 2>/dev/null | c++filt > "report/$n.symbols" || true
+           strings -a "$b" | grep -Ei 'heap|archive|serialize|pipeline|residency|fence|commandbuffer|indirect|userclient' > "report/$n.matches" || true
+           echo "BACKEND $n"
+           cat "report/$n.meta"
+           wc -l "report/$n.symbols" "report/$n.matches"
+          done
+          cat >/tmp/nga6r2.swift <<'SWIFT'
+          import Metal
+          import Foundation
+          guard let d = MTLCreateSystemDefaultDevice() else { exit(2) }
+          let mode = CommandLine.arguments[1]
+          print("DEVICE=\(d.name) MODE=\(mode)")
+          if mode == "heap" {
+           for storage in [MTLStorageMode.private, .shared] {
+            let h = MTLHeapDescriptor()
+            h.storageMode = storage
+            h.size = 1048576
+            let heap = d.makeHeap(descriptor:h)
+            let opts: MTLResourceOptions = storage == .private ? .storageModePrivate : .storageModeShared
+            print("HEAP storage=\(storage.rawValue) created=\(heap != nil) buffer=\(heap?.makeBuffer(length:4096,options:opts) != nil)")
+           }
+          } else {
+           let a = try d.makeBinaryArchive(descriptor:MTLBinaryArchiveDescriptor())
+           print("ARCHIVE_CREATED")
+           if mode != "empty" {
+            let l = try d.makeLibrary(source:"#include <metal_stdlib>\nusing namespace metal; kernel void k(device uint *a [[buffer(0)]], uint i [[thread_position_in_grid]]) { a[i]=i; }",options:nil)
+            let p = MTLComputePipelineDescriptor()
+            p.computeFunction = l.makeFunction(name:"k")
+            try a.addComputePipelineFunctions(descriptor:p)
+            print("FUNCTION_ADDED")
+           }
+           if mode != "add" {
+            let url = URL(fileURLWithPath:NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at:url) }
+            print("SERIALIZE_BEGIN")
+            try a.serialize(to:url)
+            print("SERIALIZE_OK")
+           }
+          }
+          SWIFT
+          swiftc /tmp/nga6r2.swift -o /tmp/nga6r2
+          for mode in heap empty add populated; do
+           set +e
+           /tmp/nga6r2 "$mode" > "report/$mode.txt" 2>&1
+           rc=$?
+           set -e
+           echo "PROBE $mode exit=$rc" | tee -a report/status.txt
+           head -80 "report/$mode.txt"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga6r2-${{ matrix.os }}
+          path: report/
