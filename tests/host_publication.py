@@ -26,6 +26,7 @@ code=r'''
 #define SYSLOG(...) ((void)0)
 #include "kern_xelp_platform.hpp"
 #include "kern_host_power_contract.hpp"
+#include "kern_host_graphics_abi.hpp"
 #include "kern_xelp_native_placement.hpp"
 size_t hostInstructionSize(const uint8_t*,size_t){return 0;}
 size_t hostFunctionExtent(uintptr_t,uintptr_t,size_t){return 0;}
@@ -56,12 +57,22 @@ namespace WIOKit {bool awaitPublishing(IOPCIDevice *){events.push_back(1);publis
 struct kmod_info_t {const char *name;uintptr_t address=0x1000;size_t size=0x1000;kmod_info_t *next=nullptr;};
 kmod_info_t *loadedHead=nullptr;bool validImage=true;unsigned imageUpdates=0;
 std::map<std::string,uintptr_t> symbols;
+uintptr_t shortRead=0;
+uint64_t nofault(uint64_t src,uint64_t dst,uint64_t size) {
+ if(src==shortRead)size/=2;
+ memcpy(reinterpret_cast<void *>(dst),reinterpret_cast<const void *>(src),size);
+ return size;
+}
 static XELPNative::SurfaceABI tglHostSurfaceABI[2]{};
 struct KernelPatcher {
  struct KextInfo {static constexpr size_t Unloaded=0;const char *id=nullptr;size_t loadIndex=0;};
  enum class Error {NoError,BadImage};Error error=Error::NoError;Error getError(){return error;}
  static constexpr int KernelID=0;
- uintptr_t solveSymbol(int,const char *name){return !strcmp(name,"_kmod") && loadedHead ? reinterpret_cast<uintptr_t>(&loadedHead):0;}
+ uintptr_t solveSymbol(size_t,const char *name){
+  if(!strcmp(name,"_ml_nofault_copy"))return reinterpret_cast<uintptr_t>(&nofault);
+  if(!strcmp(name,"_kmod"))return reinterpret_cast<uintptr_t>(loadedHead?&loadedHead:nullptr);
+  return symbols[name];
+ }
  size_t updateRunningInfo(size_t,uintptr_t,size_t size){++imageUpdates;error=validImage?Error::NoError:Error::BadImage;return size;}
  template<class T>T solveSymbol(size_t,const char *name,mach_vm_address_t,size_t){return (T)symbols[name];}
  struct RouteRequest {template<class T>RouteRequest(const char*,T,uintptr_t&) {}};
@@ -109,6 +120,7 @@ struct XeHost {
  static XeHost *callbackHost;
  HOST_STATE
  void processLoadedDependency(KernelPatcher&,KernelPatcher::KextInfo&);
+ bool sleepCountInline=false;
  uintptr_t sleepFBCount=0,sleepFBAt=0;uint32_t repeatedSleep=0,sleepNotifications=0,wakeNotifications=0;
  IOSimpleLock *sleepScopeLock=nullptr;
  struct SleepEntry {IOService *fb=nullptr;bool pending=false;};SleepEntry sleepEntries[3]{};
@@ -193,6 +205,11 @@ assert(XeHost::wrapWSAAAttribute(&mei,1,1)==42 && XeHost::wrapWSAAAttribute(&gpu
 alignas(8) uint8_t accel[0xd00]{},machine[0x140]{};
 *reinterpret_cast<uint8_t **>(accel+0x378)=machine;
 exercised.sleepFBCount=reinterpret_cast<uintptr_t>(+[](void*)->uint32_t{return 3;});
+*reinterpret_cast<uint32_t *>(machine+0x108)=7;
+exercised.sleepCountInline=true;
+assert(XeHost::pendingSleepDisplays(accel)==7);
+exercised.sleepCountInline=false;
+assert(XeHost::pendingSleepDisplays(accel)==3);
 exercised.sleepScopeLock=&scopeLock;
 IOPCIDevice fb[3],foreign;exercised.xe.owned={fb,fb+1,fb+2};
 for(unsigned i=0;i<3;++i)reinterpret_cast<IOService**>(machine)[i]=fb+i;
@@ -248,7 +265,7 @@ exercised.sleepScopes=nullptr;
 // through the real setter, not a fixture setter that silently discards them.
 // Synthesized leaf getters follow the retained IOSurface field contracts.
 for(bool original:{false,true})for(unsigned padding:{0U,17U,34U})for(bool framed:{false,true})
-for(unsigned bad=0;bad<4;++bad){
+for(unsigned bad=0;bad<5;++bad){
  using A=XELPNative::SurfaceABI;
  std::array<uint8_t,512> image{};symbols.clear();
  const char *names[]={"__ZNK9IOSurface14getPixelFormatEv","__ZNK9IOSurface13getPlaneCountEv",
@@ -266,9 +283,11 @@ for(unsigned bad=0;bad<4;++bad){
   memcpy(image.data()+128*i,bytes.data(),bytes.size());
   symbols[names[i]]=reinterpret_cast<uintptr_t>(image.data()+128*i);
  }
+ shortRead=bad==4?symbols[names[0]]:0;
  XeHost host;host.kernelProcessed=true;host.active=true;host.processKext(patcher,6,reinterpret_cast<uintptr_t>(image.data()),image.size());
- const auto fb=(bad==1 || bad==3)?A::Unknown:original?A::Original:A::RelocatedFields;
- const auto accel=(bad==1 || bad==2)?A::Unknown:original?A::Original:A::Attachment6A;
+ shortRead=0;
+ const auto fb=(bad==1 || bad==3 || bad==4)?A::Unknown:original?A::Original:A::RelocatedFields;
+ const auto accel=(bad==1 || bad==2 || bad==4)?A::Unknown:original?A::Original:A::Attachment6A;
  assert(tglHostSurfaceABI[0]==fb && tglHostSurfaceABI[1]==accel);
 }
 symbols.clear();
@@ -422,5 +441,5 @@ puts("PASS actual host admission: absent/unpublished/unsupported GPUs never ente
 '''
 with tempfile.TemporaryDirectory(prefix='wxe-host-') as d:
  p=Path(d);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ subprocess.run(['clang++','-std=c++17','-fsanitize=address,undefined','-fno-sanitize-recover=undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)

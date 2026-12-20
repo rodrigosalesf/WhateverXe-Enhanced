@@ -3,6 +3,7 @@
 #include "kern_donor.hpp"
 #include <mach/kmod.h>
 #include "kern_host_power_contract.hpp"
+#include "kern_host_graphics_abi.hpp"
 #include "kern_xelp_native_placement.hpp"
 #include <Headers/kern_disasm.hpp>
 #include "kern_xelp_device.hpp"
@@ -176,18 +177,38 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
   providerSeen=true;
   return;
  }
+ // The callback identifies the owning image. Use Lilu's live symbols
+ // and copy bounded instruction windows before interpreting leaf layouts.
+ const auto lookup = [&](const char *name) {
+  patcher.clearError();
+  const auto value = patcher.solveSymbol(index,name);
+  const bool solved = patcher.getError()==KernelPatcher::Error::NoError;
+  patcher.clearError();
+  return solved ? value : mach_vm_address_t{0};
+ };
+ const auto captureImage = [&]() {
+  patcher.clearError();
+  const auto fn = patcher.solveSymbol(KernelPatcher::KernelID,"_ml_nofault_copy");
+  const bool solved = patcher.getError()==KernelPatcher::Error::NoError;
+  patcher.clearError();
+  return HostGraphicsABI::Image(address,size,
+   solved ? reinterpret_cast<HostGraphicsABI::Copy>(fn) : nullptr);
+ };
  if(surface.loadIndex==index) {
   if(surfaceSeen)return;
   const char *names[]={"__ZNK9IOSurface14getPixelFormatEv","__ZNK9IOSurface13getPlaneCountEv",
    "__ZNK9IOSurface12getSurfaceIDEv","__ZNK9IOSurface14getYCbCrMatrixEv"};
-  const uint8_t *functions[4] {};size_t lengths[4] {};
+  const auto image = captureImage();
+  uint8_t windows[4][64] {};
+  const uint8_t *functions[] {windows[0],windows[1],windows[2],windows[3]};
+  size_t lengths[4] {};
+  uint32_t detail[5] {1};
   for(unsigned i=0;i<4;++i) {
-   const auto fn=patcher.solveSymbol<mach_vm_address_t>(index,names[i],address,size);patcher.clearError();
-   if(fn>=address && fn-address<size) {
-    functions[i]=reinterpret_cast<const uint8_t *>(fn);
-    const auto remaining=size-(fn-address);lengths[i]=remaining<64?remaining:64;
-   }
+   auto symbol = image.resolve(lookup,names[i]);
+   lengths[i] = image.snapshot(symbol,windows[i]);
+   detail[i+1] = static_cast<uint32_t>(symbol.status);
   }
+  IORegistryEntry::getRegistryRoot()->setProperty("WEXHostSurfaceResolution",detail,sizeof(detail));
   const auto fb=XELPNative::surfaceABI(functions,lengths,true);
   const auto accel=XELPNative::surfaceABI(functions,lengths,false);
   xe.setHostSurfaceABI(static_cast<unsigned>(fb),static_cast<unsigned>(accel));
@@ -200,12 +221,16 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
   if(!systemWakeRecovery || accelSeen)return;
   // Only the first loop of system_will_sleep(false) opens mode changes.
   // Leave its subsequent orphan cleanup and the hardware sleep phase native.
-  const auto sym=[&](const char *name) {
-   auto v=patcher.solveSymbol<mach_vm_address_t>(index,name,address,size);patcher.clearError();return v;
-  };
-  sleepFBCount=sym("__ZNK21IOAccelDisplayMachine19getFramebufferCountEv");
-  const auto sleep=sym("__ZN22IOGraphicsAccelerator217system_will_sleepEib");
-  const auto mode=sym("__ZN21IOAccelDisplayMachine24display_mode_will_changeEj");
+  const auto image = captureImage();
+  auto count = image.resolve(lookup,"__ZNK21IOAccelDisplayMachine19getFramebufferCountEv");
+  const auto sleep = image.resolve(lookup,"__ZN22IOGraphicsAccelerator217system_will_sleepEib").address;
+  const auto mode = image.resolve(lookup,"__ZN21IOAccelDisplayMachine24display_mode_will_changeEj").address;
+  uint8_t countBytes[32] {};
+  const auto countSize = image.snapshot(count,countBytes);
+  // Tahoe's retained leaf returns this exact unsigned field. An unrecognized
+  // implementation keeps the existing native call after the caller qualifies.
+  sleepCountInline = XELPNative::surfaceGetter(countBytes,countSize,"\x8b\x87\x08\x01\0\0",6);
+  sleepFBCount = count.address;
   const auto sleepLength=hostFunctionExtent(sleep,address,size);
   const auto modeLength=hostFunctionExtent(mode,address,size);
   const auto site=HostPowerContract::sleepSite(reinterpret_cast<const uint8_t *>(sleep),sleepLength,sleep,sleepFBCount,hostInstructionSize);
@@ -230,6 +255,7 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
    }
   }
   IORegistryEntry::getRegistryRoot()->setProperty("WEXDSIDarkWakeReady",ready);
+  IORegistryEntry::getRegistryRoot()->setProperty("WEXHostSleepCountInline",ready && sleepCountInline);
   xe.setHostSleepReady(ready);accelSeen=true;
   return;
  }
@@ -327,7 +353,8 @@ uint32_t XeHost::pendingSleepDisplays(void *accelerator) {
  auto h=callbackHost;
  auto bytes=static_cast<uint8_t *>(accelerator);
  auto machine=*reinterpret_cast<uint8_t **>(bytes+0x378);
- const auto count=reinterpret_cast<uint32_t (*)(void *)>(h->sleepFBCount)(machine);
+ const auto count=h->sleepCountInline ? *reinterpret_cast<volatile uint32_t *>(machine+0x108) :
+  reinterpret_cast<uint32_t (*)(void *)>(h->sleepFBCount)(machine);
  if(!count || !h->sleepScopeLock)return count;
  const auto thread=reinterpret_cast<uintptr_t>(current_thread());
  auto saved=IOSimpleLockLockDisableInterrupt(h->sleepScopeLock);
