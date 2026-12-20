@@ -1,0 +1,74 @@
+name: NGA-06 resource and ABI evidence
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga6.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          sw_vers | tee report/os.txt
+          uname -m | tee report/arch.txt
+          for p in /System/Library/Extensions/{AppleIntel*,AppleParavirtGPU*,IOGPUFamily*,IOAcceleratorFamily2*,IOSurface*}; do
+            test -f "$p/Contents/Info.plist" || continue
+            n="$(basename "$p")"
+            echo "BUNDLE $n"
+            plutil -p "$p/Contents/Info.plist" > "report/$n.plist.txt" || true
+            /usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$p/Contents/Info.plist" || true
+            exe="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$p/Contents/Info.plist" 2>/dev/null || true)"
+            b="$p/Contents/MacOS/$exe"
+            if test -f "$b"; then
+              echo "BINARY_PRESENT $n"
+              { file "$b"; otool -L "$b"; nm -g "$b" | c++filt; } > "report/$n.abi.txt" 2>&1 || true
+            fi
+          done
+          cat >/tmp/nga6.swift <<'SWIFT'
+          import Metal
+          import Foundation
+          guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue() else { fatalError("no device") }
+          let hd = MTLHeapDescriptor()
+          hd.size = 1048576
+          hd.storageMode = .private
+          if let h = d.makeHeap(descriptor:hd), let b = h.makeBuffer(length:4096,options:.storageModePrivate), let out = d.makeBuffer(length:4096,options:.storageModeShared), let c = q.makeCommandBuffer(), let e = c.makeBlitCommandEncoder() {
+           e.fill(buffer:b,range:0..<4096,value:0x5a)
+           e.copy(from:b,sourceOffset:0,to:out,destinationOffset:0,size:4096)
+           e.endEncoding()
+           c.commit()
+           c.waitUntilCompleted()
+           let a = out.contents().bindMemory(to:UInt8.self,capacity:4096)
+           let ok = c.status == .completed && (0..<4096).allSatisfy { a[$0] == 0x5a }
+           print("HEAP_VERIFIED=\(ok)")
+           if !ok { exit(1) }
+          } else { print("HEAP_UNAVAILABLE") }
+          do {
+           let a = try d.makeBinaryArchive(descriptor:MTLBinaryArchiveDescriptor())
+           let lib = try d.makeLibrary(source:"#include <metal_stdlib>\nusing namespace metal; kernel void k(device uint *a [[buffer(0)]], uint i [[thread_position_in_grid]]) { a[i]=i; }",options:nil)
+           let p = MTLComputePipelineDescriptor()
+           p.computeFunction = lib.makeFunction(name:"k")
+           try a.addComputePipelineFunctions(descriptor:p)
+           let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString)
+           defer { try? FileManager.default.removeItem(at:url) }
+           try a.serialize(to:url)
+           let desc = MTLBinaryArchiveDescriptor()
+           desc.url = url
+           _ = try d.makeBinaryArchive(descriptor:desc)
+           print("ARCHIVE_ROUNDTRIP=true")
+          } catch { print("ARCHIVE_ROUNDTRIP_UNAVAILABLE=\(error)") }
+          SWIFT
+          swift /tmp/nga6.swift 2>&1 | tee report/functional.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga6-${{ matrix.os }}
+          path: report/
