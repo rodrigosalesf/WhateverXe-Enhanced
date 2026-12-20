@@ -1,0 +1,66 @@
+name: NGA-08 modern graphics evidence archive
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga8.yml]
+permissions:
+  contents: read
+jobs:
+  archive:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          sw_vers > report/os.txt
+          uname -m > report/arch.txt
+          python3 - <<'PY'
+          import pathlib,plistlib,hashlib,subprocess,json,re
+          root=pathlib.Path('/System/Library/Extensions')
+          rows=[]
+          for p in sorted(root.iterdir()):
+           if not re.search(r'Intel.*Graphics|IOGPU|IOAccelerator|IOSurface|ParavirtGPU|AGX|Radeon|AMD.*(Metal|Graphics)',p.name,re.I):continue
+           info=p/'Contents/Info.plist'
+           if not info.is_file():continue
+           d=plistlib.loads(info.read_bytes())
+           dest=pathlib.Path('report/bundles')/p.name
+           dest.mkdir(parents=True,exist_ok=True)
+           (dest/'Info.plist').write_bytes(info.read_bytes())
+           files=[]
+           for f in p.rglob('*'):
+            if not f.is_file() or f.is_symlink():continue
+            try:
+             h=hashlib.sha256()
+             with f.open('rb') as stream:
+              for chunk in iter(lambda:stream.read(1048576),b''):h.update(chunk)
+             files.append(dict(path=str(f.relative_to(p)),size=f.stat().st_size,sha256=h.hexdigest()))
+            except OSError as e: print('READ_ERROR',f,e)
+           exe=p/'Contents/MacOS'/d.get('CFBundleExecutable','__missing__')
+           row=dict(bundle=p.name,version=d.get('CFBundleVersion'),executable_present=exe.is_file(),files=files)
+           rows.append(row)
+           print('BUNDLE',p.name,row['version'],row['executable_present'],len(files))
+           if exe.is_file():
+            for label,args in [('headers',['otool','-l']),('dependencies',['otool','-L']),('symbols',['nm','-m']),('signature',['codesign','-dv','--verbose=4'])]:
+             r=subprocess.run(args+[str(exe)],capture_output=True,text=True,errors='replace')
+             (dest/(label+'.txt')).write_text(r.stdout+r.stderr)
+          pathlib.Path('report/bundle-manifest.json').write_text(json.dumps(rows,indent=2))
+          assert rows
+          PY
+          for root in /System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld /System/Library/KernelCollections; do
+           if test -d "$root"; then
+            find "$root" -maxdepth 2 -type f -exec ls -lh {} \; >> report/cache-inventory.txt
+            find "$root" -maxdepth 2 -name '*.map' -type f -exec grep -Ei 'Intel.*Graphics|IOGPU|IOAccelerator|GPUCompiler|Metal|IOSurface|AGX' {} \; >> report/cache-images.txt || true
+           fi
+          done
+          for t in dyld_info dyld_shared_cache_util kmutil; do command -v "$t" || true; done > report/tools.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga8-${{ matrix.os }}
+          path: report/
