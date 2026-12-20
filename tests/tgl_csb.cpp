@@ -253,6 +253,13 @@ static void displayIdleCycles() {
 }
 
 static void catchupTests() {
+    const uint8_t on[] {1, 0, 0, 0};
+    const uint8_t off[] {0, 0, 0, 0};
+    const uint8_t wrongEndian[] {0, 0, 0, 1};
+    TEST_REQUIRE(catchupEnabled(on, sizeof(on)));
+    TEST_REQUIRE(!catchupEnabled(off, sizeof(off)) && !catchupEnabled(wrongEndian, sizeof(wrongEndian)));
+    TEST_REQUIRE(!catchupEnabled(on, 1) && !catchupEnabled(on, 5) && !catchupEnabled(nullptr, 4));
+
     for (bool enabled : {false, true}) {
         State state;
         IO io;

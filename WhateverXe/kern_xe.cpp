@@ -19324,7 +19324,7 @@ bool xelpForceWakeIRQSerialize(void *,void *,OSSerialize *serializer) {
 }
 bool tglCSB12Enabled {false};
 bool adlCSBDeferredWake {};
-bool adlCSBCatchupRequested {};
+bool adlCSBCatchupEligible {};
 void *adlCSBCatchupOwner {};
 uint64_t adlCSBCatchupBatches {}, adlCSBCatchupEvents {};
 // Opt-in qualification: fixed image-lifetime storage, no heap or IRQ allocation.
@@ -19453,18 +19453,22 @@ struct ADLPGTTrialWake {
 };
 
 void tglBindADLPGTTrial(IOService *owner, IOPCIDevice *pci, bool stopRouted) {
-    if ((!adlGTTrialLock && !adlCSBCatchupRequested) || !stopRouted || !pci ||
+    if ((!adlGTTrialLock && !adlCSBCatchupEligible) || !stopRouted || !pci ||
         pci->configRead32(0) != 0x46A38086 || pci->configRead32(0x2C) != 0x16161025 ||
         tglHost.barSize != 0x1000000) return;
-    if (adlCSBCatchupRequested)
-        __atomic_store_n(&adlCSBCatchupOwner, owner, __ATOMIC_RELEASE);
+    if (adlCSBCatchupEligible) {
+        const auto property = OSDynamicCast(OSData, pci->getProperty("wex-adlp-csb-catchup"));
+        if (property && TGLCSB::catchupEnabled(
+                static_cast<const uint8_t *>(property->getBytesNoCopy()), property->getLength()))
+            __atomic_store_n(&adlCSBCatchupOwner, owner, __ATOMIC_RELEASE);
+    }
     if (!adlGTTrialLock) return;
     ADLPGTTrialGuard guard;
     if (!adlGTTrialOwner) adlGTTrialOwner = owner;
 }
 
 void tglRetireADLPGTTrial(IOService *owner, bool rollback) {
-    if (adlCSBCatchupRequested) {
+    if (adlCSBCatchupEligible) {
         void *expected = owner;
         __atomic_compare_exchange_n(&adlCSBCatchupOwner, &expected, nullptr, false,
                                     __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
@@ -19823,8 +19827,8 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
  adlL3Requested=adlGTTrialEligible && checkKernelArgument("-wex-adlp-l3-restore");
  adlL3WithCCS=adlL3Requested && !checkKernelArgument("-wex-noccs");
  adlCSBDeferredWake=adlGTTrialEligible && checkKernelArgument("-wex-adlp-csb-wake");
- adlCSBCatchupRequested=adlGTTrialEligible && checkKernelArgument("-wex-adlp-csb-catchup");
- if (adlCSBCatchupRequested) {
+ adlCSBCatchupEligible=adlGTTrialEligible;
+ if (adlCSBCatchupEligible) {
   auto data = OSSerializer::forTarget(nullptr, tglCSBCatchupSerialize);
   if (data) {root->setProperty("WEXADLPRCSCatchup",data);data->release();}
  }
@@ -19963,7 +19967,7 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
  const auto initialHead=engine.state.head;
  uint32_t caughtUp = 0;
  const auto allowCatchup = [&] {
-  return adlCSBCatchupRequested && io.engine == 0 &&
+  return adlCSBCatchupEligible && io.engine == 0 &&
    io.modeReg == ADLPL3Restore::RenderMode && !io.mmioTail && engine.hardwareReady &&
    !__atomic_load_n(&engine.wakePending, __ATOMIC_ACQUIRE) &&
    __atomic_load_n(&adlCSBCatchupOwner, __ATOMIC_ACQUIRE) == io.owner &&

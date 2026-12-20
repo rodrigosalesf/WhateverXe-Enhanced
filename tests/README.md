@@ -2075,7 +2075,7 @@ physical scanout or zero-copy.
 
 The `tgl_csb` fixture also checks the opt-in RCS completion catch-up in the
 production drain. It compares identical arrivals during a callback with the
-policy disabled and enabled. It checks ring wrap, the two-event and overall
+policy disabled and enabled. It checks the per-device opt-in encoding, ring wrap, the two-event and overall
 drain budgets, invalid tail and unpublished slot handling, unchanged admission,
 and exactly-once consumption on the following dispatch. The simulation supplies
 producer writes and ordering. Kernel execution, interrupt timing and desktop

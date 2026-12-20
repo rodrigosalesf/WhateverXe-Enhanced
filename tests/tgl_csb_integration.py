@@ -26,6 +26,11 @@ guard_start = admission.index("  if (admitted && handler==2)")
 guard_end = admission.index("  tglCSBRecordAdmission(", guard_start)
 guard = admission[guard_start:guard_end]
 assert "TGLCSB::drain(engine.state,io,admit,consume,allowCatchup,caughtUp)" in wrapper
+# The opt-in is a per-PCI-device OSData property. The active owner is
+# then rechecked along with the live HWSP mode in the production consumer.
+assert 'OSDynamicCast(OSData, pci->getProperty("wex-adlp-csb-catchup"))' in source
+assert "__atomic_load_n(&adlCSBCatchupOwner, __ATOMIC_ACQUIRE) == io.owner" in wrapper
+assert "io.engine == 0" in wrapper and "!io.mmioTail" in wrapper
 # Enforce the actual kernel wiring, not just an independent mock.
 assert wrapper.index(" auto admit=") < wrapper.index(" auto consume=")
 expected = ("None", "NotInitialized", "InvalidPointer", "Unavailable",

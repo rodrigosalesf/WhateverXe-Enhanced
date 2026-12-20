@@ -4,12 +4,18 @@
 #define kern_tgl_csb_hpp
 
 #include <stdint.h>
+#include <stddef.h>
 
 namespace TGLCSB {
 constexpr uint32_t Capacity = 12;
 constexpr uint32_t ResetIndex = Capacity - 1;
 constexpr uint32_t CatchupLimit = 2;
 constexpr uint64_t Sentinel = UINT64_MAX;
+
+inline bool catchupEnabled(const uint8_t *property, size_t length) {
+    return property && length == 4 && property[0] == 1 &&
+        property[1] == 0 && property[2] == 0 && property[3] == 0;
+}
 
 // Mask only the Gen11+ read/write fields defined in intel_lrc_reg.h.
 // r92's broad 0xffff mask also cleared bits15:12 (observed 7 -> 0),
