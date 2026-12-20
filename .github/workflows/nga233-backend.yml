@@ -1,0 +1,34 @@
+name: NGA-23.3 Intel backend contracts
+on:
+  push:
+    branches: [codex/nga23-3-break-the-limits]
+    paths:
+      - .github/workflows/nga233-backend.yml
+      - tools/physical/nga233*
+      - tools/physical/nga233-backend/**
+      - tools/physical/nga233-iga/**
+      - tests/nga233*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable-contracts:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-26-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test container and campaign contracts and compile the OpenCL bridge
+        run: |
+          set -euo pipefail
+          python3 tests/nga233_patchtokens.py
+          python3 tests/nga233_guard.py
+          xcrun clang++ -std=c++17 -O2 -Wall -Wextra -Werror -framework OpenCL -framework CoreFoundation -framework IOKit \
+            tools/physical/nga233-backend/{Archive,Backend,main}.cpp -o "$RUNNER_TEMP/wex_intel_backend"
