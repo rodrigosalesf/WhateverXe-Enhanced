@@ -1,0 +1,64 @@
+name: NGA-05 architecture maps and verified compute
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga5.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          sw_vers | tee report/os.txt
+          uname -m | tee report/arch.txt
+          find /System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld /System/Library/dyld -name '*.map' -type f 2>/dev/null | while read -r p; do
+            grep -Ei 'Intel.*Graphics|ParavirtGPU|IOGPU|IOAccelerator|GPUCompiler|Metal.framework|IOSurface|VideoToolbox|AGXMetal' "$p" > "report/$(basename "$p").txt" || true
+          done
+          for p in /System/Library/Extensions/{AppleIntelICLGraphics,AppleIntelICLGraphicsMTLDriver,AppleParavirtGPU,AppleParavirtGPUMetal,AppleParavirtGPUIOGPUFamily,AppleParavirtGPUMetalIOGPUFamily,IOGPUFamily,IOAcceleratorFamily2,IOSurface}.{kext,bundle}; do
+            test -f "$p/Contents/Info.plist" || continue
+            n="$(basename "$p")"
+            plutil -p "$p/Contents/Info.plist" > "report/$n.txt"
+            echo "$n"
+            /usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$p/Contents/Info.plist" || true
+          done
+          cat > /tmp/nga5.swift <<'SWIFT'
+          import Metal
+          import Foundation
+          guard let d = MTLCreateSystemDefaultDevice(), let q = d.makeCommandQueue() else { fatalError("no Metal queue") }
+          let source = """
+          #include <metal_stdlib>
+          using namespace metal;
+          kernel void probe(device uint *a [[buffer(0)]], uint i [[thread_position_in_grid]]) { a[i] = i * 3 + 7; }
+          """
+          let lib = try d.makeLibrary(source:source,options:nil)
+          let p = try d.makeComputePipelineState(function:lib.makeFunction(name:"probe")!)
+          let b = d.makeBuffer(length:4096,options:.storageModeShared)!
+          let c = q.makeCommandBuffer()!
+          let e = c.makeComputeCommandEncoder()!
+          e.setComputePipelineState(p)
+          e.setBuffer(b,offset:0,index:0)
+          e.dispatchThreads(MTLSize(width:1024,height:1,depth:1),threadsPerThreadgroup:MTLSize(width:32,height:1,depth:1))
+          e.endEncoding()
+          c.commit()
+          c.waitUntilCompleted()
+          let a = b.contents().bindMemory(to:UInt32.self,capacity:1024)
+          let ok = c.status == .completed && (0..<1024).allSatisfy { a[$0] == UInt32($0*3+7) }
+          print("compute_verified=\(ok) status=\(c.status.rawValue)")
+          if !ok { exit(1) }
+          SWIFT
+          swift /tmp/nga5.swift 2>&1 | tee report/compute.txt
+          
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga5-${{ matrix.os }}
+          path: report/
