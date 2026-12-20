@@ -75,3 +75,7 @@ A branch `experiment/wex-player-color-pacing` adiciona Frame Generation BGRA no 
 ## Operation Breakthrough
 
 A branch experiment/wex-motion-breakthrough parte de 6d4e9e5. A menor resolução de fluxo no caminho 1080p30 reduz o custo sem mover processamento para o kernel. O WXF1 usa FIFO para os originais no modo Motion e recua da síntese quando há originais vencidos ou apresentação acumulada. A aplicação WEX Motion usa o módulo independente e ScreenCaptureKit para BGRA com FG e EASU. A EFI de origem permanece preservada. O próximo gargalo é a fase de apresentação/antecipação da chegada de quadros a 1080p30, seguido por captura de cadência irregular e avaliação colorida de P010. [Relatório e reprodução](WEX-OPERATION-BREAKTHROUGH.md)
+
+## Operation Native Experience
+
+Continuação de `fba99e0` em `experiment/wex-native-experience`. A build Intel acrescenta seleção de janela, aplicativo e monitor, ajuste para fonte de 30 fps, bypass e persistência por aplicativo. Os testes físicos incluem AppKit, AVKit, Chrome, apresentação Metal e HEVC P010 SDR no XePlayer. A saída externa ainda perde originais sob carga. O próximo boot de validação depende de mídia externa para o par candidato. [Resultados, limitações e reprodução](WEX-OPERATION-NATIVE-EXPERIENCE.md)
