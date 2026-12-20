@@ -1,7 +1,10 @@
 import Metal
 
 /// CPU-recorded, independent compute commands sharing a single pipeline and slots.
-/// The caller supplies a compatible index-zero binding and declares indirect writes.
+/// Index zero is either a writable output buffer or a read-only argument buffer
+/// with all indirect write targets declared. Additional indirect read targets are outside this API.
+/// The declared binding span is validated against the allocation. Kernel layout and memory
+/// access behavior remain the caller's responsibility.
 /// The caller also selects grid and group dimensions satisfying pipeline-specific requirements,
 /// including fixed group size, the execution width and the accessible resource ranges.
 /// No command may read or write another command's write range, including indirect resources.
