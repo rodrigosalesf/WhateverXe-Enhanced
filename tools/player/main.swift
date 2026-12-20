@@ -9,6 +9,9 @@ import MetalKit
 import MetalFX
 import CryptoKit
 import Darwin
+#if WEX_PLANAR
+import WexPlanarSurfaces
+#endif
 
 private let shader = """
 #include <metal_stdlib>
@@ -502,6 +505,12 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     private var motionSourceFPS: Double?
     private var playbackEpoch = 0
 #endif
+#if WEX_PLANAR
+    private let planarImporter: PlanarSurfaces?
+    private var planarImported = 0
+    private var planarFallbacks = 0
+    private var planarImportMs = [Double]()
+#endif
     var looping = false
     var ended = false
     var stopping = false
@@ -571,6 +580,10 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         else { throw Failure.gpu }
         gpu = device
         queue = q
+#if WEX_PLANAR
+        planarImporter = ProcessInfo.processInfo.environment["WEX_DIRECT_IOSURFACE"] == "1" ?
+            PlanarSurfaces(device: device) : nil
+#endif
         let settings = MTLCompileOptions()
         settings.languageVersion = .version2_3
         let library: MTLLibrary
@@ -969,8 +982,8 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
 
     private struct VideoFrame {
         let image: CVPixelBuffer
-        let y: (CVMetalTexture, MTLTexture)
-        let uv: (CVMetalTexture, MTLTexture)
+        let y: (CVMetalTexture?, MTLTexture)
+        let uv: (CVMetalTexture?, MTLTexture)
         let surfaceID: IOSurfaceID
         let width: Int
         let height: Int
@@ -1008,7 +1021,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         guard ten || full || format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
               w > 0, h > 0, CVPixelBufferGetPlaneCount(image) == 2,
               let surface = CVPixelBufferGetIOSurface(image) else { throw Failure.planes }
-        func plane(_ i: Int, _ pixel: MTLPixelFormat) throws -> (CVMetalTexture, MTLTexture) {
+        func plane(_ i: Int, _ pixel: MTLPixelFormat) throws -> (CVMetalTexture?, MTLTexture) {
             var ref: CVMetalTexture?
             let width = i == 0 ? w : (w + 1) / 2, height = i == 0 ? h : (h + 1) / 2
             guard CVPixelBufferGetWidthOfPlane(image, i) == width,
@@ -1018,8 +1031,26 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                   let ref, let texture = CVMetalTextureGetTexture(ref) else { throw Failure.planes }
             return (ref, texture)
         }
-        let y = try plane(0, ten ? .r16Unorm : .r8Unorm)
-        let uv = try plane(1, ten ? .rg16Unorm : .rg8Unorm)
+        let y: (CVMetalTexture?, MTLTexture)
+        let uv: (CVMetalTexture?, MTLTexture)
+#if WEX_PLANAR
+        let importStart = CACurrentMediaTime()
+        if let planarImporter, let imported = try? planarImporter.importFrame(image) {
+            // VideoFrame owns both returned textures and the same decoder pool buffer.
+            // FrameLease retains those owners until Metal completes each presentation.
+            y = (nil, imported.luma)
+            uv = (nil, imported.chroma)
+            planarImported += 1
+        } else {
+            y = try plane(0, ten ? .r16Unorm : .r8Unorm)
+            uv = try plane(1, ten ? .rg16Unorm : .rg8Unorm)
+            if planarImporter != nil { planarFallbacks += 1 }
+        }
+        if planarImportMs.count < 65536 { planarImportMs.append((CACurrentMediaTime() - importStart) * 1000) }
+#else
+        y = try plane(0, ten ? .r16Unorm : .r8Unorm)
+        uv = try plane(1, ten ? .rg16Unorm : .rg8Unorm)
+#endif
         func matches(_ key: CFString, _ expected: CFString) -> Bool {
             guard let value = CVBufferCopyAttachment(image, key, nil) else { return false }
             return CFEqual(value, expected)
@@ -1344,6 +1375,12 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
             "intervalsOver60HzBudget": intervals.filter { $0 > 1000.0 / 60 }.count,
             "sampleLimit": 65536, "failed": failed, "smokePassed": smokePassed
         ]
+#if WEX_PLANAR
+        summary["planeImport"] = [
+            "requested": planarImporter != nil, "directFrames": planarImported,
+            "fallbackFrames": planarFallbacks, "samples": planarImportMs.count, "ms": quantiles(planarImportMs)
+        ] as [String: Any]
+#endif
         summary["presentationDrain"] = [
             "timeout": timeout, "elapsedMs": drainMs,
             "positiveHandlersAfterStop": afterStopDeliveries, "presentedAfterStop": afterStopPresentations,
