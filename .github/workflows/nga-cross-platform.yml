@@ -1,0 +1,62 @@
+name: NGA-04 cross-platform graphics
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga-cross-platform.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Cross-platform probe
+        shell: bash
+        run: |
+          #!/bin/bash
+          set -euo pipefail
+          mkdir -p report
+          sw_vers | tee report/os.txt
+          uname -m | tee report/arch.txt
+          xcodebuild -version > report/xcode.txt
+          system_profiler SPDisplaysDataType > report/display.txt || true
+          find /System/Library/Extensions -maxdepth 1 \( -iname '*Graphics*' -o -iname '*GPU*' -o -iname '*Accelerator*' -o -iname '*IOSurface*' -o -iname '*AGX*' \) | sort | tee report/bundles.txt
+          for root in /System/Library/KernelCollections /System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld /System/Library/dyld; do
+            if test -d "$root"; then find "$root" -maxdepth 2 \( -name '*.kc' -o -name 'dyld_shared_cache*' \) -print; fi
+          done | tee report/caches.txt
+          while IFS= read -r p; do
+            n="$(basename "$p")"
+            if test -f "$p/Contents/Info.plist"; then plutil -p "$p/Contents/Info.plist" > "report/$n.txt"; fi
+          done < report/bundles.txt
+          cat >/tmp/nga.swift <<'SWIFT'
+          import Metal
+          import VideoToolbox
+          let devices = MTLCopyAllDevices()
+          print("deviceCount=\(devices.count)")
+          for d in devices {
+           print("device=\(d.name) metal3=\(d.supportsFamily(.metal3)) argumentBuffers=\(d.argumentBuffersSupport.rawValue)")
+           let h=MTLHeapDescriptor()
+           h.size=1048576
+           print("heapCreated=\(d.makeHeap(descriptor:h) != nil)")
+           let i=MTLIndirectCommandBufferDescriptor()
+           i.commandTypes = .draw
+           print("icbCreated=\(d.makeIndirectCommandBuffer(descriptor:i,maxCommandCount:1,options:[]) != nil)")
+           do { _ = try d.makeBinaryArchive(descriptor:MTLBinaryArchiveDescriptor()); print("archiveCreated=true") } catch { print("archiveError=\(error)") }
+          }
+          for (name, codec) in [("H264",kCMVideoCodecType_H264),("HEVC",kCMVideoCodecType_HEVC),("VP9",kCMVideoCodecType_VP9),("AV1",kCMVideoCodecType_AV1)] {
+           print("\(name) hardwareDecode=\(VTIsHardwareDecodeSupported(codec))")
+          }
+          SWIFT
+          swift /tmp/nga.swift > report/probe.txt 2>&1 || echo PROBE_FAILED >> report/probe.txt
+          cat report/probe.txt
+          test -s report/os.txt
+          
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga-cross-${{ matrix.os }}
+          path: report/
