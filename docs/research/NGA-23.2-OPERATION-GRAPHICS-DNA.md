@@ -66,7 +66,7 @@ A leitura segue a representação FlatBuffers observada, com offset de raiz, vta
 | Render options, slot 9 | Vetor de attachments. O controle RGBA8 usa valor 70. |
 | Render options, slot 10 | Campo de profundidade distingue Depth16Unorm 250 de Depth32Float 252. |
 
-As medições de RGBA8 foram 172/216 bytes e as de depth-only 132/172 bytes para convencional/ICB. O analisador mostra o delta semântico com `--compare`. A verificação opera no subconjunto de pipeline único; nenhuma equivalência com a estrutura privada do runtime decorre dos tamanhos.
+As medições de RGBA8 foram 172/216 bytes e as de depth-only 132/172 bytes para convencional/ICB. O analisador mostra o delta semântico com `--compare`. A verificação opera no subconjunto de pipeline único. Os tamanhos não estabelecem equivalência com a estrutura privada do runtime. Também comparei a saída do backend ICL antes do empacotamento e nas fatias finais. Na amostra compute, a seção `__compute` passou de 15.456 para 16.032 bytes ao ligar ICB, com SHA-256 diferente. A seção `__reflection` manteve 400 bytes e o mesmo SHA-256. O diferencial demonstra efeito na saída de código offline, sem servir como prova de execução física.
 
 Em `--validated-airp`, a primeira etapa chama o tradutor até a materialização. A segunda aceita somente um AIRP verificado e chama o backend com `-N verified.airp batch.metallib`. A compilação comum com JSON segue disponível como opção explícita da ferramenta anterior. O modo validado interrompe a operação quando o materializador rejeita a arquitetura ou produz dados incompatíveis. Um teste com backend simulado garante que os bytes rejeitados não chegam a essa segunda chamada. A revisão independente também exercitou mutações reais de compute, cor e profundidade.
 
@@ -86,7 +86,7 @@ Nos adaptadores históricos v0.1.0, v0.2.0, v0.3.0 e v0.4.6, os símbolos de cri
 
 ## Qualificação e continuidade
 
-Os quatro replays exatos passaram com os insumos de referência. As exigências de proveniência de `display13_scanout_native` permanecem. As ferramentas, manifestos, metadados derivados, hashes e logs físicos acompanham a RELEASE de espaço de usuário. A EFI experimental da NGA-23 e o rollback NGA-22 continuam sendo os perfis disponíveis para qualificação externa. A NGA-23.2 não exige uma nova EFI.
+Os quatro replays exatos passaram com os insumos de referência. Os três jobs do workflow final reproduziram as 18 fatias do modo validado. O Clang Static Analyzer concluiu a análise de `tests/tgl_csb.cpp` sem diagnósticos. [GitHub Actions](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/50600306248) As exigências de proveniência de `display13_scanout_native` permanecem. As ferramentas, manifestos, metadados derivados, hashes e logs físicos acompanham a RELEASE de espaço de usuário. A EFI experimental da NGA-23 e o rollback NGA-22 continuam sendo os perfis disponíveis para qualificação externa. A NGA-23.2 não exige uma nova EFI.
 
 | Objetivo | Nível |
 |---|---|
