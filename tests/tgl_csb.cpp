@@ -333,6 +333,32 @@ static void catchupTests() {
         TEST_REQUIRE(io.tailReads == 2 && io.mmioReads == 0 && io.delays == 0);
     }
 
+    {
+        State state;
+        IO io;
+        fresh(state, io);
+        io.tail = 0;
+        io.slots[0] = 21;
+        bool sameOwnerAndMode = true;
+        auto admit = [](const Sample &) { return true; };
+        Consumer consumer {io};
+        auto consume = [&](const Sample &sample) {
+            if (sample.index == 0) {
+                io.slots[1] = 22;
+                io.slots[2] = 23;
+                io.tail = 2;
+            }
+            if (sample.index == 1) sameOwnerAndMode = false;
+            return consumer(sample);
+        };
+        uint32_t caughtUp;
+        TEST_REQUIRE(drain(state, io, admit, consume, [&] { return sameOwnerAndMode; }, caughtUp) ==
+                     Error::None);
+        TEST_REQUIRE(state.head == 1 && caughtUp == 1 && io.entryReads == 2 && io.slots[2] == 23);
+        TEST_REQUIRE(drain(state, io, admit, consume) == Error::None);
+        TEST_REQUIRE(state.head == 2 && consumer.samples.size() == 3);
+    }
+
     State empty;
     IO io;
     fresh(empty, io);

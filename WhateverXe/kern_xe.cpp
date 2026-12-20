@@ -19968,7 +19968,8 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
  uint32_t caughtUp = 0;
  const auto allowCatchup = [&] {
   return adlCSBCatchupEligible && io.engine == 0 &&
-   io.modeReg == ADLPL3Restore::RenderMode && !io.mmioTail && engine.hardwareReady &&
+   io.modeReg == ADLPL3Restore::RenderMode && !io.mmioTail &&
+   engine.streamer == streamer && engine.hardwareReady &&
    !__atomic_load_n(&engine.wakePending, __ATOMIC_ACQUIRE) &&
    __atomic_load_n(&adlCSBCatchupOwner, __ATOMIC_ACQUIRE) == io.owner &&
    !(reinterpret_cast<const volatile uint8_t *>(io.owner)[0x1190] & 0x80);

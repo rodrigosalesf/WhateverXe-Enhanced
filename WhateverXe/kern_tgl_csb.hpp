@@ -410,6 +410,12 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept,
 			if (state.error != Error::None) return state.error; //-V547
 			catchingUp = true;
 			if (remaining > CatchupLimit) remaining = CatchupLimit;
+		} else if (catchingUp) {
+			// The first additional native handler may have changed the
+			// pointer source or the accelerator's ownership.
+			const bool allowed = allowCatchup();
+			if (state.error != Error::None) return state.error; //-V547
+			if (!allowed) break;
 		}
 		const uint32_t next = state.head + 1 == Capacity ? 0 : state.head + 1;
 		// Additional work may only use a published HWSP entry. If DMA
