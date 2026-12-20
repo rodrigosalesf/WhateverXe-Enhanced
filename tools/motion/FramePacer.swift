@@ -23,7 +23,8 @@ public struct FramePacer {
 
     public mutating func reset() { self = FramePacer() }
 
-    public mutating func observe(pts: Double?, host: Double, rate: Double, refresh: Double, nominalFPS: Double? = nil) -> Decision {
+    public mutating func observe(pts: Double?, host: Double, rate: Double, refresh: Double, nominalFPS: Double? = nil,
+                                  variableCadence: Bool = false) -> Decision {
         guard let pts, pts.isFinite, host.isFinite, rate.isFinite, rate > 0,
               refresh.isFinite, (24...240).contains(refresh) else {
             reset()
@@ -57,8 +58,14 @@ public struct FramePacer {
         // gaps until two compatible source intervals establish a cadence.
         let previousPeriod = observedPeriod
         observedPeriod = period > 0 && period <= 0.075 ? period : nil
-        guard period >= tick * 1.8, let previousPeriod,
-              abs(previousPeriod - period) < min(tick * 0.25, period * 0.15) else { return .native }
+        if variableCadence {
+            // External capture can be event-driven. Fill a measured long gap
+            // without assuming that subsequent gaps have the same duration.
+            guard period >= tick * 1.65 else { return .native }
+        } else {
+            guard period >= tick * 1.8, let previousPeriod,
+                  abs(previousPeriod - period) < min(tick * 0.25, period * 0.15) else { return .native }
+        }
 
         let target = self.anchor.map { $0.host + (pts - $0.pts) / rate } ?? host
         let midpoint = max(host, target)

@@ -55,6 +55,11 @@ struct FramePacerTests {
         precondition(!OriginalPriority.admitMidpoint(now: 10, pendingPresentations: 0,
                                                       queuedOriginalDue: false, originalAt: 10.016, estimatedGPU: 0.018))
         precondition(OriginalPriority.originalTarget(now: 10.031, scheduled: 10.016, expiry: 10.03) == nil)
+        var capture = FramePacer()
+        expectNative(capture.observe(pts: 1, host: 11, rate: 1, refresh: 60, variableCadence: true))
+        expectNative(capture.observe(pts: 1.016, host: 11.016, rate: 1, refresh: 60, variableCadence: true))
+        guard case .pair = capture.observe(pts: 1.067, host: 11.067, rate: 1, refresh: 60, variableCadence: true)
+        else { fatalError("Capture should fill a long gap after a short capture interval") }
         print("PASS pacing: 24/30/60 FPS, display budgets, duplicates, seeks, missing input and pause")
     }
 }

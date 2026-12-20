@@ -233,7 +233,7 @@ private final class Preview: NSObject, NSWindowDelegate, MTKViewDelegate, SCStre
             needsRedraw = true
             if generation, previous != nil {
                 let refresh = Double(window.screen?.maximumFramesPerSecond ?? 60)
-                if case let .pair(pair) = pacer.observe(pts: current.pts, host: now, rate: 1, refresh: refresh),
+                if case let .pair(pair) = pacer.observe(pts: current.pts, host: now, rate: 1, refresh: refresh, variableCadence: true),
                    OriginalPriority.admitMidpoint(now: now, pendingPresentations: 0, queuedOriginalDue: false,
                                                   originalAt: pair.originalAt, estimatedGPU: synthesisGPU) {
                     plan = pair
