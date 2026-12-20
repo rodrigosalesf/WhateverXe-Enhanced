@@ -1,0 +1,68 @@
+name: NGA-03 cache and media architecture
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga-cache.yml]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - name: Locate and inspect native graphics images
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          test "$(uname -m)" = x86_64
+          sw_vers | tee report/os.txt
+          for root in /System/Library/KernelCollections /System/Library/dyld /System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld /System/Volumes/Preboot; do
+            if test -d "$root"; then
+              find "$root" -maxdepth 7 \( -name '*.kc' -o -name 'dyld_shared_cache_x86_64*' \) -print 2>/dev/null || true
+            fi
+          done | sort -u | tee report/cache-images.txt
+          for t in /usr/bin/dyld_info /usr/bin/dyld_shared_cache_util /usr/bin/kmutil /usr/bin/otool; do
+            if test -x "$t"; then echo "$t"; fi
+          done | tee report/tools.txt
+          kmutil inspect --help > report/kmutil-help.txt 2>&1 || true
+          while IFS= read -r p; do
+            test -f "$p" || continue
+            case "$p" in
+              *.kc)
+                otool -l "$p" 2>&1 | grep -Ei 'fileset|Intel|IOAccelerator|IOSurface|Radeon' > "report/$(basename "$p").txt" || true
+                ;;
+              *dyld_shared_cache_x86_64*)
+                if test -x /usr/bin/dyld_shared_cache_util; then
+                  /usr/bin/dyld_shared_cache_util -list "$p" > "report/$(basename "$p").images.txt" 2>&1 || true
+                fi
+                ;;
+            esac
+          done < report/cache-images.txt
+          find /System/Library/Extensions -maxdepth 1 \( -iname '*Intel*VADriver*' -o -iname '*Intel*VAME*' -o -iname '*Intel*Shared*' \) | while IFS= read -r p; do
+            n="$(basename "$p")"
+            plist="$p/Contents/Info.plist"
+            test -f "$plist" || continue
+            exe="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$plist" 2>/dev/null || true)"
+            b="$p/Contents/MacOS/$exe"
+            {
+              plutil -p "$plist"
+              if test -f "$b"; then
+                echo EXECUTABLE_PRESENT
+                shasum -a 256 "$b"
+                otool -L "$b" || true
+                nm -m "$b" 2>&1 | c++filt || true
+                strings -a "$b" | grep -Ei 'AV1|VP9|VP8|HEVC|H264|decode|encode|surface|pitch|fence|power|scheduler' || true
+              else
+                echo EXECUTABLE_MISSING
+              fi
+            } > "report/$n.txt" 2>&1
+            echo "$n $(grep -E '^EXECUTABLE_' "report/$n.txt" || true)"
+          done
+          test -s report/os.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga-cache-tahoe
+          path: report/
+          retention-days: 14
