@@ -12,6 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.physical import nga231_translator, nga232_airp as airp
 
 
+LIBRARIES = {"paths": [{"label": "Batch", "path": "./batch.metallib"}]}
+
+
 def compute_fixture(enabled=True):
     blob = bytearray(96)
     struct.pack_into("<I4s", blob, 0, 20, b"AIRP")
@@ -42,7 +45,7 @@ class CompilerGate(unittest.TestCase):
         for size in range(len(valid)):
             with self.subTest(size=size), self.assertRaises(airp.FormatError):
                 airp.decode(valid[:size])
-        for offset, data in ((0, b"\xff" * 4), (56, b"\xff" * 4), (87, b"\x02"),
+        for offset, data in ((0, b"\xff" * 4), (26, b"\x00"), (28, b"\x01"), (56, b"\xff" * 4), (87, b"\x02"),
                              (92, b"\xff"), (95, b"x")):
             with self.subTest(offset=offset), self.assertRaises(airp.FormatError):
                 airp.decode(valid[:offset] + data + valid[offset + len(data):])
@@ -54,7 +57,7 @@ class CompilerGate(unittest.TestCase):
                 request = directory / "comp.mtlp-json"
                 stage = directory / "materialize-comp.icl"
                 stage.mkdir()
-                request.write_text(json.dumps({"pipelines": {"compute_pipelines": [
+                request.write_text(json.dumps({"libraries": LIBRARIES, "pipelines": {"compute_pipelines": [
                     {"compute_function": "alias:Batch#add", "support_indirect_command_buffers": True}
                 ]}}))
                 blob = compute_fixture(bit)
@@ -75,13 +78,21 @@ class CompilerGate(unittest.TestCase):
                     self.assertFalse((stage / "verified.airp").exists())
 
     def test_expected_descriptor_must_match_before_compile(self):
-        request = {"pipelines": {"compute_pipelines": [
+        request = {"libraries": LIBRARIES, "pipelines": {"compute_pipelines": [
             {"compute_function": "alias:Batch#add", "support_indirect_command_buffers": True},
         ]}}
         airp.verify(compute_fixture(), request)
         with self.assertRaisesRegex(airp.FormatError, "icb"):
             airp.verify(compute_fixture(False), request)
-        request["pipelines"]["compute_pipelines"][0]["compute_function"] = "alias:Batch#different"
+        desc = request["pipelines"]["compute_pipelines"][0]
+        desc["linked_functions"] = {"functions": []}
+        with self.assertRaisesRegex(airp.FormatError, "unverified compute"):
+            airp.verify(compute_fixture(), request)
+        del desc["linked_functions"]
+        desc["compute_function"] = "alias:Unverified#add"
+        with self.assertRaisesRegex(airp.FormatError, "different library"):
+            airp.verify(compute_fixture(), request)
+        desc["compute_function"] = "alias:Batch#different"
         with self.assertRaisesRegex(airp.FormatError, "function"):
             airp.verify(compute_fixture(), request)
 

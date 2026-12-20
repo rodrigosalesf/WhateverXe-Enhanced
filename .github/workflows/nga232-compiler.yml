@@ -4,6 +4,8 @@ on:
     branches: [codex/nga23-2-graphics-dna]
     paths:
       - .github/workflows/nga232-compiler.yml
+      - tests/nga231_translator.py
+      - tools/physical/nga23_batch.metal
       - tools/physical/nga231_translator.py
       - tools/physical/nga231-pipelines/**
       - tools/physical/nga232*

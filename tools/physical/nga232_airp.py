@@ -95,6 +95,8 @@ def decode(data):
         raise FormatError("missing AIRP identifier")
     reader = Reader(data)
     root = Table(reader, reader.follow(0), {0: 4, 1: 1, 2: 1, 3: 4})
+    if root.scalar(0, 4) != 0 or root.scalar(1, 1) != 1:
+        raise FormatError("unsupported AIRP root profile")
     kind = root.scalar(2, 1)
     if kind == 2:
         pipe = Table(reader, root.pointer(3), {0: 4, 1: 4})
@@ -133,22 +135,47 @@ def decode(data):
 
 
 def properties(request):
+    if set(request) != {"libraries", "pipelines"}:
+        raise FormatError("unsupported top-level pipeline fields")
+    libraries = request["libraries"]
+    if set(libraries) != {"paths"}:
+        raise FormatError("unsupported pipeline library fields")
+    library, = libraries["paths"]
+    if set(library) != {"label", "path"} or library["path"] != "./batch.metallib":
+        raise FormatError("request must use the materialized batch library")
+    alias = f"alias:{library['label']}#"
+
+    def function(name):
+        if not isinstance(name, str) or not name.startswith(alias) or not name[len(alias):]:
+            raise FormatError("function references a different library")
+        return name[len(alias):]
+
     (kind, descriptors), = request["pipelines"].items()
     descriptor, = descriptors
     common = {"icb": descriptor.get("support_indirect_command_buffers", False)}
     if kind == "compute_pipelines":
+        if set(descriptor) - {"compute_function", "support_indirect_command_buffers",
+                              "threadgroup_size_is_multiple_of_thread_execution_width"}:
+            raise FormatError("unverified compute descriptor field")
         return {
-            **common, "stage": "compute", "function": descriptor["compute_function"].split("#")[-1],
+            **common, "stage": "compute", "function": function(descriptor["compute_function"]),
             "width_multiple": descriptor.get("threadgroup_size_is_multiple_of_thread_execution_width", False),
         }
     if kind != "render_pipelines":
         raise FormatError("unsupported pipeline request")
+    if set(descriptor) - {"vertex_function", "fragment_function", "support_indirect_command_buffers",
+                          "raster_sample_count", "color_attachments", "depth_attachment_pixel_format",
+                          "rasterization_enabled", "alpha_to_coverage_enabled"}:
+        raise FormatError("unverified render descriptor field")
+    attachments = descriptor.get("color_attachments", [])
+    if any(set(attachment) != {"pixel_format"} for attachment in attachments):
+        raise FormatError("unverified color attachment field")
     fragment = descriptor.get("fragment_function")
     return {
-        **common, "stage": "render", "vertex": descriptor["vertex_function"].split("#")[-1],
-        "fragment": None if fragment is None else fragment.split("#")[-1],
+        **common, "stage": "render", "vertex": function(descriptor["vertex_function"]),
+        "fragment": None if fragment is None else function(fragment),
         "sample_count": descriptor.get("raster_sample_count", 1),
-        "color_formats": [PIXEL_FORMATS[a["pixel_format"]] for a in descriptor.get("color_attachments", [])],
+        "color_formats": [PIXEL_FORMATS[a["pixel_format"]] for a in attachments],
         "depth_format": PIXEL_FORMATS[descriptor.get("depth_attachment_pixel_format", "Invalid")],
         "rasterization": descriptor.get("rasterization_enabled", True),
         "alpha_to_coverage": descriptor.get("alpha_to_coverage_enabled", False),
@@ -159,7 +186,9 @@ def verify(data, request):
     actual = decode(data)
     try:
         expected = properties(request)
-    except (KeyError, TypeError, ValueError) as exc:
+    except FormatError:
+        raise
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise FormatError("unsupported or malformed pipeline request") from exc
     differences = [key for key in actual if type(actual[key]) is not type(expected.get(key)) or actual[key] != expected[key]]
     if differences:

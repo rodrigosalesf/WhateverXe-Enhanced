@@ -182,7 +182,7 @@ def compile_matrix(directory, records, minimum, sdk, validated_airp=False):
             artifact = directory / f"{name}.metallib"
             status, inspect_status, slices = None, None, ""
             if command:
-                if validated_airp and target in TARGETS[:3]:
+                if validated_airp:
                     receipt, status, log = compile_validated(directory, script, target, command, artifact)
                     stages.append(receipt)
                     if status is None:

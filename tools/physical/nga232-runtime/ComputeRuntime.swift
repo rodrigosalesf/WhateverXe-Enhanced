@@ -56,7 +56,8 @@ struct ComputeRuntime {
             throw ComputeFailure("PSO did not report ICB support")
         }
         guard pipeline.maxTotalThreadsPerThreadgroup >= Self.group.width,
-              request != .width || Self.group.width % pipeline.threadExecutionWidth == 0 else {
+              request != .width || (pipeline.threadExecutionWidth > 0 &&
+                                     Self.group.width % pipeline.threadExecutionWidth == 0) else {
             throw ComputeFailure("pipeline does not support the qualified threadgroup width")
         }
         if actual == .indirect {
@@ -139,13 +140,13 @@ struct ComputeRuntime {
             throw ComputeFailure("route was not selected before encoding")
         }
         encoder.endEncoding()
-        try withExtendedLifetime((arguments, indirectCommands)) {
+        return try withExtendedLifetime((buffer, arguments, indirectCommands)) {
             let done = DispatchSemaphore(value: 0)
             command.addCompletedHandler { _ in done.signal() }
             command.commit()
             guard done.wait(timeout: .now() + 15) == .success else { throw ComputeFailure("GPU completion timed out") }
             guard command.status == .completed else { throw command.error ?? ComputeFailure("GPU command failed") }
+            return Array(UnsafeBufferPointer(start: words, count: count))
         }
-        return Array(UnsafeBufferPointer(start: words, count: count))
     }
 }
