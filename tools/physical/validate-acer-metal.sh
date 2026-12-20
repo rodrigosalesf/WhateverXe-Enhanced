@@ -16,7 +16,11 @@ grep -Eiq 'Device ID: 0x46a3' "$out/displays.txt" || {
     exit 2
 }
 kmutil showloaded 2>/dev/null | grep -Ei 'WhateverXe|AppleIntelTGL|Lilu' > "$out/loaded.txt"
-git -C "$root" rev-parse HEAD > "$out/probe-source.txt"
+if revision=$(git -C "$root" rev-parse HEAD 2>/dev/null); then
+    printf '%s\n' "$revision" > "$out/probe-source.txt"
+else
+    shasum -a 256 "$root/tools/metal_probe.swift" > "$out/probe-source.txt"
+fi
 xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos11.0 \
     "$root/tools/metal_probe.swift" -o "$out/metal_probe"
 python3 - "$out" <<'PY'
