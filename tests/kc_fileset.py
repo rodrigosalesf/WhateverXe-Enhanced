@@ -33,13 +33,13 @@ def collection(*, child_offset=256, section_offset=640, cpu=0x01000007,
     return root.ljust(256, b"\0") + header(11, commands, cpu).ljust(384, b"\0") + tail
 
 
-def with_fixups(*, chain_next=8, cache_level=1, second_start=0xffff):
+def with_fixups(*, chain_next=8, cache_level=1, second_start=0xffff, pointer_format=11):
     data = bytearray(collection(symbols=True))
     # One segment, one 4 KiB page; the synthetic segment has 16 file bytes.
     starts = struct.pack("<II", 1, 8)
-    page_starts = struct.pack("<IHHQIHH", 24, 4096, 11, 0, 0, 1, 0)
+    page_starts = struct.pack("<IHHQIHH", 24, 4096, pointer_format, 0, 0, 1, 0)
     if second_start != 0xffff:
-        page_starts = struct.pack("<IHHQIHHH", 26, 4096, 11, 0, 0, 1,
+        page_starts = struct.pack("<IHHQIHHH", 26, 4096, pointer_format, 0, 0, 1,
                                   0x8001, second_start)
     payload = struct.pack("<7I", 0, 28, 0, 0, 0, 1, 0) + starts + page_starts
     fixup_pos = len(data)
@@ -80,6 +80,11 @@ class FilesetTest(unittest.TestCase):
                          (640, 0x1000, 0x58))
         self.assertEqual((second["file_offset"], second["target_cache_level"]), (648, 2))
         self.assertIsNone(second["target_address"])
+
+    def test_format_eight_uses_four_byte_stride(self):
+        member, = inspect(with_fixups(chain_next=2, pointer_format=8), cache_level=1)["entries"]
+        self.assertEqual(member["fixup_chains"]["formats"], [8])
+        self.assertEqual([p["file_offset"] for p in member["fixup_chains"]["pointers"]], [640, 648])
 
     def test_named_vtable_stops_at_next_definition(self):
         record = {
