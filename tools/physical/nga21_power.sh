@@ -52,6 +52,7 @@ sample() {
 sample idle
 sample avc-1080-corevideo "$probe" --video709 "$gpu" 24 3 nv12 timed "$avc"
 sample hevc-4k-corevideo "$probe" --video709 "$gpu" 24 3 p010 timed "$hevc"
+sample hevc-4k-fixed-96 env WEX_IOSURFACE_CACHE_MIB=96 "$probe" --video709-direct-reuse "$gpu" 24 3 p010 timed "$hevc"
 sample hevc-4k-adaptive env WEX_IOSURFACE_CACHE_MIB=adaptive "$probe" --video709-direct-reuse "$gpu" 24 3 p010 timed "$hevc"
 sample metal-compute-render "$probe" --registry-id "$gpu" --suite standard --iterations 100
 

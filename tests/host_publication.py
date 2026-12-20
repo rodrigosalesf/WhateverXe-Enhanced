@@ -29,7 +29,7 @@ code=r'''
 #include "kern_host_power_contract.hpp"
 #include "kern_host_graphics_abi.hpp"
 #include "kern_xelp_native_placement.hpp"
-// Only the instructions emitted by the synthetic sleep and mode functions.
+// Only the instructions emitted by the synthetic sleep, mode and paging functions.
 // Native instruction decoding has its own original-input replay.
 size_t hostInstructionSize(const uint8_t *bytes,size_t available){
  if(!available)return 0;
@@ -41,8 +41,13 @@ size_t hostInstructionSize(const uint8_t *bytes,size_t available){
    if(bytes[1]==0x8b)length=7;
    break;
   case 0xe8:length=5;break;
-  case 0x41:case 0x8d:length=3;break;
-  case 0x85:case 0x74:length=2;break;
+  case 0x41:
+   if(available<2)return 0;
+   length=bytes[1]==0x80?8:bytes[1]==0x83?4:3;
+   break;
+  case 0x49:case 0x8d:length=3;break;
+  case 0x0f:length=6;break;
+  case 0x85:case 0x74:case 0xeb:length=2;break;
   case 0x89:length=6;break;
   case 0x8b:
    if(available<2)return 0;
@@ -52,9 +57,9 @@ size_t hostInstructionSize(const uint8_t *bytes,size_t available){
  }
  return length<=available?length:0;
 }
-size_t hostFunctionExtent(uintptr_t,uintptr_t,size_t){return 0;}
 using mach_vm_address_t=uintptr_t;
-void *IOMalloc(size_t n){return std::malloc(n);}
+bool failAllocation=false;
+void *IOMalloc(size_t n){return failAllocation?nullptr:std::malloc(n);}
 void IOFree(void *p,size_t){std::free(p);}
 void clock_get_uptime(uint64_t *value){*value=0;}
 struct IORegistryEntry {static IORegistryEntry *getRegistryRoot(){static IORegistryEntry r;return &r;}void setProperty(const char*,bool){}void setProperty(const char*,const void*,size_t){}};
@@ -83,10 +88,19 @@ struct kmod_info_t {const char *name;uintptr_t address=0x1000;size_t size=0x1000
 kmod_info_t *loadedHead=nullptr;bool validImage=true;unsigned imageUpdates=0;
 std::map<std::string,uintptr_t> symbols;
 uintptr_t shortRead=0;size_t shortReadLength=0;
-bool applySleepRoute=true;unsigned sleepRoutes=0,notificationRoutes=0;
+constexpr uintptr_t pagingImageBase=0x4000,pagingEntry=pagingImageBase+17;
+const uint8_t *pagingBacking=nullptr;
+unsigned pagingCopies=0;
+bool applySleepRoute=true,applyWSAARoute=true;unsigned sleepRoutes=0,notificationRoutes=0;
 uint64_t nofault(uint64_t src,uint64_t dst,uint64_t size) {
+ const uint8_t *source=reinterpret_cast<const uint8_t *>(src);
+ if(pagingBacking){
+  assert(src==pagingEntry && size==111);
+  ++pagingCopies;
+  source=pagingBacking;
+ }
  if(src==shortRead && size>shortReadLength)size=shortReadLength;
- memcpy(reinterpret_cast<void *>(dst),reinterpret_cast<const void *>(src),size);
+ memcpy(reinterpret_cast<void *>(dst),source,size);
  return size;
 }
 static XELPNative::SurfaceABI tglHostSurfaceABI[2]{};
@@ -106,6 +120,7 @@ struct KernelPatcher {
   template<class T>RouteRequest(const char *symbol,T,uintptr_t&) : name(symbol) {}
  };
  bool routeMultiple(size_t,RouteRequest *route,unsigned,mach_vm_address_t,size_t){
+  if(strstr(route->name,"setWSAAAttribute"))return applyWSAARoute;
   if(strstr(route->name,"display_change_handler"))++notificationRoutes;
   return true;
  }
@@ -179,10 +194,12 @@ struct XeHost {
  bool requireProvider=false,providerReady=false,providerOK=true;unsigned rejectedDonors=0;
  bool tglRequested=false,display13FramebufferRequested=false,adlpLoadOnly=false;
  void setHostSurfaceABI(unsigned,unsigned);
- void setHostFramebufferEvent(uintptr_t){}
+ uintptr_t pagingEvent=0;
+ void setHostFramebufferEvent(uintptr_t address){pagingEvent=address;}
  bool hostSleepReady=false;
  void setHostSleepReady(bool ready){hostSleepReady=ready;}
- void setHostWakeRecoveryReady(bool){}
+ bool hostWakeReady=false;
+ void setHostWakeRecoveryReady(bool ready){hostWakeReady=ready;}
  std::vector<IOService*> owned;bool ownedDisplay13Framebuffer(IOService *f)const{return std::find(owned.begin(),owned.end(),f)!=owned.end();}
  IOFramebuffer *degraded=nullptr; bool failedDSIWakeFor(IOFramebuffer *f) const {return f && f==degraded;}
  void processKernel(KernelPatcher &,DeviceInfo *){events.push_back(8);}
@@ -329,6 +346,40 @@ for(unsigned bad=0;bad<6;++bad){
  assert(tglHostSurfaceABI[0]==fb && tglHostSurfaceABI[1]==accel);
 }
 symbols.clear();
+// Paging admission is independent of the WSAA route and passes the live
+// address to Display13 only if the native event layout survives capture.
+enum PagingCase { CompletePaging, ShortWithReturn, ShortWithoutReturn, WrongPagingField,
+                  OutsideImage, MissingPagingSymbol, UnreadablePaging, NoScratch };
+for(bool wsaa:{false,true})
+for(auto test:{CompletePaging,ShortWithReturn,ShortWithoutReturn,WrongPagingField,
+               OutsideImage,MissingPagingSymbol,UnreadablePaging,NoScratch}){
+ constexpr uint8_t paging[]{
+  0x49,0x89,0xfd,0x41,0x89,0xf4,       // this in r13, event in r12d
+  0x41,0x83,0xfc,4,0x0f,0x85,10,0,0,0,
+  0x41,0x80,0x8d,0x99,1,0,0,0x20,0xeb,14,
+  0x41,0x83,0xfc,8,0x74,0,
+  0x41,0x80,0x8d,0x99,1,0,0,0x20,0xc3
+ };
+ std::array<uint8_t,128> image{};
+ const auto base=pagingImageBase;
+ const auto entry=pagingEntry;
+ memcpy(image.data()+17,paging,sizeof(paging));
+ if(test==WrongPagingField)image[17+19]^=1;
+ if(test!=MissingPagingSymbol)
+  symbols["__ZN13IOFramebuffer11handleEventEiPv"]=test==OutsideImage?base+image.size():entry;
+ shortRead=entry;
+ shortReadLength=test==UnreadablePaging?0:test==ShortWithoutReturn?sizeof(paging)-1:sizeof(paging);
+ if(test==CompletePaging)shortRead=0;
+ failAllocation=test==NoScratch;applyWSAARoute=wsaa;
+ pagingBacking=image.data()+17;pagingCopies=0;
+ XeHost host;host.kernelProcessed=host.active=host.systemWakeRecovery=true;
+ host.processKext(patcher,graphics.loadIndex,base,image.size());
+ assert(host.xe.pagingEvent==((test==CompletePaging || test==ShortWithReturn)?entry:0));
+ assert(host.xe.hostWakeReady==wsaa);
+ assert(pagingCopies==unsigned(test!=OutsideImage && test!=MissingPagingSymbol && test!=NoScratch));
+ pagingBacking=nullptr;
+ shortRead=0;failAllocation=false;applyWSAARoute=true;symbols.clear();
+}
 // The normal callback resolves all three accelerator functions and installs
 // the wrapper only after the two calls, mode fields and written slot qualify.
 enum SleepCase { InlineGetter, NativeGetter, UnreadableGetter, WrongCallee,

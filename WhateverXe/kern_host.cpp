@@ -20,11 +20,6 @@ static size_t hostInstructionSize(const uint8_t *bytes,size_t length) {
  const auto n=Disassembler::hdeDisasm(reinterpret_cast<uintptr_t>(code),&ins);
  return !(ins.flags&F_ERROR) && n<=length ? n : 0;
 }
-static size_t hostFunctionExtent(mach_vm_address_t fn,mach_vm_address_t base,size_t size) {
- if(!fn || !base || fn<base || fn-base>=size)return 0;
- const auto remaining=size-(fn-base);
- return HostPowerContract::extent(reinterpret_cast<const uint8_t *>(fn),remaining<2048?remaining:2048,hostInstructionSize);
-}
 XeHost *XeHost::callbackHost;
 struct FramebufferViewer : public IOFramebuffer {
  static IOMemoryMap *&getVramMap(IOFramebuffer *fb) { return static_cast<FramebufferViewer *>(fb)->fVramMap; }
@@ -333,12 +328,25 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
    KernelPatcher::RouteRequest route(sym,wrapWSAAAttribute,orgWSAAAttribute);
    const bool ready=patcher.routeMultiple(index,&route,1,address,size);patcher.clearError();
    xe.setHostWakeRecoveryReady(ready);
-   // Bound the host function by its own image, not by the Intel donor.
-   const auto event=patcher.solveSymbol<mach_vm_address_t>(index,"__ZN13IOFramebuffer11handleEventEiPv",address,size);
-   patcher.clearError();
-   const auto eventLength=hostFunctionExtent(event,address,size);
-   const bool paging=eventLength && HostPowerContract::paging(reinterpret_cast<const uint8_t *>(event),eventLength,hostInstructionSize);
-   xe.setHostFramebufferEvent(paging?event:0);
+   const auto image = captureImage();
+   auto event = image.resolve(lookup,"__ZN13IOFramebuffer11handleEventEiPv");
+   constexpr size_t capacity = 2048;
+   bool paging = false;
+   bool allocationFailed = false;
+   if(event.address) {
+    auto *bytes = static_cast<uint8_t *>(IOMalloc(capacity));
+    if(bytes) {
+     const auto captured = image.readPrefix(event,bytes,capacity);
+     const auto functionSize = HostPowerContract::extent(bytes,captured,hostInstructionSize);
+     paging = functionSize && HostPowerContract::paging(bytes,functionSize,hostInstructionSize);
+     IOFree(bytes,capacity);
+    } else {
+     allocationFailed = true;
+    }
+   }
+   xe.setHostFramebufferEvent(paging ? event.address : 0);
+   uint32_t detail[] {1,static_cast<uint32_t>(event.status),allocationFailed,paging};
+   IORegistryEntry::getRegistryRoot()->setProperty("WEXHostPagingResolution",detail,sizeof(detail));
    IORegistryEntry::getRegistryRoot()->setProperty("WEXHostPagingContractReady",paging);
    IORegistryEntry::getRegistryRoot()->setProperty("WEXDSIWakeRecoveryReady",ready);
   }
