@@ -1,0 +1,36 @@
+name: NGA-23.4 Metal runtime
+
+on:
+  push:
+    branches: [codex/nga23-4-operation-transcendence]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tools:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-26-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Test capture diff and Intel executable parsing
+        run: |
+          python3 -B tests/nga234_state.py
+          python3 -B tests/nga233_patchtokens.py
+      - name: Compile Metal user-space tools and workload
+        shell: bash
+        run: |
+          runtime=tools/physical/nga232-runtime
+          xcrun swiftc -O -warnings-as-errors "$runtime/ComputeRuntime.swift" "$runtime/main.swift" -o "$RUNNER_TEMP/wex_compute"
+          xcrun clang -O2 -Wall -Wextra -Werror -fobjc-arc -framework Foundation -framework Metal \
+            tools/physical/nga234_contracts.m -o "$RUNNER_TEMP/nga234-contracts"
+          xcrun clang --analyze -Wall -Wextra -Werror -fobjc-arc tools/physical/nga234_contracts.m
+          xcrun metal -std=macos-metal2.3 -c "$runtime/Compute.metal" -o "$RUNNER_TEMP/Compute.air"
+          xcrun metallib "$RUNNER_TEMP/Compute.air" -o "$RUNNER_TEMP/Compute.metallib"
