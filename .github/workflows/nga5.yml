@@ -20,16 +20,23 @@ jobs:
           mkdir -p report
           sw_vers | tee report/os.txt
           uname -m | tee report/arch.txt
-          find /System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld /System/Library/dyld -name '*.map' -type f 2>/dev/null | while read -r p; do
-            grep -Ei 'Intel.*Graphics|ParavirtGPU|IOGPU|IOAccelerator|GPUCompiler|Metal.framework|IOSurface|VideoToolbox|AGXMetal' "$p" > "report/$(basename "$p").txt" || true
+          echo "STAGE cache maps"
+          for root in /System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld /System/Library/dyld; do
+            if test ! -d "$root"; then echo "MAP_ROOT_MISSING $root"; continue; fi
+            if find "$root" -name '*.map' -type f > report/map-paths.tmp 2>>report/map-errors.txt; then echo "MAP_SCAN_OK $root"; else echo "MAP_SCAN_PARTIAL $root"; fi
+            while IFS= read -r p; do
+              grep -Ei 'Intel.*Graphics|ParavirtGPU|IOGPU|IOAccelerator|GPUCompiler|Metal.framework|IOSurface|VideoToolbox|AGXMetal' "$p" >> report/map-matches.txt || true
+            done < report/map-paths.tmp
           done
+          echo "STAGE bundle metadata"
           for p in /System/Library/Extensions/{AppleIntelICLGraphics,AppleIntelICLGraphicsMTLDriver,AppleParavirtGPU,AppleParavirtGPUMetal,AppleParavirtGPUIOGPUFamily,AppleParavirtGPUMetalIOGPUFamily,IOGPUFamily,IOAcceleratorFamily2,IOSurface}.{kext,bundle}; do
             test -f "$p/Contents/Info.plist" || continue
             n="$(basename "$p")"
-            plutil -p "$p/Contents/Info.plist" > "report/$n.txt"
+            plutil -p "$p/Contents/Info.plist" > "report/$n.txt" || echo "PLIST_READ_FAILED $n"
             echo "$n"
             /usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$p/Contents/Info.plist" || true
           done
+          echo 'STAGE functional compute'
           cat > /tmp/nga5.swift <<'SWIFT'
           import Metal
           import Foundation
@@ -46,8 +53,9 @@ jobs:
           let e = c.makeComputeCommandEncoder()!
           e.setComputePipelineState(p)
           e.setBuffer(b,offset:0,index:0)
-          e.dispatchThreads(MTLSize(width:1024,height:1,depth:1),threadsPerThreadgroup:MTLSize(width:32,height:1,depth:1))
+          e.dispatchThreadgroups(MTLSize(width:32,height:1,depth:1),threadsPerThreadgroup:MTLSize(width:32,height:1,depth:1))
           e.endEncoding()
+          print("device=\(d.name)")
           c.commit()
           c.waitUntilCompleted()
           let a = b.contents().bindMemory(to:UInt32.self,capacity:1024)
@@ -56,7 +64,6 @@ jobs:
           if !ok { exit(1) }
           SWIFT
           swift /tmp/nga5.swift 2>&1 | tee report/compute.txt
-          
       - uses: actions/upload-artifact@v4
         if: always()
         with:
