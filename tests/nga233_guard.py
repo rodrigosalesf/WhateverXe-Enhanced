@@ -22,6 +22,18 @@ class Stability(unittest.TestCase):
             self.assertEqual([r["event"] for r in rows], ["started", "exited"])
             self.assertEqual(rows[-1]["status"], 124)
 
+    def test_duplicate_campaign_for_same_gpu_is_refused(self):
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            with guard.device_lock(0x112233, folder):
+                with self.assertRaisesRegex(RuntimeError, "another campaign"):
+                    with guard.device_lock(0x112233, folder):
+                        self.fail("duplicate campaign acquired the device")
+                with guard.device_lock(0x112234, folder):
+                    pass
+            with guard.device_lock(0x112233, folder):
+                pass
+
     def test_timeout_retains_output_and_stops_before_read(self):
         with tempfile.TemporaryDirectory() as name:
             location = Path(name)

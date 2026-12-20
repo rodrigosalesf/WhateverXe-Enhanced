@@ -3,9 +3,10 @@
 #include <array>
 #include <charconv>
 #include <fcntl.h>
-#include <fstream>
+#include <cstdio>
 #include <iostream>
 #include <unistd.h>
+#include <sys/stat.h>
 
 using namespace wex::intel;
 
@@ -20,16 +21,23 @@ constexpr size_t WordCount = 64;
 constexpr uint32_t Rounds = 12;
 
 Bytes load(const char *path) {
-    std::ifstream stream(path, std::ios::binary | std::ios::ate);
-    const auto size = stream.tellg();
-    if (size < 0 || size > static_cast<std::streamoff>(BinaryLimit + ArchiveHeaderSize))
-        throw ArchiveError("cache file missing or outside limits");
-    stream.seekg(0);
-    Bytes bytes(static_cast<size_t>(size));
-    if (!stream.read(reinterpret_cast<char *>(bytes.data()), size))
+    const int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd == -1)
+        throw ArchiveError("cache file missing or could not be opened");
+    std::unique_ptr<FILE, decltype(&fclose)> stream(fdopen(fd, "rb"), fclose);
+    if (!stream) {
+        close(fd);
+        throw ArchiveError("cache file could not be read");
+    }
+    struct stat info{};
+    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_uid != geteuid() ||
+        (info.st_mode & 077) != 0 || info.st_size < 0 ||
+        info.st_size > static_cast<off_t>(BinaryLimit + ArchiveHeaderSize))
+        throw ArchiveError("cache file is not a bounded private regular file");
+    Bytes bytes(static_cast<size_t>(info.st_size));
+    if (fread(bytes.data(), 1, bytes.size(), stream.get()) != bytes.size() ||
+        fgetc(stream.get()) != EOF || ferror(stream.get()))
         throw ArchiveError("cache file changed while reading");
-    if (stream.peek() != std::char_traits<char>::eof())
-        throw ArchiveError("cache file grew while reading");
     return bytes;
 }
 
