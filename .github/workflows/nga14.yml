@@ -1,0 +1,78 @@
+name: NGA-14 deep graphics architecture
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga14.yml]
+permissions:
+  contents: read
+jobs:
+  analyze:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          sw_vers > report/os.txt
+          command -v ipsw >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install blacktop/tap/ipsw
+          git clone -q https://github.com/b00t0x/WhateverXe-Graphics.git donor
+          git -C donor checkout -q 85767abfcebaa200b4fee22a1a198d08c9bdb1b0
+          python3 - <<'PY'
+          import pathlib,subprocess,tempfile,re,hashlib,json,struct
+          out=pathlib.Path('report')
+          def imports(t):
+           return {m.group(1) for l in t.splitlines() if (m:=re.search(r'(?:\(undefined\).*?external\s+|^\s*U\s+)(\S+)',l))}
+          assert imports('                 U _foo\n(undefined) external _bar (from Metal)')=={'_foo','_bar'}
+          print('PARSER_FIXTURE_PASS')
+          def run(args):
+           r=subprocess.run(args,capture_output=True,text=True,errors='replace')
+           return r.returncode,r.stdout+r.stderr
+          def analyze(p,n):
+           b=p.read_bytes()
+           rc,t=run(['nm','-m',str(p)])
+           (out/(n+'.symbols')).write_text(t)
+           syms=imports(t)
+           (out/(n+'.imports')).write_text('\n'.join(sorted(syms)))
+           print('IMPORT_COUNT',n,len(syms))
+           for cat,pattern in {'compiler':'AIR|Compiler|LLVM|Shader|Pipeline','memory':'Heap|Memory|Resource|Buffer|IOSurface','submission':'CommandQueue|CommandBuffer|Submit|Fence|Event|Indirect','classes':'vtable|__ZTV|__ZTI'}.items():
+            lines=[l for l in t.splitlines() if re.search(pattern,l,re.I)]
+            (out/(n+'.'+cat)).write_text('\n'.join(lines))
+            print('CATEGORY',n,cat,len(lines))
+           rc,t=run(['otool','-l',str(p)])
+           (out/(n+'.loadcommands')).write_text(t)
+           for m in re.finditer(r'sectname\s+__text\s+segname\s+__TEXT\s+addr\s+0x[0-9a-f]+\s+size\s+(0x[0-9a-f]+)\s+offset\s+(\d+)',t):
+            size,off=int(m[1],16),int(m[2])
+            if off+size<=len(b):print('TEXT_SECTION',n,size,hashlib.sha256(b[off:off+size]).hexdigest())
+           return syms
+          base=set()
+          for p in pathlib.Path('donor').rglob('AppleIntelTGLGraphicsMTLDriver'):
+           if p.is_file() and 'Tahoe' in str(p):base=analyze(p,'TGL');break
+          root=pathlib.Path('/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld')
+          for cache in [root/'dyld_shared_cache_x86_64h',root/'dyld_shared_cache_arm64e']:
+           if not cache.is_file():continue
+           rc,info=run(['ipsw','dyld','info',str(cache)])
+           (out/'cache-info.txt').write_text(info)
+           targets=set(re.findall(r'/[^\s]+/(?:AppleIntel(?:ICL|KBL)GraphicsMTLDriver|AppleParavirtGPUMetal(?:IOGPUFamily)?)\b',info))
+           for n in ['AppleIntelICLGraphicsMTLDriver','AppleIntelKBLGraphicsMTLDriver']:
+            if 'x86' in cache.name:targets.add('/System/Library/Extensions/'+n+'.bundle/Contents/MacOS/'+n)
+           for target in sorted(targets):
+            n=target.rsplit('/',1)[-1]
+            with tempfile.TemporaryDirectory() as tmp:
+             rc,t=run(['ipsw','dyld','extract',str(cache),target,'--output',tmp])
+             (out/(n+'.extract')).write_text(t);print('EXTRACT',n,rc)
+             for p in pathlib.Path(tmp).rglob(n):
+              if p.is_file():
+               syms=analyze(p,n)
+               (out/(n+'.new-imports')).write_text('\n'.join(sorted(syms-base)))
+               print('ABI_DIFF',n,len(base),len(syms),len(syms-base),'VALID' if base and syms else 'INVALID')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga14-${{ matrix.os }}
+          path: report/
