@@ -1,0 +1,63 @@
+name: NGA-13 recovered graphics ABI comparison
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga13.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install blacktop/tap/ipsw > report/install.txt 2>&1 || command -v ipsw
+          git clone --quiet https://github.com/b00t0x/WhateverXe-Graphics.git donor
+          git -C donor checkout --quiet 85767abfcebaa200b4fee22a1a198d08c9bdb1b0
+          python3 - <<'PY'
+          import pathlib,subprocess,tempfile,re,json,hashlib
+          out=pathlib.Path('report')
+          def run(args):
+           r=subprocess.run(args,capture_output=True,text=True,errors='replace')
+           return r.returncode,r.stdout+r.stderr
+          def analyze(f,label):
+           for name,cmd in [('symbols',['nm','-m']),('imports',['nm','-u']),('sections',['otool','-l']),('deps',['otool','-L']),('arch',['file'])]:
+            rc,t=run(cmd+[str(f)])
+            (out/(label+'.'+name)).write_text(t)
+            print('ANALYSIS',label,name,rc)
+           rc,t=run(['nm','-u',str(f)])
+           return set(re.findall(r'(?m)^\s*U\s+(\S+)',t))
+          donors=list(pathlib.Path('donor').rglob('AppleIntelTGLGraphicsMTLDriver'))
+          donors=[p for p in donors if p.is_file() and 'Tahoe' in str(p)]
+          print('TGL_DONORS',len(donors))
+          base=analyze(donors[0],'TGL') if donors else set()
+          root=pathlib.Path('/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld')
+          for cache in [root/'dyld_shared_cache_x86_64h',root/'dyld_shared_cache_arm64e']:
+           if not cache.is_file():continue
+           rc,t=run(['ipsw','dyld','info',str(cache)])
+           (out/(cache.name+'.info')).write_text(t)
+           for i,name in enumerate(['AppleIntelICLGraphicsMTLDriver','AppleIntelKBLGraphicsMTLDriver','AppleParavirtGPUMetalIOGPUFamily','AppleParavirtGPUMetal']):
+            target='/System/Library/Extensions/'+name+'.bundle/Contents/MacOS/'+name
+            with tempfile.TemporaryDirectory() as tmp:
+             rc,t=run(['ipsw','dyld','extract',str(cache),target,'--output',tmp])
+             (out/(name+'.extract')).write_text(t)
+             print('EXTRACT',name,rc)
+             for f in pathlib.Path(tmp).rglob(name):
+              if not f.is_file():continue
+              print('RECOVERED',name,f.stat().st_size,hashlib.sha256(f.read_bytes()).hexdigest())
+              symbols=analyze(f,name)
+              (out/(name+'.new-imports')).write_text('\n'.join(sorted(symbols-base)))
+              print('IMPORT_DIFF',name,len(base),len(symbols),len(symbols-base))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga13-${{ matrix.os }}
+          path: report/
