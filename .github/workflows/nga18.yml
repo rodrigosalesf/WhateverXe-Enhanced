@@ -1,0 +1,54 @@
+name: NGA-18 permanent core and native replay
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga18.yml]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -Ilab/nga lab/nga/test.cpp -o /tmp/nga18-test
+          /tmp/nga18-test
+          echo NGA18_CORE_GREEN
+          git clone -q --depth 1 --branch v0.9.0-enhanced-acer.1 https://github.com/rodrigosalesf/WhateverXe-Enhanced.git source
+          git clone -q https://github.com/b00t0x/WhateverXe-Graphics.git donor
+          git -C donor checkout -q 85767abfcebaa200b4fee22a1a198d08c9bdb1b0
+          export ROOT="$PWD"
+          python3 - <<'PY'
+          import pathlib,subprocess,os,json
+          root=pathlib.Path(os.environ['ROOT'])
+          files={}
+          for flag,name in [('donor','AppleIntelTGLGraphicsFramebuffer'),('accelerator','AppleIntelTGLGraphics'),('h264-va','AppleIntelTGLGraphicsVADriver')]:
+           p=next((p for p in (root/'donor').rglob(name) if p.is_file() and 'Tahoe' in str(p)),None)
+           if p:files[flag]=str(p)
+          print('REPLAY_INPUTS',list(files))
+          args=[v for k,p in files.items() for v in ('--'+k,p)]
+          with (root/'report/baseline.txt').open('w') as f:
+           r=subprocess.run(['python3','tools/test.py',*args],cwd=root/'source',stdout=f,stderr=subprocess.STDOUT)
+          print('BASELINE_EXIT',r.returncode)
+          print((root/'report/baseline.txt').read_text()[-16000:])
+          (root/'report/status.json').write_text(json.dumps({'baseline_exit':r.returncode,'inputs':list(files)}))
+          PY
+          command -v ipsw >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install blacktop/tap/ipsw
+          ipsw kernel --help > report/kernel-help.txt 2>&1
+          ipsw macho --help > report/macho-help.txt 2>&1
+          find /System/Library/KernelCollections /System/Volumes/Preboot -name '*.kc' -print > report/kernel-collections.txt 2>/dev/null || true
+          cat report/kernel-collections.txt
+          python3 -c 'import json;raise SystemExit(json.load(open("report/status.json"))["baseline_exit"])'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga18-${{ matrix.os }}
+          path: report/
