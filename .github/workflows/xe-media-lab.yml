@@ -1,0 +1,73 @@
+name: XeMediaLab
+on:
+  push:
+    branches: [lab/1009-xe-media-lab]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          python3 tools/xe-media-lab/fixtures.py fixtures
+          python3 tools/xe-media-lab/intel_vaapi.py /dev/dri/renderD128 fixtures linux-diagnostic && exit 1
+          jq -e '.error == "Render node unavailable"' linux-diagnostic/intel-vaapi.json
+          perl -c tools/xe-media-lab/report.pl
+          bash -n tools/xe-media-lab/run.command
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: XeMediaLab-fixtures
+          path: fixtures/
+  intel:
+    needs: fixtures
+    runs-on: macos-26-intel
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [DEBUG, RELEASE]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: XeMediaLab-fixtures
+          path: XeMediaLab/fixtures
+      - name: Build x86_64 and record identities and SDK declarations
+        run: tools/xe-media-lab/build.sh XeMediaLab "${{ matrix.config }}"
+      - name: Package
+        run: |
+          (cd XeMediaLab && find . -type f ! -name SHA256SUMS -exec shasum -a 256 {} + | sort -k2 > SHA256SUMS)
+          (cd XeMediaLab && shasum -a 256 -c SHA256SUMS)
+          ditto -c -k --keepParent XeMediaLab "XeMediaLab-${{ matrix.config }}.zip"
+          shasum -a 256 "XeMediaLab-${{ matrix.config }}.zip" | tee "XeMediaLab-${{ matrix.config }}.zip.sha256"
+          cat XeMediaLab/metadata/UUIDs.txt
+          (cd XeMediaLab && shasum -a 256 bin/xe-vt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: XeMediaLab-Intel-${{ matrix.config }}
+          path: |
+            XeMediaLab-*.zip*
+            XeMediaLab/metadata/
+      - name: Exercise read-only discovery and required/optional decoder selection in the VM
+        run: |
+          export XE_MEDIA_OUTPUT="$RUNNER_TEMP/XeMediaLab"
+          XeMediaLab/run.command VP9
+          XeMediaLab/run.command AV1
+          XeMediaLab/run.command VP8
+          XeMediaLab/run.command H264
+          XeMediaLab/run.command HEVC
+          python3 tools/xe-media-lab/check_vm.py "$XE_MEDIA_OUTPUT"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: XeMediaLab-VM-${{ matrix.config }}
+          path: ${{ runner.temp }}/XeMediaLab/*.zip*
