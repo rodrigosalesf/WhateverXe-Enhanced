@@ -1,0 +1,26 @@
+name: NGA-24.0 Ascension
+on:
+  push:
+    branches: [codex/nga24-operation-ascension]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  intel-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build Intel deliverables
+        run: bash tools/physical/nga240_build.sh "$RUNNER_TEMP/ascension"
+      - name: Exercise compiled Swift contracts
+        run: |
+          for module in metal cache genesis; do
+            swift test --package-path "tools/physical/nga240-$module" --scratch-path "$RUNNER_TEMP/$module-tests" -c release -Xswiftc -warnings-as-errors
+          done
