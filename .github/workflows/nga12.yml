@@ -1,0 +1,71 @@
+name: NGA-12 targeted binary recovery
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga12.yml]
+permissions:
+  contents: read
+jobs:
+  recover:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          sw_vers > report/os.txt
+          uname -m > report/arch.txt
+          if ! command -v ipsw >/dev/null; then
+           HOMEBREW_NO_AUTO_UPDATE=1 brew install blacktop/tap/ipsw > report/install.txt 2>&1 || true
+          fi
+          python3 - <<'PY'
+          import pathlib,subprocess,json,re,hashlib,tempfile,os
+          out=pathlib.Path('report')
+          def run(args,name,timeout=120):
+           try:
+            r=subprocess.run(args,capture_output=True,text=True,errors='replace',timeout=timeout)
+            (out/name).write_text(r.stdout+r.stderr)
+            print('COMMAND_RESULT',name,r.returncode)
+            return r.returncode,r.stdout+r.stderr
+           except (OSError,subprocess.TimeoutExpired) as e:
+            (out/name).write_text(str(e));print('COMMAND_FAILED',name,str(e));return -1,''
+          for p in sorted(pathlib.Path('/System/Library/DriverExtensions').glob('*.dext')):
+           f=p/p.stem
+           if not f.is_file():continue
+           rc,t=run(['nm','-u',str(f)],p.stem+'.imports')
+           matches=[l for l in t.splitlines() if re.search('DMA|MemoryDescriptor|Interrupt|PCIDevice|UserClient|DispatchQueue|WorkLoop',l,re.I)]
+           print('DEXT_API',p.stem,len(matches))
+           (out/(p.stem+'.api')).write_text('\n'.join(matches))
+          rc,helptext=run(['ipsw','dyld','extract','--help'],'extract-help.txt')
+          root=pathlib.Path('/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld')
+          targets=['/System/Library/Extensions/AppleIntelICLGraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelICLGraphicsMTLDriver','/System/Library/Extensions/AppleParavirtGPUMetalIOGPUFamily.bundle/Contents/MacOS/AppleParavirtGPUMetalIOGPUFamily']
+          recovered=0
+          if rc==0:
+           for cache in [root/'dyld_shared_cache_x86_64h',root/'dyld_shared_cache_arm64e']:
+            if not cache.is_file():continue
+            for i,target in enumerate(targets):
+             with tempfile.TemporaryDirectory() as tmp:
+              args=['ipsw','dyld','extract',str(cache),target]
+              if '--output' in helptext:args+=['--output',tmp]
+              else:continue
+              code,_=run(args,cache.name+'.'+str(i)+'.extract.txt',240)
+              for f in pathlib.Path(tmp).rglob('*'):
+               if not f.is_file() or f.name!=target.split('/')[-1]:continue
+               b=f.read_bytes()
+               if b[:4].hex() not in ['cffaedfe','feedfacf','cafebabe','cafebabf']:continue
+               recovered+=1
+               print('RECOVERED',cache.name,target,len(b),hashlib.sha256(b).hexdigest())
+               for cmd in [['nm','-m'],['otool','-L'],['otool','-l']]:
+                run(cmd+[str(f)],cache.name+'.'+str(i)+'.'+'.'.join(cmd))
+          print('RECOVERED_COUNT',recovered)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga12-${{ matrix.os }}
+          path: report/
