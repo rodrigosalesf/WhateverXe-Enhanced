@@ -1,0 +1,37 @@
+# Qualificação de render ICB para ICL → Gen12
+
+A entrada padrão exige a classe Metal da GPU vindo do driver Ice Lake e a imagem
+do front ICL de NootedYellow carregada no processo. A seleção usa o ID de registro
+informado. O ensaio passa somente depois de verificar o conteúdo produzido por um
+`MTLIndirectCommandBuffer` e uma PSO compatível.
+
+A mesma lista de dois comandos passa por quatro submissões em duas filas. São
+verificados os dois slots, a execução de um intervalo parcial, o reset do segundo
+slot e a regravação com uma cor diferente. Cada submissão usa um novo alvo privado
+RGBA8, seguido de cópia para leitura na CPU e comparação de cada pixel. A
+qualificação completa verifica 1.024 pixels.
+
+```sh
+./build.sh /tmp/wex-icl-render
+/tmp/wex-icl-render/wex_icl_render 0x1000005fe /tmp/wex-icl-render/Render.metallib
+```
+
+O ID acima corresponde à GPU ativa do Acer no ensaio de referência. Consulte o
+ID do dispositivo Metal no ambiente do candidato antes de iniciar. A saída 77
+indica que o runtime ICL traduzido está ausente do processo. A opção
+`--diagnose` permite medir o ponto de falha de outro runtime sem qualificar o
+candidato. A opção `--control` verifica o mesmo shader e readback por render
+direto em uma execução independente. O teste não instala bundles nem modifica o
+boot. [Codificação de ICB no Metal](https://developer.apple.com/documentation/metal/encoding-indirect-command-buffers-on-the-cpu)
+
+## Candidate campaign
+
+Use the same selected registry ID for the render, compute and archive tests.
+The campaign stops on failed ICL admission. A positive archive campaign writes,
+closes and reopens the native archive in separate processes. It reports the
+serialized architecture after readback so the slice label is visible.
+
+```sh
+bash tools/physical/nga236_build.sh /tmp/wex-prometheus-native
+tools/physical/nga237-icl-render/verify-candidate.sh /tmp/wex-icl-render /tmp/wex-prometheus-native 0xREGISTRY /tmp/wex-icl-evidence
+```
