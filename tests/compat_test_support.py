@@ -19,14 +19,21 @@ def compile_fixture(directory, fixture):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('#include "compat_kernel_fixture.hpp"\n')
     cpp, exe = directory/'test.cpp', directory/'test'
-    # Execute the accepted pluginStart body and the real Compat consumer.
+    # Execute the accepted pluginStart body, receipt publisher and Compat consumer.
     # Lilu's shouldLoad policy and OSKext linking remain external boundaries.
     start = (ROOT/'WhateverXe/kern_start.cpp').read_text()
     activation = re.search(r'\[\]\(\) \{.*?\n\t\}', start, re.S)[0]
+    receipt = re.search(r'^void WXGESurfacePitch::publish\(.*?\n\}', start, re.S | re.M)[0]
     cpp.write_text('#include "compat_kernel_fixture.hpp"\n'
                    '#include "kern_graphics_activation.hpp"\n'
+                   '#include "kern_wxge_surface_pitch_receipt.hpp"\n'
+                   '#define WEX_GIT_REVISION "0123456789012345678901234567890123456789"\n'
                    'static unsigned hostStarts=0;\n'
                    'struct {void init(){++hostStarts;}} host;\n'
+                   'static bool pitchRequestedAtBoot=false;\n'
+                   'static bool checkKernelArgument(const char *argument) {\n'
+                   '    return pitchRequestedAtBoot && !strcmp(argument, "-wex-h264-pitch-fix");\n'
+                   '}\n'+receipt+'\n'
                    'void activateFixturePlugin(){('+activation+')();}\n'+fixture)
     subprocess.run(['clang++', '-std=c++17', '-O1', '-g',
                     '-fsanitize=address,undefined', '-fno-omit-frame-pointer',

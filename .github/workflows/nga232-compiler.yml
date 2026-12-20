@@ -1,0 +1,61 @@
+name: NGA-23.2 verified AIRP compiler
+on:
+  push:
+    branches: [codex/nga23-2-graphics-dna]
+    paths:
+      - .github/workflows/nga232-compiler.yml
+      - tests/nga231_translator.py
+      - tools/physical/nga23_batch.metal
+      - tools/physical/nga231_translator.py
+      - tools/physical/nga231-pipelines/**
+      - tools/physical/nga232*
+      - tools/physical/nga232-runtime/**
+      - tests/nga232*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compiler:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            minimum: '13.0'
+          - runner: macos-26-intel
+            minimum: '26.0'
+          - runner: macos-26
+            minimum: '26.0'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate the compiler input and compile the isolated runtime
+        env:
+          DEPLOYMENT: ${{ matrix.minimum }}
+        run: |
+          set -euo pipefail
+          mkdir report
+          python3 tests/nga232_airp.py
+          python3 tests/nga231_translator.py
+          python3 tools/physical/nga231_translator.py "$RUNNER_TEMP/matrix" --minimum "$DEPLOYMENT" --validated-airp
+          jq -e '[.[] | select(.target | test("^(intelgpu_icl_|intelgpu_kbl_|applegpu_g13g$)"))] | length == 18 and all(.result == "native-slice")' "$RUNNER_TEMP/matrix/matrix.json"
+          xcrun swiftc -O -warnings-as-errors tools/physical/nga232-runtime/{ComputeRuntime,main}.swift -o "$RUNNER_TEMP/wex_compute"
+      - name: Collect derived evidence
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p report
+          shopt -s nullglob
+          receipts=("$RUNNER_TEMP/matrix/"{*.json,*.txt,*.slices,*.log})
+          if (( ${#receipts[@]} )); then cp "${receipts[@]}" report/; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: nga232-${{ matrix.runner }}
+          path: report
+          if-no-files-found: error

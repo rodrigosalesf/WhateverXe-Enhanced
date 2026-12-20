@@ -212,7 +212,48 @@ static void eventTests() {
 	TEST_REQUIRE(metadata.semaphoreWaitMode && metadata.waitDetail == 120);
 }
 
+#include "../WhateverXe/kern_display13_power_bridge.hpp"
+#include "display_power_io.hpp"
+
+// Drop and reacquire the output lease without a GT reset. The fake HWSP
+// publishes an entry only after several empty polls with the display off.
+static void displayIdleCycles() {
+    PowerIO device;
+    Display13Power::NativeBridge bridge;
+    using Display13Power::Status;
+    TEST_REQUIRE(bridge.begin(device, 0, 1).status == Status::Complete);
+    TEST_REQUIRE(bridge.adoptBootPath(1, 0, 0).status == Status::Complete);
+    State state;
+    IO io;
+    fresh(state, io);
+    Consumer consumer(io);
+    for (unsigned cycle = 0; cycle < 4096; ++cycle) {
+        TEST_REQUIRE(bridge.outputHeld(device, 0, 0));
+        TEST_REQUIRE(submissionStillOwned(true, true, 1, 1, state));
+        const auto head = state.head;
+        TEST_REQUIRE(bridge.putDDI(device, 0).status == Status::Complete);
+        TEST_REQUIRE(bridge.putPG(device, 1).status == Status::Complete);
+        TEST_REQUIRE(!bridge.outputHeld(device, 0, 0));
+        for (unsigned poll = 0; poll < 4; ++poll) {
+            TEST_REQUIRE(drain(state, io, consumer) == Error::None);
+            TEST_REQUIRE(state.head == head && consumer.samples.empty());
+        }
+        io.tail = (head + 1) % Capacity;
+        io.slots.at(io.tail) = cycle + 1;
+        TEST_REQUIRE(bridge.getPG(device, 1).status == Status::Complete);
+        TEST_REQUIRE(drain(state, io, consumer) == Error::None);
+        TEST_REQUIRE(consumer.samples.size() == 1 && consumer.samples.front().raw == cycle + 1);
+        TEST_REQUIRE(bridge.getDDI(device, 0).status == Status::Complete);
+        TEST_REQUIRE(drain(state, io, consumer) == Error::None);
+        TEST_REQUIRE(consumer.samples.size() == 1 && state.head == io.tail);
+        consumer.samples.clear();
+    }
+    TEST_REQUIRE(bridge.outputHeld(device, 0, 0));
+    TEST_REQUIRE(!submissionStillOwned(true, true, 1, 2, state));
+}
+
 int main(int argc, char **argv) {
+    displayIdleCycles();
     // Direct helper contract: invalid indices never touch the backend.
     for (uint32_t bad : {Capacity, 15U, UINT32_MAX}) {
         IO io;

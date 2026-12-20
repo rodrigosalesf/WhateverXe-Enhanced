@@ -78,15 +78,21 @@ class FrequencyTests(unittest.TestCase):
             path = Path(directory) / "snapshot.json"
             cmd = [sys.executable, probe.__file__, str(path)]
             path.write_text(json.dumps(snapshot(rpstat1=0x1800)))
-            result = subprocess.run(cmd, capture_output=True)
+            original = path.read_text()
+            path.write_text(original.replace('"rpstat1":', '"rpstat1": 999, "rpstat1":', 1))
+            ambiguous = subprocess.run(cmd, capture_output=True, check=False)
+            self.assertEqual(ambiguous.returncode, 2)
+            self.assertFalse(ambiguous.stdout)
+            path.write_text(original)
+            result = subprocess.run(cmd, capture_output=True, check=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)["actual"]["mhz_rounded"], 50)
             path.write_text(json.dumps(snapshot(private="SECRET")))
-            result = subprocess.run(cmd, capture_output=True)
+            result = subprocess.run(cmd, capture_output=True, check=False)
             self.assertEqual(result.returncode, 2)
             self.assertNotIn(b"SECRET", result.stderr)
             path.write_bytes(b" " * (probe.MAX_INPUT + 1))
-            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+            self.assertEqual(subprocess.run(cmd, capture_output=True, check=False).returncode, 2)
 
 
 if __name__ == "__main__":

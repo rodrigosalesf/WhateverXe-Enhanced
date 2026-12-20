@@ -73,10 +73,11 @@ uintptr_t resume asm("wexTGLH264PitchResume");
         "jmpq *wexTGLH264PitchResume(%rip)\n");
 }
 
-[[gnu::noinline]] static Status install(KernelPatcher &patcher, size_t index, uintptr_t address,
+[[gnu::noinline]] static Status install(KernelPatcher &patcher, KernelPatcher::KextInfo *graphics,
+                                        size_t index, uintptr_t address,
                                         size_t size, bool enabled, uint32_t physicalPCI) {
     if (!enabled || (physicalPCI != 0x46A38086 && physicalPCI != 0x46808086) ||
-        !address || size < RequiredSize || size > UINTPTR_MAX - address)
+        !graphics || !address || size < RequiredSize || size > UINTPTR_MAX - address)
         return Status::Unavailable;
 
     const auto entry = patcher.solveSymbol(index, CommandSymbol, address, size);
@@ -117,12 +118,25 @@ uintptr_t resume asm("wexTGLH264PitchResume");
     if (applied && matches(StoreOffset, jump))
         return Status::Installed;
 
-    if (!matches(StoreOffset, NativeStore)) {
-        patcher.routeBlock(address + StoreOffset, NativeStore, sizeof(NativeStore));
+    // A failed route can leave a prefix of the jump behind. Restore only our
+    // original/replacement bytes and match the current snapshot under Lilu's
+    // writer lock. One bounded retry recovers a partial first restoration;
+    // foreign changes are never overwritten to make admission succeed.
+    auto *const site = reinterpret_cast<uint8_t *>(address + StoreOffset);
+    uint8_t observed[sizeof(NativeStore)] {};
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        memcpy(observed, site, sizeof(observed));
+        if (!memcmp(observed, NativeStore, sizeof(observed)))
+            break;
+        for (size_t i = 0; i < sizeof(observed); ++i)
+            if (observed[i] != NativeStore[i] && observed[i] != jump[i])
+                return Status::RollbackFailed;
+        KernelPatcher::LookupPatch patch {graphics, observed, NativeStore, sizeof(observed), 1};
+        patcher.applyLookupPatch(&patch, site, sizeof(observed) + 1);
         patcher.clearError();
-        if (!matches(StoreOffset, NativeStore))
-            return Status::RollbackFailed;
     }
+    if (!matches(StoreOffset, NativeStore))
+        return Status::RollbackFailed;
     resume = 0;
     return Status::Unavailable;
 }

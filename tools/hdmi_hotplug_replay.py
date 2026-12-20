@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 
+from capture_json import unique_object
 from hdmi_audio_probe import eld_audio
 
 MAX_INPUT = 1024 * 1024
@@ -94,7 +95,7 @@ def main():
             raw = f.read(MAX_INPUT + 1)
         if len(raw) > MAX_INPUT:
             raise ReplayError("input exceeds size limit")
-        report = replay(json.loads(raw))
+        report = replay(json.loads(raw, object_pairs_hook=unique_object))
     except (OSError, ValueError, RecursionError):
         # Do not emit arbitrary input or filenames in the report.
         parser.exit(2, "Invalid or unreadable replay input.\n")

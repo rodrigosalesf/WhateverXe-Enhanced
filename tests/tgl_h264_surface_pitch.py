@@ -24,8 +24,15 @@ SHIM = r"""
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include "kern_wxge_surface_pitch_receipt.hpp"
 
 struct KernelPatcher {
+    struct KextInfo {};
+    struct LookupPatch {
+        KextInfo *kext;
+        const uint8_t *find, *replace;
+        size_t size, count;
+    };
     enum class Error {NoError, MemoryProtection};
     Error error {};
     bool wrongSymbol {};
@@ -49,6 +56,11 @@ struct KernelPatcher {
             memcpy(dst, bytes, size);
         }
     }
+    void applyLookupPatch(const LookupPatch *patch, uint8_t *site, size_t length) {
+        if (patch->kext && length == patch->size + 1 && patch->count == 1 &&
+            !memcmp(site, patch->find, patch->size))
+            routeBlock(reinterpret_cast<uintptr_t>(site), patch->replace, patch->size);
+    }
 };
 
 #include "kern_tgl_h264_surface_pitch.inc"
@@ -58,9 +70,10 @@ extern "C" void reset() { TGLH264SurfacePitch::resume = 0; }
 extern "C" unsigned install(uintptr_t address, size_t size, bool enable, uint32_t pci,
                             bool wrongSymbol, unsigned mode, unsigned *writes) {
     KernelPatcher patcher;
+    KernelPatcher::KextInfo graphics;
     patcher.wrongSymbol = wrongSymbol;
     patcher.mode = mode;
-    const auto status = TGLH264SurfacePitch::install(patcher, 0, address, size, enable, pci);
+    const auto status = TGLH264SurfacePitch::install(patcher, &graphics, 0, address, size, enable, pci);
     *writes = patcher.writes;
     return static_cast<unsigned>(status);
 }
@@ -71,6 +84,14 @@ OS kernelOS(OS version) { return version; }
 }
 
 static unsigned properties;
+static WXGESurfacePitch::Receipt observedReceipt;
+void WXGESurfacePitch::publish(bool requested, State state, uint32_t physicalPCI) {
+    observedReceipt = encode(requested, state, physicalPCI, Configuration::Release,
+                             "0123456789012345678901234567890123456789");
+}
+
+extern "C" const uint8_t *surfacePitchReceipt() { return observedReceipt.bytes; }
+
 struct IORegistryEntry {
     static IORegistryEntry *getRegistryRoot() {
         static IORegistryEntry root;
@@ -86,6 +107,8 @@ extern "C" unsigned admission(uintptr_t address, size_t size, bool requested,
                               bool tahoe, bool overridden, bool candidateReady,
                               unsigned mode) {
     KernelPatcher patcher;
+    KernelPatcher::KextInfo graphics;
+    auto *currentGraphics = &graphics;
     patcher.mode = mode;
     size_t index = 0;
     const auto version = tahoe ? XELP::OS::Tahoe : XELP::OS::Other;
@@ -98,6 +121,7 @@ extern "C" unsigned admission(uintptr_t address, size_t size, bool requested,
         return requested && !strcmp(arg, "-wex-h264-pitch-fix");
     };
     properties = 0;
+    observedReceipt = {};
     // ADMISSION
     return properties | (candidateReady ? 16U : 0U) | (patcher.writes << 8);
 }
@@ -175,7 +199,7 @@ def qualify_installer(library, data):
         ({"length": 0x77E3F}, (0, 0)),
         ({"wrong_symbol": True}, (0, 0)),
         ({"mode": 1}, (0, 2)),
-        ({"mode": 2}, (2, 2)),
+        ({"mode": 2}, (2, 3)),
         ({"mode": 3}, (0, 1)),
         ({"mode": 4}, (0, 2)),
     )
@@ -205,19 +229,23 @@ def qualify_installer(library, data):
 
 def qualify_admission(library, data):
     cases = (
-        # request, Tahoe, override, previous admission, fault mode, expected
-        (False, True, False, True, 0, 16),
-        (True, False, False, True, 0, 16 | 4 | 8),
-        (True, True, True, True, 0, 16 | 4 | 8),
-        (True, True, False, False, 0, 4 | 8),
-        (True, True, False, True, 0, 256 | 16 | 1 | 8),
-        (True, True, False, True, 1, 512 | 16 | 4 | 8),
-        (True, True, False, True, 2, 512 | 4 | 2),
+        # request, Tahoe, override, previous admission, fault mode, old result, v1 status
+        (False, True, False, True, 0, 16, None),
+        (True, False, False, True, 0, 16 | 4 | 8, 2),
+        (True, True, True, True, 0, 16 | 4 | 8, 2),
+        (True, True, False, False, 0, 4 | 8, 2),
+        (True, True, False, True, 0, 256 | 16 | 1 | 8, 3),
+        (True, True, False, True, 1, 512 | 16 | 4 | 8, 5),
+        (True, True, False, True, 2, 768 | 4 | 2, 4),
     )
-    for *settings, expected in cases:
+    for *settings, expected, status in cases:
         library.reset()
         image = Image(data)
         assert library.admission(image.base, len(data), *settings) == expected, settings
+        prefix = ((1, 1, status, 0x46A38086, 2) if status is not None else (0,) * 5)
+        wire = b"".join(word.to_bytes(4, "little") for word in prefix)
+        wire += (b"0123456789012345678901234567890123456789" if status is not None else bytes(40))
+        assert C.string_at(library.surfacePitchReceipt(), 60) == wire, settings
 
 
 def qualify_native(library, data):
@@ -226,7 +254,8 @@ def qualify_native(library, data):
     library.reset()
     assert apply(library, patched) == (1, 1)
     header = 0x06000023  # left-by-3 SurfacePitch at destination DWORD 1
-    for pitch, base in ((1920, 0x24003BFB), (3840, 0x240077FB), (1280, 0x24100003)):
+    for pitch, base in ((1920, 0x24003BFB), (3840, 0x240077FB), (1280, 0x24100003),
+                        (2560, 0x24004FFB), (2048, 0x24003FFB), (4096, 0x24007FFB)):
         old, old_ok, old_lookups = replay(native, [(header, base)], pitch)
         new, new_ok, new_lookups = replay(patched, [(header, base)], pitch)
         assert old_ok == new_ok == 1 and old_lookups == new_lookups == [(0x24, 0)]
@@ -279,6 +308,7 @@ def main():
         library.install.restype = C.c_uint
         library.admission.argtypes = (C.c_size_t, C.c_size_t, C.c_bool, C.c_bool, C.c_bool, C.c_bool, C.c_uint)
         library.admission.restype = C.c_uint
+        library.surfacePitchReceipt.restype = P
         qualify_installer(library, data)
         qualify_admission(library, data)
         qualify_native(library, data)

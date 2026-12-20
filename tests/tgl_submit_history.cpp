@@ -64,7 +64,42 @@ static void checkCaptureAdmission() {
   TEST_REQUIRE(captureReadable(ack)==((ack&2U)!=0));
 }
 
+static void checkWireOrder() {
+ History<2,1> h{};
+ Record r{};
+ for(unsigned i=1;i<=3;++i) {r.q[3]=i;h.append(r);}
+ h.freeze(10);
+ static_assert(History<>::SlotCount==320,"schema 1 slot count");
+ static_assert(h.SlotCount==3,"all slots");
+ constexpr std::array<uint64_t,3> expected{1,3,2};
+ for(unsigned i=0;i<h.SlotCount;++i) {
+  Record out{};
+  TEST_REQUIRE(h.copyPublished(i,out)==expected[i]);
+  TEST_REQUIRE(out.q[3]==expected[i]);
+ }
+ Record out{};
+ out.q[3]=42;
+ h.recent[0].busy=1;
+ TEST_REQUIRE(!h.copyPublished(1,out));
+ TEST_REQUIRE(!h.copyPublished(h.SlotCount,out));
+ TEST_REQUIRE(!h.copyPublished(UINT32_MAX,out));
+ TEST_REQUIRE(out.q[3]==42);
+}
+
 int main() {
+ Sampling sampling;
+ unsigned pairs=0;
+ for(unsigned n=0;n<1024;++n) {
+  const bool record=sampling.capture(1,n);
+  if(n<32)TEST_REQUIRE(record);
+  if(record)++pairs;
+ }
+ TEST_REQUIRE(pairs==94);
+ std::printf("Progressing render history pairs 1024 -> %u\n",pairs);
+ for(unsigned n=0;n<50;++n)TEST_REQUIRE(sampling.capture(1,1023));
+ TEST_REQUIRE(sampling.capture(2,1024));
+ TEST_REQUIRE(sampling.capture(2,1));
+ checkWireOrder();
  checkCaptureAdmission();
  checkScalarBounds();
  History<8,2> h{};Record r{},out{};

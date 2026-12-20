@@ -42,6 +42,12 @@ struct State {
     uint32_t restorePending {}; // Retained allocations whose hardware was lost in system sleep.
     uint32_t creditSaved {},credit[3] {}; // Writable MBUS fetch-credit fields of selected, powered pipes.
 };
+// A watermark plan and its frame ACK belong to one pipe. Concurrent
+// updates on other pipes keep their allocations pinned through syncMasks.
+// Shared power and clock transitions still require global exclusion.
+inline bool stableForWatermarks(const State &s,unsigned pipe) {
+    return pipe<3 && !s.faulted && !(s.updating&(1U<<pipe));
+}
 inline Status fail(State &s,Status status) {s.faulted=true;return status;}
 inline uint32_t tracked(const State &s) {
     uint32_t mask=0;
@@ -297,11 +303,14 @@ template<class IO> Status power(IO &io,State &s,uint32_t wanted,uint32_t consume
         if(enable && !(value&Request)) {
             io.write(regs[i],value|Request);s.owned|=bit;changed=true;
         } else if(!enable && (s.owned&bit)) {io.write(regs[i],value&~Request);changed=true;}
-        // Linux gen9_dbuf_slice_set performs a posting read, then a full 10us
-        // settling delay, even when the state bit appears to change earlier.
-        value=io.read(regs[i]);
-        if(value==UINT32_MAX || bool(value&Request)!=enable)return fail(s,Status::Readback);
-        if(changed)io.delayUs(10);
+        // A changed request retains its posting read and full 10us settling
+        // delay (Linux gen9_dbuf_slice_set). An unchanged request has no write
+        // to flush; keep its current ownership check and final state read.
+        if(changed) {
+            value=io.read(regs[i]);
+            if(value==UINT32_MAX || bool(value&Request)!=enable)return fail(s,Status::Readback);
+            io.delayUs(10);
+        }
         value=io.read(regs[i]);s.raw[i]=value;
         if(value==UINT32_MAX || bool(value&Request)!=enable)return fail(s,Status::Readback);
         if(bool(value&On)!=enable)return fail(s,Status::Timeout);
@@ -320,6 +329,9 @@ template<class IO> Status captureCredits(IO &io,State &s) {
     s.creditSaved&=s.selected; // Keep banks already powered down by earlier callbacks.
     // A probe may get/put PG before native allocation restore. Its reset bank
     // is not a new snapshot and must not replace the retained credits.
+    // With no eligible bank the power sample has no consumer. This is only
+    // snapshot preparation; native power admission keeps its own live proof.
+    if(!(s.selected&~s.restorePending))return Status::Complete;
     const auto wells=io.read(0x45404);
     if(wells==UINT32_MAX)return fail(s,Status::Power);
     for(unsigned p=0;p<3;++p)if((s.selected&(1U<<p)) && !(s.restorePending&(1U<<p)) && Display13FBIRQ::powered(wells,p)) {
@@ -419,7 +431,7 @@ template<class IO> Status resumeProof(IO &io,State &s,unsigned index) {
     const auto restored=restoreAllocation(io,s,index);
     if(restored!=Status::Complete)return restored;
     if(s.updating&(1U<<index))return fail(s,Status::Conflict);
-    auto &a=s.pipe[index];const auto bank=0x1000*index;
+    auto &a=s.pipe[index];
     if(!Display13FBIRQ::powered(io.read(0x45404),index))return fail(s,Status::Power);
     if(!valid(a.primary) || (a.cursor.end && !valid(a.cursor)) || overlap(a.primary,a.cursor) ||
        overlapsOther(s,index,a.primary) || overlapsOther(s,index,a.cursor))return fail(s,Status::Range);
@@ -548,7 +560,7 @@ template<class IO> Status stop(IO &io,State &s) {
 template<class IO> Status preparePrimary(IO &io,State &s,uint32_t start,uint32_t end,unsigned index=0) {
     if(s.faulted)return Status::Faulted;
     if(!s.begun || index>=3 || !(s.selected&(1U<<index)))return Status::Unavailable;
-    const auto bit=1U<<index,bank=0x1000*index;auto &a=s.pipe[index];
+    const auto bit=1U<<index;auto &a=s.pipe[index];
     if(s.updating&bit)return fail(s,Status::Conflict);
     if(!Display13FBIRQ::powered(io.read(0x45404),index))return fail(s,Status::Power);
     const Range next {start,end+1};
@@ -564,7 +576,7 @@ template<class IO> Status preparePrimary(IO &io,State &s,uint32_t start,uint32_t
 template<class IO> Status finishPrimary(IO &io,State &s,unsigned index=0) {
     if(s.faulted)return Status::Faulted;
     if(index>=3 || !(s.selected&(1U<<index)))return Status::Unavailable;
-    const auto bit=1U<<index,bank=0x1000*index;auto &a=s.pipe[index];
+    const auto bit=1U<<index;auto &a=s.pipe[index];
     if(!(s.updating&bit) || a.pendingCursor)return fail(s,Status::Conflict);
     if(!Display13FBIRQ::powered(io.read(0x45404),index) || io.read(0x4438C)!=s.mbus)return fail(s,Status::Power);
     if(!hardwareMatches(io,s,index,decode(a.pendingRaw),a.cursor))return fail(s,Status::Readback);
@@ -596,7 +608,7 @@ template<class IO> Status prepareCursor(IO &io,State &s,unsigned index=0) {
 template<class IO> Status finishCursor(IO &io,State &s,unsigned index=0) {
     if(s.faulted)return Status::Faulted;
     if(index>=3 || !(s.selected&(1U<<index)))return Status::Unavailable;
-    const auto bit=1U<<index,bank=0x1000*index;auto &a=s.pipe[index];
+    const auto bit=1U<<index;auto &a=s.pipe[index];
     if(!(s.updating&bit) || !a.pendingCursor)return fail(s,Status::Conflict);
     if(!Display13FBIRQ::powered(io.read(0x45404),index) || io.read(0x4438C)!=s.mbus)return fail(s,Status::Power);
     if(!hardwareMatches(io,s,index,a.primary,decode(a.pendingRaw)))return fail(s,Status::Readback);

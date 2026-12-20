@@ -112,10 +112,11 @@ inline Level linearLevel(uint32_t width,uint32_t htotal,uint64_t pixelHz,uint32_
        !pixelHz || pixelHz>2000000000ULL || latencyUs>65793 || !allocation || allocation>4096)return l;
     const auto bpl=ceilDiv(uint64_t(width)*4,512)+1;
     const auto lineTime=ceilDiv(uint64_t(htotal)*1000000,pixelHz);
-    const auto method1=fixedDiv(uint64_t(latencyUs)*pixelHz*4,512000000)+65536;
-    const auto method2=ceilDiv(uint64_t(latencyUs)*pixelHz,uint64_t(htotal)*1000000)*bpl*65536;
     const bool shortLine=uint64_t(htotal)*4<512 && uint64_t(width)*4<512;
-    const auto selected=shortLine || latencyUs>=lineTime ? method2 : method1;
+    // Only the selected formula contributes to the programmed watermark.
+    const auto selected=shortLine || latencyUs>=lineTime ?
+        ceilDiv(uint64_t(latencyUs)*pixelHz,uint64_t(htotal)*1000000)*bpl*65536 :
+        fixedDiv(uint64_t(latencyUs)*pixelHz*4,512000000)+65536;
     auto blocks=ceilDiv(selected,65536)+1;
     if(blocks<bpl)blocks=bpl;
     const auto lines=ceilDiv(selected,bpl*65536);
@@ -292,8 +293,22 @@ inline TriggerSurfaces triggerSurfaces(const TriggerPacket *packets,uint32_t cou
     }
     r.valid=true;return r;
 }
+template<class ObserveDirectCursor>
+inline TriggerSurfaces triggerSurfacesWithCursor(const TriggerPacket *packets,uint32_t count,
+                                                uint32_t primary,uint32_t baseline,unsigned pipe,
+                                                bool receipt,ObserveDirectCursor observeDirectCursor) {
+    auto intent=triggerSurfaces(packets,count,primary,baseline,pipe);
+    // A same-pipe CURBASE packet supersedes the directly armed buffer.
+    // Invalid intent is discarded by the caller. In both cases only a receipt
+    // consumer needs the old buffer observation.
+    const bool cursorQueued=(intent.changed&2U)!=0;
+    if(!receipt && (!intent.valid || cursorQueued))return intent;
+    const auto candidate=observeDirectCursor();
+    if(!cursorQueued && candidate.valid && candidate.applied)intent.cursor=candidate.surface;
+    return intent;
+}
 inline uint64_t scanoutPixelHz(const Snapshot &s) {
-    return s.basePipePixelHz ? s.basePipePixelHz : s.pipePixelHz;
+    return s.basePipePixelHz!=0 ? s.basePipePixelHz : s.pipePixelHz;
 }
 // These linear RGB/cursor WM and PIPE_WM_LINETIME equations do not consume
 // CDCLK. An unchanged hardware-verified plan is valid at another clock when

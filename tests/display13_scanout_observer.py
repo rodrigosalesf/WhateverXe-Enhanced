@@ -31,7 +31,8 @@ static struct { bool engineEnabled = true; IOMemoryMap *map; } display13FBPower;
 static struct { uint32_t sharedPoolPrefix = 0x100000; } display13FBGTT;
 // Model the already bound BAR independently of the observation's own PTE bounds.
 static bool adlnWriterMappingBound() { return true; }
-static uint32_t frame = 60;
+static uint32_t frame = 60, stride = 120;
+static bool changeStride;
 struct Display13FBDBUFIO {
     IOMemoryMap *map;
     uint32_t read(uint32_t reg) const {
@@ -41,7 +42,7 @@ struct Display13FBDBUFIO {
         case 0x19c:
         case 0x1ac: return Surface;
         case 0x040: return frame;
-        case 0x188: return 120;
+        case 0x188: return stride;
         case 0x190: return (1079U << 16) | 1919U;
         default: return 0;
         }
@@ -57,6 +58,7 @@ static unsigned copies;
 static uint64_t copyPixels(uint64_t src, uintptr_t target, uint64_t bytes) {
     TEST_REQUIRE(src >= DirectBase + Physical && bytes == 16);
     ++copies;
+    if (changeStride) ++stride;
     const uint64_t pixels[] {PixelPattern, PixelPattern};
     const auto copied = copies == 1 ? 8 : bytes;
     memcpy(reinterpret_cast<void *>(target), pixels, copied);
@@ -98,6 +100,24 @@ int main() {
     uint64_t lastPTE[88] {};
     TEST_REQUIRE(adlnObserveScanoutPixels(0, lastPTE));
     TEST_REQUIRE(copies == 20 && lastPTE[14] == 3 && lastPTE[16 + 6] == PixelPattern);
+
+    frame += 30;
+    map.length = 0x1000000;
+    changeStride = true;
+    uint64_t changed[88] {};
+    TEST_REQUIRE(adlnObserveScanoutPixels(0, changed));
+    TEST_REQUIRE(copies == 29 && changed[13] == 9 && !changed[15] && changed[3] == 2);
+    TEST_REQUIRE(!changed[14]);
+    for (unsigned j = 0; j < 9; ++j) {
+        TEST_REQUIRE(!changed[16 + j * 8 + 6] && !changed[16 + j * 8 + 7]);
+    }
+
+    frame += 30;
+    changeStride = false;
+    stride = 110; // 1760 pixels per row. The rightmost sample is at 1664.
+    uint64_t badStride[88] {};
+    TEST_REQUIRE(adlnObserveScanoutPixels(0, badStride));
+    TEST_REQUIRE(copies == 29 && !badStride[14] && badStride[3] == 2);
 }
 '''
 with tempfile.TemporaryDirectory(prefix='wex-scanout-') as tmp:

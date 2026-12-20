@@ -30,7 +30,7 @@ def panel(edid):
     name = "".join(chr(64 + x) for x in letters) if all(1 <= x <= 26 for x in letters) else None
     product = int.from_bytes(edid[10:12], "little")
     model = any(edid[i:i+5] in (b"\x00\x00\x00\xfe\x00", b"\x00\x00\x00\xfc\x00") and
-                edid[i+5:i+18] == b"N156HGA-EA3\x0a\x20"
+                edid[i+5:i+16] == b"N156HGA-EA3" and edid[i+16:i+18] in (b"\n ", b"  ", b" \n")
                 for i in range(54, 109, 18))
     low = (edid[25] << 8) | edid[26]
     xy = [(edid[27+i]*4 + ((low >> (14-2*i)) & 3))/1024 for i in range(8)]
@@ -84,18 +84,28 @@ def decode(key, data):
     if key == "WEXE6ExperimentPlan":
         schema, ddi, trial, before, after = words
         valid = before != 0xffffffff and not before & 0x08000800 and before & MASK == SPATIAL6
-        expected = (before | (4 if trial == 1 else 8)) if trial in (1, 3) and before & 0x100 else (
-            before & ~0x100 if trial == 2 else None)
-        if schema != 1 or ddi > 1 or not valid or after != expected:
+        expected = None
+        if trial in (1, 3) and before & 0x100:
+            precision = 0x800000 if schema == 2 else 0
+            expected = before | precision | (4 if trial == 1 else 8)
+        elif trial == 2:
+            expected = before & ~0x100
+        if schema not in (1, 2) or ddi > 1 or not valid or after != expected:
             return {"status": "unsupported-layout"}
         return {"status": "plan-only", "ddi": ddi, "experiment": trial,
                 "before": dither(before), "after": dither(after)}
     if key == "WEXE6ExperimentObserved":
         schema, ddi, pipe, trial, plan, live, match = words
         expected = {1: 0x154, 2: 0x50, 3: 0x158}.get(trial)
+        mask = 0x1fc
+        if schema == 2 and trial in (1, 3):
+            mask |= 0x800000
+            expected |= 0x800000
+
         def valid_word(word):
-            return word != 0xffffffff and not word & 0x08000800 and word & 0x1fc == expected
-        if (schema != 1 or ddi > 1 or pipe >= 3 or expected is None or
+            return word != 0xffffffff and not word & 0x08000800 and word & mask == expected
+
+        if (schema not in (1, 2) or ddi > 1 or pipe >= 3 or expected is None or
                 not valid_word(plan) or match not in (0, 1) or
                 bool(match) != (valid_word(live) and not ((live ^ plan) & 0x800000))):
             return {"status": "unsupported-layout"}

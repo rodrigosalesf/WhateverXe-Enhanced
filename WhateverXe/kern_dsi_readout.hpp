@@ -99,7 +99,8 @@ template<class IO> bool sourceUnchanged(IO &io,const Readout &expected) {
     const uint32_t reference[]={24000,19200,38400};
     if(index>=3 || reference[index]!=expected.referenceKHz)return false;
     const auto current=decodeReadout([&](uint32_t reg,uint32_t &v) {
-        if(!io.readable(reg))return false;v=io.read(reg);return true;
+        if(!io.readable(reg))return false;
+        v=io.read(reg);return true;
     },reference[index]);
     return expected.sameSource(current) && powered();
 }

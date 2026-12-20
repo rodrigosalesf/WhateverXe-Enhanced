@@ -1,0 +1,370 @@
+{
+  "schema": "whateverxe-rc1-qualification/v1",
+  "candidate": "WhateverXe-Enhanced 0.9.0-RC1",
+  "report_date": "2026-12-15",
+  "user_timezone": "America/Sao_Paulo",
+  "classification": "release_candidate_for_controlled_physical_validation",
+  "stable_release": false,
+  "automatic_merge_performed": false,
+  "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+  "source_tree": "f1e93f2f6e47606abc418115d4a697b7a37a7c14",
+  "baseline_revision": "964ef8aa7017d3be99557d0f02ef5356c80413d6",
+  "upstream_revision": "6a928354b034fa6f43eafba795d0293a6d8ea37c",
+  "repository": "https://github.com/rodrigosalesf/WhateverXe-Enhanced",
+  "branch": "integration/whateverxe-enhanced-0.9.0",
+  "pull_request": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/98",
+  "primary_ci": {
+    "id": 49484658586,
+    "run_number": 854,
+    "head_sha": "77e94e9217e7854c480b68229769d369e4f6367b",
+    "status": "completed",
+    "conclusion": "success",
+    "run_attempt": 1,
+    "created_at": "2026-12-15T07:04:06Z",
+    "updated_at": "2026-12-15T07:30:50Z",
+    "html_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586"
+  },
+  "paired_push_ci": {
+    "id": 49484650140,
+    "run_number": 853,
+    "head_sha": "77e94e9217e7854c480b68229769d369e4f6367b",
+    "status": "completed",
+    "conclusion": "success",
+    "run_attempt": 1,
+    "created_at": "2026-12-15T07:04:03Z",
+    "updated_at": "2026-12-15T07:25:37Z",
+    "html_url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484650140"
+  },
+  "official_ci_artifacts": [
+    {
+      "id": 16854686552,
+      "name": "Native-replays-media",
+      "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+      "bytes": 4492,
+      "sha256": "229a7827635e91f9caaaafefd064f28b27ac6d353e343536c42bfc3e156ac9d7",
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16854686552"
+    },
+    {
+      "id": 16854054097,
+      "name": "Artifact-security",
+      "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+      "bytes": 1365,
+      "sha256": "aaa78a7ff8702d83963de4d4e718b3c71d9b041c0115de8bd574e66e6bb11214",
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16854054097"
+    },
+    {
+      "id": 16853783582,
+      "name": "Test-results",
+      "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+      "bytes": 208703,
+      "sha256": "ae3b263fdee95bea041c5952ce95d4c68b720d5f199a2c279fa35a56c1bf1221",
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853783582"
+    },
+    {
+      "id": 16853763745,
+      "name": "Clang-analysis",
+      "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+      "bytes": 26832,
+      "sha256": "259aad481e59261e42ba3732cf00321aed265ea4013c29c295d83cd052c681cd",
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853763745"
+    },
+    {
+      "id": 16853366371,
+      "name": "HDMI-reference-ABI",
+      "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+      "bytes": 650,
+      "sha256": "8f139a1ed456dc5692b2b0a203e03ecbca7dbfb233f981d68feaf9a35fd34a4d",
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853366371"
+    },
+    {
+      "id": 16853174900,
+      "name": "Native-replays-display",
+      "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+      "bytes": 10241,
+      "sha256": "0cdadd54baf70846d66b50f4828b4cbb3a3264075db53ff0b3236fd7308c9ba5",
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853174900"
+    },
+    {
+      "id": 16853089713,
+      "name": "Artifacts",
+      "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+      "bytes": 4386969,
+      "sha256": "43ef6804bfb83826530b79f04997501a4673a39c94e7e10371a925670a718d23",
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16853089713"
+    },
+    {
+      "id": 16852654401,
+      "name": "Compiled-replay-candidate",
+      "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+      "bytes": 728907,
+      "sha256": "be4d80602043afafd6c681988eab60095aa17f897637cabf80cc4af1f4982a9d",
+      "url": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/49484658586/artifacts/16852654401"
+    }
+  ],
+  "hardware_validation": {
+    "status": "not_executed",
+    "target": "Acer Aspire A515-57 / i5-12450H / Intel Xe-LP 8086:46A3",
+    "panel": "N156HGA-EA3 / CMN15F5 / EDID 0DAE:15F5 / physical 6 bpc",
+    "procedure": "A1 CI829 / B1 RC1 RELEASE / A2 same CI829, matched configuration and loaded UUID",
+    "criteria": [
+      "gradients_and_banding",
+      "existing_ST1_ST2_profile",
+      "dithering_and_E6_precision",
+      "gamma_and_LUT",
+      "native_and_existing_HiDPI",
+      "transparency_and_compositing",
+      "actual_graphics_execution",
+      "internal_panel_and_brightness",
+      "available_external_outputs",
+      "WebGL1_WebGL2",
+      "existing_video_fullscreen",
+      "matched_power_and_stability"
+    ],
+    "scope": "No physical visual quality, hardware acceleration or stability approval is inferred from CI or VM."
+  },
+  "future_research": {
+    "roadmap": "https://github.com/rodrigosalesf/WhateverXe-Enhanced/pull/97",
+    "topics": [
+      "Metal 3",
+      "Metal 4",
+      "MPS",
+      "Vulkan",
+      "MoltenVK"
+    ],
+    "separate_from_rc1": true
+  },
+  "packages": [
+    {
+      "configuration": "DEBUG",
+      "archive": "WhateverXe-0.9.0-DEBUG.zip",
+      "archive_sha256": "12d47e246ee48b7eb8a0746bf43aee0f346c6d1a25178ed0c1dbc6a3525e58df",
+      "archive_size_bytes": 1990598,
+      "internal_version": "0.9.0",
+      "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+      "build_manifest_sha256": "90979096cdde98988f3dfc94fb8d6b0891aa56c121c7aa925126c956030c4452",
+      "build_input_executable_sha256": "1001c54a5e74a3e94939204014ee77f5dd413aa1df219647a25b53c3c80c982f",
+      "packaged_executable": {
+        "architecture": "x86_64",
+        "filetype": 11,
+        "uuid": "996414F7-6289-3668-A5C8-68B99978A444",
+        "sha256": "1001c54a5e74a3e94939204014ee77f5dd413aa1df219647a25b53c3c80c982f",
+        "size_bytes": 2366144,
+        "sections": {
+          "__TEXT,__text": {
+            "address": 1216,
+            "size": 1428680,
+            "flags": 2147484672,
+            "sha256": "98a21739a0f99f8c3ed6db93a9ca31782151095ca3f11d201c5bc3e7dd0a9b71"
+          },
+          "__TEXT,__cstring": {
+            "address": 1429904,
+            "size": 59749,
+            "flags": 2,
+            "sha256": "e604414cfb7c1ce3877a8d09b7c78cfb180457e4f587ddc1877172bd0cb1b09a"
+          },
+          "__TEXT,__const": {
+            "address": 1489664,
+            "size": 418227,
+            "flags": 0,
+            "sha256": "b72052ba0a317fa547a1b41b7aec1d499783348698e0e9629d9dc5e56ade384c"
+          },
+          "__DATA,__got": {
+            "address": 1908736,
+            "size": 216,
+            "flags": 0,
+            "sha256": "a5645e7a3fa0866cde8842c4dab96567507c3d1a3c028b816bc63f6966367b70"
+          },
+          "__DATA,__mod_init_func": {
+            "address": 1908952,
+            "size": 24,
+            "flags": 9,
+            "sha256": "0a970ae0c0d785b4858bc8e4cbea6ca82fb7fea1ce0a5e450dcdd423de01af0b"
+          },
+          "__DATA,__mod_term_func": {
+            "address": 1908976,
+            "size": 8,
+            "flags": 10,
+            "sha256": "e91ebb431779157b82a53f5f42492891d85b664464cffd6a0d921c7fc5555db7"
+          },
+          "__DATA,__const": {
+            "address": 1908992,
+            "size": 10608,
+            "flags": 0,
+            "sha256": "6af2e2e8e5b1da3742a9ff8c0de717f4aca5b1c1369704f058b77b445f548027"
+          },
+          "__DATA,__data": {
+            "address": 1919600,
+            "size": 16064,
+            "flags": 0,
+            "sha256": "5f1b77142399d764dbc6fca5dd90460ce8ba97408f7f45e7fc4c27c57aa13d5e"
+          },
+          "__DATA,__common": {
+            "address": 1935664,
+            "size": 512,
+            "flags": 1,
+            "sha256": null
+          },
+          "__DATA,__bss": {
+            "address": 1936176,
+            "size": 7786884,
+            "flags": 1,
+            "sha256": null
+          }
+        }
+      },
+      "dsym": {
+        "uuid": "996414F7-6289-3668-A5C8-68B99978A444",
+        "sha256": "5b8d6bba9211d815be6fe62612dd0bcb601cd12959dcf134c08efb1855957527",
+        "size_bytes": 3403986
+      }
+    },
+    {
+      "configuration": "RELEASE",
+      "archive": "WhateverXe-0.9.0-RELEASE.zip",
+      "archive_sha256": "a8c3f32e290442eff19e6c3d9836c4ecb77c1abbf1d39b8e0e1cf6324b47b88e",
+      "archive_size_bytes": 2392071,
+      "internal_version": "0.9.0",
+      "source_revision": "77e94e9217e7854c480b68229769d369e4f6367b",
+      "build_manifest_sha256": "393ecfe773db8a6bdf30556bfeffb8efd9b39dc8ede3315f96e34b3fb6eed418",
+      "build_input_executable_sha256": "beed5a2ae81583d1eaeee229b25ee9a4bf964492ec1f6873ad89123cdc762434",
+      "packaged_executable": {
+        "architecture": "x86_64",
+        "filetype": 11,
+        "uuid": "61B3D7D2-276E-36FF-8F89-EDA0B4AD1DAF",
+        "sha256": "a2db037d1aa5376047cbd354ea82c01e141768fee400d92fa773d76556059f39",
+        "size_bytes": 1892992,
+        "sections": {
+          "__TEXT,__text": {
+            "address": 1216,
+            "size": 1260816,
+            "flags": 2147484672,
+            "sha256": "2b1b4a5456e6a81e8670eb999f8f6221f87ba42307bbf77d6e379d5285580596"
+          },
+          "__TEXT,__cstring": {
+            "address": 1262032,
+            "size": 56057,
+            "flags": 2,
+            "sha256": "bd7e193bd11475be515c761f4ae1065fb022fca76bad0b6167111054eba2016d"
+          },
+          "__TEXT,__const": {
+            "address": 1318096,
+            "size": 415395,
+            "flags": 0,
+            "sha256": "ffe5f7f81775dc1e03ba84470104e6eeddf0c9143db33e578d51e04977eba176"
+          },
+          "__DATA,__got": {
+            "address": 1736704,
+            "size": 216,
+            "flags": 0,
+            "sha256": "08528c377ec57c5a64f9caabbfb087104e1c9cb687ae32fb8bd70b9cf582e574"
+          },
+          "__DATA,__mod_init_func": {
+            "address": 1736920,
+            "size": 24,
+            "flags": 9,
+            "sha256": "1d23c9408053ae8afb88a58e47ebbbe01f84e16907075f716f12446b52fe98cf"
+          },
+          "__DATA,__mod_term_func": {
+            "address": 1736944,
+            "size": 8,
+            "flags": 10,
+            "sha256": "c4e3639911d5db4a0002ace3f54f848d851ab8573a270082da08bacab76a446d"
+          },
+          "__DATA,__const": {
+            "address": 1736960,
+            "size": 9816,
+            "flags": 0,
+            "sha256": "7af8f23463d44750ca018235144294b9fcf516874403eab35687d0c85ce8f940"
+          },
+          "__DATA,__data": {
+            "address": 1746784,
+            "size": 14800,
+            "flags": 0,
+            "sha256": "22dd444583807b2578f751b3767c60de00ecabbea06ae02d1e0c9b5770c10d35"
+          },
+          "__DATA,__common": {
+            "address": 1761584,
+            "size": 512,
+            "flags": 1,
+            "sha256": null
+          },
+          "__DATA,__bss": {
+            "address": 1762096,
+            "size": 7786740,
+            "flags": 1,
+            "sha256": null
+          }
+        }
+      },
+      "dsym": {
+        "uuid": "61B3D7D2-276E-36FF-8F89-EDA0B4AD1DAF",
+        "sha256": "f13a1ee9ea5b2e4d882d7c0985aebaa983c48d41145b6e9f4adacdc19d6236c6",
+        "size_bytes": 5368802
+      },
+      "compiled_replay_comparison": {
+        "uuid_equal": true,
+        "runtime_sections_equal": true,
+        "runtime_section_count": 10,
+        "explanation": "RELEASE packaging removes local symbols with strip -x; the build receipt identifies the pre-package replay input. The distributed executable has a separate SHA-256."
+      }
+    }
+  ],
+  "test_counts": {
+    "report_count": 13,
+    "inventory": 384,
+    "passed_mode_invocations": 320,
+    "distinct_passed": 318,
+    "never_executed": 66,
+    "never_passed": 66,
+    "failed_occurrences": 0,
+    "required_skips": 0,
+    "main_cpu_passed": 294,
+    "main_cpu_skipped": 90,
+    "main_required_passed": 79,
+    "main_required_total": 79
+  },
+  "quality_summary": {
+    "engineering_quality_761_762": "success_in_six_required_jobs_each",
+    "qodana76": "success_zero_results_in_main_and_eight_host_sarif",
+    "clang_kext_diagnostics": 10,
+    "clang_host_start_diagnostics": 0,
+    "clang_new_or_removed_vs_ci844": 0,
+    "deepsource": {
+      "run_id": "d5c01f61-b9c0-408e-868c-1c783956ee9c",
+      "url": "https://app.deepsource.com/gh/rodrigosalesf/WhateverXe-Enhanced/run/d5c01f61-b9c0-408e-868c-1c783956ee9c/",
+      "c_cpp": "failure",
+      "python": "failure",
+      "secrets": "success",
+      "new_global_count_verified": false,
+      "complete_findings_export_obtained": false
+    },
+    "coderabbit": {
+      "new_review_for_source": false,
+      "latest_completed_review_source": "bc6e2ab25730dc0642bfabb0de71568c1df6ca6b",
+      "review_state": "COMMENTED",
+      "draft_pr_preserved": true,
+      "global_approval_claimed": false
+    },
+    "pvs_studio": "not_executed",
+    "openssf_scorecard": "not_executed",
+    "trivy": "No findings reported; SBOM contains zero recognized components, not a full kext vulnerability audit"
+  },
+  "e6_summary": {
+    "preserved_function_bodies": 8,
+    "preserved_files": 16,
+    "distinct_semantic_mutants": 14,
+    "mutant_detections": 28,
+    "diagnostic_unit_tests_passed": 59,
+    "hardware_validation": false
+  },
+  "webgl_summary": {
+    "run_id": 49484650023,
+    "conclusion": "failure",
+    "candidate_and_exact_ci829_control": "context-lost in WebGL1 and WebGL2, stage context, error 37442",
+    "webgl_stdout_identical": true,
+    "summary_identical": true,
+    "device": "Apple Paravirtual Device",
+    "whateverxe_loaded_in_kernel": false,
+    "hardware_validation": false
+  }
+}

@@ -14,8 +14,10 @@ import time
 
 if __package__:
     from . import checked_exec
+    from .capture_json import unique_object
 else:
     import checked_exec
+    from capture_json import unique_object
 
 MAX_INPUT = 4 * 1024 * 1024
 MAX_RECORDS = 8192
@@ -308,6 +310,7 @@ def collect_registry_series(duration_seconds, interval_seconds,
     start = monotonic_ns()
     interval_ns = interval_seconds * 1_000_000_000
     deadline = start + duration_seconds * 1_000_000_000
+    windows = []
 
     def captures():
         previous_finished = start
@@ -327,6 +330,7 @@ def collect_registry_series(duration_seconds, interval_seconds,
                 break
             if now >= target + interval_ns:
                 continue
+            capture_start = now
             text = None
             try:
                 data = run_capture(timeout=min(15, remaining_ns / 1_000_000_000), limit=MAX_INPUT)
@@ -340,11 +344,19 @@ def collect_registry_series(duration_seconds, interval_seconds,
             # Keep the true timestamp, but do not accept late observations.
             if finished > deadline:
                 text = None
+            windows.append({"slot": index, "scheduled_ns": target - start,
+                            "started_ns": capture_start - start, "duration_ns": finished - capture_start,
+                            "finished_after_deadline": finished > deadline})
             previous_finished = finished
             yield {"elapsed_ns": finished - start,
                    "captured_at_utc": utc_now(), "registry_text": text}
     report = analyze_registry_series(captures())
-    report["skipped_schedule_slots"] = sample_count - len(report["samples"])
+    for sample, window in zip(report["samples"], windows):
+        sample["collection_window"] = window
+    report["schedule"] = {"slots": sample_count, "interval_ns": interval_ns, "duration_ns": deadline - start}
+    report["skipped_schedule_slots"] = sample_count - len(windows)
+    report["limitations"].append(
+        "Collection windows measure ioreg and reader overhead; counter deltas use capture finish times.")
     return report
 
 
@@ -376,7 +388,7 @@ def main():
         if len(data) > MAX_INPUT:
             raise ValueError("input exceeds limit")
         report = (analyze_registry_text(data.decode('utf-8')) if args.registry_text
-                  else analyze(json.loads(data)))
+                  else analyze(json.loads(data, object_pairs_hook=unique_object)))
     except checked_exec.Cancelled as exc:
         return 128 + exc.signum
     except (OSError, ValueError, RecursionError):

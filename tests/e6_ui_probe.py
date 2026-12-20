@@ -92,6 +92,33 @@ class ProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             probe.analyze(data)
 
+    def test_capture_rejects_wrong_counter_types_and_reversed_commit(self):
+        for invalid in ({"schema": True}, {"command_errors": False}, {"command_errors": 0.0}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                probe.analyze({**sample(), **invalid})
+        data = sample()
+        data["rows"][0]["commit_s"] = 100.08
+        data["rows"][1]["commit_s"] = 100.07
+        with self.assertRaisesRegex(ValueError, "commit clock"):
+            probe.analyze(data)
+        data["rows"][1]["commit_s"] = 100.09
+        data["rows"][1]["index"] = True
+        with self.assertRaisesRegex(ValueError, "submission order"):
+            probe.analyze(data)
+
+    def test_submission_coverage_uses_observed_admission_counts(self):
+        data = sample()
+        data["attempts"] = 7
+        self.assertEqual(probe.analyze(data)["submission_coverage"], {
+            "attempts_without_submission": 3, "admission_skips": None,
+            "other_attempts_without_submission": None,
+        })
+        data.update(max_in_flight=2, peak_in_flight=2, pending_commands=0, admission_skips=2)
+        self.assertEqual(probe.analyze(data)["submission_coverage"], {
+            "attempts_without_submission": 3, "admission_skips": 2,
+            "other_attempts_without_submission": 1,
+        })
+
     def test_matched_pair_and_mode_rejection(self):
         data = sample()
         data.update(attempts=90, submitted=90, max_in_flight=0, peak_in_flight=2,
@@ -121,6 +148,22 @@ class ProbeTests(unittest.TestCase):
         result = probe.analyze(sample())
         with self.assertRaises(ValueError):
             probe.compare(result, result)
+
+    def test_cvdisplaylink_nanosecond_scale_from_tahoe_runner(self):
+        data = sample()
+        data.update(refresh_hz=30, refresh={"numerator": 1_000_000_000, "denominator": 32_370_904})
+        timestamps = [101.0, 101.048556356, 101.097112713, 101.129483617]
+        for row, presented in zip(data["rows"], timestamps):
+            row["presented_s"] = presented
+        report = probe.analyze(data)
+        self.assertEqual(report["refresh"], {"numerator": 125_000_000, "denominator": 4_046_363})
+        self.assertEqual(report["nominal_period_ms"], 32.370904)
+        self.assertFalse(report["mode_refresh_consistent"])
+        self.assertEqual(report["long_gaps"], 1)
+        for ratio in ({"numerator": 2**31, "denominator": 32_370_904},
+                      {"numerator": 1_000_000_000, "denominator": 1}):
+            with self.subTest(ratio=ratio), self.assertRaises(ValueError):
+                probe.analyze({**data, "refresh": ratio})
 
     def test_unknown_refresh_is_not_60(self):
         data = sample()

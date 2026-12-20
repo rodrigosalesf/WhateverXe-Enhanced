@@ -10,8 +10,7 @@ constexpr uint32_t Spatial6=0x50U;  // 6 bpc, enabled, spatial
 constexpr uint32_t Display13DitherMask=0x1cU; // separate output BPC [7:5]
 constexpr uint32_t PixelTruncate=0x100U; // TGL+ PIPE_MISC bit 8, i915
 constexpr uint32_t PipePrecision=0x00800000U; // ICL+ PIPE_MISC bit 23, i915
-// Retention must not silently preserve a different native precision or
-// rounding policy. These fields are compared, never newly programmed.
+// The retained pipe must match the requested precision and rounding policy.
 constexpr uint32_t RetainedColorMask=PixelTruncate|PipePrecision;
 // CMN15F5, confirmed by Innolux Acer datasheet and the actual EDID.
 // Unknown, damaged, replaced or different-depth panels get native policy.
@@ -25,9 +24,11 @@ inline bool referencePanel(const uint8_t *edid,size_t length) {
         bool match=true;
         for(unsigned i=0;i<sizeof(model)-1;++i)
             if(edid[offset+5+i]!=static_cast<uint8_t>(model[i])) match=false;
-        // The 11-character model must terminate with LF and one padding space.
-        // A matching prefix of a different or malformed descriptor is not identity.
-        if(match && edid[offset+16]==0x0a && edid[offset+17]==0x20) return true;
+        // Accept LF-terminated and space-padded descriptors for this exact
+        // model. Both remaining bytes must be padding or a line terminator.
+        const auto first=edid[offset+16], last=edid[offset+17];
+        if(match && ((last==0x20 && (first==0x0a || first==0x20)) ||
+                     (first==0x20 && last==0x0a))) return true;
     }
     return false;
 }
@@ -57,14 +58,19 @@ inline bool spatialPlan(bool enabled,bool internal,unsigned advertisedBpc,
 constexpr uint32_t ST1=0x54U, ST2=0x58U;
 inline unsigned experimentPlan(bool st1,bool round,bool reference,bool display13,bool truncation,uint32_t &plan,bool st2=false) {
     if(!reference || !display13 || st1==round || plan==UINT32_MAX || (plan&0x08000800U) || (plan&DitherMask)!=Spatial6)return 0;
-    if(st1 && truncation && (plan&PixelTruncate)) {plan=(plan&~DitherMask)|(st2?ST2:ST1);return st2?3:1;}
+    if(st1 && truncation && (plan&PixelTruncate)) {
+        // Reproduce the precision bit recorded on the CI258 ST1 pipe.
+        // Hold it constant for the explicit ST2 comparison.
+        plan=(plan&~Display13DitherMask)|((st2?ST2:ST1)&Display13DitherMask)|PipePrecision;
+        return st2?3:1;
+    }
     if(round && !truncation) {plan&=~PixelTruncate;return 2;}
     return 0;
 }
 inline bool experimentMatches(unsigned experiment,uint32_t live,uint32_t plan) {
     if(experiment!=1 && experiment!=2 && experiment!=3)return false;
-    const auto expected=experiment==3 ? ST2|PixelTruncate : (experiment==1 ? ST1|PixelTruncate : Spatial6);
-    const auto mask=DitherMask|PixelTruncate;
+    const auto expected=experiment==2 ? Spatial6 : (experiment==3 ? ST2 : ST1)|PixelTruncate|PipePrecision;
+    const auto mask=DitherMask|PixelTruncate|(experiment==2 ? 0 : PipePrecision);
     return live!=UINT32_MAX && plan!=UINT32_MAX && !((live|plan)&0x08000800U) &&
         !((live^plan)&PipePrecision) && (plan&mask)==expected && (live&mask)==expected;
 }

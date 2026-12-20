@@ -2,8 +2,21 @@
 #ifndef kern_tgl_submit_history_hpp
 #define kern_tgl_submit_history_hpp
 #include <stdint.h>
+#include "kern_tgl_capture_scalar.hpp"
 #include <string.h>
 namespace TGLSubmitHistory {
+// Only gates optional history. Never gate the submission or its barriers.
+// Decide once per pair. A reset, startup or lack of observed CSB progress
+// retains full capture. The independent pre-STOP snapshot bypasses this.
+struct Sampling {
+ uint64_t sequence {},generation {},completed {};
+ bool capture(uint64_t epoch,uint64_t consumed) {
+  const auto n=__atomic_fetch_add(&sequence,1ULL,__ATOMIC_RELAXED);
+  const auto previousEpoch=__atomic_exchange_n(&generation,epoch,__ATOMIC_RELAXED);
+  const auto previous=__atomic_exchange_n(&completed,consumed,__ATOMIC_RELAXED);
+  return n<32 || previousEpoch!=epoch || consumed<=previous || (n&15U)==0;
+ }
+};
 // All-ones MMIO is inaccessible, not an acknowledged render wake.
 // A readable ACK alone is not an ownership or lifetime guarantee.
 inline bool captureReadable(uint32_t ack) { return ack!=UINT32_MAX && (ack&2U); }
@@ -21,6 +34,8 @@ struct Record {
 };
 static_assert(sizeof(Record)==512,"submission history wire record");
 template<unsigned Capacity=256,unsigned Early=64> struct History {
+ static_assert(Capacity>0 && Early>0 && Capacity<=UINT32_MAX-Early,"bounded slot counts");
+ static constexpr unsigned RecentCount=Capacity, EarlyCount=Early, SlotCount=Capacity+Early;
  struct Slot {uint32_t busy;uint64_t sequence;Record record;};
  Slot recent[Capacity]{},early[Early]{};
  uint64_t attempts{},drops{},frozenAt{};
@@ -51,17 +66,13 @@ template<unsigned Capacity=256,unsigned Early=64> struct History {
   const auto sequence=s.sequence;if(sequence)out=s.record;
   __atomic_store_n(&s.busy,0U,__ATOMIC_RELEASE);return sequence;
  }
+ // Schema 1 exports early receipts first, then physical ring order.
+ uint64_t copyPublished(unsigned index,Record &out) {
+  if(index>=SlotCount)return 0;
+  return copy(index<Early?early[index]:recent[index-Early],out);
+ }
 };
-// Read only native byte, dword or qword fields into bounded temporary storage.
-template<class Read>
-bool readScalar(Read &readBytes,uint64_t p,unsigned off,uint64_t &v,unsigned n) {
- v=0;
- if((n!=1 && n!=4 && n!=sizeof(v)) || !p || p>UINT64_MAX-off-n)return false;
- uint64_t candidate=0;
- if(readBytes(p+off,&candidate,n)!=n)return false;
- v=candidate;
- return true;
-}
+using TGLCapture::readScalar;
 template<class Read>
 void contextSlots(Record &r,Read readBytes) {
  auto field=[&](uint64_t p,unsigned off,uint64_t &v,unsigned n=8) {

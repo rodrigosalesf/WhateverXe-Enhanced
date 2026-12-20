@@ -3,6 +3,7 @@
 #include "kern_donor.hpp"
 #include <mach/kmod.h>
 #include "kern_host_power_contract.hpp"
+#include "kern_host_graphics_abi.hpp"
 #include "kern_xelp_native_placement.hpp"
 #include <Headers/kern_disasm.hpp>
 #include "kern_xelp_device.hpp"
@@ -11,17 +12,13 @@
 #include <Headers/kern_api.hpp>
 #include <Headers/kern_iokit.hpp>
 #include <IOKit/pci/IOPCIDevice.h>
+#include <IOKit/IOLib.h>
 static size_t hostInstructionSize(const uint8_t *bytes,size_t length) {
  if(!bytes || !length)return 0;
  uint8_t code[32] {};memcpy(code,bytes,length<sizeof(code)?length:sizeof(code));
  Disassembler::hde_t ins {};
  const auto n=Disassembler::hdeDisasm(reinterpret_cast<uintptr_t>(code),&ins);
  return !(ins.flags&F_ERROR) && n<=length ? n : 0;
-}
-static size_t hostFunctionExtent(mach_vm_address_t fn,mach_vm_address_t base,size_t size) {
- if(!fn || !base || fn<base || fn-base>=size)return 0;
- const auto remaining=size-(fn-base);
- return HostPowerContract::extent(reinterpret_cast<const uint8_t *>(fn),remaining<2048?remaining:2048,hostInstructionSize);
 }
 XeHost *XeHost::callbackHost;
 struct FramebufferViewer : public IOFramebuffer {
@@ -35,6 +32,20 @@ static const char *backlightPath[] { "/System/Library/Extensions/AppleBacklight.
 static KernelPatcher::KextInfo backlight { "com.apple.driver.AppleBacklight",backlightPath,arrsize(backlightPath),{true},{},KernelPatcher::KextInfo::Unloaded };
 static const char *surfacePath[] { "/System/Library/Extensions/IOSurface.kext/Contents/MacOS/IOSurface" };
 static KernelPatcher::KextInfo surface { "com.apple.iokit.IOSurface",surfacePath,arrsize(surfacePath),{true},{},KernelPatcher::KextInfo::Unloaded };
+// AppleHDAController, loaded at runtime by SimpleHDA (Tahoe) or from SLE.
+static const char *hdaControllerPath[] {
+ "/EFI/OC/Kexts/SimpleHDA.kext/Contents/Resources/Payload/AppleHDA.kext/Contents/PlugIns/AppleHDAController.kext/Contents/MacOS/AppleHDAController",
+ "/System/Library/Extensions/AppleHDA.kext/Contents/PlugIns/AppleHDAController.kext/Contents/MacOS/AppleHDAController" };
+static KernelPatcher::KextInfo hdaController { "com.apple.driver.AppleHDAController",hdaControllerPath,arrsize(hdaControllerPath),{true},{},KernelPatcher::KextInfo::Unloaded };
+bool wexHDMIAudioTestTarget();
+bool wexSelectHDMIAudioTestTarget(IOPCIDevice *gpu);
+bool wexHDADeferProcess(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size);
+static const char *hdaMainPath[] {
+ "/EFI/OC/Kexts/SimpleHDA.kext/Contents/Resources/Payload/AppleHDA.kext/Contents/MacOS/AppleHDA",
+ "/System/Library/Extensions/AppleHDA.kext/Contents/MacOS/AppleHDA" };
+static KernelPatcher::KextInfo hdaMain { "com.apple.driver.AppleHDA",hdaMainPath,arrsize(hdaMainPath),{true},{},KernelPatcher::KextInfo::Unloaded };
+bool wexHDAMainProcess(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size);
+bool wexFBNotifyTraceProcess(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size);
 void XeHost::init() {
  callbackHost=this;
  // Copy the firmware tables while the boot firmware still owns them. This
@@ -47,6 +58,8 @@ void XeHost::init() {
  lilu.onKextLoadForce(&accelFamily);
  lilu.onKextLoadForce(&backlight);
  lilu.onKextLoadForce(&surface);
+ if(checkKernelArgument("-wex-hda-defer") || checkKernelArgument("-wex-hda-reprobe") || checkKernelArgument("-wex-hda-trace") || checkKernelArgument("-wex-hda-regfx") || checkKernelArgument("-wex-hda-discover") || checkKernelArgument("-wex-hda-allpins") || checkKernelArgument("-wex-hdmi-audio"))lilu.onKextLoadForce(&hdaController);
+ if(checkKernelArgument("-wex-hda-trace") || checkKernelArgument("-wex-hda-discover") || checkKernelArgument("-wex-hda-allpins") || checkKernelArgument("-wex-hdmi-audio"))lilu.onKextLoadForce(&hdaMain);
  xe.init();
  XeDataAccess::init();
 }
@@ -126,6 +139,24 @@ void XeHost::processLoadedDependency(KernelPatcher &patcher,KernelPatcher::KextI
  }
 }
 void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size) {
+ const bool audioController = hdaController.loadIndex==index;
+ const bool audioMain = hdaMain.loadIndex==index;
+ if(audioController || audioMain) {
+  // SimpleHDA may register these images before the first framebuffer callback.
+  bool admitted = wexHDMIAudioTestTarget();
+  if(!admitted && !kernelProcessed && checkKernelArgument("-wex-hdmi-audio")) {
+   if(auto info=DeviceInfo::create()) {
+    auto gpu=OSDynamicCast(IOPCIDevice,info->videoBuiltin);
+    admitted=gpu && WIOKit::awaitPublishing(gpu) && wexSelectHDMIAudioTestTarget(gpu);
+    DeviceInfo::deleter(info);
+   }
+  }
+  if(admitted) {
+   if(audioController)wexHDADeferProcess(patcher,index,address,size);
+   else wexHDAMainProcess(patcher,index,address,size);
+  }
+  return;
+ }
  // Without Graphics, leave firmware scanout/GT state untouched. A real stack
  // image is the activation trigger, still before its native probe/start.
  if(!kernelProcessed) {
@@ -142,18 +173,38 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
   providerSeen=true;
   return;
  }
+ // The callback identifies the owning image. Use Lilu's live symbols
+ // and copy bounded instruction windows before interpreting leaf layouts.
+ const auto lookup = [&](const char *name) {
+  patcher.clearError();
+  const auto value = patcher.solveSymbol(index,name);
+  const bool solved = patcher.getError()==KernelPatcher::Error::NoError;
+  patcher.clearError();
+  return solved ? value : mach_vm_address_t{0};
+ };
+ const auto captureImage = [&]() {
+  patcher.clearError();
+  const auto fn = patcher.solveSymbol(KernelPatcher::KernelID,"_ml_nofault_copy");
+  const bool solved = patcher.getError()==KernelPatcher::Error::NoError;
+  patcher.clearError();
+  return HostGraphicsABI::Image(address,size,
+   solved ? reinterpret_cast<HostGraphicsABI::Copy>(fn) : nullptr);
+ };
  if(surface.loadIndex==index) {
   if(surfaceSeen)return;
   const char *names[]={"__ZNK9IOSurface14getPixelFormatEv","__ZNK9IOSurface13getPlaneCountEv",
    "__ZNK9IOSurface12getSurfaceIDEv","__ZNK9IOSurface14getYCbCrMatrixEv"};
-  const uint8_t *functions[4] {};size_t lengths[4] {};
+  const auto image = captureImage();
+  uint8_t windows[4][64] {};
+  const uint8_t *functions[] {windows[0],windows[1],windows[2],windows[3]};
+  size_t lengths[4] {};
+  uint32_t detail[5] {1};
   for(unsigned i=0;i<4;++i) {
-   const auto fn=patcher.solveSymbol<mach_vm_address_t>(index,names[i],address,size);patcher.clearError();
-   if(fn>=address && fn-address<size) {
-    functions[i]=reinterpret_cast<const uint8_t *>(fn);
-    const auto remaining=size-(fn-address);lengths[i]=remaining<64?remaining:64;
-   }
+   auto symbol = image.resolve(lookup,names[i]);
+   lengths[i] = image.readPrefix(symbol,windows[i],sizeof(windows[i]));
+   detail[i+1] = static_cast<uint32_t>(symbol.status);
   }
+  IORegistryEntry::getRegistryRoot()->setProperty("WEXHostSurfaceResolution",detail,sizeof(detail));
   const auto fb=XELPNative::surfaceABI(functions,lengths,true);
   const auto accel=XELPNative::surfaceABI(functions,lengths,false);
   xe.setHostSurfaceABI(static_cast<unsigned>(fb),static_cast<unsigned>(accel));
@@ -166,36 +217,88 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
   if(!systemWakeRecovery || accelSeen)return;
   // Only the first loop of system_will_sleep(false) opens mode changes.
   // Leave its subsequent orphan cleanup and the hardware sleep phase native.
-  const auto sym=[&](const char *name) {
-   auto v=patcher.solveSymbol<mach_vm_address_t>(index,name,address,size);patcher.clearError();return v;
-  };
-  sleepFBCount=sym("__ZNK21IOAccelDisplayMachine19getFramebufferCountEv");
-  const auto sleep=sym("__ZN22IOGraphicsAccelerator217system_will_sleepEib");
-  const auto mode=sym("__ZN21IOAccelDisplayMachine24display_mode_will_changeEj");
-  const auto sleepLength=hostFunctionExtent(sleep,address,size);
-  const auto modeLength=hostFunctionExtent(mode,address,size);
-  const auto site=HostPowerContract::sleepSite(reinterpret_cast<const uint8_t *>(sleep),sleepLength,sleep,sleepFBCount,hostInstructionSize);
+  const auto image = captureImage();
+  auto count = image.resolve(lookup,"__ZNK21IOAccelDisplayMachine19getFramebufferCountEv");
+  auto sleep = image.resolve(lookup,"__ZN22IOGraphicsAccelerator217system_will_sleepEib");
+  auto mode = image.resolve(lookup,"__ZN21IOAccelDisplayMachine24display_mode_will_changeEj");
+  uint8_t countBytes[32] {};
+  const auto countSize = image.readPrefix(count,countBytes,sizeof(countBytes));
+  // Tahoe's proven leaf is an unsigned scalar load. A different readable
+  // getter keeps the native call after both native call sites qualify.
+  sleepCountInline = XELPNative::surfaceGetter(countBytes,countSize,"\x8b\x87\x08\x01\0\0",6);
+  const bool nativeCount = HostPowerContract::extent(countBytes,countSize,hostInstructionSize) ||
+      (countSize==sizeof(countBytes) && hostInstructionSize(countBytes,countSize));
+  sleepFBCount = nativeCount || sleepCountInline ? count.address : 0;
+  constexpr size_t capacity = 2048;
+  HostPowerContract::SleepSite site {};
+  bool fields = false;
+  uint8_t originalSite[13] {};
+  if(sleepFBCount && sleep.address && mode.address) {
+   if(auto *windows = static_cast<uint8_t *>(IOMalloc(2*capacity))) {
+    auto *modeBytes = windows+capacity;
+    const auto sleepLength = HostPowerContract::extent(windows,
+        image.readPrefix(sleep,windows,capacity),hostInstructionSize);
+    const auto modeLength = HostPowerContract::extent(modeBytes,
+        image.readPrefix(mode,modeBytes,capacity),hostInstructionSize);
+    site = HostPowerContract::sleepSite(windows,sleepLength,sleep.address,sleepFBCount,hostInstructionSize);
+    fields = site.valid && site.length <= sizeof(originalSite) && HostPowerContract::sleepFields(
+        windows,sleepLength,modeBytes,modeLength,hostInstructionSize,site.owner);
+    if(fields)memcpy(originalSite,windows+site.offset,site.length);
+    IOFree(windows,2*capacity);
+   }
+  }
   bool ready=false;
-  if(!sleepScopeLock)sleepScopeLock=IOSimpleLockAlloc();
-  KernelPatcher::RouteRequest notification("__ZN18IOAccelDisplayPipe22display_change_handlerEPvP13IOFramebufferiS0_",
-      wrapDisplayChange,orgDisplayChange);
-  const bool notifications=sleepScopeLock && patcher.routeMultiple(index,&notification,1,address,size);
-  patcher.clearError();
-  if(notifications && sleepFBCount && site.valid && HostPowerContract::sleepFields(
-     reinterpret_cast<const uint8_t *>(sleep),sleepLength,reinterpret_cast<const uint8_t *>(mode),modeLength,hostInstructionSize,site.owner)) {
+  bool rollbackFailed=false;
+  if(fields) {
    // Pass this accelerator in rdi. The host compiler may keep it in rbx or
    // r14; the matched count query establishes which register owns it.
    uint8_t code[]={0x48,0x89,0xdf,0xe8,0,0,0,0,0x90,0x90,0x90,0x90,0x90};
    code[0]=0x48|(site.owner>=8 ? 4 : 0);code[2]=0xC7|((site.owner&7)<<3);
-   const auto target=sleep+site.offset;
+   const auto target=sleep.address+site.offset;
+   HostGraphicsABI::Symbol slot {target,site.length,HostGraphicsABI::Status::Resolved};
+   uint8_t observed[sizeof(originalSite)] {};
+   const auto observedLength = image.readPrefix(slot,observed,sizeof(observed));
    const auto distance=static_cast<int64_t>(reinterpret_cast<uintptr_t>(pendingSleepDisplays)-(target+8));
-   if(distance==static_cast<int32_t>(distance)) {
-    const auto rel=static_cast<int32_t>(distance);memcpy(code+4,&rel,4);
-    patcher.routeBlock(target,code,site.length);
-    ready=patcher.getError()==KernelPatcher::Error::NoError && !memcmp(reinterpret_cast<void *>(target),code,site.length);patcher.clearError();
+   const char *notificationName="__ZN18IOAccelDisplayPipe22display_change_handlerEPvP13IOFramebufferiS0_";
+   auto notification=image.resolve(lookup,notificationName);
+   uint8_t entry[32] {};
+   const auto entryLength=image.readPrefix(notification,entry,sizeof(entry));
+   const bool separate=notification.address+entryLength<=target ||
+       target+site.length<=notification.address;
+   if(observedLength==site.length && !memcmp(observed,originalSite,site.length) &&
+      distance==static_cast<int32_t>(distance) && entryLength==sizeof(entry) &&
+      separate && hostInstructionSize(entry,entryLength)) {
+    if(!sleepScopeLock)sleepScopeLock=IOSimpleLockAlloc();
+    KernelPatcher::RouteRequest route(notificationName,wrapDisplayChange,orgDisplayChange);
+    const bool notifications=sleepScopeLock && patcher.routeMultiple(index,&route,1,address,size);
+    patcher.clearError();
+    if(notifications) {
+     const auto rel=static_cast<int32_t>(distance);memcpy(code+4,&rel,4);
+     patcher.routeBlock(target,code,site.length);
+     const bool written=patcher.getError()==KernelPatcher::Error::NoError;
+     patcher.clearError();
+     const bool readBack=image.readPrefix(slot,observed,sizeof(observed))==site.length;
+     ready=written && readBack && !memcmp(observed,code,site.length);
+     if(!ready && (!readBack || memcmp(observed,originalSite,site.length))) {
+      bool owned=readBack;
+      for(size_t i=0;owned && i<site.length;++i)
+       owned=observed[i]==originalSite[i] || observed[i]==code[i];
+      if(owned) {
+       patcher.routeBlock(target,originalSite,site.length);
+       patcher.clearError();
+      }
+      rollbackFailed=!owned || image.readPrefix(slot,observed,sizeof(observed))!=site.length ||
+         memcmp(observed,originalSite,site.length);
+     }
+    }
    }
   }
+  __atomic_store_n(&sleepHookReady,ready,__ATOMIC_RELEASE);
   IORegistryEntry::getRegistryRoot()->setProperty("WEXDSIDarkWakeReady",ready);
+  IORegistryEntry::getRegistryRoot()->setProperty("WEXHostSleepCountInline",ready && sleepCountInline);
+  uint32_t detail[] {1,static_cast<uint32_t>(count.status),static_cast<uint32_t>(sleep.status),
+      static_cast<uint32_t>(mode.status),fields,ready,rollbackFailed};
+  IORegistryEntry::getRegistryRoot()->setProperty("WEXHostSleepResolution",detail,sizeof(detail));
   xe.setHostSleepReady(ready);accelSeen=true;
   return;
  }
@@ -217,6 +320,7 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
  if(graphics.loadIndex==index) {
   if(graphicsSeen)return;
   graphicsSeen=true;
+  if(wexHDMIAudioTestTarget())wexFBNotifyTraceProcess(patcher,index,address,size);
   if(systemWakeRecovery) {
    const char *sym="__ZN13IOFramebuffer16setWSAAAttributeEjj";
    // Lilu resolves the symbol, verifies the image range, and builds the
@@ -224,12 +328,25 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
    KernelPatcher::RouteRequest route(sym,wrapWSAAAttribute,orgWSAAAttribute);
    const bool ready=patcher.routeMultiple(index,&route,1,address,size);patcher.clearError();
    xe.setHostWakeRecoveryReady(ready);
-   // Bound the host function by its own image, not by the Intel donor.
-   const auto event=patcher.solveSymbol<mach_vm_address_t>(index,"__ZN13IOFramebuffer11handleEventEiPv",address,size);
-   patcher.clearError();
-   const auto eventLength=hostFunctionExtent(event,address,size);
-   const bool paging=eventLength && HostPowerContract::paging(reinterpret_cast<const uint8_t *>(event),eventLength,hostInstructionSize);
-   xe.setHostFramebufferEvent(paging?event:0);
+   const auto image = captureImage();
+   auto event = image.resolve(lookup,"__ZN13IOFramebuffer11handleEventEiPv");
+   constexpr size_t capacity = 2048;
+   bool paging = false;
+   bool allocationFailed = false;
+   if(event.address) {
+    auto *bytes = static_cast<uint8_t *>(IOMalloc(capacity));
+    if(bytes) {
+     const auto captured = image.readPrefix(event,bytes,capacity);
+     const auto functionSize = HostPowerContract::extent(bytes,captured,hostInstructionSize);
+     paging = functionSize && HostPowerContract::paging(bytes,functionSize,hostInstructionSize);
+     IOFree(bytes,capacity);
+    } else {
+     allocationFailed = true;
+    }
+   }
+   xe.setHostFramebufferEvent(paging ? event.address : 0);
+   uint32_t detail[] {1,static_cast<uint32_t>(event.status),allocationFailed,paging};
+   IORegistryEntry::getRegistryRoot()->setProperty("WEXHostPagingResolution",detail,sizeof(detail));
    IORegistryEntry::getRegistryRoot()->setProperty("WEXHostPagingContractReady",paging);
    IORegistryEntry::getRegistryRoot()->setProperty("WEXDSIWakeRecoveryReady",ready);
   }
@@ -258,6 +375,8 @@ void XeHost::processKext(KernelPatcher &patcher,size_t index,mach_vm_address_t a
 // controller-wide asleep flag cannot identify which subscriber already woke.
 IOReturn XeHost::wrapDisplayChange(void *pipe,void *reference,IOFramebuffer *fb,int event,void *argument) {
  auto h=callbackHost;
+ if(!__atomic_load_n(&h->sleepHookReady,__ATOMIC_ACQUIRE))
+  return FunctionCast(wrapDisplayChange,h->orgDisplayChange)(pipe,reference,fb,event,argument);
  const bool tracked=(event==3 || event==4) && !argument && h->xe.ownedDisplay13Framebuffer(fb);
  if((event!=3 && event!=4) || argument)
   return FunctionCast(wrapDisplayChange,h->orgDisplayChange)(pipe,reference,fb,event,argument);
@@ -292,7 +411,8 @@ uint32_t XeHost::pendingSleepDisplays(void *accelerator) {
  auto h=callbackHost;
  auto bytes=static_cast<uint8_t *>(accelerator);
  auto machine=*reinterpret_cast<uint8_t **>(bytes+0x378);
- const auto count=reinterpret_cast<uint32_t (*)(void *)>(h->sleepFBCount)(machine);
+ const auto count=h->sleepCountInline ? *reinterpret_cast<volatile uint32_t *>(machine+0x108) :
+  reinterpret_cast<uint32_t (*)(void *)>(h->sleepFBCount)(machine);
  if(!count || !h->sleepScopeLock)return count;
  const auto thread=reinterpret_cast<uintptr_t>(current_thread());
  auto saved=IOSimpleLockLockDisableInterrupt(h->sleepScopeLock);
@@ -382,14 +502,20 @@ void XeHost::wrapFramebufferInit(IOFramebuffer *fb) {
 	bool backCopy = callbackHost->gotConsoleVinfo && callbackHost->resetFramebuffer == FB_COPY;
 	bool zeroFill  = callbackHost->gotConsoleVinfo && callbackHost->resetFramebuffer == FB_ZEROFILL;
 	auto &info = callbackHost->consoleVinfo;
+	const bool validLayout = info.v_width && info.v_height && info.v_depth && info.v_rowbytes &&
+		uint64_t(info.v_width) * info.v_depth <= uint64_t(info.v_rowbytes) * 8 &&
+		info.v_rowbytes <= SIZE_MAX / info.v_height;
+	const size_t bytes = validLayout ? size_t(info.v_rowbytes) * info.v_height : 0;
+	backCopy = backCopy && validLayout;
+	zeroFill = zeroFill && validLayout;
 
 	// Copy back usually happens in a separate call to frameBufferInit
 	// Furthermore, v_baseaddr may not be available on subsequent calls, so we have to copy
-	if (backCopy && info.v_baseaddr) {
+	if (backCopy && info.v_baseaddr && bytes - 1 <= UINTPTR_MAX - info.v_baseaddr) {
 		// Note, this buffer is left allocated and never freed, yet there actually is no way to free it.
-		callbackHost->consoleBuffer = Buffer::create<uint8_t>(info.v_rowbytes * info.v_height);
+		callbackHost->consoleBuffer = Buffer::create<uint8_t>(bytes);
 		if (callbackHost->consoleBuffer)
-			lilu_os_memcpy(callbackHost->consoleBuffer, reinterpret_cast<uint8_t *>(info.v_baseaddr), info.v_rowbytes * info.v_height);
+			lilu_os_memcpy(callbackHost->consoleBuffer, reinterpret_cast<uint8_t *>(info.v_baseaddr), bytes);
 		else
 			SYSLOG("wex", "console buffer allocation failure");
 		// Even if we may succeed next time, it will be unreasonably dangerous
@@ -430,19 +556,16 @@ void XeHost::wrapFramebufferInit(IOFramebuffer *fb) {
 	if (!backCopy) *callbackHost->gIOFBVerboseBootPtr = verboseBoot;
 
 	// Finish the framebuffer initialisation by filling with black or copying the image back.
-	if (FramebufferViewer::getVramMap(fb)) {
-		auto src = reinterpret_cast<uint8_t *>(callbackHost->consoleBuffer);
-		auto dst = reinterpret_cast<uint8_t *>(FramebufferViewer::getVramMap(fb)->getVirtualAddress());
-		if (backCopy) {
-			DBGLOG("wex", "attempting to copy...");
-			// Here you can actually draw at your will, but looks like only on Intel.
-			// On AMD you technically can draw too, but it happens for a very short while, and is not worth it.
-			lilu_os_memcpy(dst, src, info.v_rowbytes * info.v_height);
-		} else if (zeroFill) {
-			// On AMD we do a zero-fill to ensure no visual glitches.
-			DBGLOG("wex", "doing zero-fill...");
-			memset(dst, 0, info.v_rowbytes * info.v_height);
-		}
-	}
+	if (!backCopy && !zeroFill) return;
+	// Native init can replace the VRAM mapping. Validate the map it actually
+	// left behind, including the stride padding in the copied image.
+	const auto map = FramebufferViewer::getVramMap(fb);
+	const auto address = map ? map->getVirtualAddress() : 0;
+	if (!address || bytes > map->getLength() || bytes - 1 > UINTPTR_MAX - address) return;
+	auto dst = reinterpret_cast<uint8_t *>(address);
+	if (backCopy)
+		lilu_os_memcpy(dst, callbackHost->consoleBuffer, bytes);
+	else
+		memset(dst, 0, bytes);
 }
 

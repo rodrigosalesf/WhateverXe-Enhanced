@@ -1,7 +1,7 @@
 name: E6 engineering quality
 on:
   push:
-    branches: [e6/advanced-display-quality, main, enhanced-e5, v1/code-assurance]
+    branches: [e6/advanced-display-quality, main, enhanced-e5, v1/code-assurance, codex/tahoe-intel-development, codex/ama-4k-next-generation-codecs, codex/ama-phase-v, codex/native-codec-acceleration-4k60, integration/whateverxe-enhanced-0.9.0]
   pull_request:
   workflow_dispatch:
 
@@ -32,6 +32,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          ref: ${{ (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia') && github.event.pull_request.head.repo.full_name == github.repository)) && github.event.pull_request.head.sha || github.sha }}
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: ${{ matrix.language }}
@@ -48,11 +49,15 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          ref: ${{ (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia') && github.event.pull_request.head.repo.full_name == github.repository)) && github.event.pull_request.head.sha || github.sha }}
       - name: Install compiler and analyzers
         id: install-analyzers
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang-tidy cppcheck
+          # Only Ubuntu archive packages are required. Keep signature checks enabled.
+          archive=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get "${archive[@]}" update -qq
+          sudo apt-get "${archive[@]}" install -y --no-install-recommends clang-tidy cppcheck
       - name: Verify analyzer failure gates
         run: |
           set -euo pipefail
@@ -74,7 +79,7 @@ jobs:
           set -euo pipefail
           mkdir -p quality-results
           clang-tidy --version | tee quality-results/clang-tidy-version.txt
-          units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp tests/xelp_video_irq_host.cpp)
+          units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp tests/xelp_video_irq_host.cpp tests/display13_fb_surface.cpp tests/display13_power_efficiency.cpp tests/display13_dbuf_efficiency.cpp)
           rc=0
           for unit in "${units[@]}"; do
             clang-tidy "$unit" --checks='clang-analyzer-*,bugprone-*,performance-*' --warnings-as-errors='*' -- -std=c++17 -IWhateverXe 2>&1 | tee "quality-results/$(basename "$unit").tidy.txt" || rc=1
@@ -86,7 +91,7 @@ jobs:
           set -euo pipefail
           mkdir -p quality-results
           cppcheck --version | tee quality-results/cppcheck-version.txt
-          units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp tests/xelp_video_irq_host.cpp)
+          units=(tests/tgl_csb.cpp tests/xelp_queue_memory.cpp tests/e6_display_quality.cpp tests/xelp_flight_recorder.cpp tests/xelp_video_irq_host.cpp tests/display13_fb_surface.cpp tests/display13_power_efficiency.cpp tests/display13_dbuf_efficiency.cpp)
           rc=0
           cppcheck --error-exitcode=1 --enable=warning,performance,portability --std=c++17 --language=c++ --inline-suppr -IWhateverXe --xml --xml-version=2 "${units[@]}" 2>quality-results/cppcheck.xml || rc=$?
           cat quality-results/cppcheck.xml
@@ -106,11 +111,16 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          ref: ${{ (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia') && github.event.pull_request.head.repo.full_name == github.repository)) && github.event.pull_request.head.sha || github.sha }}
       - name: Actionlint (all workflows)
         run: |
           set -euo pipefail
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.11
           "$(go env GOPATH)/bin/actionlint" -shellcheck= -pyflakes=
+      - name: ShellCheck (pinned tool provisioner)
+        run: |
+          shellcheck --version
+          shellcheck tools/provision_ci_clang_tidy.sh
       - name: Zizmor security baseline
         uses: zizmorcore/zizmor-action@0dce2577a4760a2749d8cfb7a84b7d5585ebcb7d # v0.5.0
         with:
@@ -131,6 +141,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          ref: ${{ (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia') && github.event.pull_request.head.repo.full_name == github.repository)) && github.event.pull_request.head.sha || github.sha }}
       - uses: ossf/scorecard-action@4eaacf0543bb3f2c246792bd56e8cdeffafb205a # v2.4.3
         with:
           results_file: scorecard.json
@@ -150,10 +161,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          ref: ${{ (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia') && github.event.pull_request.head.repo.full_name == github.repository)) && github.event.pull_request.head.sha || github.sha }}
       - name: Install and compile
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends g++ libbenchmark-dev
+          # Only Ubuntu archive packages are required. Keep signature checks enabled.
+          archive=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get "${archive[@]}" update -qq
+          sudo apt-get "${archive[@]}" install -y --no-install-recommends g++ libbenchmark-dev
           mkdir -p quality-results
           g++ -O2 -std=c++17 -IWhateverXe tools/ci/host_benchmark.cpp -lbenchmark -pthread -o /tmp/wex-host-benchmark
       - name: Collect repeated measurements
@@ -166,21 +181,28 @@ jobs:
           if-no-files-found: error
 
   thread-sanitizer:
-    name: ThreadSanitizer (concurrent CSB history and serialized recorder)
+    name: ThreadSanitizer (CSB, recorder and scanout publication)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          ref: ${{ (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia') && github.event.pull_request.head.repo.full_name == github.repository)) && github.event.pull_request.head.sha || github.sha }}
       - name: Instrument and run host concurrency
         run: |
           set -euo pipefail
           mkdir -p quality-results
+          g++ --version | tee quality-results/tsan-compiler.txt
           g++ -std=c++17 -O1 -g -fsanitize=thread -fno-omit-frame-pointer -IWhateverXe tools/ci/host_concurrency.cpp -pthread -o /tmp/wex-host-tsan
           TSAN_OPTIONS=halt_on_error=1 /tmp/wex-host-tsan 2>&1 | tee quality-results/tsan.txt
           g++ -std=c++17 -O1 -g -DNDEBUG -fsanitize=thread -fno-omit-frame-pointer -IWhateverXe tools/ci/host_concurrency.cpp -pthread -o /tmp/wex-host-tsan-ndebug
           TSAN_OPTIONS=halt_on_error=1 /tmp/wex-host-tsan-ndebug 2>&1 | tee quality-results/tsan-ndebug.txt
+      - name: Instrument and run scanout publication concurrency
+        run: |
+          set -euo pipefail
+          TSAN_OPTIONS=halt_on_error=1 python3 tools/test.py --only display13_surface_owner_tsan --require display13_surface_owner_tsan --thread-sanitizer --output "$PWD/quality-results/scanout-tsan"
+          cp quality-results/scanout-tsan/display13_surface_owner_tsan/test.log quality-results/tsan-scanout.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -205,6 +227,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+          ref: ${{ (github.head_ref == 'integration/whateverxe-enhanced-0.9.0' || github.head_ref == 'fix/gpu-idle-render-synchronization' || ((github.head_ref == 'development/v1.0-roadmap-original' || github.head_ref == 'development/roadmap-wake-power' || github.head_ref == 'development/roadmap-1.0.09-metal2-multimedia') && github.event.pull_request.head.repo.full_name == github.repository)) && github.event.pull_request.head.sha || github.sha }}
       - name: Install vendor analyzer
         run: |
           set -euo pipefail

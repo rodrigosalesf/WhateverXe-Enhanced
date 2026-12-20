@@ -67,8 +67,10 @@ int main() {
         TEST_REQUIRE(!experimentMatches(experiment,plan^0x800000U,plan));
         TEST_REQUIRE(!experimentMatches(experiment,plan,plan^0x800000U));
         TEST_REQUIRE(experimentMatches(experiment,plan^0x10000U,plan));
+        if (experiment!=2)
+            TEST_REQUIRE(!experimentMatches(experiment,plan^0x800000U,plan^0x800000U));
     }
-    // Owner's actual EDID, no serial. Model and checksum must both match.
+    // Synthetic base block with the reference panel's identity and depth.
     uint8_t edid[128]={0x00,0xff,0xff,0xff,0xff,0xff,0xff,0x00,0x0d,0xae,0xf5,0x15};
     edid[18]=1;edid[19]=4;edid[20]=0x95;edid[75]=0xfe;
     const char model[]="N156HGA-EA3";
@@ -84,10 +86,21 @@ int main() {
     // Exact model identity: all 65,536 two-byte terminators, valid checksum.
     for(unsigned a=0;a<256;++a)for(unsigned b=0;b<256;++b) {
         edid[88]=static_cast<uint8_t>(a);edid[89]=static_cast<uint8_t>(b);
-        checksum();TEST_REQUIRE(referencePanel(edid,128)==(a==10 && b==32));
+        const bool exactModel=(a==10 && b==32) || (a==32 && (b==32 || b==10));
+        checksum();TEST_REQUIRE(referencePanel(edid,128)==exactModel);
     }
     edid[88]=10;edid[89]=32;checksum();
     TEST_REQUIRE(referencePanel(edid,128) && !referencePanel(edid,129));
+    // CI258 reported 0x01800154. A later native plan with bit 23 clear
+    // used to program 0x01000154 and reject the good retained CI258 pipe.
+    uint32_t hybrid=0x01000150;
+    TEST_REQUIRE(experimentPlan(true,false,true,true,true,hybrid)==1);
+    TEST_REQUIRE(hybrid==0x01800154 && experimentMatches(1,0x01800154,hybrid));
+    hybrid=0x01000150;
+    TEST_REQUIRE(experimentPlan(true,false,true,true,true,hybrid,true)==3);
+    TEST_REQUIRE(hybrid==0x01800158 && experimentMatches(3,0x01800158,hybrid));
+    uint32_t rounded=0x01000150;
+    TEST_REQUIRE(experimentPlan(false,true,true,true,false,rounded)==2 && rounded==0x01000050);
     for(unsigned enabled=0;enabled<2;++enabled)
     for(unsigned reference=0;reference<2;++reference)
     for(unsigned d13=0;d13<2;++d13) {

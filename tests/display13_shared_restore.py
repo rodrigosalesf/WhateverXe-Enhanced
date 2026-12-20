@@ -22,10 +22,12 @@ code=r'''
 #include <new>
 struct IOWorkLoop {};
 struct Map {std::vector<uint32_t> regs=std::vector<uint32_t>(0x400000);uintptr_t getVirtualAddress(){return reinterpret_cast<uintptr_t>(regs.data());}};
+unsigned bankReads=0;
 bool reject=false,rejectAllOnes=false;unsigned enables=0;
 struct Display13FBBootIO {
  Map *map;bool readable(uint32_t r){return r<0x1000000;}
  uint32_t read(uint32_t r){
+  for(auto reg:Display13DBUF::regs)if(r==reg)++bankReads;
   const auto v=map->regs[r/4];
   if(r==0x42084 && rejectAllOnes && (v&(1U<<30)))return UINT32_MAX;
   return reject && r==0x42084 ? v&~(1U<<30):v;
@@ -88,12 +90,13 @@ RETAINED
 METHOD
 bool inGate(const IOWorkLoop*){return true;}bool tryGate(IOWorkLoop*){return true;}void openGate(IOWorkLoop*){}
 int main(){
- for(unsigned binding:{UINT32_MAX,0U,1U,2U})for(unsigned state=0;state<6;++state)for(bool active:{false,true}) {
+ for(unsigned binding:{UINT32_MAX,0U,1U,2U})for(unsigned state=0;state<9;++state)for(bool active:{false,true}) {
   Map map;IOWorkLoop loop;XE xe;callbackXE=&xe;
   alignas(8) uint8_t ctl[0x1c20]{},power[0x80]{};
   *reinterpret_cast<void**>(ctl+0xe00)=&loop;
   *reinterpret_cast<void**>(ctl+0xc40)=power;*reinterpret_cast<void**>(ctl+0xc8)=power;*reinterpret_cast<void**>(power+0x10)=ctl;
   auto &c=display13FBPower;c.~Context();new(&c)Context;c.controller=ctl;c.power=power;c.map=&map;c.workLoop=&loop;
+  c.bridge.bootLinkRequest=c.bridge.bootAuxRequest=true; // outstanding link obligation on entry to power loss
   c.bridge.begun=true;c.bridge.state.suspended=true;c.transcoders.dsi0Pipe=binding;
   xe.adlnWorkLoopInGate=reinterpret_cast<uintptr_t>(inGate);xe.adlnWorkLoopTryClose=reinterpret_cast<uintptr_t>(tryGate);xe.adlnWorkLoopOpen=reinterpret_cast<uintptr_t>(openGate);
   c.bridge.state.allowed=c.bridge.state.borrowed=1;c.bridge.state.refs[0]=1;c.bridge.state.ready=true;
@@ -110,8 +113,28 @@ int main(){
   map.regs[c.transcoders.control(pipe)/4]=active?0xc0000000:0;
   if(binding<3)map.regs[0x6B400/4]=((pipe?pipe+4:0)<<12)|(active?0x80000000:0);
   reject=state==3;rejectAllOnes=state==5;enables=0;
+  // Inaccessible MBUS cannot authorize a write.
+  if(state==6)map.regs[0x4438c/4]=UINT32_MAX;
+  // Only owned banks need reconciliation. Lose bank 0 and make
+  // bank 2 unreadable after it, with and without ownership of bank 2.
+  if(state>=7){
+   c.dbuf.owned=state==7?5:1;
+   map.regs[Display13DBUF::regs[0]/4]=0;
+   map.regs[Display13DBUF::regs[2]/4]=UINT32_MAX;
+  }
+  // Count only through the modeled engine entry. Its real tracker
+  // independently validates all banks and may still reject unreadable IO.
+  bankReads=0;
   const auto ready=xe.restoreDisplay13ResourcesLocked(power,true);
-  const bool expected=!active && state<2;
+  assert(!c.bridge.bootLinkRequest && !c.bridge.bootAuxRequest);
+  if(state==6)assert(map.regs[0x4438c/4]==UINT32_MAX && map.regs[0x42084/4]==initial);
+  if(state==6)map.regs[0x4438c/4]=0;
+  assert(bankReads==(active?0U:state==7?2U:state==8?1U:0U));
+  if(state>=7){
+   assert(c.dbuf.owned==(active||state==7?(state==7?5U:1U):0U));
+   for(unsigned i:{0U,2U})map.regs[Display13DBUF::regs[i]/4]=0xc041c000;
+  }
+  const bool expected=!active && (state<2 || state==8);
   assert(ready==expected && enables==unsigned(expected) && c.restorePending==!expected);
   if(expected)assert(map.regs[0x42084/4]==0x40000123 && display13FBIRQ.powerLost && display13FBIRQ.rearmPending);
   // A pre-write value whose requested result is all-ones must stay untouched.
@@ -128,7 +151,9 @@ int main(){
   map.regs[c.transcoders.control(pipe)/4]=0xc0000000;
   if(binding<3)map.regs[0x6B400/4]|=0x80000000;
   map.regs[0x42084/4]=0x123;const auto oldEnables=enables;reject=true;
+  c.bridge.bootLinkRequest=c.bridge.bootAuxRequest=true;
   assert(xe.restoreDisplay13ResourcesLocked(power,true));
+  assert(c.bridge.bootLinkRequest && c.bridge.bootAuxRequest);
   assert(enables==oldEnables && map.regs[0x42084/4]==0x123 && c.restoreEpoch==epoch);
   auto &pll=map.regs[Display13Clock::PLL/4];auto &slice=map.regs[Display13DBUF::regs[2]/4];
   pll=0x22;slice=0x0041c000;

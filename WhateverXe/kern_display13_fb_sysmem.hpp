@@ -30,6 +30,22 @@ inline bool window(const Display13FBMemory::PoolLayout &layout,unsigned slot) {
 inline uint32_t reg(const Display13FBMemory::Pool &p,unsigned page) {
     return static_cast<uint32_t>(0x800000+((uint64_t(p.base)+uint64_t(page)*4096)>>9));
 }
+// Sequential walk over one pinned MapperNone descriptor. Only whole
+// pages belong to a run. Never carry a translation into a second pass.
+struct PageRun {
+    uint64_t address {}, remaining {};
+    template<class IO> uint64_t next(IO &io,unsigned page) {
+        if(remaining<4096) {
+            remaining=0;
+            address=io.physical(uint64_t(page)*4096,remaining);
+        }
+        if(!Display13FBGTT::physicalRange(address,remaining,4096))return 0;
+        const auto current=address;
+        address+=4096;
+        remaining-=4096;
+        return current;
+    }
+};
 template<class IO> Result install(IO &io,const Display13FBMemory::PoolLayout &layout,unsigned slot,
                                  uint64_t *pages,uint32_t capacity,uint64_t scratchPTE) {
     Result r;
@@ -43,17 +59,20 @@ template<class IO> Result install(IO &io,const Display13FBMemory::PoolLayout &la
     // arbitrary bits here. Ownership comes from the reserved allocator range
     // and the empty native slot, not from zero/scratch entries. Preflight all
     // physical pages, then initialize only that owned, stopped window.
+    PageRun preflight;
     for(unsigned i=0;i<p.pages;++i) {
-        uint64_t span=0;const auto physical=io.physical(uint64_t(i)*4096,span);
+        const auto physical=preflight.next(io,i);
         r.firstBadPage=i;
-        if(!Display13FBGTT::physicalRange(physical,span,4096)) {r.status=Status::Physical;return r;}
+        // Scratch must remain independent after the descriptor is released.
+        if(!physical || physical==(scratchPTE&Display13FBGTT::AddressMask)) {r.status=Status::Physical;return r;}
         pages[i]=physical;++r.checked;
     }
+    PageRun publication;
     for(unsigned i=0;i<p.pages;++i) {
         r.firstBadPage=i;
         if(!io.ownsWindow(slot,p) || !io.consumersStopped(slot,p)) {r.status=Status::Ownership;return r;}
-        uint64_t span=0;const auto physical=io.physical(uint64_t(i)*4096,span);
-        if(physical!=pages[i] || span<4096) {r.status=Status::BackingChanged;return r;}
+        const auto physical=publication.next(io,i);
+        if(!physical || physical!=pages[i]) {r.status=Status::BackingChanged;return r;}
         const auto address=reg(p,i);
         r.expected=Display13FBGTT::pte(pages[i],0);
         // A possibly delivered write requires backing retention even when
@@ -76,11 +95,12 @@ template<class IO> Result inspect(IO &io,const Display13FBMemory::PoolLayout &la
     const auto &p=layout.slots[slot];
     if(p.state!=3 || !p.descriptor) {r.status=Status::Layout;return r;}
     if(!io.ownsWindow(slot,p)) {r.status=Status::Ownership;return r;}
+    PageRun inspection;
     for(unsigned i=0;i<p.pages;++i) {
         r.firstBadPage=i;
         if(!Display13FBGTT::physicalRange(pages[i],4096,4096)) {r.status=Status::Physical;return r;}
-        uint64_t span=0;const auto physical=io.physical(uint64_t(i)*4096,span);
-        if(physical!=pages[i] || span<4096) {r.status=Status::BackingChanged;return r;}
+        const auto physical=inspection.next(io,i);
+        if(!physical || physical!=pages[i]) {r.status=Status::BackingChanged;return r;}
         r.expected=Display13FBGTT::pte(pages[i],0);r.observed=io.readPTE(reg(p,i));++r.checked;
         if(r.expected!=r.observed) {r.status=Status::Readback;return r;}
         ++r.verified;
@@ -98,11 +118,12 @@ template<class IO> Result remove(IO &io,const Display13FBMemory::PoolLayout &lay
     const auto &p=layout.slots[slot];
     if(p.state!=3 || !p.descriptor) {r.status=Status::Layout;return r;}
     if(!io.ownsWindow(slot,p) || !io.consumersStopped(slot,p)) {r.status=Status::Ownership;return r;}
+    PageRun retirement;
     for(unsigned i=0;i<p.pages;++i) {
         r.firstBadPage=i;r.expected=Display13FBGTT::pte(pages[i],0);
-        if(!Display13FBGTT::physicalRange(pages[i],4096,4096)) {r.status=Status::Physical;return r;}
-        uint64_t span=0;const auto physical=io.physical(uint64_t(i)*4096,span);
-        if(physical!=pages[i] || span<4096) {r.status=Status::BackingChanged;return r;}
+        if(pages[i]==(scratchPTE&Display13FBGTT::AddressMask) || !Display13FBGTT::physicalRange(pages[i],4096,4096)) {r.status=Status::Physical;return r;}
+        const auto physical=retirement.next(io,i);
+        if(!physical || physical!=pages[i]) {r.status=Status::BackingChanged;return r;}
         r.observed=io.readPTE(reg(p,i));
         if(r.observed!=r.expected) {r.status=Status::Occupied;return r;}
         ++r.checked;
@@ -127,6 +148,16 @@ template<class IO> Result remove(IO &io,const Display13FBMemory::PoolLayout &lay
         }
         if(r.observed!=scratchPTE) {r.status=Status::Readback;return r;}
         ++r.verified;
+    }
+    if(!io.ownsWindow(slot,p) || !io.consumersStopped(slot,p)) {r.status=Status::Ownership;return r;}
+    // A posting read only witnesses its own write. Before dropping the
+    // wired descriptor, check the completed window with no intervening
+    // writes. Never repair an unexpected entry or relax the owner gate.
+    // This is a GGTT readback check, not a GPU TLB invalidation.
+    for(unsigned i=0;i<p.pages;++i) {
+        r.firstBadPage=i;
+        r.observed=io.readPTE(reg(p,i));
+        if(r.observed!=scratchPTE) {r.status=Status::Readback;return r;}
     }
     if(!io.ownsWindow(slot,p) || !io.consumersStopped(slot,p)) {r.status=Status::Ownership;return r;}
     r.status=Status::Complete;r.firstBadPage=UINT32_MAX;r.mustRetainBacking=false;return r;
