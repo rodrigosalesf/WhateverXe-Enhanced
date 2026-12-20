@@ -1,0 +1,66 @@
+name: NGA-09 kext and dext architecture
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga9.yml]
+permissions:
+  contents: read
+jobs:
+  scan:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          sw_vers > report/os.txt
+          uname -m > report/arch.txt
+          kmutil showloaded > report/loaded-kexts.txt 2>&1 || true
+          systemextensionsctl list > report/active-systemextensions.txt 2>&1 || true
+          ioreg -r -c IOAccelerator -l -w0 > report/accelerators.txt 2>&1 || true
+          python3 - <<'PY'
+          import pathlib,plistlib,subprocess,json,re,os
+          roots=['/System/Library/Extensions','/System/Library/DriverExtensions','/Library/DriverExtensions','/Library/Extensions','/Library/SystemExtensions','/System/Library/SystemExtensions','/System/Library/PrivateFrameworks','/System/Applications','/Applications']
+          rows=[]
+          for root in roots:
+           if not os.path.isdir(root):continue
+           for folder,dirs,files in os.walk(root,followlinks=False):
+            p=pathlib.Path(folder)
+            if p.suffix not in ('.kext','.dext','.systemextension'):continue
+            info=p/'Contents/Info.plist'
+            if not info.is_file():continue
+            try:d=plistlib.loads(info.read_bytes())
+            except Exception as e:print('PLIST_ERROR',p,e);continue
+            relevant=bool(re.search(r'gpu|graphics|accelerator|display|framebuffer|metal|video|agx|radeon|iosurface',str(d),re.I))
+            row=dict(path=str(p),kind=p.suffix,id=d.get('CFBundleIdentifier'),version=d.get('CFBundleVersion'),graphics_candidate=relevant)
+            rows.append(row)
+            if not relevant and p.suffix=='.kext':continue
+            print('DRIVER',json.dumps(row))
+            dest=pathlib.Path('report/drivers')/str(len(rows))
+            dest.mkdir(parents=True)
+            (dest/'Info.plist').write_bytes(info.read_bytes())
+            (dest/'path.txt').write_text(str(p))
+            exe=p/'Contents/MacOS'/d.get('CFBundleExecutable','__missing__')
+            if exe.is_file():
+             for name,args in [('symbols',['nm','-m']),('dependencies',['otool','-L']),('headers',['otool','-l']),('entitlements',['codesign','-d','--entitlements',':-'])]:
+              r=subprocess.run(args+[str(exe)],capture_output=True,text=True,errors='replace')
+              (dest/(name+'.txt')).write_text(r.stdout+r.stderr)
+          pathlib.Path('report/inventory.json').write_text(json.dumps(rows,indent=2))
+          for kind in ['.kext','.dext','.systemextension']:
+           print('COUNT',kind,sum(r['kind']==kind for r in rows),'GRAPHICS_CANDIDATES',sum(r['kind']==kind and r['graphics_candidate'] for r in rows))
+          assert any(r['kind']=='.kext' for r in rows)
+          PY
+          SDK="$(xcrun --sdk driverkit --show-sdk-path 2>/dev/null || true)"
+          if test -n "$SDK"; then
+           find "$SDK" -iname '*GPU*' -o -iname '*Graphics*' -o -iname '*PCI*' > report/driverkit-sdk.txt
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga9-${{ matrix.os }}
+          path: report/
