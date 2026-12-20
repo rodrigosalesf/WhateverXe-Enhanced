@@ -1505,6 +1505,29 @@ records. `python3 tools/kc_inventory.py <collection.kc> --entry <bundle-ID>
 --symbol _kmod_info` emits metadata and executable-section hashes. Symbol table
 records alone establish neither live addresses nor callable signatures.
 
+## NGA-21 running host contracts and physical cache budget
+
+`host_publication` exercises the production callback and the existing native
+fallback. A readable getter prefix that includes its complete return admits;
+a truncated one does not. Each sleep patch requires the copied caller, mode
+routine, both edges to the same checked count getter, and patch readback.
+The fixture models Lilu, the no-fault copier, and the patch writer. It
+qualifies dispatch and rejection, with loaded-kernel wake behavior remaining
+a hardware test.
+
+`kc_fileset` checks formats 8/11 parsing boundaries, two cache levels in the
+same chain, invalid starts/strides and the next-definition bound for named
+vtable slots. Invoke `kc_inventory.py` with `--cache-level` and optionally
+`--symbol <mangled-vtable> --vtable-slots <maximum>`. The supplied level is
+the input collection's own level. Targets in other collections retain the
+encoded level and offset.
+
+Run `bash tests/nga21_cache_budget.sh <metal_probe> <registry-id> <hevc4k.mp4>`
+with the four-surface 4K Main10 fixture. It verifies the converted frames and
+admission under numeric budgets and the repeat-miss adaptive policy.
+`tools/physical/nga21_power.sh` groups admin sampling into one session
+and records idle, H.264, HEVC and Metal workloads with raw measurements.
+
 ## Maintaining test contracts
 
 Apply these rules to implementation changes and test additions, corrections,

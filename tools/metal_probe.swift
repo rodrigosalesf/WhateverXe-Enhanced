@@ -436,6 +436,38 @@ enum PlaneImport {
     }
 }
 
+private struct PlaneCacheBudget {
+    static let mebibyte = 1024 * 1024
+    let policy: String
+    private(set) var bytes: Int
+    private var recent: [(id: IOSurfaceID, size: Int)] = []
+
+    init(_ setting: String?) throws {
+        policy = setting ?? "64"
+        if policy == "adaptive" {
+            bytes = 64 * Self.mebibyte
+        } else if let size = Int(policy), [32, 64, 96, 128].contains(size) {
+            bytes = size * Self.mebibyte
+        } else {
+            throw advancedFailure("planar-cache-budget (32, 64, 96, 128 or adaptive)")
+        }
+    }
+
+    mutating func recordMiss(_ id: IOSurfaceID, size: Int) {
+        let ceiling = 96 * Self.mebibyte
+        guard policy == "adaptive", size > 0, size <= ceiling else { return }
+        // Increase the allowance only when an evicted allocation comes back.
+        // IDs guide sizing only; cached views still own the exact IOSurface.
+        let repeatMiss = recent.contains { $0.id == id }
+        recent.removeAll { $0.id == id }
+        if recent.count == 4 { recent.removeFirst() }
+        recent.append((id, size))
+        if repeatMiss {
+            bytes = max(bytes, min(ceiling, recent.reduce(0) { $0 + $1.size }))
+        }
+    }
+}
+
 // Explicit contract: completed, progressive, video-range BT.709 SDR input.
 // The serial producer owns the destination, submission and presentation.
 // Retain the source and both views until Metal finishes reading the planes.
@@ -454,7 +486,7 @@ final class Planar709 {
     }
     // Metal views retain their IOSurfaces. Bound that residency independently
     // of command slots, without retaining decoder-owned CVPixelBuffer objects.
-    private let byteBudget = 64 * 1024 * 1024
+    private var budget: PlaneCacheBudget?
     private let entryLimit = 4
     private var imports: [Import] = []
     private var hits = 0
@@ -467,6 +499,8 @@ final class Planar709 {
         self.quad = quad
         var created: CVMetalTextureCache?
         self.importer = importer
+        budget = importer == .reuse ?
+            try PlaneCacheBudget(ProcessInfo.processInfo.environment["WEX_IOSURFACE_CACHE_MIB"]) : nil
         if importer == .coreVideo {
             guard CVMetalTextureCacheCreate(nil, nil, device, nil, &created) == kCVReturnSuccess,
                   created != nil else { throw advancedFailure("planar-cache") }
@@ -585,9 +619,10 @@ final class Planar709 {
             if importer == .reuse {
                 misses += 1
                 let size = IOSurfaceGetAllocSize(surface)
-                if size > 0 && size <= byteBudget {
+                budget?.recordMiss(surfaceID, size: size)
+                if let budget, size > 0 && size <= budget.bytes {
                     imports.removeAll { $0.surfaceID == surfaceID }
-                    while imports.count >= entryLimit || imports.reduce(size, { $0 + $1.size }) > byteBudget {
+                    while imports.count >= entryLimit || imports.reduce(size, { $0 + $1.size }) > budget.bytes {
                         imports.removeFirst()
                     }
                     imports.append(Import(surface: surface, surfaceID: surfaceID, size: size,
@@ -623,6 +658,10 @@ final class Planar709 {
         case .reuse:
             print("plane-import=iosurface-direct-reuse")
             print("plane-cache hits=\(hits) misses=\(misses) retained=\(imports.count)")
+            if let budget {
+                let retained = imports.reduce(0) { $0 + $1.size }
+                print("plane-cache-budget policy=\(budget.policy) limitBytes=\(budget.bytes) retainedBytes=\(retained)")
+            }
         }
     }
 }
@@ -1436,6 +1475,16 @@ if let rawMode = args.first, rawMode.hasPrefix("--video709") || rawMode.hasPrefi
     }
 }
 if args == ["--self-test"] {
+    do {
+        let mb = PlaneCacheBudget.mebibyte
+        var adaptive = try PlaneCacheBudget("adaptive")
+        for id in 1...4 { adaptive.recordMiss(IOSurfaceID(id), size: 24 * mb) }
+        guard adaptive.bytes == 64 * mb else { exit(1) }
+        adaptive.recordMiss(1, size: 24 * mb)
+        guard adaptive.bytes == 96 * mb, try PlaneCacheBudget(nil).bytes == 64 * mb,
+              (try? PlaneCacheBudget("129")) == nil else { exit(1) }
+        print("PASS IOSurface cache budget and repeat-miss sizing")
+    } catch { exit(1) }
     guard checkWindow(), checkSplitWindow() else { exit(1) }
     print("PASS coupled and split VT scheduling, paired command ordering and retirement failure")
     let a = summarize([3, 1, 2, 4])
