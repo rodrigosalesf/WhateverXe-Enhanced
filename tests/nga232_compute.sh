@@ -33,7 +33,7 @@ for route in native-inherited native-explicit native-width; do
         [[ $status == 1 ]]
         grep -Fxq 'error_domain=CompilerError error_code=2' "$out/$route.txt"
         grep -Fq 'Xe compiler unsupported compute state' "$out/$route.txt"
-        ! grep -Fq 'PASS ' "$out/$route.txt"
+        ! grep -Eq '^(PASS |route=)' "$out/$route.txt"
         printf '%s\tblocked-at-pso\n' "$route"
     fi
 done

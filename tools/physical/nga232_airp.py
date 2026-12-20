@@ -143,7 +143,10 @@ def properties(request):
     library, = libraries["paths"]
     if set(library) != {"label", "path"} or library["path"] != "./batch.metallib":
         raise FormatError("request must use the materialized batch library")
-    alias = f"alias:{library['label']}#"
+    label = library["label"]
+    if not isinstance(label, str) or not label or "#" in label:
+        raise FormatError("invalid library label")
+    alias = f"alias:{label}#"
 
     def function(name):
         if not isinstance(name, str) or not name.startswith(alias) or not name[len(alias):]:
@@ -168,7 +171,9 @@ def properties(request):
                           "rasterization_enabled", "alpha_to_coverage_enabled"}:
         raise FormatError("unverified render descriptor field")
     attachments = descriptor.get("color_attachments", [])
-    if any(set(attachment) != {"pixel_format"} for attachment in attachments):
+    if not isinstance(attachments, list) or any(
+        not isinstance(attachment, dict) or set(attachment) != {"pixel_format"} for attachment in attachments
+    ):
         raise FormatError("unverified color attachment field")
     fragment = descriptor.get("fragment_function")
     return {

@@ -84,6 +84,14 @@ class CompilerGate(unittest.TestCase):
         airp.verify(compute_fixture(), request)
         with self.assertRaisesRegex(airp.FormatError, "icb"):
             airp.verify(compute_fixture(False), request)
+        bad = {**request, "libraries": {"paths": [{"label": 17, "path": "./batch.metallib"}]}}
+        with self.assertRaisesRegex(airp.FormatError, "invalid library label"):
+            airp.verify(compute_fixture(), bad)
+        bad = {"libraries": LIBRARIES, "pipelines": {"render_pipelines": [
+            {"vertex_function": "alias:Batch#add", "color_attachments": {}}
+        ]}}
+        with self.assertRaisesRegex(airp.FormatError, "unverified color attachment"):
+            airp.properties(bad)
         desc = request["pipelines"]["compute_pipelines"][0]
         desc["linked_functions"] = {"functions": []}
         with self.assertRaisesRegex(airp.FormatError, "unverified compute"):
