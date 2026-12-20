@@ -1,0 +1,63 @@
+name: NGA-10 cache and DriverKit recovery
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga10.yml]
+permissions:
+  contents: read
+jobs:
+  recovery:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          sw_vers > report/os.txt
+          uname -m > report/arch.txt
+          for root in /System/Library /Library /System/Volumes/Preboot/Cryptexes/OS/System/Library; do
+           if test -d "$root"; then
+            find "$root" -type d \( -name '*.dext' -o -name '*.systemextension' \) -print >> report/extensions.txt 2>>report/find-errors.txt || true
+           fi
+          done
+          touch report/extensions.txt
+          sort -u report/extensions.txt -o report/extensions.txt
+          cat report/extensions.txt
+          ioreg -l -w0 | grep -Ei 'IOUserServer|IOUserClass|IOUserClientClass|DriverKit' > report/user-services.txt || true
+          kmutil inspect --help > report/kmutil-help.txt 2>&1 || true
+          kmutil inspect -V release > report/kmutil-inspect.txt 2>&1 || true
+          for root in /System/Library/KernelCollections /System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld; do
+           if test -d "$root"; then
+            find "$root" -maxdepth 1 -type f \( -name '*.kc' -o -name '*.map' \) -print >> report/cache-paths.txt
+           fi
+          done
+          touch report/cache-paths.txt
+          while IFS= read -r p; do
+           case "$p" in
+           *.kc) otool -l "$p" > "report/$(basename "$p").loadcommands.txt" 2>&1 || true ;;
+           *.map) grep -Ei 'Intel.*Graphics|IOGPU|IOAccelerator|AGX|Metal|DriverKit' "$p" >> report/cache-images.txt || true ;;
+           esac
+          done < report/cache-paths.txt
+          # Use Apple's installed extractor if available; keep extracted binaries ephemeral.
+          TOOL="$(command -v dyld_shared_cache_util || xcrun --find dyld_shared_cache_util 2>/dev/null || true)"
+          if test -n "$TOOL"; then
+           "$TOOL" -help > report/extractor-help.txt 2>&1 || true
+          else
+           echo EXTRACTOR_UNAVAILABLE | tee report/extractor-status.txt
+          fi
+          SDK="$(xcrun --sdk driverkit --show-sdk-path 2>/dev/null || true)"
+          if test -d "$SDK"; then
+           find "$SDK" -type f \( -name '*.h' -o -name '*.iig' \) | grep -Ei 'PCI|DMA|Memory|Interrupt|UserClient|GPU|Graphics' > report/sdk-interfaces.txt || true
+          fi
+          echo "DEXT_PATH_COUNT $(grep -c '\.dext$' report/extensions.txt || true)"
+          echo "CACHE_PATH_COUNT $(wc -l < report/cache-paths.txt)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga10-${{ matrix.os }}
+          path: report/
