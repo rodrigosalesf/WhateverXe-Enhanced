@@ -235,6 +235,22 @@ func archiveProviders(_ gpu: MTLDevice) {
     }
 }
 
+func reportArchiveTarget(_ gpu: MTLDevice) {
+    let selector = NSSelectorFromString("targetDeviceArchitecture")
+    guard let receiver = gpu as? NSObject,
+          let method = class_getInstanceMethod(object_getClass(receiver), selector),
+          let encoding = method_getTypeEncoding(method),
+          String(cString: encoding) == "@16@0:8" else {
+        print("archive-target=unavailable-signature")
+        return
+    }
+    if let target = receiver.perform(selector)?.takeUnretainedValue() {
+        print("archive-target-class=\(type(of: target))")
+    } else {
+        print("archive-target=nil")
+    }
+}
+
 func recordError(_ error: Error) {
     var current: NSError? = error as NSError
     for index in 0..<8 {
@@ -271,6 +287,7 @@ do {
     let libraryURL = URL(fileURLWithPath: cli[2])
     if mode == "archive-url" {
         archiveProviders(gpu)
+        reportArchiveTarget(gpu)
         let descriptor = MTLBinaryArchiveDescriptor()
         descriptor.url = libraryURL
         print("phase=archive-open")
