@@ -31,6 +31,8 @@ O tempo do cache exclui dispatch e GPU. O controle continua sujeito aos caches i
 
 A matriz do XePlayer publicado passou em sete reproduções com H.264, HEVC Main 10/P010, controles nativo e WEX Motion, 24/30/60 fps e corte. O candidato desta operação manteve o player anterior nesta medição. Os quatro replays obrigatórios mais o replay de host passaram. A tela interna reportou 1920×1080. HDMI, retomada, energia, WindowServer e estabilidade prolongada ficaram fora da validação desta etapa.
 
+A regressão local concluiu 302 testes com sucesso e zero falhas. Outros 91 exigiam entradas opcionais ou outra plataforma. A execução separada com os insumos disponíveis passou nos quatro replays obrigatórios e no replay de host. As duas compilações Intel no GitHub passaram em macOS 15 e 26. [Execução de CI](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/50658534524)
+
 Developer 11.1.2 e Swift Playground 4.7 foram localizados. O inventário AEKB e os headers públicos dos SDKs 15.4, 26.0 e 26.5 foram consultados. A revisão da Genesis rejeitou endereços placeholder, reset que alterava cópias locais e a classificação de dados quaisquer como archive serializado. Nenhuma mudança de EFI, kext ou framework foi necessária.
 
 O roadmap prioriza integrar a biblioteca planar em um consumidor existente, manter a rota CoreVideo para formatos não qualificados e adquirir um controle físico positivo para a alocação ICB e para a serialização nativa de archives. O cache de processo, as listas convencionais e o contrato de render não implementam essas interfaces nativas.

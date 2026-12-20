@@ -21,6 +21,8 @@ A medição compara a mesma build e o mesmo arquivo por par. São quatro process
 
 A importação direta teve mediana maior nos dois layouts. A variação entre execuções e o menor número de apresentações no controle NV12 impedem atribuir um ganho de frame pacing. A seleção padrão permanece Core Video. O player novo integra um consumidor real e registra os dois caminhos, sem promover a rota experimental a substituta.
 
+A compilação Intel passou no GitHub com a revisão do XePlayer fixada no workflow. A evidência de apresentação vem das execuções locais no Acer. [Execução de CI](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/50659178454)
+
 ## Arquiteturas de referência
 
 O NootedYellow `bb056c5` tem um tradutor concreto em `tools/iclmtl/ny_g11to12.cpp`. A entrada é ISA Gen11 e a saída é ISA Gen12LP, com relocação de offsets. O contrato inclui marcação de kernels para o driver correspondente. Seu front também altera perfil de compressão e estado de superfícies, e o ambiente qualificado é uma VF Xe-LP, em um guest Tahoe sobre Linux. A licença da árvore é Thou Shalt Not Profit 1.0. Nenhum código desse projeto foi incorporado e nenhuma ISA ICL foi enviada ao Acer. O próximo controle para essa rota precisa qualificar memória e submissão no dispositivo físico 46A3 sob contratos próprios, além do tradutor de shaders. [Front ICL](https://github.com/umeow0716/NootedYellow/tree/bb056c53dea740129d82db7bcefd8f897669eebf/tools/iclmtl)
