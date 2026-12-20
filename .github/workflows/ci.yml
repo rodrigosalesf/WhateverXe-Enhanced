@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, enhanced-e5, e6/advanced-display-quality, codex/tahoe-intel-development, codex/advanced-media-acceleration, codex/ama-4k-next-generation-codecs, codex/ama-phase-v, codex/native-codec-acceleration-4k60, fix/critical-visual-quality-regression, integration/whateverxe-enhanced-0.9.0]
+    branches: [main, enhanced-e5, e6/advanced-display-quality, codex/tahoe-intel-development, codex/advanced-media-acceleration, codex/ama-4k-next-generation-codecs, codex/ama-phase-v, codex/native-codec-acceleration-4k60, fix/critical-visual-quality-regression, integration/whateverxe-enhanced-0.9.0, experiment/wex-deep-integration]
     tags: ['*']
   pull_request:
   workflow_dispatch:

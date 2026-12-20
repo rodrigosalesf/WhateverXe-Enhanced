@@ -8,6 +8,7 @@
 namespace TGLCSB {
 constexpr uint32_t Capacity = 12;
 constexpr uint32_t ResetIndex = Capacity - 1;
+constexpr uint32_t CatchupLimit = 2;
 constexpr uint64_t Sentinel = UINT64_MAX;
 
 // Mask only the Gen11+ read/write fields defined in intel_lrc_reg.h.
@@ -347,8 +348,10 @@ Sample readSample(uint32_t index, IO &io, const State *state = nullptr) {
 // Pre-admission is read-only and happens before poisoning the HWSP slot or
 // changing the software/native head. Rejection remains sticky; never replay
 // an event or dispatch later work before a qualified reset.
-template<class IO, class Admission, class Consumer>
-Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
+template<class IO, class Admission, class Consumer, class AllowCatchup>
+Error drain(State &state, IO &io, Admission &admit, Consumer &accept,
+            AllowCatchup allowCatchup, uint32_t &caughtUp) {
+	caughtUp = 0;
 	// A same-ring drain during initialization must invalidate the outer
 	// transaction, not merely return its transient NotInitialized status.
 	// Keep any earlier terminal error and do not read or acknowledge IO.
@@ -373,7 +376,7 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 	// Reject corrupt software state before any device read or ForceWake.
 	if (state.head >= Capacity)
 		return state.error = Error::InvalidPointer;
-	const uint32_t tail = io.readTail();
+	uint32_t tail = io.readTail();
 	if (state.error != Error::None) //-V547
 		return state.error;
 	if (tail >= Capacity)
@@ -383,17 +386,39 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 	io.readFence();
 	if (state.error != Error::None) //-V547
 		return state.error;
-	while (state.head != tail) {
+	uint32_t remaining = ResetIndex;
+	bool catchingUp = false;
+	while (remaining) {
+		if (state.head == tail) {
+			if (catchingUp) break;
+			const bool allowed = allowCatchup();
+			if (state.error != Error::None) return state.error; //-V547
+			if (!allowed) break;
+			// Check once for work published while handling the first batch.
+			// Leave an invalid or empty second snapshot for the normal
+			// interrupt path. It is not evidence to acknowledge a slot.
+			tail = io.readTail();
+			if (state.error != Error::None) return state.error; //-V547
+			if (tail >= Capacity || state.head == tail) break;
+			io.readFence();
+			if (state.error != Error::None) return state.error; //-V547
+			catchingUp = true;
+			if (remaining > CatchupLimit) remaining = CatchupLimit;
+		}
 		const uint32_t next = state.head + 1 == Capacity ? 0 : state.head + 1;
-		const auto sample = readSample(next, io, &state);
+		// Additional work may only use a published HWSP entry. If DMA
+		// has not written it yet, leave it to the next native dispatch.
+		const auto sample = catchingUp ? Sample{io.readEntry(next), next} : readSample(next, io, &state);
 		// A nested reset/drain during an IO operation latches the first
 		// failure. Never let admission or a later read error overwrite it.
 		if (state.error != Error::None) //-V547
 			return state.error;
 		if (sample.source == Source::Conflicting)
 			return state.error = Error::ConflictingSample;
-		if (sample.raw == Sentinel)
+		if (sample.raw == Sentinel) {
+			if (catchingUp) break;
 			return state.error = Error::Unavailable;
+		}
 		const bool admitted = admit(sample);
 		const Error admissionError = callbackOutcome(state.error, admitted);
 		if (admissionError != Error::None)
@@ -419,8 +444,16 @@ Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
 		const Error consumerError = callbackOutcome(state.error, accepted);
 		if (consumerError != Error::None)
 			return state.error = consumerError;
+		--remaining;
+		if (catchingUp) ++caughtUp;
 	}
 	return Error::None;
+}
+
+template<class IO, class Admission, class Consumer>
+Error drain(State &state, IO &io, Admission &admit, Consumer &accept) {
+	uint32_t unused = 0;
+	return drain(state, io, admit, accept, [] { return false; }, unused);
 }
 
 // Legacy CPU harnesses exercise the original post-consumption callback

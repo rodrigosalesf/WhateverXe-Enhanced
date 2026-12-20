@@ -25,7 +25,7 @@ assert "e.previousAcceptedRaw=TGLCSB::Sentinel;e.modeAtInit=UINT32_MAX;" in cons
 guard_start = admission.index("  if (admitted && handler==2)")
 guard_end = admission.index("  tglCSBRecordAdmission(", guard_start)
 guard = admission[guard_start:guard_end]
-assert "TGLCSB::drain(engine.state,io,admit,consume)" in wrapper
+assert "TGLCSB::drain(engine.state,io,admit,consume,allowCatchup,caughtUp)" in wrapper
 # Enforce the actual kernel wiring, not just an independent mock.
 assert wrapper.index(" auto admit=") < wrapper.index(" auto consume=")
 expected = ("None", "NotInitialized", "InvalidPointer", "Unavailable",

@@ -252,11 +252,96 @@ static void displayIdleCycles() {
     TEST_REQUIRE(!submissionStillOwned(true, true, 1, 2, state));
 }
 
+static void catchupTests() {
+    for (bool enabled : {false, true}) {
+        State state;
+        IO io;
+        fresh(state, io);
+        state.head = 10;
+        io.tail = 11;
+        io.slots[11] = 11;
+        Consumer consumer {io};
+        auto admit = [](const Sample &) { return true; };
+        auto consume = [&](const Sample &sample) {
+            if (sample.index == 11) {
+                // The producer wraps and advances while the native handler runs.
+                io.slots[0] = 12;
+                io.slots[1] = 13;
+                io.slots[2] = 14;
+                io.tail = 2;
+            }
+            return consumer(sample);
+        };
+        uint32_t caughtUp = 99;
+        TEST_REQUIRE(drain(state, io, admit, consume, [&] { return enabled; }, caughtUp) == Error::None);
+        TEST_REQUIRE(caughtUp == (enabled ? 2u : 0u));
+        TEST_REQUIRE(io.tailReads == (enabled ? 2u : 1u) && io.mmioReads == 0 && io.delays == 0);
+        TEST_REQUIRE(state.head == (enabled ? 1u : 11u));
+        TEST_REQUIRE(io.slots[2] == 14);
+        TEST_REQUIRE(drain(state, io, admit, consume) == Error::None);
+        TEST_REQUIRE(state.head == 2 && consumer.samples.size() == 4);
+        for (size_t i = 0; i < consumer.samples.size(); ++i)
+            TEST_REQUIRE(consumer.samples[i].raw == i + 11);
+    }
+
+    for (uint32_t secondTail : {1u, Capacity, UINT32_MAX}) {
+        State state;
+        IO io;
+        fresh(state, io);
+        io.slots[0] = 3;
+        io.tail = 0;
+        auto admit = [](const Sample &) { return true; };
+        Consumer consumer {io};
+        auto consume = [&](const Sample &sample) {
+            io.tail = secondTail;
+            return consumer(sample);
+        };
+        uint32_t caughtUp;
+        TEST_REQUIRE(drain(state, io, admit, consume, [] { return true; }, caughtUp) == Error::None);
+        TEST_REQUIRE(caughtUp == 0 && state.head == 0 && io.tailReads == 2);
+        TEST_REQUIRE(io.slots[1] == Sentinel && io.delays == 0 && io.mmioReads == 0);
+    }
+
+    for (bool reject : {false, true}) {
+        State state;
+        IO io;
+        fresh(state, io);
+        io.tail = 9;
+        for (uint32_t i = 0; i <= 9; ++i) io.slots[i] = i + 30;
+        auto admit = [&](const Sample &sample) { return !reject || sample.index != 10; };
+        Consumer consumer {io};
+        auto consume = [&](const Sample &sample) {
+            if (sample.index == 9) {
+                io.slots[10] = 40;
+                io.slots[11] = 41;
+                io.tail = 11;
+            }
+            return consumer(sample);
+        };
+        uint32_t caughtUp;
+        TEST_REQUIRE(drain(state, io, admit, consume, [] { return true; }, caughtUp) ==
+                     (reject ? Error::Rejected : Error::None));
+        TEST_REQUIRE(state.head == (reject ? 9u : 10u) && caughtUp == (reject ? 0u : 1u));
+        TEST_REQUIRE(io.slots[10] == (reject ? 40u : Sentinel) && io.slots[11] == 41u);
+        TEST_REQUIRE(io.tailReads == 2 && io.mmioReads == 0 && io.delays == 0);
+    }
+
+    State empty;
+    IO io;
+    fresh(empty, io);
+    auto admit = [](const Sample &) { return true; };
+    Consumer consumer {io};
+    uint32_t caughtUp = 99;
+    TEST_REQUIRE(drain(empty, io, admit, consumer, [] { return true; }, caughtUp) == Error::None);
+    TEST_REQUIRE(io.tailReads == 1 && consumer.samples.empty() && caughtUp == 0);
+}
+
 int main(int argc, char **argv) {
     static_assert(wakePointerResetWrite(11) == 0xFF0FBB0BU);
     static_assert(pointerResetWrite(11) == 0x0F0F0B0BU);
 
     displayIdleCycles();
+    catchupTests();
     // Direct helper contract: invalid indices never touch the backend.
     for (uint32_t bad : {Capacity, 15U, UINT32_MAX}) {
         IO io;

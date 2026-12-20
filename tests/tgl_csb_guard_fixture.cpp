@@ -42,7 +42,11 @@ int main() {
         BoundaryIO io(state,phase,Error::ResetDuringDrain);
         auto admit=[&](const Sample &) { io.step(); return true; };
         auto consume=[&](const Sample &) { io.step(); return true; };
-        const Error result=drain(state,io,admit,consume);
+        unsigned catchupChecks = 0;
+        uint32_t caughtUp = 0;
+        auto allowCatchup = [&] { ++catchupChecks; return false; };
+        const Error result=drain(state,io,admit,consume,allowCatchup,caughtUp);
+        TEST_REQUIRE(catchupChecks == (phase == 0 ? 1u : 0u) && caughtUp == 0);
         TEST_REQUIRE(result==(phase ? Error::ResetDuringDrain : Error::None));
         TEST_REQUIRE(io.calls==(phase ? phase : 13U));
         TEST_REQUIRE(state.error==result);

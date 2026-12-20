@@ -2072,3 +2072,11 @@ in the README. The hashes cover active Y and UV bytes before Metal conversion.
 The smoke gate checks callback timestamps, bounded queues and rejects truncated input or undrained frames.
 It cannot certify every presentation deadline, color accuracy, hardware decode,
 physical scanout or zero-copy.
+
+The `tgl_csb` fixture also checks the opt-in RCS completion catch-up in the
+production drain. It compares identical arrivals during a callback with the
+policy disabled and enabled. It checks ring wrap, the two-event and overall
+drain budgets, invalid tail and unpublished slot handling, unchanged admission,
+and exactly-once consumption on the following dispatch. The simulation supplies
+producer writes and ordering. Kernel execution, interrupt timing and desktop
+latency require separate boot and hardware measurements.

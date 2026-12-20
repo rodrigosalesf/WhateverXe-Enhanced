@@ -19324,6 +19324,9 @@ bool xelpForceWakeIRQSerialize(void *,void *,OSSerialize *serializer) {
 }
 bool tglCSB12Enabled {false};
 bool adlCSBDeferredWake {};
+bool adlCSBCatchupRequested {};
+void *adlCSBCatchupOwner {};
+uint64_t adlCSBCatchupBatches {}, adlCSBCatchupEvents {};
 // Opt-in qualification: fixed image-lifetime storage, no heap or IRQ allocation.
 bool tglCSBRecentEnabled {false};
 TGLCSBRecent::History<> tglCSBRecent[6];
@@ -19450,13 +19453,22 @@ struct ADLPGTTrialWake {
 };
 
 void tglBindADLPGTTrial(IOService *owner, IOPCIDevice *pci, bool stopRouted) {
-    if (!adlGTTrialLock || !stopRouted || !pci || pci->configRead32(0) != 0x46A38086 ||
-        pci->configRead32(0x2C) != 0x16161025 || tglHost.barSize != 0x1000000) return;
+    if ((!adlGTTrialLock && !adlCSBCatchupRequested) || !stopRouted || !pci ||
+        pci->configRead32(0) != 0x46A38086 || pci->configRead32(0x2C) != 0x16161025 ||
+        tglHost.barSize != 0x1000000) return;
+    if (adlCSBCatchupRequested)
+        __atomic_store_n(&adlCSBCatchupOwner, owner, __ATOMIC_RELEASE);
+    if (!adlGTTrialLock) return;
     ADLPGTTrialGuard guard;
     if (!adlGTTrialOwner) adlGTTrialOwner = owner;
 }
 
 void tglRetireADLPGTTrial(IOService *owner, bool rollback) {
+    if (adlCSBCatchupRequested) {
+        void *expected = owner;
+        __atomic_compare_exchange_n(&adlCSBCatchupOwner, &expected, nullptr, false,
+                                    __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    }
     if (!adlGTTrialLock) return;
     auto result = ADLPPowerGating::Result::Unchanged;
     {
@@ -19658,6 +19670,17 @@ void tglCSBInitialize(void *streamer,uint32_t flags=0,bool gpuReset=false) {
  if (gpuReset && ADLPL3Restore::renderDomain(io.modeReg)) tglApplyADLPPowerGating(io.owner);
 }
 
+bool tglCSBCatchupSerialize(void *, void *, OSSerialize *serializer) {
+ const uint64_t values[] {1, __atomic_load_n(&adlCSBCatchupOwner, __ATOMIC_ACQUIRE) != nullptr,
+  __atomic_load_n(&adlCSBCatchupBatches, __ATOMIC_RELAXED),
+  __atomic_load_n(&adlCSBCatchupEvents, __ATOMIC_RELAXED)};
+ auto data = OSData::withBytes(values, sizeof(values));
+ if (!data) return false;
+ const bool result = data->serialize(serializer);
+ data->release();
+ return result;
+}
+
 bool tglCSBModeSerialize(void *,void *,OSSerialize *serializer) {
  uint32_t out[7] {107};
  for (unsigned i=0;i<6;++i) out[i+1]=tglCSBEngines[i].modeAtInit;
@@ -19800,6 +19823,11 @@ bool XE::installTGLCSB12(KernelPatcher &patcher,size_t index,mach_vm_address_t a
  adlL3Requested=adlGTTrialEligible && checkKernelArgument("-wex-adlp-l3-restore");
  adlL3WithCCS=adlL3Requested && !checkKernelArgument("-wex-noccs");
  adlCSBDeferredWake=adlGTTrialEligible && checkKernelArgument("-wex-adlp-csb-wake");
+ adlCSBCatchupRequested=adlGTTrialEligible && checkKernelArgument("-wex-adlp-csb-catchup");
+ if (adlCSBCatchupRequested) {
+  auto data = OSSerializer::forTarget(nullptr, tglCSBCatchupSerialize);
+  if (data) {root->setProperty("WEXADLPRCSCatchup",data);data->release();}
+ }
  if (adlPGRequested || adlL3Requested) adlGTTrialLock=IOSimpleLockAlloc();
  if (adlGTTrialEligible && checkKernelArgument("-wex-adlp-fence-kick"))
      tglInstallADLPFenceNotify(patcher,index,address,size);
@@ -19933,7 +19961,19 @@ void XE::wrapTGLCSBProcess(void *streamer,uint32_t flags) {
   ++engine.consumed;return true;
  };
  const auto initialHead=engine.state.head;
- const auto error=TGLCSB::drain(engine.state,io,admit,consume);
+ uint32_t caughtUp = 0;
+ const auto allowCatchup = [&] {
+  return adlCSBCatchupRequested && io.engine == 0 &&
+   io.modeReg == ADLPL3Restore::RenderMode && !io.mmioTail && engine.hardwareReady &&
+   !__atomic_load_n(&engine.wakePending, __ATOMIC_ACQUIRE) &&
+   __atomic_load_n(&adlCSBCatchupOwner, __ATOMIC_ACQUIRE) == io.owner &&
+   !(reinterpret_cast<const volatile uint8_t *>(io.owner)[0x1190] & 0x80);
+ };
+ const auto error=TGLCSB::drain(engine.state,io,admit,consume,allowCatchup,caughtUp);
+ if (caughtUp) {
+  __atomic_fetch_add(&adlCSBCatchupBatches, 1ULL, __ATOMIC_RELAXED);
+  __atomic_fetch_add(&adlCSBCatchupEvents, caughtUp, __ATOMIC_RELAXED);
+ }
  if (error!=TGLCSB::Error::None) {
   // Preserve the same fatal decision, including r103's Rejected raw-zero case,
   // but retain the existing CSB/load/VM history in the persisted panic too.

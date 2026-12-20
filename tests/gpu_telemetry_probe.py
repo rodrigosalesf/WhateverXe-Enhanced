@@ -220,6 +220,15 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(probe.decode_recovery(struct.pack("<258Q", *q))["status"],
                          "unsupported-or-inconsistent-layout")
 
+    def test_scheduler_catchup_layout_and_boot_counters(self):
+        raw = struct.pack("<4Q", 1, 1, 14, 20)
+        snapshot = plistlib.dumps([{"WEXADLPRCSCatchup": raw}])
+        self.assertEqual(probe.analyze_scheduler(snapshot)["csb_catchup"], [
+            {"status": "observed-nonatomic", "attached": True, "batches": 14, "events": 20}])
+        for invalid in (raw[:-1], struct.pack("<4Q", 2, 1, 14, 20),
+                        struct.pack("<4Q", 1, 2, 14, 20)):
+            self.assertEqual(probe.decode_csb_catchup(invalid), {"status": "unsupported-layout"})
+
     def test_scheduler_snapshot_separation_and_missing(self):
         report = probe.analyze_scheduler(plistlib.dumps([
             {"WEXEnhancedNoCCSConfigured": True, "IORegistryEntryName": "PRIVATE",
@@ -228,6 +237,7 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(sorted(report["noccs_configured"]), [False, True])
         self.assertEqual(report["power"], [{"status": "unsupported-layout"}])
         self.assertEqual(report["csb"], [])
+        self.assertEqual(report["csb_catchup"], [])
         self.assertNotIn("PRIVATE", json.dumps(report))
         with self.assertRaises(ValueError):
             probe.analyze_scheduler(plistlib.dumps([{"IORegistryEntryChildren": "bad"}]))

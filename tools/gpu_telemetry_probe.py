@@ -169,6 +169,16 @@ def decode_recovery(raw):
             "retained_records": records, "record_capacity": 16}
 
 
+def decode_csb_catchup(raw):
+    if not isinstance(raw, bytes) or len(raw) != 32:
+        return {"status": "unsupported-layout"}
+    schema, attached, batches, events = struct.unpack("<4Q", raw)
+    if schema != 1 or attached not in (0, 1):
+        return {"status": "unsupported-layout"}
+    return {"status": "observed-nonatomic", "attached": bool(attached),
+            "batches": batches, "events": events}
+
+
 def analyze_scheduler(raw):
     if len(raw) > MAX_INPUT:
         raise ValueError("snapshot too large")
@@ -177,7 +187,7 @@ def analyze_scheduler(raw):
         raise ValueError("unexpected registry structure")
     # Traverse explicitly supplied snapshot; retain observations separately.
     # No registry IDs, names, pointers or raw event payloads are exported.
-    found = {"csb": [], "power": [], "recovery": [], "noccs_configured": []}
+    found = {"csb": [], "csb_catchup": [], "power": [], "recovery": [], "noccs_configured": []}
     stack = list(roots)
     seen = 0
     while stack:
@@ -187,6 +197,8 @@ def analyze_scheduler(raw):
             raise ValueError("invalid registry tree")
         if "TGLCSB12Live" in node:
             found["csb"].append(decode_csb(node["TGLCSB12Live"]))
+        if "WEXADLPRCSCatchup" in node:
+            found["csb_catchup"].append(decode_csb_catchup(node["WEXADLPRCSCatchup"]))
         if "TGLPowerSample" in node:
             found["power"].append(decode_power(node["TGLPowerSample"]))
         if "N97GTPowerSample" in node:
@@ -210,11 +222,11 @@ def analyze_scheduler(raw):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--snapshot", help="offline ioreg XML or binary plist")
-    parser.add_argument("--scheduler-snapshot", help="offline full ioreg plist; exact CSB/power schemas")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--snapshot", help="offline accelerator ioreg XML or binary plist")
+    mode.add_argument("--scheduler-snapshot", help="offline full ioreg plist; exact CSB/power schemas")
+    mode.add_argument("--scheduler-live", action="store_true", help="read live scheduler registry counters")
     args = parser.parse_args()
-    if args.snapshot and args.scheduler_snapshot:
-        parser.error("choose one snapshot mode")
     try:
         if args.snapshot or args.scheduler_snapshot:
             with open(args.snapshot or args.scheduler_snapshot, "rb") as f:
@@ -223,13 +235,14 @@ def main():
             if sys.platform != "darwin":
                 parser.error("live collection requires macOS; use --snapshot on CI")
             # Read-only IORegistry query; no privileged operations.
-            p = subprocess.run(["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-c", "IOAccelerator"],
+            location = "IORegistryEntry" if args.scheduler_live else "IOAccelerator"
+            p = subprocess.run(["/usr/sbin/ioreg", "-a", "-r", "-d", "1", "-c", location],
                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                timeout=15, check=False)
             if p.returncode:
                 raise ValueError("registry unavailable")
             raw = p.stdout
-        report = analyze_scheduler(raw) if args.scheduler_snapshot else analyze(raw)
+        report = analyze_scheduler(raw) if args.scheduler_snapshot or args.scheduler_live else analyze(raw)
     except (OSError, ValueError, TypeError, OverflowError, RecursionError,
             subprocess.TimeoutExpired):
         parser.exit(2, "Invalid or unavailable accelerator snapshot.\n")
