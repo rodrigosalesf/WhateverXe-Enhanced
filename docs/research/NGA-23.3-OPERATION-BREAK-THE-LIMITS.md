@@ -59,6 +59,8 @@ A versão `31001` continua uma rota histórica. O filesystem ativo apresenta `GP
 
 ## Qualificação, integração e próximo teste
 
+A suíte final registrou 301 aprovações, zero falhas e zero omissões obrigatórias. Os dois checks novos cobrem parsing de patch tokens e contenção. A execução iniciada enquanto a árvore ainda incluía um script sem registro falhou no teste estrutural do runner. A suíte foi repetida com o registro e passou. Depois dos ajustes finais, os três checks afetados foram repetidos isoladamente com sucesso. Os quatro replays exatos passaram e `display13_scanout_native` conserva a exigência de proveniência. A campanha isolada passou com ASan/UBSan, as três unidades C++ passaram pelo Clang Static Analyzer e os três jobs dos runners hospedados passaram na revisão `48f9db4`. [GitHub Actions](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/50603619628)
+
 O pacote de espaço de usuário inclui `libwex_intel.a`, a CLI, fontes, parser, decodificador e guard. Para reverter, encerre a campanha isolada e retire a biblioteca experimental do aplicativo que a vinculou. O cache é local e pode ser descartado pela aplicação. A EFI existente foi validada em disco com `ocvalidate` 1.0.8 e 545 arquivos por perfil. A candidata NGA-23 `95D512AC-8560-3CC2-990A-D2F5EB6E95E5` aguarda boot por mídia externa. O rollback experimental é o NGA-22 `BD9855B1-D713-3C7D-8885-DA05C8EC9480`. O teste nesta operação usa o UUID carregado `1F03B2CA-0E4E-30D7-9AE9-E377310115BB`.
 
 | Objetivo | Maturidade |
