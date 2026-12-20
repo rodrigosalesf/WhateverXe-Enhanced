@@ -36,3 +36,22 @@ serialized architecture after readback so the slice label is visible.
 bash tools/physical/nga236_build.sh /tmp/wex-prometheus-native
 tools/physical/nga237-icl-render/verify-candidate.sh /tmp/wex-icl-render /tmp/wex-prometheus-native 0xREGISTRY /tmp/wex-icl-evidence
 ```
+
+## Contratos de render TGL e referência Ice Lake
+
+```sh
+python3 tools/physical/nga237-icl-render/compare_compiler.py /tmp/wex-render-icl --metadata-trial
+python3 tools/physical/nga237-icl-render/tgl_slot_layout.py /path/to/captured-backing \
+  --driver-uuid 2B849E57-AC6A-3216-A67B-38E080603585 --slot 1
+```
+
+O primeiro comando compara objetos de vértice e fragmento gerados pelo Xcode
+para Ice Lake. Ele confere o AIRP de cada variante. No ensaio de metadados,
+mantém a flag ICB ativa e registra também a variação entre repetições do
+mesmo valor de `EnableICBIndirection`.
+
+O segundo comando lê uma captura da alocação completa e usa o UUID fornecido
+pelo coletor. Ele calcula os três intervalos usados pelo reset de CPU para
+cada slot do TGL revisado. A validação cobre os limites do backing e a
+sobreposição desses intervalos. Um header aprovado pelo inspetor ainda
+precisa ser qualificado pelo encoder, pela residência e pela execução.
