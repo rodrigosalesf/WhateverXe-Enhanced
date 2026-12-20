@@ -1,0 +1,45 @@
+name: NGA-07 R2 actual donor comparison
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga7r2.yml]
+permissions:
+  contents: read
+jobs:
+  donor:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          git clone --depth 1 --branch v0.4.6 https://github.com/b00t0x/WhateverXe-Graphics.git graphics
+          test "$(git -C graphics rev-parse HEAD)" = 85767abfcebaa200b4fee22a1a198d08c9bdb1b0
+          sw_vers > report/os.txt
+          python3 - <<'PY'
+          import pathlib, subprocess, hashlib, json
+          root=pathlib.Path('graphics/payloads')
+          out=pathlib.Path('report')
+          names={'AppleIntelTGLGraphics','AppleIntelTGLGraphicsFramebuffer','AppleIntelTGLGraphicsMTLDriver','AppleIntelICLGraphics','AppleIntelICLGraphicsMTLDriver','impostor.dylib','descriptor.dylib','adapter.dylib'}
+          rows=[]
+          for base in [root,pathlib.Path('/System/Library/Extensions')]:
+           for p in base.rglob('*'):
+            if p.name not in names or not p.is_file(): continue
+            key=str(p).replace('/','_')
+            data=p.read_bytes()
+            if data.startswith(b'version https://git-lfs'): print('LFS_POINTER',p); continue
+            row={'path':str(p),'sha256':hashlib.sha256(data).hexdigest(),'size':len(data)}
+            rows.append(row)
+            for label,args in [('deps',['otool','-L']),('symbols',['nm','-m']),('headers',['otool','-hv'])]:
+             r=subprocess.run(args+[str(p)],capture_output=True,text=True,errors='replace')
+             (out/(key+'.'+label)).write_text(r.stdout+r.stderr)
+            print('BINARY',json.dumps(row))
+          (out/'manifest.json').write_text(json.dumps(rows,indent=2))
+          assert any('Tahoe' in r['path'] and r['path'].endswith('/AppleIntelTGLGraphics') for r in rows), 'Tahoe donor unavailable'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga7r2-donor
+          path: report/
