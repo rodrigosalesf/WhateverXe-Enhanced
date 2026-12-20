@@ -1,0 +1,26 @@
+name: NGA-23.7 XePlayer planar integration
+on:
+  push:
+    branches: [codex/nga23-7-operation-renaissance]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  intel-build:
+    runs-on: macos-26-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 6eb5031b37312da8f6f025d90d54724293ef7e64
+          path: player-source
+          persist-credentials: false
+      - name: Build the planar library and XePlayer consumer
+        shell: bash
+        run: |
+          bash tools/physical/nga240-surfaces/build.sh "$RUNNER_TEMP/planar"
+          WEX_PLANAR_LIB_DIR="$RUNNER_TEMP/planar/lib" bash player-source/tools/motion/build-player.sh "$RUNNER_TEMP/player"
+          file "$RUNNER_TEMP/player/XePlayer" | grep -F x86_64
