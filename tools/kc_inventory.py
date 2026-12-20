@@ -17,6 +17,11 @@ SYMTAB = struct.Struct("<6I")
 NLIST = struct.Struct("<IBBHQ")
 LINKEDIT_DATA = struct.Struct("<4I")
 ZERO_FILL = {1, 0xC, 0x12}
+FIXUP_HEADER = struct.Struct("<7I")
+START_SEGMENT = struct.Struct("<IHHQIH")
+KERNEL_CHAIN_STRIDE = {8: 4, 11: 1}
+START_NONE = 0xFFFF
+START_OVERFLOW = 0x8000
 
 
 def require(condition, message):
@@ -101,10 +106,144 @@ def lookup_symbols(data, table, names):
     return matches
 
 
-def inspect(data, identifiers=(), symbols=()):
+def map_symbol_offsets(record):
+    sections = [section for segment in record["segments"] for section in segment["sections"]]
+    for matches in record["symbols"].values():
+        for match in matches:
+            ordinal = match["section"]
+            if (match["type"] & 0x0E) != 0x0E or not 1 <= ordinal <= len(sections):
+                continue
+            section = sections[ordinal - 1]
+            delta = match["value"] - section["address"]
+            if section["offset"] is not None and 0 <= delta < section["size"]:
+                match["file_offset"] = section["offset"] + delta
+                match["section_name"] = section["name"]
+
+
+def page_heads(table, offset, total, pages, page):
+    head, = struct.unpack_from("<H", table, offset + page * 2)
+    if head == START_NONE:
+        return
+    if not head & START_OVERFLOW:
+        yield head
+        return
+    index = head & ~START_OVERFLOW
+    require(pages <= index < total, "invalid fixup overflow index")
+    while index < total:
+        value, = struct.unpack_from("<H", table, offset + index * 2)
+        yield value & ~START_OVERFLOW
+        if value & START_OVERFLOW:
+            return
+        index += 1
+    raise ValueError("unterminated fixup overflow list")
+
+
+def read_chains(data, record, collection_base, cache_level):
+    """Walk the data slots in kernel-cache format 8 or x86_64 format 11."""
+    region = record["fixups"]
+    begin = region["offset"]
+    end = begin + region["size"]
+    check_range(begin, FIXUP_HEADER.size, 0, end, "fixup header")
+    version, starts, _, _, imports_count, _, _ = FIXUP_HEADER.unpack_from(data, begin)
+    require(version == 0 and imports_count == 0 and starts >= FIXUP_HEADER.size,
+            "unsupported kernel fixup header")
+    start = begin + starts
+    check_range(start, 4, begin, end, "fixup starts")
+    count, = struct.unpack_from("<I", data, start)
+    require(count == len(record["segments"]), "fixup segment count mismatch")
+    check_range(start + 4, count * 4, start, end, "fixup segment table")
+    offsets = [value for (value,) in struct.iter_unpack("<I", data[start + 4:start + 4 + count * 4])]
+    pointers = []
+    formats = set()
+    for segment, relative in zip(record["segments"], offsets):
+        if not relative:
+            continue
+        info = start + relative
+        table_floor = start + 4 + count * 4
+        check_range(info, START_SEGMENT.size, table_floor, end, "fixup segment header")
+        length, page_size, fmt, segment_offset, _, pages = START_SEGMENT.unpack_from(data, info)
+        require(fmt in KERNEL_CHAIN_STRIDE and page_size in (4096, 16384),
+                "unsupported kernel chain format or page size")
+        require(segment_offset == segment["address"] - record["address"],
+                "fixup segment address mismatch")
+        formats.add(fmt)
+        table = info + START_SEGMENT.size
+        check_range(info, length, table_floor, end, "fixup segment starts")
+        total = (length - START_SEGMENT.size) // 2
+        require(total >= pages and (length - START_SEGMENT.size) % 2 == 0,
+                "invalid fixup page table")
+        stride = KERNEL_CHAIN_STRIDE[fmt]
+        for page in range(pages):
+            page_start = segment["offset"] + page * page_size
+            page_end = min(page_start + page_size, segment["offset"] + segment["size"])
+            visited = set()
+            for head in page_heads(data, table, total, pages, page):
+                pos = page_start + head
+                while True:
+                    check_range(pos, 8, page_start, page_end, "fixup pointer")
+                    require(not any(slot in visited for slot in range(pos, pos + 8)),
+                            "overlapping fixup pointers")
+                    visited.update(range(pos, pos + 8))
+                    raw, = struct.unpack_from("<Q", data, pos)
+                    level = (raw >> 30) & 3
+                    target = raw & ((1 << 30) - 1)
+                    next_delta = ((raw >> 51) & 0xFFF) * stride
+                    pointers.append({
+                        "file_offset": pos,
+                        "address": segment["address"] + pos - segment["offset"],
+                        "target_cache_level": level,
+                        "target_offset": target,
+                        "target_address": collection_base + target if level == cache_level else None,
+                        "authenticated": bool(raw >> 63),
+                    })
+                    if not next_delta:
+                        break
+                    pos += next_delta
+    return {"formats": sorted(formats), "pointers": pointers}
+
+
+def attach_vtables(data, record, pointers, slots):
+    table = record.get("symtab")
+    if table is None:
+        return
+    end = table["offset"] + table["count"] * NLIST.size
+    definitions = {}
+    for _, kind, section, _, address in NLIST.iter_unpack(memoryview(data)[table["offset"]:end]):
+        if (kind & 0xEE) == 0x0E and section:
+            definitions.setdefault(section, []).append(address)
+    sections = [section for seg in record["segments"] for section in seg["sections"]]
+    for symbol, matches in record.get("symbols", {}).items():
+        if not symbol.startswith("__ZTV"):
+            continue
+        for match in matches:
+            if "file_offset" not in match:
+                continue
+            sec = sections[match["section"] - 1]
+            start = match["file_offset"]
+            value = match["value"]
+            # A nearby definition can be another vtable or ordinary data.
+            # Only report this symbol's bounded prefix.
+            next_value = min((addr for addr in definitions[match["section"]] if addr > value),
+                             default=sec["address"] + sec["size"])
+            stop = min(sec["offset"] + sec["size"], start + next_value - value)
+            match["vtable_slots"] = {
+                slot: pointers[start + slot * 8] for slot in range(slots)
+                if start + (slot + 1) * 8 <= stop and start + slot * 8 in pointers
+            }
+
+
+def inspect(data, identifiers=(), symbols=(), cache_level=None, vtable_slots=0):
     """Return metadata only. Fileset member offsets are collection-relative."""
     cpu, subtype, kind, end, root = commands(data, 0)
     require(kind == 12, "expected MH_FILESET")
+    require(cache_level is None or 0 <= cache_level <= 3, "invalid kernel cache level")
+    require(0 <= vtable_slots <= 128 and (not vtable_slots or cache_level is not None),
+            "vtable slots require a kernel cache level and a count of 1 to 128")
+    root_text = [SEGMENT.unpack_from(data, pos)[3]
+                 for opcode, pos, length in root
+                 if opcode == 0x19 and length >= SEGMENT.size and
+                 SEGMENT.unpack_from(data, pos)[2].rstrip(b"\0") == b"__TEXT"]
+    collection_base = root_text[0] if root_text else 0
     wanted = set(identifiers)
     members = {}
     offsets = set()
@@ -149,6 +288,15 @@ def inspect(data, identifiers=(), symbols=()):
                 record["fixups"] = {"offset": pos, "size": size}
         if symbols:
             record["symbols"] = lookup_symbols(data, record.get("symtab"), symbols)
+            map_symbol_offsets(record)
+        if cache_level is not None and "fixups" in record:
+            chains = read_chains(data, record, collection_base, cache_level)
+            if vtable_slots:
+                pointers = {pointer["file_offset"]: pointer for pointer in chains["pointers"]}
+                attach_vtables(data, record, pointers, vtable_slots)
+                record["fixup_chains"] = {"formats": chains["formats"], "count": len(pointers)}
+            else:
+                record["fixup_chains"] = chains
         records.append(record)
     return {"cpu_type": cpu, "cpu_subtype": subtype, "member_count": len(members), "entries": records}
 
@@ -158,10 +306,14 @@ def main():
     parser.add_argument("collection", type=Path)
     parser.add_argument("--entry", action="append", default=[], help="exact fileset bundle identifier (repeatable)")
     parser.add_argument("--symbol", action="append", default=[], help="exact nlist spelling (repeatable)")
+    parser.add_argument("--cache-level", type=int, choices=range(4),
+                        help="decode member chains using this collection's explicit cache level")
+    parser.add_argument("--vtable-slots", type=int, default=0,
+                        help="report fixups only for up to this many physical slots of named vtables")
     args = parser.parse_args()
     try:
         with args.collection.open("rb") as source, mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            result = inspect(data, args.entry, args.symbol)
+            result = inspect(data, args.entry, args.symbol, args.cache_level, args.vtable_slots)
             result["collection_sha256"] = hashlib.sha256(data).hexdigest()
     except (OSError, ValueError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
