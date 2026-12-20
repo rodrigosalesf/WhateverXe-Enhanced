@@ -22,7 +22,7 @@ alocação IOSurface. O cache LRU guarda até quatro alocações e 64 MiB por
 conversor. Cada slot retém o pixel buffer apenas até a conclusão do comando. O ensaio sintético
 preenche o destino antes de cada dispatch para detectar saída ausente.
 
-Compilação e teste físico, na árvore da branch de desenvolvimento:
+Use a árvore da branch de desenvolvimento para compilar e testar no Acer.
 
 ```sh
 xcrun swiftc -O tools/metal_probe.swift -o /tmp/metal_probe
@@ -116,8 +116,20 @@ incluindo `plist_safe` e muitos replays nativos. O workflow baixava os três
 doadores do Graphics e executava o Python do runner sem instalar as
 dependências de diagnóstico. Os artefatos recuperados da NGA-18 contêm o resumo, sem logs individuais
 para atribuir cada falha. Nesta sessão, Python 3.12 recusou 295 jobs antes do
-teste por ausência de `waitid/WNOWAIT` em macOS. A reexecução usou Python
-3.16 com `defusedxml` 0.7.1 já instalado e manteve um log por teste.
-O recorte focado passou o parser e os replays `tgl_heap_depth_native`,
-`tgl_blit_copy_native`, `tgl_push_wait_native` e `tgl_h264_surface_pitch`
-com o acelerador Tahoe do sistema e o VA da revisão Graphics fixada.
+teste por ausência de `waitid/WNOWAIT` em macOS. Com Python 3.16, 288
+passaram e sete apontaram dependências. Seis passaram após instalar
+`defusedxml` 0.7.1 no próprio venv do executor, cujo ambiente limpo não
+herda `PYTHONPATH`. `tgl_vdenc` passou com o SDK e os headers de Lilu no
+worktree, incluindo a etapa ASan/UBSan. Isso fecha 295 verificações padrão
+em execuções complementares e mantém os logs individuais. A execução
+padrão marcou 91 modos opcionais omitidos.
+
+O teste novo do inventário passou. Passaram também os replays
+`tgl_heap_depth_native`, `tgl_blit_copy_native`, `tgl_push_wait_native` e
+`tgl_h264_surface_pitch` com o acelerador Tahoe do sistema e o VA da
+revisão Graphics fixada. A build RELEASE local passou em
+`tgl_combo_aux_firmware_native` e `dp_channel_equalization_native`.
+`display13_scanout_native` recusou os doadores públicos 0.4.6 antes do
+replay, pois exige outros dois hashes. O layout do adaptador Display13
+foi compilado e o indicador da variante Alt verificado separadamente.
+Essa recusa e as outras omissões continuam visíveis nos logs.
