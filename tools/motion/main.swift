@@ -30,14 +30,15 @@ struct MotionProbe {
 
     func process(
         _ filter: SpatialFilter, _ input: MTLTexture, _ output: MTLTexture,
-        readback: Bool = false, intermediate: MTLTexture? = nil, sharpness: Float = 0
+        readback: Bool = false, intermediate: MTLTexture? = nil, sharpness: Float = 0,
+        sharpening: SpatialSharpening = .adaptive
     ) throws -> (wall: Double, gpu: Double?) {
         let start = DispatchTime.now().uptimeNanoseconds
         guard let command = queue.makeCommandBuffer() else {
             throw MotionFailure("Could not create command buffer")
         }
         try scaler.encode(filter, input: input, output: output, in: command,
-                          intermediate: intermediate, sharpness: sharpness)
+                          intermediate: intermediate, sharpness: sharpness, sharpening: sharpening)
         if readback && output.storageMode == .managed {
             guard let blit = command.makeBlitCommandEncoder() else {
                 throw MotionFailure("Could not synchronize result texture")
@@ -201,8 +202,10 @@ struct MotionProbe {
             _ = try process(filter, one, odd, readback: true, intermediate: scratch, sharpness: 0.5)
             try check(pixels(odd), Array(repeating: tile, count: 17 * 13).flatMap { $0 },
                       "\(filter) constant with sharpening")
-            _ = try process(filter, small, same, readback: true)
-            try check(pixels(same), samples.flatMap { [$0, $0, $0, 255] }, "\(filter) identity")
+            if filter != .easu {
+                _ = try process(filter, small, same, readback: true)
+                try check(pixels(same), samples.flatMap { [$0, $0, $0, 255] }, "\(filter) identity")
+            }
         }
         let upscaled = try texture(3, 3)
         _ = try process(.bilinear, small, upscaled, readback: true)
@@ -216,6 +219,18 @@ struct MotionProbe {
         _ = try process(.bilinear, corner, upscaled, readback: true)
         try check(Array(pixels(upscaled)[16..<20]), [96, 96, 96, 255], "edge control")
 
+        let boundary = try texture(4, 1, bytes: ([25, 25, 225, 225] as [UInt8]).flatMap {
+            [$0, $0, $0, 255]
+        })
+        let edgeOutput = try texture(13, 1)
+        _ = try process(.easu, boundary, edgeOutput, readback: true)
+        let edgePixels = pixels(edgeOutput)
+        try check(Array(edgePixels[0..<4]), [25, 25, 25, 255], "EASU dark edge")
+        try check(Array(edgePixels[48..<52]), [225, 225, 225, 255], "EASU bright edge")
+        guard stride(from: 0, to: edgePixels.count, by: 4).allSatisfy({ (25...225).contains(edgePixels[$0]) }) else {
+            throw MotionFailure("EASU exceeded the source sample range")
+        }
+
         let steps = try texture(4, 1, bytes: ([0, 50, 150, 255] as [UInt8]).flatMap {
             [$0, $0, $0, 255]
         })
@@ -226,6 +241,14 @@ struct MotionProbe {
         try check(pixels(sharpened), ([0, 44, 149, 255] as [UInt8]).flatMap {
             [$0, $0, $0, 255]
         }, "local envelope sharpening")
+        let contrast = try texture(4, 1, bytes: ([40, 80, 140, 180] as [UInt8]).flatMap {
+            [$0, $0, $0, 255]
+        })
+        _ = try process(.bilinear, contrast, sharpened, readback: true,
+                        intermediate: sharpenScratch, sharpness: 1, sharpening: .rcas)
+        try check(pixels(sharpened), ([30, 78, 144, 199] as [UInt8]).flatMap {
+            [$0, $0, $0, 255]
+        }, "RCAS contrast limits")
         do {
             _ = try process(.bilinear, small, small)
         } catch let error as MotionFailure where error.description == "Invalid spatial scaling resources or parameters" {
@@ -233,6 +256,92 @@ struct MotionProbe {
             return
         }
         throw MotionFailure("Aliased resources were accepted")
+    }
+
+    func reconstructSequence(
+        input: URL, destination: URL, width: Int, height: Int, frames: Int
+    ) throws {
+        let handle = try FileHandle(forReadingFrom: input)
+        defer { try? handle.close() }
+        let output = try texture(width, height, format: .r8Unorm)
+        let frameSize = width * height
+        func next() throws -> [UInt8] {
+            guard let data = try handle.read(upToCount: frameSize), data.count == frameSize else {
+                throw MotionFailure("Truncated 8-bit luma sequence")
+            }
+            return Array(data)
+        }
+
+        var start = try next()
+        var predicted = Data()
+        let a = try texture(width, height, bytes: start, format: .r8Unorm)
+        let b = try texture(width, height, format: .r8Unorm)
+        let forward = try flow.makeLevels(source: a, target: b, count: 3)
+        let reverse = try flow.makeLevels(source: b, target: a, count: 3)
+        let region = MTLRegionMake2D(0, 0, width, height)
+        for _ in 0..<(frames / 2) {
+            _ = try next()
+            let end = try next()
+            for (texture, bytes) in [(a, start), (b, end)] {
+                bytes.withUnsafeBytes {
+                    texture.replace(region: region, mipmapLevel: 0,
+                                    withBytes: $0.baseAddress!, bytesPerRow: width)
+                }
+            }
+            guard let command = queue.makeCommandBuffer() else {
+                throw MotionFailure("Could not create sequence command buffer")
+            }
+            try flow.encode(forward, in: command)
+            try flow.encode(reverse, in: command)
+            try flow.encodeInterpolation(forward: forward[0], reverse: reverse[0], output: output,
+                                         time: 0.5, cut: false, in: command)
+            if output.storageMode == .managed {
+                guard let blit = command.makeBlitCommandEncoder() else {
+                    throw MotionFailure("Could not synchronize reconstructed sequence")
+                }
+                blit.synchronize(resource: output)
+                blit.endEncoding()
+            }
+            try submit(command)
+            predicted.append(contentsOf: pixels(output, channels: 1))
+            start = end
+        }
+        try predicted.write(to: destination, options: .withoutOverwriting)
+    }
+
+    func benchmarkFlow(iterations: Int) throws {
+        print("input_width,input_height,sample,wall_ms,gpu_ms")
+        for (width, height) in [(480, 270), (960, 540), (1920, 1080)] {
+            func pattern(shift: Int) -> [UInt8] {
+                (0..<(width * height)).map { i in
+                    let x = (i % width) - shift
+                    let y = i / width
+                    return UInt8(truncatingIfNeeded: (x &* 197) ^ (y &* 81) ^ ((x &* y) >> 5))
+                }
+            }
+            let a = try texture(width, height, bytes: pattern(shift: 0), format: .r8Unorm)
+            let b = try texture(width, height, bytes: pattern(shift: 4), format: .r8Unorm)
+            let output = try texture(width, height, format: .r8Unorm)
+            let forward = try flow.makeLevels(source: a, target: b, count: 3)
+            let reverse = try flow.makeLevels(source: b, target: a, count: 3)
+            for sample in 0...iterations {
+                let start = DispatchTime.now().uptimeNanoseconds
+                guard let command = queue.makeCommandBuffer() else {
+                    throw MotionFailure("Could not allocate flow benchmark command buffer")
+                }
+                try flow.encode(forward, in: command)
+                try flow.encode(reverse, in: command)
+                try flow.encodeInterpolation(forward: forward[0], reverse: reverse[0], output: output,
+                                             time: 0.5, cut: false, in: command)
+                try submit(command)
+                let wall = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+                let gpu = command.gpuEndTime > command.gpuStartTime && command.gpuStartTime > 0
+                    ? String((command.gpuEndTime - command.gpuStartTime) * 1000) : ""
+                if sample > 0 {
+                    print("\(width),\(height),\(sample),\(wall),\(gpu)")
+                }
+            }
+        }
     }
 
     func benchmark(iterations: Int) throws {
@@ -263,12 +372,14 @@ struct MotionProbe {
 
 do {
     let arguments = CommandLine.arguments
-    guard (2...3).contains(arguments.count) else {
-        throw MotionFailure("Usage: spatial spatial.metallib [benchmark-iterations: 1...200]")
+    let flowBenchmark = arguments.count == 4 && arguments[2] == "--flow-benchmark"
+    let sequence = arguments.count == 8 && arguments[2] == "--luma-sequence"
+    guard (2...3).contains(arguments.count) || flowBenchmark || sequence else {
+        throw MotionFailure("Usage: spatial spatial.metallib [[--flow-benchmark] iterations: 1...200]")
     }
     var iterations: Int?
-    if arguments.count == 3 {
-        guard let count = Int(arguments[2]), (1...200).contains(count) else {
+    if arguments.count >= 3 && !sequence {
+        guard let count = Int(arguments[arguments.count - 1]), (1...200).contains(count) else {
             throw MotionFailure("Benchmark iterations must be an integer from 1 to 200")
         }
         iterations = count
@@ -285,8 +396,21 @@ do {
     let probe = MotionProbe(device: device, queue: queue,
                             scaler: try SpatialScaler(device: device, library: library),
                             flow: try BlockFlow(device: device, library: library))
-    if let iterations {
-        try probe.benchmark(iterations: iterations)
+    if sequence {
+        guard let width = Int(arguments[4]), let height = Int(arguments[5]), let frames = Int(arguments[6]),
+              (1...1920).contains(width), (1...1080).contains(height),
+              (3...121).contains(frames), frames % 2 == 1 else {
+            throw MotionFailure("Use --luma-sequence input.gray width height odd-frame-count output.gray")
+        }
+        try probe.reconstructSequence(input: URL(fileURLWithPath: arguments[3]),
+                                      destination: URL(fileURLWithPath: arguments[7]),
+                                      width: width, height: height, frames: frames)
+    } else if let iterations {
+        if flowBenchmark {
+            try probe.benchmarkFlow(iterations: iterations)
+        } else {
+            try probe.benchmark(iterations: iterations)
+        }
     } else {
         try probe.verify()
         try probe.verifyFlow()

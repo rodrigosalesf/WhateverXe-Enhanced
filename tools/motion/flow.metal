@@ -6,6 +6,8 @@ enum : int {
     radius = 2,
     searchWidth = 2 * radius + 1,
     candidates = searchWidth * searchWidth,
+    tileSize = blockSize + 2 * radius,
+    groupThreads = 32,
 };
 
 float luma(texture2d<float, access::read> image, int2 p) {
@@ -37,17 +39,30 @@ kernel void wex_flow_match(texture2d<float, access::read> source [[texture(0)]],
                            uint2 group [[threadgroup_position_in_grid]],
                            uint lane [[thread_index_in_threadgroup]]) {
     threadgroup float costs[candidates];
+    threadgroup float sourceTile[blockSize * blockSize];
+    threadgroup float targetTile[tileSize * tileSize];
     const int2 origin = int2(group) * int(blockSize);
     const int2 extent = min(int2(int(blockSize)), int2(source.get_width(), source.get_height()) - origin);
     const int2 prior = hasParent ? 2 * int2(parent.read(group / 2).rg) : int2(0);
 
+    for (uint i = lane; i < blockSize * blockSize; i += groupThreads) {
+        sourceTile[i] = luma(source, origin + int2(i % blockSize, i / blockSize));
+    }
+    for (uint i = lane; i < tileSize * tileSize; i += groupThreads) {
+        const int2 p = int2(i % tileSize, i / tileSize);
+        targetTile[i] = luma(target, origin + prior + p - int(radius));
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
     if (lane < candidates) {
-        const int2 offset = prior + delta(lane);
+        const int rowOffset = int(lane / searchWidth);
+        const int columnOffset = int(lane % searchWidth);
         float cost = 0;
         for (int y = 0; y < extent.y; ++y) {
             for (int x = 0; x < extent.x; ++x) {
-                const int2 p = origin + int2(x, y);
-                cost += abs(luma(source, p) - luma(target, p + offset));
+                const float a = sourceTile[y * blockSize + x];
+                const float b = targetTile[(y + rowOffset) * tileSize + x + columnOffset];
+                cost += abs(a - b);
             }
         }
         costs[lane] = cost / float(extent.x * extent.y);
@@ -87,7 +102,7 @@ float warpedLuma(texture2d<float, access::read> image, float2 p) {
     return mix(top, bottom, f.y);
 }
 
-float acceptedWarp(texture2d<float, access::read> image,
+float2 acceptedWarp(texture2d<float, access::read> image,
                    texture2d<float, access::read> forward,
                    texture2d<float, access::read> reverse, float2 p, float time) {
     float2 sample = p;
@@ -96,9 +111,11 @@ float acceptedWarp(texture2d<float, access::read> image,
     }
     const float4 flow = flowAt(forward, sample);
     const float2 match = sample + flow.rg;
-    if (!inFrame(sample, image) || !inFrame(match, image) || flow.b > 32.0f / 255.0f) return -1.0f;
-    if (length(flow.rg + flowAt(reverse, match).rg) > 1.5f) return -1.0f;
-    return warpedLuma(image, sample);
+    if (!inFrame(sample, image) || !inFrame(match, image) || flow.b > 32.0f / 255.0f) return float2(0.0f);
+    const float4 opposite = flowAt(reverse, match);
+    if (length(flow.rg + opposite.rg) > 1.5f) return float2(0.0f);
+    const float trust = smoothstep(0.02f, 0.20f, min(flow.a, opposite.a));
+    return float2(warpedLuma(image, sample), trust);
 }
 
 kernel void wex_flow_interpolate(texture2d<float, access::read> first [[texture(0)]],
@@ -114,11 +131,13 @@ kernel void wex_flow_interpolate(texture2d<float, access::read> first [[texture(
     if (cut || time == 0.0f || time == 1.0f) {
         value = time < 0.5f ? first.read(gid).r : second.read(gid).r;
     } else {
-        const float a = acceptedWarp(first, forward, reverse, float2(gid), time);
-        const float b = acceptedWarp(second, reverse, forward, float2(gid), 1.0f - time);
-        if (a >= 0 && b >= 0) value = mix(a, b, time);
-        else if (a >= 0 || b >= 0) value = max(a, b);
-        else value = time < 0.5f ? first.read(gid).r : second.read(gid).r;
+        const float2 a = acceptedWarp(first, forward, reverse, float2(gid), time);
+        const float2 b = acceptedWarp(second, reverse, forward, float2(gid), 1.0f - time);
+        const float fallback = mix(first.read(gid).r, second.read(gid).r, time);
+        const float weightA = (1.0f - time) * a.y;
+        const float weightB = time * b.y;
+        const float trust = weightA + weightB;
+        value = a.x * weightA + b.x * weightB + (1.0f - trust) * fallback;
     }
     output.write(float4(value), gid);
 }

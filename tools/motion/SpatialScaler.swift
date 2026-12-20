@@ -2,7 +2,11 @@ import Foundation
 import Metal
 
 enum SpatialFilter: String, CaseIterable {
-    case bilinear, bicubic, lanczos, edge
+    case bilinear, bicubic, lanczos, edge, easu
+}
+
+enum SpatialSharpening {
+    case adaptive, rcas
 }
 
 struct MotionFailure: Error, CustomStringConvertible {
@@ -14,6 +18,7 @@ final class SpatialScaler {
     private let device: MTLDevice
     private let pipelines: [SpatialFilter: MTLComputePipelineState]
     private let sharpen: MTLComputePipelineState
+    private let rcas: MTLComputePipelineState
 
     init(device: MTLDevice, library: MTLLibrary) throws {
         func pipeline(_ name: String) throws -> MTLComputePipelineState {
@@ -29,13 +34,15 @@ final class SpatialScaler {
         self.device = device
         self.pipelines = states
         self.sharpen = try pipeline("wex_sharpen")
+        self.rcas = try pipeline("wex_rcas")
     }
 
     // Textures represent opaque, already color-converted SDR samples. The
     // caller owns allocation, command submission and resource lifetime.
     func encode(
         _ filter: SpatialFilter, input: MTLTexture, output: MTLTexture,
-        in command: MTLCommandBuffer, intermediate: MTLTexture? = nil, sharpness: Float = 0
+        in command: MTLCommandBuffer, intermediate: MTLTexture? = nil, sharpness: Float = 0,
+        sharpening: SpatialSharpening = .adaptive
     ) throws {
         func valid(_ texture: MTLTexture) -> Bool {
             texture.device === device && texture.textureType == .type2D
@@ -61,7 +68,7 @@ final class SpatialScaler {
         }
         try dispatch(state, from: input, to: scaled, in: command)
         if sharpness > 0 {
-            try dispatch(sharpen, from: scaled, to: output, in: command, strength: sharpness)
+            try dispatch(sharpening == .rcas ? rcas : sharpen, from: scaled, to: output, in: command, strength: sharpness)
         }
     }
 

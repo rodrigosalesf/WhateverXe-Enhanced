@@ -21,4 +21,5 @@ xcrun swiftc -O -warnings-as-errors -swift-version 5 \
 "$out/spatial" "$out/spatial.metallib" 2>&1 | tee "$out/spatial-test.log"
 if (( $# == 2 )); then
     "$out/spatial" "$out/spatial.metallib" "$2" > "$out/spatial.csv"
+    "$out/spatial" "$out/spatial.metallib" --flow-benchmark "$2" > "$out/flow.csv"
 fi

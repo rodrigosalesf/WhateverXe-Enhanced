@@ -6,6 +6,8 @@ float4 pixel(texture2d<float, access::read> image, int2 position) {
     return image.read(uint2(clamp(position, int2(0), last)));
 }
 
+#include "fidelityfx_spatial.h"
+
 float cubic(float x) {
     x = abs(x);
     if (x < 1.0f) return ((1.5f * x - 2.5f) * x) * x + 1.0f;
@@ -83,6 +85,7 @@ void scale(texture2d<float, access::read> input, texture2d<float, access::write>
     float4 value;
     if (mode == 1) value = reconstruct<false>(input, base, fraction);
     else if (mode == 2) value = reconstruct<true>(input, base, fraction);
+    else if (mode == 4) value = easu(input, base, fraction);
     else value = interpolate(input, base, fraction, mode == 3);
     output.write(clamp(value, 0.0f, 1.0f), gid);
 }
@@ -96,6 +99,7 @@ SPATIAL_KERNEL(wex_bilinear, 0)
 SPATIAL_KERNEL(wex_bicubic, 1)
 SPATIAL_KERNEL(wex_lanczos, 2)
 SPATIAL_KERNEL(wex_edge, 3)
+SPATIAL_KERNEL(wex_easu, 4)
 
 kernel void wex_sharpen(texture2d<float, access::read> input [[texture(0)]],
                         texture2d<float, access::write> output [[texture(1)]],
@@ -112,4 +116,18 @@ kernel void wex_sharpen(texture2d<float, access::read> input [[texture(0)]],
     const float3 high = max(center.rgb, max(max(n, s), max(e, w)));
     const float3 detail = center.rgb - 0.25f * (n + s + e + w);
     output.write(float4(clamp(center.rgb + strength * detail, low, high), center.a), gid);
+}
+
+kernel void wex_rcas(texture2d<float, access::read> input [[texture(0)]],
+                     texture2d<float, access::write> output [[texture(1)]],
+                     constant float &strength [[buffer(0)]],
+                     uint2 gid [[thread_position_in_grid]]) {
+    if (gid.x >= output.get_width() || gid.y >= output.get_height()) return;
+    const int2 p = int2(gid);
+    const float4 center = pixel(input, p);
+    const float3 color = rcas(pixel(input, p - int2(0, 1)).rgb,
+                              pixel(input, p - int2(1, 0)).rgb, center.rgb,
+                              pixel(input, p + int2(1, 0)).rgb,
+                              pixel(input, p + int2(0, 1)).rgb, strength);
+    output.write(float4(color, center.a), gid);
 }
