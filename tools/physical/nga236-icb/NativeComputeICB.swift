@@ -4,11 +4,13 @@ import Metal
 
 /// CPU-encoded native Metal compute commands. All active slots share the inherited pipeline.
 /// Each command binds one writable buffer at shader index zero; callers guarantee the shader's layout and ranges.
-/// Commands must be independent, with no overlapping write/read or write/write accesses.
+/// Commands must stay within their declared output byte ranges. The runtime rejects intersecting
+/// ranges of the same buffer within one submission. The caller must exclude aliasing between
+/// distinct Metal resources or concurrent work outside this ICB.
 public final class NativeComputeICB {
     public enum Failure: Error, Equatable {
         case invalidCapacity, invalidRange, invalidSlot, invalidGrid, invalidGroup
-        case invalidBinding, wrongDevice, allocationUnavailable, pipelineUnsupported
+        case invalidBinding, overlappingBindings, wrongDevice, allocationUnavailable, pipelineUnsupported
         case emptyRange, noCommandBuffer, noEncoder
         case timedOut, unavailableAfterTimeout, execution(String)
 
@@ -26,7 +28,7 @@ public final class NativeComputeICB {
     private struct Slot {
         let buffer: MTLBuffer
         let group: MTLSize
-        let offset: Int
+        let bytes: Range<Int>
     }
 
     private let device: MTLDevice
@@ -82,6 +84,13 @@ public final class NativeComputeICB {
               group.width <= total / group.height / group.depth else { throw Failure.invalidGroup }
     }
 
+    static func validateDisjointBindings(_ ranges: [Range<Int>]) throws {
+        let ordered = ranges.sorted { $0.lowerBound < $1.lowerBound }
+        for (previous, next) in zip(ordered, ordered.dropFirst()) {
+            guard previous.upperBound <= next.lowerBound else { throw Failure.overlappingBindings }
+        }
+    }
+
     /// Re-recording a slot resets the previous native command and replaces the retained buffer.
     public func record(at index: Int, grid: MTLSize, group: MTLSize, output: MTLBuffer,
                        offset: Int = 0, bindingBytes: Int) throws {
@@ -97,7 +106,7 @@ public final class NativeComputeICB {
         let command = commands.indirectComputeCommandAt(index)
         command.setKernelBuffer(output, offset: offset, at: 0)
         command.concurrentDispatchThreadgroups(grid, threadsPerThreadgroup: group)
-        slots[index] = Slot(buffer: output, group: group, offset: offset)
+        slots[index] = Slot(buffer: output, group: group, bytes: offset..<(offset + bindingBytes))
     }
 
     public func reset(_ range: Range<Int>) throws {
@@ -129,12 +138,15 @@ public final class NativeComputeICB {
             guard slot.group.width == prepared.groupWidth, slot.group.height == 1, slot.group.depth == 1 else {
                 throw Failure.invalidGroup
             }
-            guard slot.offset.isMultiple(of: prepared.elementAlignment) else { throw Failure.invalidBinding }
+            guard slot.bytes.lowerBound.isMultiple(of: prepared.elementAlignment),
+                  slot.bytes.count >= prepared.elementStride else { throw Failure.invalidBinding }
         }
+        let byBuffer = Dictionary(grouping: live, by: { ObjectIdentifier($0.buffer as AnyObject) })
+        for bindings in byBuffer.values { try Self.validateDisjointBindings(bindings.map(\.bytes)) }
         guard let command = queue.makeCommandBuffer() else { throw Failure.noCommandBuffer }
         guard let encoder = command.makeComputeCommandEncoder() else { throw Failure.noEncoder }
         encoder.setComputePipelineState(pipeline)
-        for slot in live { encoder.useResource(slot.buffer, usage: prepared.outputUsage) }
+        for bindings in byBuffer.values { encoder.useResource(bindings[0].buffer, usage: prepared.outputUsage) }
         encoder.executeCommandsInBuffer(commands, range: range)
         encoder.endEncoding()
         let complete = DispatchSemaphore(value: 0)

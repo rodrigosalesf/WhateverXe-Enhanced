@@ -1,6 +1,51 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <objc/runtime.h>
+#import <dlfcn.h>
+
+// Resolve the effective method of a real receiver. Private entries are inspected, never invoked.
+static void reportOwner(id receiver, NSString *selectorName) {
+    Method method = class_getInstanceMethod(object_getClass(receiver), NSSelectorFromString(selectorName));
+    Dl_info image = {0};
+    const void *entry = method ? (const void *)method_getImplementation(method) : NULL;
+    if (!entry || !dladdr(entry, &image) || !image.dli_fbase || !image.dli_fname) {
+        printf("owner receiver=%s selector=%s unresolved\n", object_getClassName(receiver), selectorName.UTF8String);
+        return;
+    }
+    const char *basename = strrchr(image.dli_fname, '/');
+    printf("owner receiver=%s selector=%s image=%s offset=0x%llx\n", object_getClassName(receiver),
+           selectorName.UTF8String, basename ? basename + 1 : image.dli_fname,
+           (unsigned long long)((uintptr_t)entry - (uintptr_t)image.dli_fbase));
+}
+
+static void reportICBOwners(id<MTLDevice> device) {
+    reportOwner(device, @"newIndirectCommandBufferWithDescriptor:maxCommandCount:options:");
+    reportOwner(device, @"newIndirectCommandBufferWithDescriptor:maxCount:options:");
+    reportOwner(device, @"newIndirectRenderCommandEncoderWithBuffer:");
+    reportOwner(device, @"newIndirectComputeCommandEncoderWithBuffer:");
+    id<MTLCommandQueue> queue = [device newCommandQueue];
+    id<MTLCommandBuffer> command = [queue commandBuffer];
+    id<MTLComputeCommandEncoder> compute = [command computeCommandEncoder];
+    if (compute) {
+        reportOwner(compute, @"executeCommandsInBuffer:withRange:");
+        reportOwner(compute, @"executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:");
+        [compute endEncoding];
+    }
+
+    MTLTextureDescriptor *texture = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+        width:1 height:1 mipmapped:NO];
+    texture.usage = MTLTextureUsageRenderTarget;
+    texture.storageMode = MTLStorageModePrivate;
+    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = [device newTextureWithDescriptor:texture];
+    if (!pass.colorAttachments[0].texture) return;
+    id<MTLRenderCommandEncoder> render = [command renderCommandEncoderWithDescriptor:pass];
+    if (render) {
+        reportOwner(render, @"executeCommandsInBuffer:withRange:");
+        reportOwner(render, @"executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:");
+        [render endEncoding];
+    }
+}
 
 static void archiveTargets(id<MTLDevice> device, NSString *archiveCandidate) {
     SEL selector = NSSelectorFromString(@"targetDeviceArchitecture");
@@ -105,6 +150,7 @@ static void allocateCommands(id<MTLDevice> device) {
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc != 3) return 2;
+        BOOL icbOnly = strcmp(argv[2], "--icb-only") == 0;
         char *end = NULL;
         errno = 0;
         uint64_t registry = strtoull(argv[1], &end, 0);
@@ -113,7 +159,11 @@ int main(int argc, char **argv) {
             if (device.registryID != registry) continue;
             printf("gpu=%s registry=0x%llx mac2=%d\n", device.name.UTF8String,
                    device.registryID, [device supportsFamily:MTLGPUFamilyMac2]);
-            archiveTargets(device, [NSString stringWithUTF8String:argv[2]]);
+            if (icbOnly) {
+                reportICBOwners(device);
+            } else {
+                archiveTargets(device, [NSString stringWithUTF8String:argv[2]]);
+            }
             allocateCommands(device);
             minimalPipelines(device);
             return 0;

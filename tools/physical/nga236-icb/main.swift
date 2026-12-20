@@ -95,6 +95,12 @@ private func hostTests() throws {
     try caseFailure(.invalidBinding) {
         try NativeComputeICB.validateBinding(length: 128, offset: 0, bytes: 0)
     }
+    try NativeComputeICB.validateDisjointBindings([16..<32, 0..<16, 48..<64])
+    for ranges in [[0..<16, 15..<32], [0..<16, 0..<16], [0..<64, 16..<32]] {
+        try caseFailure(.overlappingBindings) {
+            try NativeComputeICB.validateDisjointBindings(ranges)
+        }
+    }
     print("PASS native ICB host validation")
 }
 
@@ -112,8 +118,9 @@ if args == [args[0], "--list"] {
     }
     exit(0)
 }
-guard args.count == 3 else {
-    print("usage: wex_native_icb registry-id Compute.metallib")
+let runtimeSource = args.count == 4 && args[3] == "--runtime-source"
+guard args.count == 3 || runtimeSource else {
+    print("usage: wex_native_icb registry-id Compute.metallib | registry-id Compute.metal --runtime-source")
     exit(2)
 }
 var phase = "setup"
@@ -126,27 +133,51 @@ do {
           let b = device.makeBuffer(length: 4 * count, options: .storageModeShared) else {
         throw ProbeError.setup
     }
-    let library = try device.makeLibrary(URL: URL(fileURLWithPath: args[2]))
+    let url = URL(fileURLWithPath: args[2])
+    let library: MTLLibrary
+    if runtimeSource {
+        library = try device.makeLibrary(source: String(contentsOf: url, encoding: .utf8), options: nil)
+    } else {
+        library = try device.makeLibrary(URL: url)
+    }
+    print("library source=\(runtimeSource ? "runtime-MSL" : "offline-metallib") mac2=\(device.supportsFamily(.mac2))")
     let buffers = [a, b]
     initialize(buffers)
     phase = "direct-control"
     try direct(library, first, a)
     print("PASS direct-control verified_words=32 registry=\(String(registry, radix: 16))")
-    let icb = try NativeComputeICB(device: device, capacity: 2)
-    print("PASS native-allocation slots=\(icb.capacity)")
-    phase = "pipeline"
+    let allocation = Result { try NativeComputeICB(device: device, capacity: 2) }
+    switch allocation {
+    case .success(let icb): print("PASS native-allocation slots=\(icb.capacity)")
+    case .failure(let error): print("FAIL phase=allocation error=\(error)")
+    }
     let request = try ComputePSO(function: "storeWords", output: .flat(bufferIndex: 0),
                                  dispatch: .nativeICB, groupWidth: count)
-    let prepared = try request.compile(device: device, library: library)
-    print("PASS native-pipeline")
+    let compilation = Result { try request.compile(device: device, library: library) }
+    switch compilation {
+    case .success: print("PASS native-pipeline")
+    case .failure(let error):
+        let diagnostic = error as NSError
+        print("FAIL phase=pipeline domain=\(diagnostic.domain) code=\(diagnostic.code) detail=\(diagnostic.localizedDescription)")
+    }
+    guard case .success(let icb) = allocation, case .success(let prepared) = compilation else {
+        print("BLOCKED native-readback prerequisites=allocation,pipeline")
+        exit(1)
+    }
     phase = "native-readback"
     let grid = MTLSize(width: 1, height: 1, depth: 1)
     let group = MTLSize(width: count, height: 1, depth: 1)
-    for (index, buffer) in buffers.enumerated() {
-        let binding = try prepared.bindOutput(buffer, elements: count)
-        try icb.record(at: index, grid: grid, group: group, output: binding.buffer,
-                       offset: binding.offset, bindingBytes: prepared.elementStride * count)
+    let bindingBytes = prepared.elementStride * count
+    try icb.record(at: 0, grid: grid, group: group, output: a, bindingBytes: bindingBytes)
+    try icb.record(at: 1, grid: grid, group: group, output: a, bindingBytes: bindingBytes)
+    initialize(buffers)
+    try caseFailure(.overlappingBindings) {
+        try icb.execute(0..<2, on: first, pipeline: prepared)
     }
+    try verify(buffers, active: [])
+    let binding = try prepared.bindOutput(b, elements: count)
+    try icb.record(at: 1, grid: grid, group: group, output: binding.buffer,
+                   offset: binding.offset, bindingBytes: bindingBytes)
     initialize(buffers)
     try icb.execute(0..<2, on: first, pipeline: prepared)
     try verify(buffers, active: [0, 1])
@@ -158,7 +189,7 @@ do {
     initialize(buffers)
     try icb.execute(0..<2, on: second, pipeline: prepared)
     try verify(buffers, active: [0, 1])
-    print("PASS native-readback verified_positions=192 reset=verified rerecord=verified second_queue=verified")
+    print("PASS native-readback verified_positions=192 reset=verified rerecord=verified second_queue=verified overlap_rejected=verified")
 } catch let error as NativeComputeICB.Failure {
     print("FAIL phase=\(error.phase) error=\(error)")
     exit(1)
