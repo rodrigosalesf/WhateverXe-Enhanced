@@ -3,11 +3,12 @@ import Foundation
 import Metal
 
 let args = CommandLine.arguments
-guard args.count == 5,
+guard (5...6).contains(args.count),
       let registry = UInt64(args[1].hasPrefix("0x") ? String(args[1].dropFirst(2)) : args[1], radix: 16),
       let route = ComputeRoute(rawValue: args[3]),
-      let repetitions = Int(args[4]), (1...64).contains(repetitions) else {
-    print("usage: wex_compute registry-id Compute.metallib route repetitions")
+      let repetitions = Int(args[4]), (1...64).contains(repetitions),
+      let binding = ComputeBinding(rawValue: args.count == 6 ? args[5] : "flat") else {
+    print("usage: wex_compute registry-id Compute.metallib route repetitions [flat|argument]")
     exit(2)
 }
 do {
@@ -16,7 +17,8 @@ do {
     }
     print("device=\(gpu.name) registry=\(String(registry, radix: 16)) requested=\(route.rawValue)")
     let library = try gpu.makeLibrary(URL: URL(fileURLWithPath: args[2]))
-    let runtime = try ComputeRuntime(gpu: gpu, library: library, request: route)
+    print("binding=\(binding.rawValue)")
+    let runtime = try ComputeRuntime(gpu: gpu, library: library, request: route, binding: binding)
     print("route=\(runtime.route.rawValue)")
     if let reason = runtime.fallbackReason { print("fallback=\(reason)") }
     for _ in 0..<repetitions {

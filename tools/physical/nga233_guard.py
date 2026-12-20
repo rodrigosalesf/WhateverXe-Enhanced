@@ -9,7 +9,6 @@ import os
 import signal
 import stat
 import subprocess
-import tempfile
 from pathlib import Path
 
 
@@ -114,7 +113,7 @@ def main():
     with args.journal.open("x") as journal:
         record(journal, "campaign", registry=args.registry, timeout=args.timeout)
         try:
-            with device_lock(registry_id, Path(tempfile.gettempdir())) as lock_fd:
+            with device_lock(registry_id, Path('/tmp').resolve()) as lock_fd:
                 run_campaign(journal, args.directory.resolve(), args.probe.resolve(),
                              hex(registry_id), args.timeout, lock_fd)
         except (OSError, RuntimeError) as exc:

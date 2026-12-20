@@ -2,6 +2,10 @@ import Dispatch
 import Foundation
 import Metal
 
+enum ComputeBinding: String {
+    case flat, argument
+}
+
 enum ComputeRoute: String {
     case direct, indirect
     case preferICB = "prefer-icb"
@@ -24,17 +28,20 @@ struct ComputeRuntime {
     private let queue: MTLCommandQueue
     private let pipeline: MTLComputePipelineState
     private let prepare: MTLComputePipelineState?
+    private let argumentFunction: MTLFunction?
     let route: ComputeRoute
     let fallbackReason: String?
 
-    init(gpu: MTLDevice, library: MTLLibrary, request: ComputeRoute) throws {
+    init(gpu: MTLDevice, library: MTLLibrary, request: ComputeRoute, binding: ComputeBinding = .flat) throws {
         guard library.device.registryID == gpu.registryID else {
             throw ComputeFailure("library belongs to a different Metal device")
         }
         self.gpu = gpu
-        guard let function = library.makeFunction(name: "storeWords") else {
-            throw ComputeFailure("missing storeWords")
+        let name = binding == .flat ? "storeWords" : "storeWordsArgument"
+        guard let function = library.makeFunction(name: name) else {
+            throw ComputeFailure("missing \(name)")
         }
+        argumentFunction = binding == .argument ? function : nil
         let descriptor = MTLComputePipelineDescriptor()
         descriptor.computeFunction = function
         descriptor.supportIndirectCommandBuffers = request != .direct && request != .indirect
@@ -84,6 +91,18 @@ struct ComputeRuntime {
         let words = buffer.contents().bindMemory(to: UInt32.self, capacity: count)
         words.initialize(repeating: 0xdeadbeef, count: count)
 
+        var boundBuffer = buffer
+        if let argumentFunction {
+            let layout = argumentFunction.makeArgumentEncoder(bufferIndex: 0)
+            guard layout.encodedLength > 0,
+                  let arguments = gpu.makeBuffer(length: layout.encodedLength, options: .storageModeShared) else {
+                throw ComputeFailure("no argument-buffer storage")
+            }
+            layout.setArgumentBuffer(arguments, offset: 0)
+            layout.setBuffer(buffer, offset: 0, index: 0)
+            boundBuffer = arguments
+        }
+
         var arguments: MTLBuffer?
         if let prepare {
             guard let buffer = gpu.makeBuffer(length: 3 * MemoryLayout<UInt32>.stride, options: .storageModeShared),
@@ -101,6 +120,9 @@ struct ComputeRuntime {
         guard let encoder = command.makeComputeCommandEncoder() else {
             throw ComputeFailure("no compute encoder")
         }
+        if argumentFunction != nil {
+            encoder.useResource(buffer, usage: .write)
+        }
         var indirectCommands: MTLIndirectCommandBuffer?
         switch route {
         case .inherited, .explicit, .width:
@@ -117,18 +139,22 @@ struct ComputeRuntime {
             let entry = commands.indirectComputeCommandAt(0)
             if inherited {
                 encoder.setComputePipelineState(pipeline)
-                encoder.setBuffer(buffer, offset: 0, index: 0)
+                encoder.setBuffer(boundBuffer, offset: 0, index: 0)
             } else {
                 entry.setComputePipelineState(pipeline)
-                entry.setKernelBuffer(buffer, offset: 0, at: 0)
+                entry.setKernelBuffer(boundBuffer, offset: 0, at: 0)
             }
-            encoder.useResource(buffer, usage: .write)
+            if argumentFunction == nil {
+                encoder.useResource(buffer, usage: .write)
+            } else if !inherited {
+                encoder.useResource(boundBuffer, usage: .read)
+            }
             entry.concurrentDispatchThreadgroups(Self.grid, threadsPerThreadgroup: Self.group)
             encoder.executeCommandsInBuffer(commands, range: 0..<1)
             indirectCommands = commands
         case .direct, .indirect:
             encoder.setComputePipelineState(pipeline)
-            encoder.setBuffer(buffer, offset: 0, index: 0)
+            encoder.setBuffer(boundBuffer, offset: 0, index: 0)
             if let arguments {
                 encoder.dispatchThreadgroups(indirectBuffer: arguments, indirectBufferOffset: 0,
                                              threadsPerThreadgroup: Self.group)
@@ -140,7 +166,7 @@ struct ComputeRuntime {
             throw ComputeFailure("route was not selected before encoding")
         }
         encoder.endEncoding()
-        return try withExtendedLifetime((buffer, arguments, indirectCommands)) {
+        return try withExtendedLifetime((buffer, boundBuffer, arguments, indirectCommands)) {
             let done = DispatchSemaphore(value: 0)
             command.addCompletedHandler { _ in done.signal() }
             command.commit()
