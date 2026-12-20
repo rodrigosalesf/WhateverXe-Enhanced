@@ -1,0 +1,63 @@
+name: NGA-07 semantic ABI comparison
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga7.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v0.9.0-enhanced-acer.1
+          path: source
+          persist-credentials: false
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          sw_vers > report/os.txt
+          uname -m > report/arch.txt
+          for p in /System/Library/Extensions/AppleParavirt*Metal*.bundle; do
+           test -f "$p/Contents/Info.plist" || continue
+           n="$(basename "$p")"
+           exe="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$p/Contents/Info.plist")"
+           b="$p/Contents/MacOS/$exe"
+           test -f "$b" || continue
+           nm -m "$b" 2>/dev/null | c++filt > "report/$n.symbols" || true
+           otool -L "$b" > "report/$n.deps"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('report')
+          def names(f):
+           return {m.group(1) for line in f.read_text(errors='replace').splitlines() if (m:=re.search(r'(?:external|non-external) (.+?)(?: \\(from .*\\))?$',line))}
+          a=p/'AppleParavirtGPUMetal.bundle.symbols'
+          b=p/'AppleParavirtGPUMetalIOGPUFamily.bundle.symbols'
+          if a.exists() and b.exists():
+           x,y=names(a),names(b)
+           for label,items in [('common',x&y),('modern-only',y-x),('legacy-only',x-y)]:
+            (p/(label+'.txt')).write_text('\n'.join(sorted(items)))
+            print(label,len(items))
+            for v in sorted(items):
+             if re.search(r'heap|archive|fence|residency|pipeline|command|userclient',v,re.I): print(label,v)
+          else: print('PAIR_UNAVAILABLE')
+          PY
+          if test -d source; then
+           git -C source rev-parse HEAD > report/wex-commit.txt
+           git -C source grep -n -i -E 'AppleIntelTGLGraphics|AppleIntelICLGraphics|IOGPUFamily|IOAcceleratorFamily|BinaryArchive|GPUCompiler|AIRConverter' -- '*.cpp' '*.hpp' '*.h' '*.mm' '*.py' '*.md' > report/wex-hooks.txt || true
+           head -100 report/wex-hooks.txt
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga7-${{ matrix.os }}
+          path: report/
