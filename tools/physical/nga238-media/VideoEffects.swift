@@ -46,8 +46,13 @@ public final class VideoComposer: Sendable {
 
     private let context: CIContext
 
-    public init(backend: Backend, reuseIntermediates: Bool = false) {
-        let options: [CIContextOption: Any] = [.cacheIntermediates: reuseIntermediates]
+    public convenience init(backend: Backend, reuseIntermediates: Bool = false) {
+        self.init(backend: backend, reuseIntermediates: reuseIntermediates, highPrecision: false)
+    }
+
+    public init(backend: Backend, reuseIntermediates: Bool = false, highPrecision: Bool) {
+        var options: [CIContextOption: Any] = [.cacheIntermediates: reuseIntermediates]
+        if highPrecision { options[.workingFormat] = CIFormat.RGBAh.rawValue }
         switch backend {
         case .metal(let device):
             context = CIContext(mtlDevice: device, options: options)
