@@ -1,0 +1,47 @@
+name: NGA-23 compiler receipts
+on:
+  push:
+    branches: [codex/nga23-compiler-breakthrough]
+    paths:
+      - .github/workflows/nga23-compiler.yml
+      - tools/physical/nga23_*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15-intel, macos-26-intel, macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Record compiler images and compile the qualification tool
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir report
+          python3 tools/physical/nga23_inventory.py > report/inventory.json
+          xcrun swiftc -O tools/physical/nga23_compiler.swift -o "$RUNNER_TEMP/nga23_compiler"
+          if xcrun metal --version > report/metal.txt 2>&1; then
+            for version in 2.0 2.1 2.2 2.3; do
+              air="$RUNNER_TEMP/nga23-$version.air"
+              if xcrun metal "-std=macos-metal$version" -c tools/physical/nga23_batch.metal -o "$air" >> report/metal.txt 2>&1; then
+                shasum -a 256 < "$air" | awk -v v="$version" '{print v, $1}' >> report/air-sha256.txt
+              else
+                printf '%s compile-failed\n' "$version" >> report/air-sha256.txt
+              fi
+            done
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: nga23-${{ matrix.runner }}
+          path: report
+          if-no-files-found: error
