@@ -1,0 +1,81 @@
+name: NGA-19 kernel graphics filesets
+on:
+  push:
+    branches: [lab/nga-tahoe-inventory]
+    paths: [.github/workflows/nga19.yml]
+permissions:
+  contents: read
+jobs:
+  research:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          uname -m | tee report/arch.txt
+          sw_vers | tee report/os.txt
+          command -v ipsw >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install blacktop/tap/ipsw
+          ipsw kernel --help > report/kernel-help.txt 2>&1
+          ipsw kernel extract --help > report/extract-help.txt 2>&1 || true
+          cat report/extract-help.txt
+          python3 - <<'PY'
+          import struct,pathlib,json,subprocess,re
+          out=pathlib.Path('report')
+          rows=[]
+          for p in pathlib.Path('/System/Library/KernelCollections').glob('*.kc'):
+           with p.open('rb') as f:
+            h=f.read(32)
+            if len(h)!=32 or struct.unpack_from('<I',h)[0]!=0xfeedfacf:
+             print('UNSUPPORTED_KC',p);continue
+            n,sz=struct.unpack_from('<II',h,16)
+            if sz>128*1024*1024: raise ValueError('load command size')
+            b=f.read(sz); pos=0
+            for _ in range(n):
+             if pos+8>len(b):raise ValueError('truncated command')
+             cmd,size=struct.unpack_from('<II',b,pos)
+             if size<8 or pos+size>len(b):raise ValueError('invalid command')
+             if cmd==0x80000035 and size>=32:
+              vm,off,st=struct.unpack_from('<QQI',b,pos+8)
+              if 32<=st<size:
+               name=b[pos+st:pos+size].split(b'\0')[0].decode(errors='replace')
+               if re.search('Intel.*Graphics|IOGPU|IOAccelerator|IOSurface|ParavirtGPU|AGX|AMD.*(Graphics|Radeon)',name,re.I):
+                f.seek(off); mh=f.read(32)
+                row={'collection':str(p),'name':name,'offset':off,'vmaddr':hex(vm),'macho_magic':mh[:4].hex()}
+                rows.append(row);print('GRAPHICS_FILESET',json.dumps(row))
+             pos+=size
+          (out/'fileset.json').write_text(json.dumps(rows,indent=2))
+          print('GRAPHICS_ENTRIES',len(rows))
+          PY
+          for kc in /System/Library/KernelCollections/*.kc; do
+           [ -f "$kc" ] || continue
+           name="$(basename "$kc")"
+           kmutil inspect --collection "$kc" > "report/$name.inspect.txt" 2>&1 || true
+           otool -l "$kc" > "report/$name.commands.txt" 2>&1 || true
+          done
+          # Try the documented extractor only when its help advertises the expected syntax.
+          if grep -qi 'kext' report/extract-help.txt; then
+           tmp="$(mktemp -d)"
+           for kc in /System/Library/KernelCollections/*.kc; do
+            [ -f "$kc" ] || continue
+            for target in com.apple.iokit.IOAcceleratorFamily2 com.apple.iokit.IOGPUFamily com.apple.iokit.IOSurface com.apple.driver.AppleIntelICLGraphics com.apple.driver.AppleIntelKBLGraphics; do
+             mkdir -p "$tmp/$target"
+             (cd "$tmp/$target"; ipsw kernel extract "$kc" "$target") >> report/extraction.txt 2>&1 && echo "EXTRACT_COMMAND_OK $target" | tee -a report/extraction.txt || echo "EXTRACT_COMMAND_FAILED $target" | tee -a report/extraction.txt
+            done
+           done
+           find "$tmp" -type f -print | while IFS= read -r f; do
+            file "$f" >> report/extracted.txt
+            shasum -a 256 "$f" >> report/extracted.txt
+            nm -m "$f" >> report/extracted-symbols.txt 2>&1 || true
+           done
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nga19-${{ matrix.os }}
+          path: report/
