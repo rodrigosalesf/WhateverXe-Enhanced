@@ -35,6 +35,9 @@ int main(){
   for(unsigned d=0;d<2;++d) {
    auto p=ports[d];assert(XE::comboClockTarget(ctl,p,nullptr));assert(XE::comboClockTarget(ctl,p,ports[1-d]));
    assert(!XE::comboClockTarget(nullptr,p,nullptr));assert(!XE::comboClockTarget(access,p,nullptr));
+   // Reject unowned opaque pointers before any field read.
+   assert(!XE::comboClockTarget(reinterpret_cast<void*>(1),p,nullptr));
+   assert(!XE::comboClockTarget(reinterpret_cast<void*>(1),p,ports[1-d]));
    at<void*>(p,0x578)=ctl;assert(!XE::comboClockTarget(ctl,p,nullptr));at<void*>(p,0x578)=access;
    auto config=at<uint32_t*>(p,0x548);uint32_t clone[6];memcpy(clone,config,sizeof(clone));
    at<void*>(p,0x548)=clone;assert(!XE::comboClockTarget(ctl,p,nullptr));at<void*>(p,0x548)=config;

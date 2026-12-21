@@ -2,8 +2,43 @@
 #include <cassert>
 #include <cstring>
 #include <map>
+#include <random>
+#include <vector>
+#include "test_check.hpp"
+
+// Independent page-by-page oracle for the previous pending interval scan.
+static void checkPendingPages(uint32_t head,uint32_t tail,uint32_t length) {
+ uint32_t expected=0;
+ for(uint32_t p=0;p<length;p+=4096) {
+  const bool used=head<tail ? (p<tail && p+4096>head) :
+   (head>tail && (p+4096>head || p<tail));
+  if(used)expected|=1U<<(p/4096);
+ }
+ uint32_t mask=TGLSubmitCapture::pendingPageMask(head,tail,length);
+ TEST_REQUIRE(mask==expected);
+ unsigned previous=0;bool first=true;uint32_t visited=0;
+ while(mask) {
+  const auto index=static_cast<unsigned>(__builtin_ctz(mask));
+  TEST_REQUIRE(index<length/4096 && (first || index>previous));
+  visited|=1U<<index;mask&=mask-1;previous=index;first=false;
+ }
+ TEST_REQUIRE(visited==expected);
+}
+
+static void checkPendingPageBoundaries() {
+ std::mt19937 rng(0x46a3);
+ for(uint32_t length=4096;length<=32768;length*=2) {
+  // Test offsets either side of every page boundary, plus equal and wrap cases.
+  for(uint32_t h=0;h<length;h+=4096)for(uint32_t t=0;t<length;t+=4096)
+   for(uint32_t dh:{0U,4U,4092U})for(uint32_t dt:{0U,8U,4088U})
+    checkPendingPages(h+dh,t+dt,length);
+  for(unsigned i=0;i<10000;++i)
+   checkPendingPages((rng()%length)&~3U,(rng()%length)&~7U,length);
+ }
+}
 
 int main() {
+ checkPendingPageBoundaries();
  using namespace TGLSubmitCapture;
  static Record r;
  const uint64_t ctx=0xffff900000010000ULL,owner=ctx+0x1000,ring=ctx+0x2000;
@@ -15,19 +50,31 @@ int main() {
   {ring+0x80,ringbuf},{ringbuf+0x38,cpu},{ring+0x8C,32768},{ring+0x40,0}};
  auto read=[&](uint64_t p,uint64_t &v) {auto i=mem.find(p);if(i==mem.end())return false;v=i->second;return true;};
  unsigned copies=0;uint32_t head=0,tail=96;
+ std::vector<uint64_t> ringCopies;
  auto copy=[&](uint64_t p,uint8_t *out,uint64_t length)->uint64_t {
   assert((p==lrc && length==8192) ||
    (p>=lrc+8192 && p<lrc+81920 && length==4096) ||
    (p>=cpu && p<cpu+32768 && length==4096));
   ++copies;std::memset(out,0,length);
+  if(p>=cpu && p<cpu+32768)ringCopies.push_back(p-cpu);
   if(p==lrc) {std::memcpy(out+0x1014,&head,4);std::memcpy(out+0x101C,&tail,4);}
   return length;
  };
- auto run=[&] {r=Record{};copies=0;capture(r,ctx,owner,read,copy);};
+ auto run=[&] {r=Record{};copies=0;ringCopies.clear();capture(r,ctx,owner,read,copy);};
  run();assert(!r.q[Status] && r.q[Stable] && copies==20 && r.q[ContextID]==4);
  assert(r.q[LRCCopied]==81920 && r.q[LRCPages]==0xfffff);
  assert(r.q[RingCopied]==4096 && r.q[RequestedPages]==1 && r.q[CopiedPages]==1);
  head=32760;tail=8;run();assert(!r.q[Status] && copies==21 && r.q[CopiedPages]==129);
+ TEST_REQUIRE((ringCopies==std::vector<uint64_t>{0,28672}));
+ head=8192;tail=8192;run();
+ TEST_REQUIRE(r.q[Stable] && !r.q[RequestedPages] && !r.q[CopiedPages] && ringCopies.empty());
+ head=4096;tail=12288;run();
+ TEST_REQUIRE(r.q[Stable] && r.q[RequestedPages]==6 && r.q[CopiedPages]==6);
+ TEST_REQUIRE((ringCopies==std::vector<uint64_t>{4096,8192}));
+ head=12284;tail=8200;run(); // overlapping page in wrapped interval, copy each page once
+ TEST_REQUIRE(r.q[Stable] && r.q[RequestedPages]==255 && r.q[CopiedPages]==255);
+ TEST_REQUIRE(ringCopies.size()==8);
+ for(unsigned i=0;i<8;++i)TEST_REQUIRE(ringCopies[i]==uint64_t(i)*4096);
  head=0;tail=96;
  mem[ctx+0x50]=owner+8;run();assert(r.q[Status]==1 && !copies);mem[ctx+0x50]=owner;
  mem[ring+0x20]=ctx+8;run();assert(r.q[Status]==2 && !copies);mem[ring+0x20]=ctx;

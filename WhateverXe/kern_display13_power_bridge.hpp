@@ -43,6 +43,10 @@ struct NativeBridge {
     bool bootPGProtected {}, bootDDIProtected {};
     uintptr_t bootPath {};
     bool bootAdopted {}; // Handoff history survives removal of the boot path identity.
+    // Only the published Alt SST can transfer these DRIVER requests.
+    // Keep them out of owned until the stopped clock or the final Mode
+    // lease returns them. Suspend alone must not cut the cold block.
+    bool bootLinkRequest {}, bootAuxRequest {};
 
     // Preserve the native 5-slot accounting ABI: slot0 is always-on; the
     // other slots represent hierarchical *native scopes*. Hardware requests
@@ -81,7 +85,9 @@ struct NativeBridge {
     }
     template<class IO> Result suspend(IO &io) {
         if(auxBusy())return {};
-        return Display13Power::suspend(io,state);
+        auto result=Display13Power::suspend(io,state);
+        if(result.status==Status::Complete)bootLinkRequest=bootAuxRequest=false;
+        return result;
     }
 
     // Require the native resource leases, not merely another consumer's
@@ -93,16 +99,25 @@ struct NativeBridge {
     template<class IO> bool ddiHeld(IO &io,unsigned port) const {
         return retainsDDI(port) && held(io,state,ddiDomain(port));
     }
-    template<class IO> bool pipeHeld(IO &io,unsigned pipe) const {
+    bool retainsPipe(unsigned pipe) const {
         if(pipe>=3)return false;
         const auto domain=bit(static_cast<Domain>(static_cast<unsigned>(Domain::PipeA)+pipe));
         bool retained=false;
         for(unsigned pg=0;pg<4;++pg)if(pgRefs[pg] && pgLease[pg].owner==&state &&
             pgLease[pg].domains==dependencies(nativeScope(pg+1)) && (pgLease[pg].domains&domain))retained=true;
-        return retained && held(io,state,domain);
+        return retained;
+    }
+    template<class IO> bool pipeHeld(IO &io,unsigned pipe) const {
+        return retainsPipe(pipe) && held(io,state,
+            bit(static_cast<Domain>(static_cast<unsigned>(Domain::PipeA)+pipe)));
     }
     template<class IO> bool outputHeld(IO &io,unsigned port,unsigned pipe) const {
-        return pipeHeld(io,pipe) && ddiHeld(io,port);
+        // Both logical leases precede one current hardware observation under
+        // the caller's owner lock. The union retains every pipe/DDI/PW/fuse
+        // requirement without reading shared PW1 and fuses twice. No snapshot
+        // is retained across calls, unlocked work, suspend or restore.
+        return retainsPipe(pipe) && retainsDDI(port) && held(io,state,
+            bit(static_cast<Domain>(static_cast<unsigned>(Domain::PipeA)+pipe)) | ddiDomain(port));
     }
 
     template<class IO> Result begin(IO &io, unsigned port=1, uint32_t ports=2) {
@@ -181,13 +196,20 @@ struct NativeBridge {
         ++ddiRefs[port]; r.status = Status::Complete;
         return r;
     }
-    template<class IO> Result putDDI(IO &io, unsigned port) {
+    template<class IO> Result putDDI(IO &io, unsigned port, bool stoppedTC=false) {
         Result r;
         if (!begun || state.faulted || state.suspended) return r;
         if (!acceptsPort(port)) { r.status = Status::InvalidDomains; return r; }
         if (!ddiRefs[port]) { r.status = Status::Unbalanced; return r; }
         if (port == bootPort && ddiRefs[port] == 1 && bootDDIProtected) { r.status = Status::Unbalanced; return r; }
         if (ddiRefs[port] == 1) {
+            if (port == bootPort && bootLinkRequest) {
+                if (stoppedTC) {
+                    state.borrowed &= ~ddiDomain(port);
+                    state.owned |= ddiDomain(port);
+                }
+                bootLinkRequest = false;
+            }
             r = release(io,state,ddiLease[port]);
             if (r.status != Status::Complete) return r;
         }
@@ -310,10 +332,10 @@ inline bool publishObject(const NativeBridge &b, void *power, size_t powerBytes,
     *reinterpret_cast<void **>(p+0x78) = *reinterpret_cast<void **>(c+0xC40);
     p[0x18] = 0; // Never select the simulator PowerWell backend.
     for (unsigned slot=0; slot<5; ++slot)
-        *reinterpret_cast<uint32_t *>(p+0x1C+4*slot) = b.nativeRefs(slot);
+        *reinterpret_cast<uint32_t *>(p+0x1C+size_t(4)*slot) = b.nativeRefs(slot);
     for (unsigned port=0; port<9; ++port) {
-        *reinterpret_cast<uint32_t *>(p+0x30+4*port) = b.nativeDDIRefs(port);
-        *reinterpret_cast<uint32_t *>(p+0x54+4*port) = b.nativeAUXRefs(port);
+        *reinterpret_cast<uint32_t *>(p+0x30+size_t(4)*port) = b.nativeDDIRefs(port);
+        *reinterpret_cast<uint32_t *>(p+0x54+size_t(4)*port) = b.nativeAUXRefs(port);
     }
     return true;
 }

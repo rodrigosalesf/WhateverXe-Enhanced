@@ -1,0 +1,57 @@
+name: Original AV1 and VP9 to Metal
+on:
+  push:
+    branches: [lab/1009-direct-av1-vp9]
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - run: |
+          archive=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${archive[@]}" update -qq
+          sudo apt-get "${archive[@]}" install -y ffmpeg
+          python -m pip install --require-hashes -r tools/codecs/requirements-stream.txt
+          python tools/codecs/test_stream.py
+          bash tools/player/direct_lab.sh generate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: direct-input
+          path: direct-input/
+          retention-days: 3
+  render:
+    needs: reference
+    runs-on: macos-26-intel
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: direct-input
+          path: direct-input
+      - run: |
+          test "$(uname -m)" = x86_64
+          mkdir -p build
+          xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 tools/player/main.swift -o build/XePlayer
+          python -m pip install --require-hashes -r tools/codecs/requirements-stream.txt
+          bash tools/player/direct_lab.sh play
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: direct-results
+          path: direct-results/
+          if-no-files-found: error

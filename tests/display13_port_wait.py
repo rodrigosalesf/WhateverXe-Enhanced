@@ -20,5 +20,5 @@ with tempfile.TemporaryDirectory(prefix='external-link-wait-') as d:
    code=(r/'tests/display13_port_wait_fixture.cpp').read_text().replace('// PRODUCTION_HARNESS',h)
   else:code=h+'\nint main(){checkInstallerAndSelection();}\n'
   (p/'test.cpp').write_text(code)
-  subprocess.run(['clang++','-arch','x86_64','-std=c++17','-O1','-g','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+  subprocess.run(['clang++',*(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']),'-std=c++17','-O1','-g','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
   subprocess.run([str(p/'test')]+([str(donor)] if native else []),check=True)

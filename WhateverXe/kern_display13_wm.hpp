@@ -108,14 +108,15 @@ struct Plan {
 // minimum, 10% DDB margin and strict allocation inequality are all required.
 inline Level linearLevel(uint32_t width,uint32_t htotal,uint64_t pixelHz,uint32_t latencyUs,uint32_t allocation) {
     Level l;
-    if(!latencyUs || !width || width>16384 || htotal<width || htotal>16384 ||
+    if(!latencyUs || !width || width>16384 || !htotal || htotal>16384 ||
        !pixelHz || pixelHz>2000000000ULL || latencyUs>65793 || !allocation || allocation>4096)return l;
     const auto bpl=ceilDiv(uint64_t(width)*4,512)+1;
     const auto lineTime=ceilDiv(uint64_t(htotal)*1000000,pixelHz);
-    const auto method1=fixedDiv(uint64_t(latencyUs)*pixelHz*4,512000000)+65536;
-    const auto method2=ceilDiv(uint64_t(latencyUs)*pixelHz,uint64_t(htotal)*1000000)*bpl*65536;
     const bool shortLine=uint64_t(htotal)*4<512 && uint64_t(width)*4<512;
-    const auto selected=shortLine || latencyUs>=lineTime ? method2 : method1;
+    // Only the selected formula contributes to the programmed watermark.
+    const auto selected=shortLine || latencyUs>=lineTime ?
+        ceilDiv(uint64_t(latencyUs)*pixelHz,uint64_t(htotal)*1000000)*bpl*65536 :
+        fixedDiv(uint64_t(latencyUs)*pixelHz*4,512000000)+65536;
     auto blocks=ceilDiv(selected,65536)+1;
     if(blocks<bpl)blocks=bpl;
     const auto lines=ceilDiv(selected,bpl*65536);
@@ -164,7 +165,7 @@ inline bool cursorMatches(uint32_t control,uint32_t width,bool allowDisabled=fal
 }
 inline Level yTiledLevel(uint32_t width,uint32_t htotal,uint64_t pixelHz,uint32_t latencyUs,uint32_t allocation) {
     Level l;
-    if(!latencyUs || !width || width>16384 || htotal<width || htotal>16384 ||
+    if(!latencyUs || !width || width>16384 || !htotal || htotal>16384 ||
        !pixelHz || pixelHz>2000000000ULL || latencyUs>65793 || !allocation || allocation>4096)return l;
     const auto tileBlocks=ceilDiv(uint64_t(width)*4*4,512)+1;
     const auto bpl=tileBlocks*65536/4;
@@ -244,6 +245,7 @@ struct Snapshot {
     uint64_t pipePixelHz {};
     unsigned pipeIndex {}; // Display pipe, not physical HDMI DDI or framebuffer index.
     Display13Transcoder::Bindings transcoders;
+    uint64_t basePipePixelHz {}; // Unscaled transcoder dotclock. Zero preserves the single-rate path.
 };
 // FlushTriggerPackets writes these native packets in append order. A flip
 // queued after WM enable may supersede the surface sampled at enable time.
@@ -264,7 +266,15 @@ inline DirectCursorSurface directCursorSurface(uint32_t base,unsigned pipe,unsig
     r.valid=true;r.surface=index ? second : first;r.applied=observed==r.surface;
     return r;
 }
+// Without a WM owner or explicit trace, an invalid candidate or one
+// identical to the cached baseline cannot change the resulting intent.
+// The full native latch/retirement checks are independent of this shortcut.
+constexpr bool directCursorNeedsRead(const DirectCursorSurface &candidate,uint32_t baseline,bool receipt) {
+    return receipt || (candidate.valid && candidate.surface!=baseline);
+}
 struct TriggerPacket { uint32_t reg,value,dirty; };
+// Keep full receipts for memory ownership transitions or explicit tracing.
+constexpr bool directCursorReceipt(bool wmOwner,bool trace) {return wmOwner || trace;}
 struct TriggerSurfaces {
     bool valid {};
     uint32_t primary {},cursor {},changed {};
@@ -283,15 +293,36 @@ inline TriggerSurfaces triggerSurfaces(const TriggerPacket *packets,uint32_t cou
     }
     r.valid=true;return r;
 }
+template<class ObserveDirectCursor>
+inline TriggerSurfaces triggerSurfacesWithCursor(const TriggerPacket *packets,uint32_t count,
+                                                uint32_t primary,uint32_t baseline,unsigned pipe,
+                                                bool receipt,ObserveDirectCursor observeDirectCursor) {
+    auto intent=triggerSurfaces(packets,count,primary,baseline,pipe);
+    // A same-pipe CURBASE packet supersedes the directly armed buffer.
+    // Invalid intent is discarded by the caller. In both cases only a receipt
+    // consumer needs the old buffer observation.
+    const bool cursorQueued=(intent.changed&2U)!=0;
+    if(!receipt && (!intent.valid || cursorQueued))return intent;
+    const auto candidate=observeDirectCursor();
+    if(!cursorQueued && candidate.valid && candidate.applied)intent.cursor=candidate.surface;
+    return intent;
+}
+inline uint64_t scanoutPixelHz(const Snapshot &s) {
+    return s.basePipePixelHz!=0 ? s.basePipePixelHz : s.pipePixelHz;
+}
 // These linear RGB/cursor WM and PIPE_WM_LINETIME equations do not consume
 // CDCLK. An unchanged hardware-verified plan is valid at another clock when
-// every consumer still fits its bandwidth. A clock request alone is no proof.
+// every consumer still fits its bandwidth. nativeHz is twice CDCLK; Display
+// 10+ (including Display 13 pipes and 32bpp RGB planes) processes two pixels
+// per CDCLK (Linux i915 intel_pixel_rate_to_cdclk / glk_plane_min_cdclk).
 inline bool clockFits(const Snapshot &s,uint64_t nativeHz) {
+    const auto scanoutHz=scanoutPixelHz(s);
     return s.primary && s.primary->status==Status::Complete && nativeHz &&
-        s.primary->pixelHz && s.primary->pixelHz<=nativeHz/2 && s.pipePixelHz &&
-        s.pipePixelHz<=nativeHz/2 && s.pipeLineTime==pipeLineTime(s.primary->htotal,s.pipePixelHz) &&
+        s.primary->pixelHz && s.primary->pixelHz<=nativeHz && s.pipePixelHz &&
+        s.pipePixelHz<=nativeHz && scanoutHz<=nativeHz &&
+        s.pipeLineTime==pipeLineTime(s.primary->htotal,scanoutHz) &&
         (!s.cursorActive || (s.cursor && s.cursor->status==Status::Complete &&
-            s.cursor->pixelHz && s.cursor->pixelHz<=nativeHz/2));
+            s.cursor->pixelHz && s.cursor->pixelHz<=nativeHz));
 }
 enum class LatchCheck : uint32_t {None,Controls,OtherPlane,DSB,Clock,Registers,Live,Frame,AwaitingScanout,AwaitingFlip};
 struct Latch {
@@ -338,8 +369,14 @@ template<class IO> Latch latch(IO &io,const Snapshot &s) {
     if(!Display13FBIRQ::powered(wells,s.pipeIndex)) {r.status=Status::Power;return r;}
     const auto ht=io.read(timing),vt=io.read(timing+0xC);
     const auto htotal=((ht>>16)&0x3FFF)+1,vtotal=((vt>>16)&0x3FFF)+1;
-    if(ht==UINT32_MAX || vt==UINT32_MAX || htotal!=s.primary->htotal || !s.primary->height || s.primary->height>8192 || vtotal<s.primary->height || !s.primary->pixelHz) {r.status=Status::Input;return r;}
-    const auto period=ceilDiv(uint64_t(htotal)*vtotal*1000000,s.pipePixelHz);
+    const auto hactive=(ht&0x3FFF)+1,vactive=(vt&0x3FFF)+1;
+    if(ht==UINT32_MAX || vt==UINT32_MAX || hactive>htotal || vactive>vtotal ||
+       htotal!=s.primary->htotal || !s.primary->height || s.primary->height>8192) {
+        r.status=Status::Input;return r;
+    }
+    // Latch completion follows physical VBlank, including when a scaler
+    // increases the pixel rate used for watermark bandwidth accounting.
+    const auto period=ceilDiv(uint64_t(htotal)*vtotal*1000000,scanoutPixelHz(s));
     if(period<1000 || period>100000) {r.status=Status::Input;return r;}
     r.budgetUs=static_cast<uint32_t>(3*period+1000);
     r.frameBefore=io.read(0x70040+bank);

@@ -1,0 +1,46 @@
+name: XePlayer cadence controls
+on:
+  push:
+    branches: [lab/1009-cadence-controls]
+permissions:
+  contents: read
+jobs:
+  prolonged-input:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          archive=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${archive[@]}" update -qq
+          sudo apt-get "${archive[@]}" install -y ffmpeg
+          bash tools/player/cadence.sh generate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: long-clip
+          path: inputs
+          retention-days: 2
+
+  native-player:
+    needs: prolonged-input
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: long-clip
+          path: inputs
+      - run: |
+          xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos13.0 tools/player/main.swift -o XePlayer
+          bash tools/player/cadence.sh play
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: cadence-results
+          path: results/
+          if-no-files-found: error

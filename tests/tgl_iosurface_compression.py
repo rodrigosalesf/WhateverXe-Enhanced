@@ -43,5 +43,5 @@ int main(){
 arrays = '\n'.join('const uint8_t ' + n + '[]={' + ','.join(map(str, a)) + '};' for n, a in [('setNative', native_setter), ('setPatched', setter), ('initialPatched', initial)])
 with tempfile.TemporaryDirectory() as d:
     p = Path(d); (p/'test.cpp').write_text(code.replace('ARRAYS', arrays))
-    subprocess.run(['clang++', '-arch', 'x86_64', str(p/'test.cpp'), '-o', str(p/'test')], check=True)
+    subprocess.run(['clang++', *(['-arch', 'x86_64'] if sys.platform == 'darwin' else ['-m64']), str(p/'test.cpp'), '-o', str(p/'test')], check=True)
     subprocess.run([str(p/'test')], check=True)

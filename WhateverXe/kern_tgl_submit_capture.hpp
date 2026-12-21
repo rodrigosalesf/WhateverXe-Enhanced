@@ -29,6 +29,16 @@ struct Record {
 inline bool kernelRange(uint64_t p,uint64_t length) {
  return length && (p>>47)==0x1FFFF && p<=UINT64_MAX-length;
 }
+// Only called after validation of ring size (4..32 KiB, power of two)
+// and offsets within that ring. Page order remains ascending.
+inline uint32_t pendingPageMask(uint32_t head,uint32_t tail,uint32_t length) {
+ if(head==tail)return 0;
+ const uint32_t low=(1U<<((tail+4095)/4096))-1U;
+ const uint32_t before=(1U<<(head/4096))-1U;
+ if(head<tail)return low&~before;
+ const uint32_t all=(1U<<(length/4096))-1U;
+ return low|(all&~before);
+}
 // No native calls, mappings, allocation, locks, register reads or GPU writes.
 // read/copy must be no-fault. The caller retains the native bank's work item.
 template <typename Read,typename Copy>
@@ -75,13 +85,16 @@ void capture(Record &r,uint64_t ctx,uint64_t owner,Read read,Copy copy) {
  if (head>=q[RingLength] || tail>=q[RingLength]) return;
  // Unused runtime ring pages can be lazy/unresident. Read only pages touched
  // by the pending interval; absent unrelated pages are not capture failures.
- for (uint64_t p=0;p<q[RingLength];p+=4096) {
-  const bool used=head<tail ? (p<tail && p+4096>head) :
-   (head>tail && (p+4096>head || p<tail));
-  if (!used) continue;
-  q[RequestedPages]|=1ULL<<(p/4096);
+ auto pending=pendingPageMask(static_cast<uint32_t>(head),static_cast<uint32_t>(tail),
+                              static_cast<uint32_t>(q[RingLength]));
+ while(pending) {
+  // ctz is defined for this nonzero mask; clear exactly the visited bit.
+  const auto index=static_cast<unsigned>(__builtin_ctz(pending));
+  pending&=pending-1;
+  const uint64_t p=uint64_t(index)*4096;
+  q[RequestedPages]|=1ULL<<index;
   const auto copied=copy(q[RingCPU]+p,r.ring+p,4096);q[RingCopied]+=copied;
-  if (copied==4096) q[CopiedPages]|=1ULL<<(p/4096);
+  if (copied==4096) q[CopiedPages]|=1ULL<<index;
  }
  if (q[CopiedPages]!=q[RequestedPages]) return;
  q[Status]=5;

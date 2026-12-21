@@ -7,9 +7,26 @@
 
 #include <Headers/plugin_start.hpp>
 #include <Headers/kern_api.hpp>
+#include <Headers/kern_util.hpp>
 
 #include "kern_host.hpp"
 #include "kern_graphics_activation.hpp"
+#include "kern_wxge_surface_pitch_receipt.hpp"
+
+#ifndef WEX_GIT_REVISION
+#define WEX_GIT_REVISION ""
+#endif
+
+void WXGESurfacePitch::publish(bool requested, State state, uint32_t physicalPCI) {
+#ifdef DEBUG
+    constexpr auto configuration = Configuration::Debug;
+#else
+    constexpr auto configuration = Configuration::Release;
+#endif
+    auto receipt = encode(requested, state, physicalPCI, configuration, WEX_GIT_REVISION);
+    if (auto *root = IORegistryEntry::getRegistryRoot())
+        root->setProperty(Property, receipt.bytes, sizeof(receipt.bytes));
+}
 
 static XeHost host;
 
@@ -38,6 +55,8 @@ PluginConfiguration ADDPR(config) {
 	KernelVersion::BigSur,
 	KernelVersion::Tahoe,
 	[]() {
+		const bool pitchRequested = checkKernelArgument("-wex-h264-pitch-fix");
+		WXGESurfacePitch::publish(pitchRequested, WXGESurfacePitch::bootState(pitchRequested), 0);
 		host.init();
 		WEXGraphicsActivation::publish();
 	}

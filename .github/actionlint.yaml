@@ -1,0 +1,4 @@
+# Hosted Intel Tahoe runner verified by the Tahoe qualification workflow.
+self-hosted-runner:
+  labels:
+    - macos-26-intel

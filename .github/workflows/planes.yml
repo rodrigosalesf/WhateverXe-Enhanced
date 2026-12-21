@@ -1,0 +1,31 @@
+name: Xe-LP plane binding controls
+on:
+  push:
+    branches: [lab/1009-xelp-physical-metal-controls]
+permissions:
+  contents: read
+jobs:
+  planes:
+    runs-on: macos-26-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          xcrun swiftc -O -target x86_64-apple-macos13.0 tools/physical/metal.swift -o metal
+          gpu=$(swift -e 'import Metal; print("0x"+String(MTLCreateSystemDefaultDevice()!.registryID, radix:16))')
+          failed=0
+          for layout in original tall aligned; do
+            export XE_ALIGN=0 XE_TALL=0
+            if [[ $layout == aligned ]]; then export XE_ALIGN=1; fi
+            if [[ $layout == tall ]]; then export XE_TALL=1; fi
+            echo "$layout"
+            for mode in directNV12 directP010; do
+              rc=0
+              perl -e 'alarm 60; exec @ARGV' ./metal "$mode" "$gpu" 3 || rc=$?
+              if ((rc >= 124)); then exit "$rc"; fi
+              if ((rc)); then failed=1; fi
+            done
+          done
+          exit "$failed"

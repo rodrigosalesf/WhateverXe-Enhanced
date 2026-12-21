@@ -5,7 +5,7 @@ import re, subprocess, tempfile, sys
 r=Path(__file__).resolve().parents[1]
 s=(Path(sys.argv[1]) if len(sys.argv)>1 else r/'WhateverXe/kern_xe.cpp').read_text()
 f='\n'.join(re.search(re.escape(sig)+r'.*?\n\}',s,re.S).group() for sig in [
- 'uint32_t XE::adlnRequestedSharedReservation(', 'IOReturn XE::wrapDisplay13FramebufferPlatformCall('])
+ 'static uintptr_t display13FBExpectedOwner(', 'uint32_t XE::adlnRequestedSharedReservation(', 'IOReturn XE::wrapDisplay13FramebufferPlatformCall('])
 code=r'''
 #include "kern_display13_fb_memory.hpp"
 #include "kern_display13_fb_topology.hpp"
@@ -48,6 +48,18 @@ void initialize(IOService &c,unsigned stolen) {
 }
 int main() {
  XE x;callbackXE=&x;IOService c,owner;OSSymbol symbol;unsigned cases=0;
+ // Reproduce the analyzer path: a retained owner but no controller.
+ adlnSharedOwner=&owner;display13FBGTT.controller=nullptr;
+ assert(display13FBExpectedOwner(nullptr)==0);
+ display13FBGTT.controller=&c;
+ assert(display13FBExpectedOwner(nullptr)==0);
+ assert(display13FBExpectedOwner(&c)==0);
+ put(&c,0xC0,&owner);
+ assert(display13FBExpectedOwner(&c)==reinterpret_cast<uintptr_t>(&owner));
+ assert(display13FBExpectedOwner(&owner)==0);
+ adlnSharedOwner=nullptr;
+ assert(display13FBExpectedOwner(&c)==0);
+
  for(unsigned mask=1;mask<128;++mask)if(!(mask&~Display13OutputWiring::Physical) && (mask&(mask-1)))
  for(unsigned stolen:{0x04000000U,0x06000000U,0x08000000U,0x0c000000U})
  for(unsigned failure=0;failure<10;++failure) {

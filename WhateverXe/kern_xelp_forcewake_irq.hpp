@@ -15,5 +15,11 @@ template<class Set,class Call> auto protect(Set set,Call call) {
     set(prior);
     return prior;
 }
+// Post-call accounting must run after IF restoration. An already-masked
+// caller stays masked; never enable interrupts that the caller disabled.
+template<class Set,class Call,class After> void protectThen(Set set,Call call,After after) {
+    const auto prior=protect(set,call);
+    after(prior);
+}
 }
 #endif

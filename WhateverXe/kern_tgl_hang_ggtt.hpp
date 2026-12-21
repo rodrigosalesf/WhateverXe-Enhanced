@@ -23,8 +23,11 @@ void page(Capture &c,unsigned kind,unsigned index,uint64_t cpu,uint64_t gpu,
  if(!physical(cpu,after) || before!=expected || after!=before || r[5]!=r[6]) {
   r[7]|=2;++c.q[7];
  }
- if(!(r[5]&1) || (r[5]&0x7ffffff000ULL)!=expected ||
-    !(r[6]&1) || (r[6]&0x7ffffff000ULL)!=expected) {
+ // All-ones MMIO must not masquerade as the highest valid physical page.
+ if(r[5]==UINT64_MAX || r[6]==UINT64_MAX) {r[7]|=1;++c.q[6];}
+ // Gen12 GGTT bit 1 selects local memory, not the CPU RAM backing.
+ if(r[5]==UINT64_MAX || r[6]==UINT64_MAX || (r[5]&3)!=1 || (r[5]&0x7ffffff000ULL)!=expected ||
+    (r[6]&3)!=1 || (r[6]&0x7ffffff000ULL)!=expected) {
   r[7]|=4;++c.q[5];
  }
 }
