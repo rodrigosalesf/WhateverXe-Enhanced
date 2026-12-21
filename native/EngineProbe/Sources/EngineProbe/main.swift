@@ -47,7 +47,7 @@ func quadScene(engine: GraphicsEngine, n: Int, height: Int = 1080, width: Int = 
     let p = try engine.pipeline(spec)
     let inst = try engine.buffers.lease(BufferRequest(size: n * 64, alignment: 256, cpuAccessible: true, role: .storage), label: "instances")
     let ptr = inst.contents(as: InstanceData.self)!
-    let cols = 64
+    let cols = n > 10000 ? 400 : 64
     let rows = (n + cols - 1) / cols
     let cellX: Float = 2.0 / Float(cols)
     let cellY: Float = 2.0 / Float(max(1, rows))
@@ -110,16 +110,36 @@ func verify(device: MTLDevice) throws {
     let indexList = try engine.buffers.lease(BufferRequest(size: 6 * 4, alignment: 16, cpuAccessible: true, role: .index), label: "quad indices")
     let idxPtr = indexList.contents(as: UInt32.self)!
     for k in 0..<6 { idxPtr[k] = wexQuadIndices[k] }
-    // 1) plain full-target red, .5 shade -> expected r ~ 128
+    // 1) plain full-target red, .5 shade -> red varies from 223 to 255
     let h1 = try engine.submit([.draw(DrawCommand(pipeline: plain, params: DrawParamsGPU(color: .init(1, 0, 0, 1), shade: 0.5)))], target: target, selection: .direct, clearColor: .init(0, 0, 1, 1))
     _ = try h1.wait()
     var px = try engine.textures.readback(target)
     log("plain center=\(px[(64 * 128 + 64) * 4..<(64 * 128 + 64) * 4 + 4].map { Int($0) }) corner=\(px[0..<4].map { Int($0) })")
+    check(px[(64 * 128 + 64) * 4] == 239, "half-shade center")
     // 2) instanced 2 quads: left green, right blue; check both regions distinct from clear
     let insts = try engine.buffers.lease(BufferRequest(size: 128, alignment: 256, cpuAccessible: true), label: "2 instances")
     let ip = insts.contents(as: InstanceData.self)!
     ip[0] = InstanceData(position: .init(-0.5, 0), size: .init(0.25, 0.5), color: .init(0, 1, 0, 1), depth: 0.5)
     ip[1] = InstanceData(position: .init(0.5, 0), size: .init(0.25, 0.5), color: .init(0, 0, 1, 1), depth: 0.5)
+    typealias ABI = MemoryLayout<InstanceData>
+    check(ABI.stride == 64 && ABI.size == 64 && ABI.alignment == 16 &&
+          ABI.offset(of: \.color) == 32 && ABI.offset(of: \.depth) == 56, "InstanceGPU ABI")
+    // CPU oracle from NDC bounds, independent of shader corners, index order and PSO.
+    func compare(_ bytes: [UInt8], _ label: String, clear: [UInt8], visible: Bool = true) {
+        check(bytes.count == 128 * 128 * 4, "RGBA8 extent")
+        for i in 0..<(128 * 128) {
+            let x = i % 128, y = i / 128
+            var expected = clear
+            if visible && (32..<96).contains(y) {
+                if (16..<48).contains(x) { expected = [0,255,0,255] }
+                if (80..<112).contains(x) { expected = [0,0,255,255] }
+            }
+            if !bytes[(4*i)..<(4*i+4)].elementsEqual(expected) {
+                fail("\(label) pixel (\(x),\(y)): \(bytes[(4*i)..<(4*i+4)]) expected \(expected)")
+            }
+        }
+        log("\(label) RGBA8 exact: 16384/16384")
+    }
     let h2 = try engine.submit([.draw(DrawCommand(pipeline: instP, params: DrawParamsGPU(color: .init(1, 1, 1, 1)), instances: insts.handle, instanceCount: 2))], target: target, selection: .instanced, clearColor: .init(1, 0, 0, 1))
     let r2 = try h2.wait()
     px = try engine.textures.readback(target)
@@ -130,16 +150,26 @@ func verify(device: MTLDevice) throws {
     check(left[1] > 200 && left[0] < 40, "left instance green")
     check(right[2] > 200 && right[0] < 40, "right instance blue")
     check(corner[0] > 200 && corner[2] < 40, "clear colour red")
-    // 3) indexed instanced draw (2 instances, 12 indices)
-    let h3 = try engine.submit([.drawIndexed(IndexedDrawCommand(pipeline: instP, indices: indexList.handle, indexCount: 12, params: DrawParamsGPU(color: .init(1, 1, 1, 1)), instances: insts.handle, instanceCount: 2))], target: target, selection: .instanced, clearColor: .init(0, 0, 0, 1))
+    compare(px, "instanced", clear: [255,0,0,255])
+    let direct = [16,80].map { x in
+        Command.draw(DrawCommand(pipeline: plain,
+            material: MaterialUniforms(tint: x == 16 ? .init(0,1,0,1) : .init(0,0,1,1)),
+            scissor: ClipRect(x: x, y: 32, width: 32, height: 64)))
+    }
+    try engine.submit(direct, target: target, selection: .direct, clearColor: .init(1,0,0,1)).wait()
+    compare(try engine.textures.readback(target), "direct materials", clear: [255,0,0,255])
+    // 3) Six shared indices per quad, repeated by instanceCount.
+
+    let h3 = try engine.submit([.drawIndexed(IndexedDrawCommand(pipeline: instP, indices: indexList.handle, indexCount: 6, params: DrawParamsGPU(color: .init(1, 1, 1, 1)), instances: insts.handle, instanceCount: 2))], target: target, selection: .instanced, clearColor: .init(0, 0, 0, 1))
     let r3 = try h3.wait()
     px = try engine.textures.readback(target)
     let l3 = Array(px[(64 * 128 + 32) * 4..<(64 * 128 + 32) * 4 + 4]), r3p = Array(px[(64 * 128 + 96) * 4..<(64 * 128 + 96) * 4 + 4])
     log("indexed instanced left=\(l3) right=\(r3p) draws=\(r3.drawCalls)")
     check(l3[1] > 200 && r3p[2] > 200, "indexed instances drawn")
+    compare(px, "indexed", clear: [0,0,0,255])
     // 4) indirect CPU args: OpenGL/Metal row-major, 20 bytes, unaligned 4-byte args offset
     let args = try engine.buffers.lease(BufferRequest(size: 64, alignment: 16, cpuAccessible: true, role: .indirect), label: "cpu args")
-    let a = DrawIndexedArguments(indexCount: 12, instanceCount: 2, indexStart: 0, baseVertex: 0, baseInstance: 0)
+    let a = DrawIndexedArguments(indexCount: 6, instanceCount: 2, indexStart: 0, baseVertex: 0, baseInstance: 0)
     let ptr = UnsafeMutableRawPointer(args.buffer.contents() + args.offset).advanced(by: 4)
     ptr.storeBytes(of: a, as: DrawIndexedArguments.self)
     let h4 = try engine.submit([.indirect(CPUDraw(pipeline: instP, indices: indexList.handle, indexCapacity: 6, args: args.handle, argsOffsetBytes: 4, params: DrawParamsGPU(color: .init(1, 1, 1, 1)), instances: insts.handle, instanceCapacity: 2))], target: target, selection: .indirect, clearColor: .init(0, 0, 0, 1))
@@ -148,6 +178,7 @@ func verify(device: MTLDevice) throws {
     let l4 = Array(px[(64 * 128 + 32) * 4..<(64 * 128 + 32) * 4 + 4]), r4p = Array(px[(64 * 128 + 96) * 4..<(64 * 128 + 96) * 4 + 4])
     log("indirect CPU args left=\(l4) right=\(r4p) indirectCalls=\(r4.indirectCalls)")
     check(l4[1] > 200 && r4p[2] > 200 && r4.indirectCalls == 1, "indirect CPU draw works")
+    compare(px, "CPU indirect", clear: [0,0,0,255])
     // 5) gpuArguments: 2 source instances both mask 1, cull with mask 3 -> 2 visible; maxVisible 2
     let h5 = try engine.submit([.gpuIndirect(GPUIndirect(pipeline: instP, sourceInstances: insts.handle, sourceCount: 2, maxVisible: 2, mode: 1, cullMask: 3, indices: indexList.handle, indexCapacity: 6, params: DrawParamsGPU(color: .init(1, 1, 1, 1))))], target: target, selection: .gpuArguments, clearColor: .init(0, 0, 0, 1))
     let r5 = try h5.wait()
@@ -155,6 +186,7 @@ func verify(device: MTLDevice) throws {
     let l5 = Array(px[(64 * 128 + 32) * 4..<(64 * 128 + 32) * 4 + 4]), r5p = Array(px[(64 * 128 + 96) * 4..<(64 * 128 + 96) * 4 + 4])
     log("gpuArguments visible-2 left=\(l5) right=\(r5p) indirectCalls=\(r5.indirectCalls)")
     check(l5[1] > 200 && r5p[2] > 200 && r5.indirectCalls == 1, "gpu arguments draw works")
+    compare(px, "GPU indirect", clear: [0,0,0,255])
     // 6) gpuArguments with mask that matches none -> no pixels drawn (zero guard)
     let h6 = try engine.submit([.gpuIndirect(GPUIndirect(pipeline: instP, sourceInstances: insts.handle, sourceCount: 2, maxVisible: 2, mode: 1, cullMask: 4, indices: indexList.handle, indexCapacity: 6, params: DrawParamsGPU(color: .init(1, 1, 1, 1))))], target: target, selection: .gpuArguments, clearColor: .init(0.25, 0.25, 0.25, 1))
     _ = try h6.wait()
@@ -162,8 +194,25 @@ func verify(device: MTLDevice) throws {
     let l6 = Array(px[(64 * 128 + 32) * 4..<(64 * 128 + 32) * 4 + 4])
     log("gpuArguments zero-visible left=\(l6)")
     check(l6[0] > 50 && l6[0] < 80 && l6[1] > 50 && l6[1] < 80, "zero visible leaves clear colour")
+    compare(px, "zero visible", clear: [64,64,64,255], visible: false)
+    // Mix producer types, reverse layer order and select the second instance via
+    // a non-zero byte offset. Repeat after clearing the in-memory PSO cache.
+    ptr.storeBytes(of: DrawIndexedArguments(indexCount: 6, instanceCount: 1), as: DrawIndexedArguments.self)
+    let mixed: [Command] = [
+        .gpuIndirect(GPUIndirect(pipeline: instP, sourceInstances: insts.handle,
+            sourceOffsetBytes: 64, sourceCount: 1, maxVisible: 1, indices: indexList.handle,
+            indexCapacity: 6, layer: 1)),
+        .indirect(CPUDraw(pipeline: instP, indices: indexList.handle, indexCapacity: 6,
+            args: args.handle, argsOffsetBytes: 4, instances: insts.handle, instanceCapacity: 1))
+    ]
+    for label in ["mixed cached", "mixed cold"] {
+        if label == "mixed cold" { check(engine.purgePipelines() > 0, "PSO eviction") }
+        let record = try engine.submit(mixed, target: target, selection: .automatic(.adaptive)).wait()
+        check(record.indirectCalls == 2, "mixed calls")
+        compare(try engine.textures.readback(target), label, clear: [0,0,0,255])
+    }
     // 7) validation: out-of-range index buffers throw before commit
-    do { _ = try engine.submit([.drawIndexed(IndexedDrawCommand(pipeline: instP, indices: indexList.handle, indexCount: 13, params: .init()))], target: target, selection: .direct); fail("expected validation error") } catch { log("validation caught: \(error)") }
+    do { _ = try engine.submit([.drawIndexed(IndexedDrawCommand(pipeline: instP, indices: indexList.handle, indexCount: 12, params: .init()))], target: target, selection: .direct); fail("expected validation error") } catch { log("validation caught: \(error)") }
     print("VERIFY OK")
 }
 
@@ -200,7 +249,7 @@ final class BenchRunner {
         let idxPtr = indexList.contents(as: UInt32.self)!
         for k in 0..<6 { idxPtr[k] = wexQuadIndices[k] }
         var rows: [BenchRow] = []
-        let counts = [64, 512, 2048, 4096]
+        let counts = [100, 1000, 4096, 10000] + (args.contains("--large") ? [100000] : [])
         let backends: [DrawBackend] = [.direct, .instanced, .indirect, .gpuArguments]
         // warmup + timed alternation: repeat loop over backends varies order.
         let reps = Int(argValue("--reps") ?? "12") ?? 12
@@ -211,7 +260,8 @@ final class BenchRunner {
             // CPU args: one args buffer holding n records at unaligned-per-record offsets (4-byte stepping, copied to aligned slots).
             let args = try engine.buffers.lease(BufferRequest(size: n * 24 + 16, alignment: 16, cpuAccessible: true, role: .indirect), label: "bench cpu args")
             var aptr = UnsafeMutableRawPointer(args.buffer.contents() + args.offset)
-            for i in 0..<n { let a = DrawIndexedArguments(indexCount: 6, instanceCount: 1, indexStart: 0, baseVertex: 0, baseInstance: 0); aptr.storeBytes(of: a, as: DrawIndexedArguments.self); aptr += 24 }
+            for _ in 0..<n { let a = DrawIndexedArguments(indexCount: 6, instanceCount: 1, indexStart: 0, baseVertex: 0, baseInstance: 0); aptr.storeBytes(of: a, as: DrawIndexedArguments.self); aptr += 24 }
+            var reference: [UInt8]?
             for w in 0..<2 {
                 for b in backends {
                     let cmds = makeCommands(backend: b, n: n, inst: inst, p: p, idx: indexList, args: args)
@@ -219,6 +269,11 @@ final class BenchRunner {
                     let h = try engine.submit(cmds, target: target, selection: sel(b))
                     let r = try h.wait()
                     let total = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+                    // Compare outside the timed interval. Direct draws use one
+                    // explicitly addressed record per draw, not n copies of record 0.
+                    let frame = try engine.textures.readback(target)
+                    if reference == nil { reference = frame }
+                    check(frame == reference, "warmup RGBA8 mismatch \(b) n=\(n)")
                     var row = BenchRow(width: W, height: H, requested: n, instances: n, backend: b.rawValue, strategy: "forced", scene: "uniform", repetition: w, warmup: true)
                     row.encodeMs = r.encodeSeconds * 1000; row.submitMs = r.submitSeconds * 1000; row.completionMs = r.completionSeconds * 1000
                     row.totalMs = total; row.draws = r.drawCalls; row.indirectCalls = r.indirectCalls; row.requests = r.requests
@@ -266,13 +321,21 @@ final class BenchRunner {
     func makeCommands(backend b: DrawBackend, n: Int, inst: BufferSlice, p: Handle<PipelineLeaseBox>, idx: BufferSlice, args: BufferSlice) -> [Command] {
         switch b {
         case .direct:
-            return [.drawIndexed(IndexedDrawCommand(pipeline: p, indices: idx.handle, indexCount: 6, instances: inst.handle, instanceCount: 1))]
+            return (0..<n).map { i in
+                .drawIndexed(IndexedDrawCommand(pipeline: p, indices: idx.handle, indexCount: 6,
+                    instances: inst.handle, instanceCount: 1, instanceOffsetBytes: i * InstanceData.stride))
+            }
         case .instanced:
             return [.drawIndexed(IndexedDrawCommand(pipeline: p, indices: idx.handle, indexCount: 6, instances: inst.handle, instanceCount: n))]
         case .indirect:
-            return (0..<n).map { i in .indirect(CPUDraw(pipeline: p, indices: idx.handle, indexCapacity: 6, args: args.handle, argsOffsetBytes: i * 24, instances: inst.handle, instanceOffsetBytes: 0, instanceCapacity: n)) }
+            return (0..<n).map { i in .indirect(CPUDraw(pipeline: p, indices: idx.handle, indexCapacity: 6, args: args.handle, argsOffsetBytes: i * 24, instances: inst.handle, instanceOffsetBytes: i * InstanceData.stride, instanceCapacity: 1)) }
         case .gpuArguments:
-            return [.gpuIndirect(GPUIndirect(pipeline: p, sourceInstances: inst.handle, sourceCount: n, maxVisible: n, mode: 0, cullMask: 1, indices: idx.handle, indexCapacity: 6))]
+            return stride(from: 0, to: n, by: 4096).map { i in
+                let count = min(4096, n - i)
+                return .gpuIndirect(GPUIndirect(pipeline: p, sourceInstances: inst.handle,
+                    sourceOffsetBytes: i * InstanceData.stride, sourceCount: count, maxVisible: count,
+                    mode: 0, cullMask: 1, indices: idx.handle, indexCapacity: 6))
+            }
         }
     }
 }
