@@ -21,6 +21,8 @@ if [[ $mode == baseline || $mode == wex ]]; then
   metal flow
   xcrun -sdk macosx metallib "$build/$mode/spatial.air" "$build/$mode/flow.air" \
     -o "$build/$mode/Motion.metallib" 2>&1 | tee -a "$logs/metal.log"
+fi
+if [[ $mode == baseline ]]; then
   xcrun swiftc -O -warnings-as-errors -swift-version 5 -target "$arch-apple-macos14.0" \
     -module-cache-path "$mc" -emit-library -static -emit-module -module-name WEXMotionCore \
     -emit-module-path "$build/$mode/WEXMotionCore.swiftmodule" \
@@ -66,7 +68,19 @@ if [[ $mode == wex ]]; then
     -Xlinker -rpath -Xlinker @loader_path \
     "$native/XePlayer/Sources/XePlayer/main.swift" -o "$build/$mode/XePlayer" \
     2>&1 | tee -a "$logs/player.log"
-  for exe in WEXMotion XePlayer; do
+  for test in ColorMotionTests PipelineIdentity; do
+    source="$native/Qualification/PipelineIdentity.swift"
+    if [[ $test == ColorMotionTests ]]; then
+      source="$native/MotionCore/Sources/WEXMotionCore/ColorMotionTests.swift"
+    fi
+    xcrun swiftc -swift-version 5 -target "$arch-apple-macos14.0" -parse-as-library \
+      -D WEX_GRAPHICS -D WEX_CORE_MODULE -I "$build/$mode/Modules" -I "$build/$mode" \
+      -L "$build/$mode" -lWEXMotionCore -lWEXGraphics -module-cache-path "$mc" \
+      -Xlinker -rpath -Xlinker @loader_path "$source" -o "$build/$mode/$test"
+  done
+  xcrun swiftc -parse-as-library -module-cache-path "$mc" \
+    "$native/MotionCore/Sources/WEXMotionCore/"{FramePacer,FramePacerTests}.swift -o "$build/$mode/FramePacerTests"
+  for exe in WEXMotion XePlayer ColorMotionTests PipelineIdentity FramePacerTests; do
     codesign --force --sign - "$build/$mode/$exe"
     codesign --verify --strict "$build/$mode/$exe"
     otool -L "$build/$mode/$exe" > "$logs/$exe.dylibs.txt"

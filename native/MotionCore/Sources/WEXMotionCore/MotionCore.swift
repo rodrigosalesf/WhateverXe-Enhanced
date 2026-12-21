@@ -27,7 +27,20 @@ public final class MotionCore {
     private var cached: Workspace?
 #if WEX_GRAPHICS
     private var graphics: GraphicsEngine?
-    private var rented: [TextureLease] = []
+    // Cached and in-flight graphs both own these leases. The last holder
+    // returns them, including when the caller discards an uncommitted command.
+    private final class GraphOwner: @unchecked Sendable {
+        let engine: GraphicsEngine
+        let leases: [TextureLease]
+        init(_ engine: GraphicsEngine, _ leases: [TextureLease]) {
+            self.engine = engine
+            self.leases = leases
+        }
+        deinit {
+            for lease in leases { try? engine.textures.release(lease) }
+        }
+    }
+    private var owner: GraphOwner?
 #endif
 
     public init(device: MTLDevice, library: MTLLibrary) throws {
@@ -48,8 +61,9 @@ public final class MotionCore {
 
 #if WEX_GRAPHICS
     /// Opt-in engine-owned texture graph. Direct Metal stays the default.
-    /// Caller must encode on `graphics.queue`; one graph may be in flight.
+    /// Encode serially on graphics.queue and consume output in the same command.
     public init(device: MTLDevice, library: MTLLibrary, graphics: GraphicsEngine) throws {
+        guard graphics.device === device else { throw MotionFailure("Motion device mismatch") }
         self.graphics = graphics
         guard let classify = library.makeFunction(name: "wex_color_scene"),
               let color = library.makeFunction(name: "wex_color_interpolate"),
@@ -72,7 +86,6 @@ public final class MotionCore {
         let lumaFormat: MTLPixelFormat = highPrecision ? .r16Unorm : .r8Unorm
         if let cached, cached.output.pixelFormat == colorFormat, cached.output.width == width,
            cached.output.height == height, cached.scale == scale { return cached }
-        guard rented.isEmpty else { throw MotionFailure("Previous pooled Motion graph is still in flight") }
         var leases: [TextureLease] = []
         func lease(_ w: Int, _ h: Int, _ format: MTLPixelFormat, _ usage: MTLTextureUsage, _ name: String) throws -> TextureLease {
             let result = try graphics.textures.lease(TextureRequest(width: w, height: h,
@@ -87,14 +100,13 @@ public final class MotionCore {
             let ca = try lease(width, height, colorFormat, [.renderTarget, .shaderRead], "motion.colorA")
             let cb = try lease(width, height, colorFormat, [.renderTarget, .shaderRead], "motion.colorB")
             let out = try lease(width, height, colorFormat, [.shaderWrite, .shaderRead], "motion.output")
-            self.rented = leases
             let result = try Workspace(lumaA: a.texture, lumaB: b.texture,
                 colorA: ca.texture, colorB: cb.texture, output: out.texture,
                 levels: flow.makeBidirectional(source: a.texture, target: b.texture, count: 3), scale: scale)
+            self.owner = GraphOwner(graphics, leases)
             self.cached = result
             return result
         } catch {
-            self.rented = []
             for lease in leases { try? graphics.textures.release(lease) }
             throw error
         }
@@ -170,49 +182,18 @@ public final class MotionCore {
         var flowScale = Float(scale)
         try flow.encode(pair.levels, in: command)
 
-#if WEX_GRAPHICS
-        let pooled: BufferSlice?
-        do {
-            pooled = try graphics?.buffers.lease(BufferRequest(size: MemoryLayout<UInt32>.size,
-                alignment: 16, cpuAccessible: true, role: .storage), label: "motion.scene-cut")
-        } catch {
-            if let graphics { for lease in rented { try? graphics.textures.release(lease) } }
-            rented = []
-            throw error
-        }
-        let cut: MTLBuffer
-        if let pooled {
-            cut = pooled.buffer
-            guard let contents = pooled.contents(as: UInt32.self) else {
-                if let graphics { for lease in rented { try? graphics.textures.release(lease) } }
-                rented = []
-                try? graphics?.buffers.release(pooled.handle)
-                throw MotionFailure("Scene-cut lease is not CPU writable")
-            }
-            contents.pointee = UInt32.max
-        } else {
-            guard let fresh = device.makeBuffer(length: MemoryLayout<UInt32>.size, options: .storageModeShared) else {
-                throw MotionFailure("Could not allocate scene-cut readout")
-            }
-            fresh.contents().storeBytes(of: UInt32.max, as: UInt32.self)
-            cut = fresh
-        }
-#else
+        // Presentation may read this after GPU completion and after the next
+        // graph has started. Each result needs its own zero-offset readback.
         guard let cut = device.makeBuffer(length: MemoryLayout<UInt32>.size, options: .storageModeShared) else {
             throw MotionFailure("Could not allocate scene-cut readout")
         }
         cut.contents().storeBytes(of: UInt32.max, as: UInt32.self)
-#endif
         let textures = [rgb ? first : pair.colorA, rgb ? second : pair.colorB, pair.levels.forward[0].field, pair.levels.reverse[0].field]
         guard let classification = command.makeComputeCommandEncoder() else {
             throw MotionFailure("Could not classify scene cut")
         }
         classification.setComputePipelineState(scene)
-        #if WEX_GRAPHICS
-        classification.setBuffer(cut, offset: pooled?.offset ?? 0, index: 0)
-#else
         classification.setBuffer(cut, offset: 0, index: 0)
-#endif
         classification.setBytes(&flowScale, length: MemoryLayout<Float>.size, index: 1)
         for (index, texture) in textures.enumerated() { classification.setTexture(texture, index: index) }
         classification.dispatchThreadgroups(MTLSize(width: 1, height: 1, depth: 1),
@@ -223,11 +204,7 @@ public final class MotionCore {
             throw MotionFailure("Could not encode color interpolation")
         }
         synthesize.setComputePipelineState(warp)
-        #if WEX_GRAPHICS
-        synthesize.setBuffer(cut, offset: pooled?.offset ?? 0, index: 0)
-#else
         synthesize.setBuffer(cut, offset: 0, index: 0)
-#endif
         synthesize.setBytes(&flowScale, length: MemoryLayout<Float>.size, index: 1)
         for (index, texture) in textures.enumerated() { synthesize.setTexture(texture, index: index) }
         synthesize.setTexture(pair.output, index: 4)
@@ -235,16 +212,8 @@ public final class MotionCore {
                                         threadsPerThreadgroup: MTLSize(width: 8, height: 4, depth: 1))
         synthesize.endEncoding()
 #if WEX_GRAPHICS
-        if let graphics, let pooled {
-            let handles = rented
-            let buffer = pooled.handle
-            command.addCompletedHandler { [weak self] _ in
-                DispatchQueue.main.async {
-                    for lease in handles { try? graphics.textures.release(lease) }
-                    try? graphics.buffers.release(buffer)
-                    self?.rented = []
-                }
-            }
+        if let owner {
+            command.addCompletedHandler { [owner] _ in withExtendedLifetime(owner) {} }
         }
 #endif
         return Result(texture: pair.output, cut: cut)

@@ -3,6 +3,9 @@ import CoreMedia
 import CoreVideo
 import MetalKit
 import ScreenCaptureKit
+#if WEX_GRAPHICS
+import WEXGraphics
+#endif
 #if WEX_CORE_MODULE
 import WEXMotionCore
 #endif
@@ -225,11 +228,25 @@ private final class Preview: NSObject, NSWindowDelegate, MTKViewDelegate, SCStre
         guard let queue = device.makeCommandQueue() else {
             throw MotionFailure("Could not create preview command queue")
         }
+#if WEX_GRAPHICS
+        let engine = ProcessInfo.processInfo.environment["WEX_MOTION_POOL"] == "1"
+            ? try? GraphicsEngine(device: device) : nil
+        self.queue = engine?.queue ?? queue
+#else
         self.queue = queue
+#endif
         self.filter = filter
         let shaders = try device.makeLibrary(URL: library)
         scaler = try SpatialScaler(device: device, library: shaders)
+#if WEX_GRAPHICS
+        if let engine {
+            core = try MotionCore(device: device, library: shaders, graphics: engine)
+        } else {
+            core = try? MotionCore(device: device, library: shaders)
+        }
+#else
         core = try? MotionCore(device: device, library: shaders)
+#endif
         var created: CVMetalTextureCache?
         guard CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &created) == kCVReturnSuccess,
               let created else {
