@@ -1,0 +1,68 @@
+{
+  "date": "2026-12-21",
+  "classification": "session physical probe and repository build evidence",
+  "hardware": {
+    "model": "Acer Aspire A515-57",
+    "cpu": "Intel Core i5-12450H",
+    "gpu": "Intel UHD Graphics Xe-LP",
+    "pci_id": "8086:46A3",
+    "os": "macOS 26.7.3"
+  },
+  "baseline_observed": {
+    "WhateverXe": "0.9.0",
+    "Lilu": "1.7.3",
+    "AppleIntelTGLCompat": "0.8.1"
+  },
+  "efi_or_graphics_installation_modified": false,
+  "native_metal_probe": {
+    "source": "native/WEXAscension",
+    "regions": 1024,
+    "texture": "256x256 RGBA8",
+    "repetitions": 60,
+    "device_name_reported": "Intel(R) TGL Unknown",
+    "captured_p50_ms": {
+      "direct": 1.634,
+      "instanced_batch": 0.417,
+      "gpu_argument_indirect_public_replay": 2.943
+    },
+    "readback_hashes": {
+      "algorithm": "session implementation FNV-1a-family 64-bit",
+      "direct": "ca454c875154e383",
+      "batch": "ca454c875154e383",
+      "gpu_argument_indirect_public_replay": "ca454c875154e383"
+    },
+    "differing_bytes": {
+      "direct_vs_batch": "0/262144",
+      "direct_vs_gpu_argument_indirect_public_replay": "0/262144"
+    },
+    "boundaries": [
+      "public Metal replay, not MTLIndirectCommandBuffer",
+      "limited homogeneous-tile physical probe",
+      "not interleaved or prolonged",
+      "does not establish system-wide acceleration"
+    ]
+  },
+  "repository_build": {
+    "dependencies": {
+      "MacKernelSDK_commit": "05094e5e88cec7caedbfb35e8449ed0db94bf95b",
+      "Lilu_tag": "1.7.2"
+    },
+    "debug_manifest_component_hashes": {
+      "WhateverXe": "bf655dbf3a9e31f56f5a9224ada72f26d8674f6f69919a1eef340087d2866988",
+      "AppleIntelTGLCompat": "9429cf326912af0f2512fd6052dea0c03bda515aa87040ecaa14614cbc4dfb00"
+    },
+    "release_manifest_component_hashes": {
+      "WhateverXe": "45c93c62456db0fafe6db7ee0abaabd011a9ebf5b4a4767af9bf1282de185caf"
+    },
+    "boundary": "successful repository build does not establish EFI or kext installation"
+  },
+  "r13_external_archive_revalidation": {
+    "performed_in_session": true,
+    "pixels": 15728640,
+    "regions": 245760,
+    "pixel_mismatches": 0,
+    "binary_archive_creation_confirmed": false,
+    "binary_archive_reload_confirmed": false,
+    "boundary": "cited as prior archive validation, not repeated for this checkpoint"
+  }
+}
