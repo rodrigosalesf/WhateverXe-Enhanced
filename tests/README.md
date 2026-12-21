@@ -94,6 +94,13 @@ If a required operation or ABI cannot be established, keep the corresponding
 consumer unready and record the missing capability. Refusal is not completed
 support for that capability.
 
+`wex_architecture.py` checks platform-neutral planning primitives: measurement-
+based backend selection, aligned reusable-allocation buckets, deterministic
+pipeline-cache keys and LRU eviction, staged synchronization dependencies and
+compatible scheduler grouping. These are CPU control/plan models, not Metal,
+ICB, Binary Archive or kernel-scheduler implementations. They do not establish
+GPU execution or physical gain.
+
 Use real production code for the dependency decisions and state propagation
 being tested. A direct helper check does not prove its caller reaches it.
 An explicit `true` prerequisite is still a model assumption: identify how the
