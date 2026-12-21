@@ -1,0 +1,8 @@
+<workspace>/work/WhateverXe-Enhanced/native/XePlayer/Sources/XePlayer/main.swift:926:37: warning: will never be executed
+ 924 |             // Take a nearer decoded original first. A farther probe is only
+ 925 |             // useful if that nearer request still maps to the previous frame.
+ 926 |             if extraLookahead > 0, !output.hasNewPixelBuffer(forItemTime: pts) {
+     |                               |     `- warning: will never be executed
+     |                               `- note: condition always evaluates to false
+ 927 |                 pts = output.itemTime(forHostTime: sampleHost + extraLookahead)
+ 928 |             }

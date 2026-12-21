@@ -1,0 +1,4 @@
+Device: Intel(R) TGL Unknown unified=true
+plain center=[255, 0, 0, 255] corner=[255, 0, 0, 255]
+instanced left=[0, 0, 0, 255] right=[255, 0, 0, 255] corner=[255, 0, 0, 255] draws=1
+ERROR: check failed: left instance green

@@ -1,0 +1,118 @@
+
+== DEBUG ==
+494c3d5f2c6b8f9058a607668bf645bcc8d4ff5bb94baa75dcd898040e444c09  <workspace>/work/recovery/build-baseline-main/WhateverXe-Enhanced/build/DEBUG/build-manifest.json
+464874883775cc5d07cf7024990bad048b562d8ef7151b43cc1a7086e6facd8a  <workspace>/work/recovery/build-baseline-main/WhateverXe-Enhanced/build/DEBUG/WhateverXe.kext/Contents/MacOS/WhateverXe
+85d68ee247b6a032c5bc84f1c128c6f2db4e06b71b9e0094c5bd4be68cebde3a  <workspace>/work/recovery/build-baseline-main/WhateverXe-Enhanced/build/DEBUG/AppleIntelTGLCompat.kext/Contents/MacOS/AppleIntelTGLCompat
+nm -u lines:      393
+WEX lifecycle markers:
+00000000001b2c98 d __realmain
+000000000013cb82 t __start
+00000000001b2bd0 D _kmod_info
+WEX dynamic imports:
+                 (undefined) external _IODelay (dynamically looked up)
+                 (undefined) external _IOFree (dynamically looked up)
+                 (undefined) external _IOLockAlloc (dynamically looked up)
+                 (undefined) external _IOLockLock (dynamically looked up)
+                 (undefined) external _IOLockUnlock (dynamically looked up)
+                 (undefined) external _IOLog (dynamically looked up)
+                 (undefined) external _IOMalloc (dynamically looked up)
+                 (undefined) external _IORecursiveLockAlloc (dynamically looked up)
+                 (undefined) external _IORecursiveLockHaveLock (dynamically looked up)
+                 (undefined) external _IORecursiveLockLock (dynamically looked up)
+                 (undefined) external _IORecursiveLockTryLock (dynamically looked up)
+                 (undefined) external _IORecursiveLockUnlock (dynamically looked up)
+                 (undefined) external _IOSimpleLockAlloc (dynamically looked up)
+                 (undefined) external _IOSimpleLockFree (dynamically looked up)
+                 (undefined) external _IOSimpleLockLock (dynamically looked up)
+                 (undefined) external _IOSimpleLockUnlock (dynamically looked up)
+                 (undefined) external _IOSleep (dynamically looked up)
+                 (undefined) external _OSIncrementAtomic (dynamically looked up)
+                 (undefined) external _OSReportWithBacktrace (dynamically looked up)
+                 (undefined) external _PE_parse_boot_argn (dynamically looked up)
+                 (undefined) external __ZN10DeviceInfo6createEv (dynamically looked up)
+                 (undefined) external __ZN10DeviceInfo7deleterEPS_ (dynamically looked up)
+                 (undefined) external __ZN10IOWorkLoop8workLoopEv (dynamically looked up)
+                 (undefined) external __ZN11IOMemoryMap18getPhysicalAddressEv (dynamically looked up)
+                 (undefined) external __ZN11IOMemoryMap9metaClassE (dynamically looked up)
+                 (undefined) external __ZN11IOPCIDevice19extendedConfigRead8Ey (dynamically looked up)
+                 (undefined) external __ZN11IOPCIDevice20extendedConfigRead16Ey (dynamically looked up)
+                 (undefined) external __ZN11IOPCIDevice20extendedConfigRead32Ey (dynamically looked up)
+                 (undefined) external __ZN11IOPCIDevice9metaClassE (dynamically looked up)
+                 (undefined) external __ZN11OSMetaClass21_RESERVEDOSMetaClass0Ev (dynamically looked up)
+                 (undefined) external __ZN11OSMetaClass21_RESERVEDOSMetaClass1Ev (dynamically looked up)
+                 (undefined) external __ZN11OSMetaClass21_RESERVEDOSMetaClass2Ev (dynamically looked up)
+                 (undefined) external __ZN11OSMetaClass21_RESERVEDOSMetaClass3Ev (dynamically looked up)
+                 (undefined) external __ZN11OSMetaClass21_RESERVEDOSMetaClass4Ev (dynamically looked up)
+                 (undefined) external __ZN11OSMetaClass21_RESERVEDOSMetaClass5Ev (dynamically looked up)
+
+== RELEASE ==
+1d48e66036eea259576286b56ee9d9c83d46a0790a745dde2879ead87c4afa1c  <workspace>/work/recovery/build-baseline-main/WhateverXe-Enhanced/build/RELEASE/build-manifest.json
+3604695d75975c1144bb14da5d990d2a9e949c903e80027393681c29952c8948  <workspace>/work/recovery/build-baseline-main/WhateverXe-Enhanced/build/RELEASE/WhateverXe.kext/Contents/MacOS/WhateverXe
+dcab1e67ec8cd253d1c84fa479a1ef75357e3e9d058bd1423cbc5f740e434002  <workspace>/work/recovery/build-baseline-main/WhateverXe-Enhanced/build/RELEASE/AppleIntelTGLCompat.kext/Contents/MacOS/AppleIntelTGLCompat
+nm -u lines:      390
+WEX lifecycle markers:
+000000000018b948 d __realmain
+00000000001171c1 t __start
+000000000018b880 D _kmod_info
+WEX dynamic imports:
+                 (undefined) external _IODelay (dynamically looked up)
+                 (undefined) external _IOFree (dynamically looked up)
+                 (undefined) external _IOLockAlloc (dynamically looked up)
+                 (undefined) external _IOLockLock (dynamically looked up)
+                 (undefined) external _IOLockUnlock (dynamically looked up)
+                 (undefined) external _IOLog (dynamically looked up)
+                 (undefined) external _IOMalloc (dynamically looked up)
+                 (undefined) external _IORecursiveLockAlloc (dynamically looked up)
+                 (undefined) external _IORecursiveLockHaveLock (dynamically looked up)
+                 (undefined) external _IORecursiveLockLock (dynamically looked up)
+                 (undefined) external _IORecursiveLockTryLock (dynamically looked up)
+                 (undefined) external _IORecursiveLockUnlock (dynamically looked up)
+                 (undefined) external _IOSimpleLockAlloc (dynamically looked up)
+                 (undefined) external _IOSimpleLockFree (dynamically looked up)
+                 (undefined) external _IOSimpleLockLock (dynamically looked up)
+                 (undefined) external _IOSimpleLockUnlock (dynamically looked up)
+                 (undefined) external _IOSleep (dynamically looked up)
+                 (undefined) external _OSIncrementAtomic (dynamically looked up)
+                 (undefined) external _OSReportWithBacktrace (dynamically looked up)
+                 (undefined) external _PE_parse_boot_argn (dynamically looked up)
+                 (undefined) external __ZN10DeviceInfo6createEv (dynamically looked up)
+                 (undefined) external __ZN10DeviceInfo7deleterEPS_ (dynamically looked up)
+                 (undefined) external __ZN10IOWorkLoop8workLoopEv (dynamically looked up)
+                 (undefined) external __ZN11IOMemoryMap18getPhysicalAddressEv (dynamically looked up)
+                 (undefined) external __ZN11IOMemoryMap9metaClassE (dynamically looked up)
+                 (undefined) external __ZN11IOPCIDevice19extendedConfigRead8Ey (dynamically looked up)
+                 (undefined) external __ZN11IOPCIDevice20extendedConfigRead16Ey (dynamically looked up)
+                 (undefined) external __ZN11IOPCIDevice20extendedConfigRead32Ey (dynamically looked up)
+                 (undefined) external __ZN11IOPCIDevice9metaClassE (dynamically looked up)
+                 (undefined) external __ZN11OSMetaClass21_RESERVEDOSMetaClass0Ev (dynamically looked up)
+                 (undefined) external __ZN11OSMetaClass21_RESERVEDOSMetaClass1Ev (dynamically looked up)
+                 (undefined) external __ZN11OSMetaClass21_RESERVEDOSMetaClass2Ev (dynamically looked up)
+                 (undefined) external __ZN11OSMetaClass21_RESERVEDOSMetaClass3Ev (dynamically looked up)
+                 (undefined) external __ZN11OSMetaClass21_RESERVEDOSMetaClass4Ev (dynamically looked up)
+                 (undefined) external __ZN11OSMetaClass21_RESERVEDOSMetaClass5Ev (dynamically looked up)
+
+== tool versions ==
+ProductName:		macOS
+ProductVersion:		26.7.3
+BuildVersion:		25G342
+Darwin MacBookPro 25.6.0 Darwin Kernel Version 25.6.0: Mon Oct 12 00:33:09 PDT 2026; root:xnu-12377.161.15.701.48~2/RELEASE_X86_64 x86_64
+Xcode 26.5
+Build version 17F42
+Apple clang version 21.0.0 (clang-2100.1.1.101)
+Target: x86_64-apple-darwin25.6.0
+Thread model: posix
+InstalledDir: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin
+ld: unknown options: --version 
+Python 3.16.0a3
+
+== dep heads ==
+e4748cc081bf060302c7d3c44a643ce1d11b7e1d
+05094e5e88cec7caedbfb35e8449ed0db94bf95b
+
+== build path leaks check ==
+       0
+
+== local preexisting deps ==
+-rw-r--r--  1 rodrigo  staff  28431 Dec 17 23:05 <local-corpus>/2026-12-17/https-github-com-acidanthera-featureunlock-https/work/whateverxe-090/Lilu.kext/Contents/Resources/Headers/kern_patcher.hpp
+-rw-r--r--  1 rodrigo  staff   1408 Dec 17 23:05 <local-corpus>/2026-12-17/https-github-com-acidanthera-featureunlock-https/work/whateverxe-090/MacKernelSDK/Library/x86_64/libkmod.a
+05a0da5bf0dfbb6433928855ef26deacabefc07c

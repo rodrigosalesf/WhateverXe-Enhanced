@@ -1,0 +1,126 @@
+{
+  "scope": "archived R13 RGBA/PPM readback validation + per-sample medians; no new GPU execution",
+  "rows": [
+    {
+      "mode": "direct",
+      "n": 30,
+      "digest": "61c015d1265e6831f53ae3fb5d3e219e0f2b43671749056103b58f1c8f901e89",
+      "region_mismatches": 0,
+      "pixels_verified_from_raw_images": 65536,
+      "independent_regions": 1024,
+      "median_wall_ms": 0.9515455003565876,
+      "median_encode_ms": 0.34315799985051854,
+      "median_gpu_ms": 0.10867150012927596,
+      "draws": [
+        1024
+      ]
+    },
+    {
+      "mode": "gpu",
+      "n": 30,
+      "digest": "61c015d1265e6831f53ae3fb5d3e219e0f2b43671749056103b58f1c8f901e89",
+      "region_mismatches": 0,
+      "pixels_verified_from_raw_images": 65536,
+      "independent_regions": 1024,
+      "median_wall_ms": 2.1127779991729767,
+      "median_encode_ms": 0.2828839997164323,
+      "median_gpu_ms": 0.849322999783908,
+      "draws": [
+        1024
+      ]
+    },
+    {
+      "mode": "cpu",
+      "n": 30,
+      "digest": "61c015d1265e6831f53ae3fb5d3e219e0f2b43671749056103b58f1c8f901e89",
+      "region_mismatches": 0,
+      "pixels_verified_from_raw_images": 65536,
+      "independent_regions": 1024,
+      "median_wall_ms": 1.7652224996709265,
+      "median_encode_ms": 0.2866160002668039,
+      "median_gpu_ms": 0.8628119994682493,
+      "draws": [
+        1024
+      ]
+    },
+    {
+      "mode": "batch",
+      "n": 30,
+      "digest": "61c015d1265e6831f53ae3fb5d3e219e0f2b43671749056103b58f1c8f901e89",
+      "region_mismatches": 0,
+      "pixels_verified_from_raw_images": 65536,
+      "independent_regions": 1024,
+      "median_wall_ms": 0.4391645006762701,
+      "median_encode_ms": 0.05581050027103629,
+      "median_gpu_ms": 0.06330799988063518,
+      "draws": [
+        1
+      ]
+    },
+    {
+      "mode": "direct-cull",
+      "n": 30,
+      "digest": "47b4b3819d713dcf67dd3ac07be302766c1280501a058585ee8cccb188b8980f",
+      "region_mismatches": 0,
+      "pixels_verified_from_raw_images": 65536,
+      "independent_regions": 1024,
+      "median_wall_ms": 0.8131169997795951,
+      "median_encode_ms": 0.3076344992223312,
+      "median_gpu_ms": 0.07989599998836638,
+      "draws": [
+        512
+      ]
+    },
+    {
+      "mode": "gpu-batch",
+      "n": 30,
+      "digest": "61c015d1265e6831f53ae3fb5d3e219e0f2b43671749056103b58f1c8f901e89",
+      "region_mismatches": 0,
+      "pixels_verified_from_raw_images": 65536,
+      "independent_regions": 1024,
+      "median_wall_ms": 0.787685499744839,
+      "median_encode_ms": 0.1806700001907302,
+      "median_gpu_ms": 0.10986999950546306,
+      "draws": [
+        1
+      ]
+    },
+    {
+      "mode": "gpu-cull",
+      "n": 30,
+      "digest": "47b4b3819d713dcf67dd3ac07be302766c1280501a058585ee8cccb188b8980f",
+      "region_mismatches": 0,
+      "pixels_verified_from_raw_images": 65536,
+      "independent_regions": 1024,
+      "median_wall_ms": 2.1495779992619646,
+      "median_encode_ms": 0.45020699963060906,
+      "median_gpu_ms": 0.9527084994260804,
+      "draws": [
+        1024
+      ]
+    },
+    {
+      "mode": "direct",
+      "n": 30,
+      "digest": "61c015d1265e6831f53ae3fb5d3e219e0f2b43671749056103b58f1c8f901e89",
+      "region_mismatches": 0,
+      "pixels_verified_from_raw_images": 65536,
+      "independent_regions": 1024,
+      "median_wall_ms": 1.0577920011201059,
+      "median_encode_ms": 0.46244349960034015,
+      "median_gpu_ms": 0.10200499946222408,
+      "draws": [
+        1024
+      ]
+    }
+  ],
+  "total_frames": 240,
+  "total_validated_pixels": 524288,
+  "total_validated_regions": 8192,
+  "direct_final_vs_gpu_batch": {
+    "final_ms": 1.0577920011201059,
+    "gpu_batch_ms": 0.787685499744839,
+    "speedup": 0.7446506486253928
+  },
+  "manifest_note": "SHA256 manifest has stale paths (download root different) and 17 serialization mismatches in text/JSON results; raw RGBA/PPM hashes, sample medians and region comparisons are independently verified here."
+}

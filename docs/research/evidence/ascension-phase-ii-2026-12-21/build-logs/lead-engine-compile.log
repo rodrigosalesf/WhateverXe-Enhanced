@@ -1,0 +1,59 @@
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Pipelines.swift:31:5: warning: 'internal(set)' modifier is redundant for an internal property
+ 29 |     var order: [String] = []
+ 30 |     let capacity: Int
+ 31 |     internal(set) var stats = PipelineCacheStats()
+    |     `- warning: 'internal(set)' modifier is redundant for an internal property
+ 32 |     var library: MTLLibrary?
+ 33 |     var libraryGeneration: UInt64 = 1
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:96:13: warning: variable 'gpuJobSlots' was never used; consider replacing with '_' or removing it [#no-usage]
+ 94 |         var gpuJobs: [GPUArgsJob] = []
+ 95 |         var jobsMaxVisible = 0
+ 96 |         var gpuJobSlots: [Int: Int] = [:]
+    |             `- warning: variable 'gpuJobSlots' was never used; consider replacing with '_' or removing it [#no-usage]
+ 97 |         var hasNonInstanced = false
+ 98 |         for (i, cmd) in commands.enumerated() {
+
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:354:39: warning: cast from 'Command' to unrelated type 'DrawCommand' always fails
+352 |     private func encodeDraw(enc: MTLRenderCommandEncoder, plan: SubmissionPlan, planned: PlannedDraw) throws {
+353 |         var params = commandParams(planned.command)
+354 |         params.key = (planned.command is DrawCommand || planned.command is IndexedDrawCommand) && !(params.key == 3) ? 0 : params.key
+    |                                       `- warning: cast from 'Command' to unrelated type 'DrawCommand' always fails
+355 |         enc.setFragmentBytes(&params, length: MemoryLayout<DrawParamsGPU>.stride, index: 3)
+356 |         // View block: for plain quads viewport offset is unused (0); instanced path reads nothing.
+
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:354:73: warning: cast from 'Command' to unrelated type 'IndexedDrawCommand' always fails
+352 |     private func encodeDraw(enc: MTLRenderCommandEncoder, plan: SubmissionPlan, planned: PlannedDraw) throws {
+353 |         var params = commandParams(planned.command)
+354 |         params.key = (planned.command is DrawCommand || planned.command is IndexedDrawCommand) && !(params.key == 3) ? 0 : params.key
+    |                                                                         `- warning: cast from 'Command' to unrelated type 'IndexedDrawCommand' always fails
+355 |         enc.setFragmentBytes(&params, length: MemoryLayout<DrawParamsGPU>.stride, index: 3)
+356 |         // View block: for plain quads viewport offset is unused (0); instanced path reads nothing.
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:112:35: warning: conditional cast from 'any MTLCommandBuffer' to '(any MTLCommandBuffer)?' always succeeds
+110 |             }
+111 |             let ts = DispatchTime.now().uptimeNanoseconds
+112 |             if let evBuf = buffer as? MTLCommandBuffer? {
+    |                                   `- warning: conditional cast from 'any MTLCommandBuffer' to '(any MTLCommandBuffer)?' always succeeds
+113 |                 _ = evBuf
+114 |             }
+
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:138:16: warning: variable 'r' was never mutated; consider changing to 'let' constant
+136 |     func finish(ticket: UInt64, ok: Bool, message: String, eventValue: UInt64, sharedRel: AnyObject?, signal: Bool) {
+137 |         lock.lock()
+138 |         if var r = timeline[ticket] {
+    |                `- warning: variable 'r' was never mutated; consider changing to 'let' constant
+139 |             r.status = ok ? "completed" : "failed: \(message)"
+140 |             timeline[ticket] = r
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Pipelines.swift:31:5: warning: 'internal(set)' modifier is redundant for an internal property
+ 29 |     var order: [String] = []
+ 30 |     let capacity: Int
+ 31 |     internal(set) var stats = PipelineCacheStats()
+    |     `- warning: 'internal(set)' modifier is redundant for an internal property
+ 32 |     var library: MTLLibrary?
+ 33 |     var libraryGeneration: UInt64 = 1
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Resources.swift:214:63: warning: result of call to 'lease(_:resume:label:)' is unused [#no-usage]
+212 |     private func newIndex() -> Int { var i = 0; while entries[i] != nil { i += 1 }; return i }
+213 |     public func createTexture(_ request: TextureRequest) throws -> TextureLease { try lease(request) }
+214 |     public func resume(_ previous: TextureLease) throws { try lease(previous.poolKey, resume: previous) }
+    |                                                               `- warning: result of call to 'lease(_:resume:label:)' is unused [#no-usage]
+215 | 
+216 |     public func release(_ lease: TextureLease) throws {

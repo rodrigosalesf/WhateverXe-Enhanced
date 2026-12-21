@@ -1,0 +1,9 @@
+{
+  "passed": 1,
+  "failed": [],
+  "skipped": {},
+  "required_skips": [],
+  "fully_executed": false,
+  "not_selected": 295,
+  "output": "<workspace>/work/WhateverXe-Enhanced/build/tests/phase2-pr118-final"
+}

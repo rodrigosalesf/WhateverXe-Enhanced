@@ -1,0 +1,12 @@
+# worktree: work/WhateverXe-Enhanced
+# command: python3 tools/test.py --only wex_architecture --output build/tests/phase2-wex-architecture
+HEAD=c871952f6d4c94188a8c2303d59da1e36946088b
+{
+  "passed": 1,
+  "failed": [],
+  "skipped": {},
+  "required_skips": [],
+  "fully_executed": false,
+  "not_selected": 295,
+  "output": "<workspace>/work/WhateverXe-Enhanced/build/tests/phase2-wex-architecture"
+}

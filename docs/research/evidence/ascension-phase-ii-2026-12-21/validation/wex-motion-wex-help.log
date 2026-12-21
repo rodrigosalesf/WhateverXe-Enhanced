@@ -1,0 +1,1 @@
+Usage: wex-capture --list-sources | wex-capture source-id spatial.metallib filter [--smoke frames [--fg] [--source-30]]

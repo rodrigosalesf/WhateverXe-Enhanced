@@ -1,0 +1,2 @@
+PASS color BGRA midpoint, hard cut and sampled unchanged classification on Intel(R) TGL Unknown
+PASS P010 luma input preserves a sub-8-bit midpoint in RGBA16Float

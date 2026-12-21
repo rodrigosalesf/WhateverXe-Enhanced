@@ -1,0 +1,51 @@
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Pipelines.swift:31:5: warning: 'internal(set)' modifier is redundant for an internal property
+ 29 |     var order: [String] = []
+ 30 |     let capacity: Int
+ 31 |     internal(set) var stats = PipelineCacheStats()
+    |     `- warning: 'internal(set)' modifier is redundant for an internal property
+ 32 |     var library: MTLLibrary?
+ 33 |     var libraryGeneration: UInt64 = 1
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:96:13: warning: variable 'gpuJobSlots' was never used; consider replacing with '_' or removing it [#no-usage]
+ 94 |         var gpuJobs: [GPUArgsJob] = []
+ 95 |         var jobsMaxVisible = 0
+ 96 |         var gpuJobSlots: [Int: Int] = [:]
+    |             `- warning: variable 'gpuJobSlots' was never used; consider replacing with '_' or removing it [#no-usage]
+ 97 |         var hasNonInstanced = false
+ 98 |         for (i, cmd) in commands.enumerated() {
+
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:308:13: warning: variable 'currentMaterial' was never used; consider replacing with '_' or removing it [#no-usage]
+306 |         var currentViewport: MTLViewport? = nil
+307 |         var currentScissor: MTLScissorRect? = nil
+308 |         var currentMaterial: UInt32 = UInt32.max
+    |             `- warning: variable 'currentMaterial' was never used; consider replacing with '_' or removing it [#no-usage]
+309 |         let fullViewport = ViewportRect(x: 0, y: 0, width: Double(plan.target.width), height: Double(plan.target.height))
+310 |         if plan.backend == .gpuArguments && !plan.gpuJobs.isEmpty {
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:113:35: warning: conditional cast from 'any MTLCommandBuffer' to '(any MTLCommandBuffer)?' always succeeds
+111 |             }
+112 |             let ts = DispatchTime.now().uptimeNanoseconds
+113 |             if let evBuf = buffer as? MTLCommandBuffer? {
+    |                                   `- warning: conditional cast from 'any MTLCommandBuffer' to '(any MTLCommandBuffer)?' always succeeds
+114 |                 _ = evBuf
+115 |             }
+
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:139:16: warning: variable 'r' was never mutated; consider changing to 'let' constant
+137 |     func finish(ticket: UInt64, ok: Bool, message: String, eventValue: UInt64, sharedRel: AnyObject?, signal: Bool) {
+138 |         lock.lock()
+139 |         if var r = timeline[ticket] {
+    |                `- warning: variable 'r' was never mutated; consider changing to 'let' constant
+140 |             r.status = ok ? "completed" : "failed: \(message)"
+141 |             timeline[ticket] = r
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Pipelines.swift:31:5: warning: 'internal(set)' modifier is redundant for an internal property
+ 29 |     var order: [String] = []
+ 30 |     let capacity: Int
+ 31 |     internal(set) var stats = PipelineCacheStats()
+    |     `- warning: 'internal(set)' modifier is redundant for an internal property
+ 32 |     var library: MTLLibrary?
+ 33 |     var libraryGeneration: UInt64 = 1
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Resources.swift:214:63: warning: result of call to 'lease(_:resume:label:)' is unused [#no-usage]
+212 |     private func newIndex() -> Int { var i = 0; while entries[i] != nil { i += 1 }; return i }
+213 |     public func createTexture(_ request: TextureRequest) throws -> TextureLease { try lease(request) }
+214 |     public func resume(_ previous: TextureLease) throws { try lease(previous.poolKey, resume: previous) }
+    |                                                               `- warning: result of call to 'lease(_:resume:label:)' is unused [#no-usage]
+215 | 
+216 |     public func release(_ lease: TextureLease) throws {

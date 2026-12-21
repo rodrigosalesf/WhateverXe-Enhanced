@@ -1,0 +1,15 @@
+work/build/apps/wex/host/Sources/Host/main.swift:49:24: warning: value 'e' was defined but never used; consider replacing with boolean test [#no-usage]
+47 |                 let hash = SHA256.hash(data:Data(bytes:read.contents(),count:64*48*4)).map{String(format:"%02x",$0)}.joined()
+48 |                 let cut = r.cut.contents().load(as:UInt32.self)
+49 |                 if let e {
+   |                        `- warning: value 'e' was defined but never used; consider replacing with boolean test [#no-usage]
+50 |                     let retained = r.cut
+51 |                     result.append("\(cut):\(hash)")
+
+work/build/apps/wex/host/Sources/Host/main.swift:54:24: warning: immutable value 'e' was never used; consider replacing with '_' or removing it [#no-usage]
+52 |                     _ = retained
+53 |                 } else { result.append("\(cut):\(hash)") }
+54 |                 if let e, let prev = command.error { fatalError(prev.localizedDescription) }
+   |                        `- warning: immutable value 'e' was never used; consider replacing with '_' or removing it [#no-usage]
+55 |                 if let e {
+56 |                     let end = Date().addingTimeInterval(3)

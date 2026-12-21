@@ -1,0 +1,138 @@
+{
+  "roots": {
+    "R1..R5": [
+      "WEX-ICB-Bridge-R1-20261221-125622",
+      "WEX-ICB-Bridge-R2-20261221-125819",
+      "WEX-ICB-Bridge-R3-20261221-130040",
+      "WEX-ICB-Bridge-R4-20261221-130308",
+      "WEX-ICB-Bridge-R5-20261221-130636"
+    ],
+    "R6..R13": [
+      "WEX-MULTIVERSE-R6-20261221-130942",
+      "WEX-MULTIVERSE-R7-20261221-131154",
+      "WEX-MULTIVERSE-R8-20261221-132357",
+      "WEX-MULTIVERSE-R9-20261221-132802",
+      "WEX-MULTIVERSE-R10-20261221-133048",
+      "WEX-MULTIVERSE-R11-20261221-133325",
+      "WEX-MULTIVERSE-R12-20261221-133908",
+      "WEX-MULTIVERSE-R13-20261221-134404"
+    ]
+  },
+  "checks": [
+    {
+      "label": "icb-compute-allocation-nil",
+      "pattern": "WEX-MULTIVERSE-R7-*/summary.txt",
+      "passed": false,
+      "matched": []
+    },
+    {
+      "label": "icb-render-allocation-nil",
+      "pattern": "WEX-MULTIVERSE-R7-*/summary.txt",
+      "passed": false,
+      "matched": []
+    },
+    {
+      "label": "icb-pipeline-unsupported-compute",
+      "pattern": [
+        "WEX-ICB-Bridge-R4-*/Runtime/**/05-compile.txt",
+        "WEX-MULTIVERSE-R7-*/Runtime/**/05-compile.txt"
+      ],
+      "passed": false,
+      "matched": []
+    },
+    {
+      "label": "icb-pipeline-unsupported-fragment",
+      "pattern": [
+        "WEX-ICB-Bridge-R4-*/10-summary.txt"
+      ],
+      "passed": false,
+      "matched": []
+    },
+    {
+      "label": "offscreen-descriptor-unsupported",
+      "pattern": "CODEX/gamma-data/api-cases.log",
+      "passed": true,
+      "matched": [
+        {
+          "file": "<local-corpus>/new-chat/work/gamma-data/api-cases.log",
+          "line": 4,
+          "excerpt": "Xe compiler unsupported serialized request"
+        }
+      ]
+    },
+    {
+      "label": "archive-no-architecture",
+      "pattern": "WEX-MULTIVERSE-R13-*/Results/08-archive.txt",
+      "passed": false,
+      "matched": []
+    },
+    {
+      "label": "direct-draw-zero-pixels",
+      "pattern": [
+        "WEX-MULTIVERSE-R13-*/Results/07-direct.txt",
+        "WEX-MULTIVERSE-R13-*/Results/matrix.json"
+      ],
+      "passed": false,
+      "matched": []
+    },
+    {
+      "label": "gpu-indirect-args-pass",
+      "pattern": "WEX-ICB-Bridge-R4-*/10-summary.txt",
+      "passed": false,
+      "matched": []
+    },
+    {
+      "label": "gpu-dispatch-pass",
+      "pattern": "WEX-ICB-Bridge-R4-*/10-summary.txt",
+      "passed": false,
+      "matched": []
+    },
+    {
+      "label": "heap-private-pass",
+      "pattern": "WEX-MULTIVERSE-R11-*/Results/**/*.txt",
+      "passed": false,
+      "matched": []
+    },
+    {
+      "label": "heap-managed-sigabrt",
+      "pattern": "WEX-MULTIVERSE-R11-*/Results/matrix.csv",
+      "passed": false,
+      "matched": []
+    },
+    {
+      "label": "wex-stream-native-icb-false",
+      "pattern": [
+        "CODEX/gamma-data/capture-2-device.log",
+        "CODEX/gamma/tools/physical/nga236-icb/README.md",
+        "CODEX/gamma-data/four-first.log"
+      ],
+      "passed": true,
+      "matched": [
+        {
+          "file": "<local-corpus>/new-chat/work/gamma-data/four-first.log",
+          "line": 2,
+          "excerpt": "route=wex-gpu-stream-v1 native_icb=false"
+        }
+      ]
+    },
+    {
+      "label": "wex-stream-gpu-validation",
+      "pattern": [
+        "CODEX/gamma-data/capture-2-sv.log",
+        "WEX-ICB-Bridge-R4-*/Runtime/**"
+      ],
+      "passed": true,
+      "matched": [
+        {
+          "file": "<local-corpus>/new-chat/work/gamma-data/capture-2-sv.log",
+          "line": 1,
+          "excerpt": "Metal GPU Validation Enabled"
+        }
+      ]
+    }
+  ],
+  "probe_source_sha256": "786af92da96a09b983bbf02065fb6e02f1a4646a8505549a566a7a7ed5fb033d",
+  "probe_route_line": "    print(\"route=wex-gpu-stream-v1 native_icb=false conventional_indirect=false storage=private \" +",
+  "all_matched": false,
+  "observation_limit": "matched=False means source absent/unmatched, not platform support"
+}
