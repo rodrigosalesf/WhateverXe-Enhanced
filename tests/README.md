@@ -1528,6 +1528,15 @@ admission under numeric budgets and the repeat-miss adaptive policy.
 `tools/physical/nga21_power.sh` groups admin sampling into one session
 and records idle, H.264, HEVC and Metal workloads with raw measurements.
 
+The `nga24_render_objects` checks compare object slices using stage labels and
+the ranges reported by Xcode. The tests cover duplicate, overlapping and
+truncated ranges. The `nga24_tgl_slot_layout` checks use synthetic headers to
+exercise the CPU reset spans of the reviewed TGL constructor. They cover
+adjacent regions, out-of-bounds slots and a foreign driver UUID. Neither job
+submits work or qualifies a physical ICB. The offline compiler experiment and
+the physical witness are documented in
+[the render ICB tool](../tools/physical/nga237-icl-render/README.md).
+
 ## Maintaining test contracts
 
 Apply these rules to implementation changes and test additions, corrections,

@@ -24,6 +24,7 @@ REPLAY_FILES = ('donor', 'accelerator', 'h264_va', 'ioaccel', 'hde_source', 'ccs
                 'outer_source', 'linux_tables', 'pcode_donor', 'wex_release')
 PYTHON_TESTS = """
 nga231_translator nga232_airp nga233_patchtokens nga233_guard nga234_state nga236_toolchain
+nga24_render_objects nga24_tgl_slot_layout
 kc_fileset
 tgl_aux_observer tgl_heap_depth tgl_no_edp tgl_blit_copy tgl_push_wait tgl_vdenc tgl_aux_parent tgl_ccs
 tgl_gt2_urb framebuffer_training_registration framebuffer_common display13_shared_registration
