@@ -2097,3 +2097,8 @@ pipeline-cache keys and LRU eviction, staged synchronization dependencies and
 compatible scheduler grouping. These are CPU control/plan models, not Metal,
 ICB, Binary Archive or kernel-scheduler implementations. They do not establish
 GPU execution or physical gain.
+
+The tgl_rps_notify mode also runs the production power serializer against a
+modeled register window and XNU serialization sink. It checks raw retention,
+invalid all-ones reads, one wrapping counter and the 512-sample cutoff. It
+does not measure power, access physical registers or qualify sleep and wake.

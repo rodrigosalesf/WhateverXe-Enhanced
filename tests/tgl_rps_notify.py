@@ -115,3 +115,52 @@ with tempfile.TemporaryDirectory(prefix='wex-rps-notify-') as tmp:
         else:
             assert result.returncode == 1 and result.stderr == 'WEX_RPS_NOTIFY_CONTRACT\n', (name, result)
         print('PASS', name)
+
+# Execute the actual registry serializer. Model only XNU time and OSData.
+serializer = source[source.index('bool tglPowerSerialize('):source.index('// r133: bracket', end)]
+power = r'''
+#include <stdint.h>
+#include <cstring>
+#include <vector>
+#include <cstdio>
+uint64_t tglHostRPSCalls{},tglHostRPSAnswered{},sample[16];
+uint32_t tglHostRPSLast{},tglHostRPSCap{};
+void clock_get_uptime(uint64_t *t){*t=1234;}
+void absolutetime_to_nanoseconds(uint64_t t,uint64_t *v){*v=t;}
+struct OSSerialize {};
+struct OSData {
+ static OSData *withBytes(const void *p,size_t n){
+  static OSData d;
+  if(n!=sizeof(sample))return nullptr;
+  memcpy(sample,p,n);return &d;
+ }
+ bool serialize(OSSerialize *){return true;}
+ void release(){}
+};
+''' + serializer + r'''
+int main(){
+ alignas(8) uint8_t ctl[0x2000]{}, access[0x68]{};
+ std::vector<uint64_t> bar(0x146000/8);
+ auto base=reinterpret_cast<uint8_t *>(bar.data());
+ *reinterpret_cast<uint8_t **>(ctl+0xc40)=access;
+ *reinterpret_cast<volatile uint8_t **>(access+0x50)=base;
+ *reinterpret_cast<uint32_t *>(access+0x60)=0x146000;
+ const unsigned regs[]={0x1381b4,0x138108,0x145960,0x145948};
+ for(unsigned i=0;i<514;++i){
+  // A single wrapping counter at all ones does not invalidate a sample.
+  for(unsigned j=0;j<4;++j)*reinterpret_cast<uint32_t *>(base+regs[j])=
+    (i==1 || j==1)?UINT32_MAX:17;
+  if(!tglPowerSerialize(ctl,nullptr,nullptr) || sample[0]!=285 ||
+     sample[1]!=(i!=1 && i<512) || sample[11]!=i ||
+     (i<512 && sample[4]!=UINT32_MAX)){
+   fprintf(stderr,"power sample %u validity=%llu\n",i,sample[1]);return 1;
+  }
+ }
+}
+'''
+with tempfile.TemporaryDirectory() as tmp:
+    exe = Path(tmp) / 'power'
+    subprocess.run(['clang++', '-std=c++17', '-fsanitize=address,undefined',
+                    '-x', 'c++', '-', '-o', str(exe)], input=power, text=True, check=True)
+    subprocess.run([str(exe)], check=True)
+    print('PASS power serializer')

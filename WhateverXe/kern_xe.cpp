@@ -741,7 +741,7 @@ uint32_t tglHostPMNotify(void *controller,uint32_t priority,uint32_t event,uint6
 // requested/boost metadata, GuC/residency flags, read number. Limit 512 per boot.
 // Schema 285 appends callback calls/answers, last encoded request, and RP caps.
 bool tglPowerSerialize(void *target,void *,OSSerialize *serializer) {
- static uint32_t reads=0;
+ static uint64_t reads=0;
  uint64_t q[16] {285};
  q[12]=__atomic_load_n(&tglHostRPSCalls,__ATOMIC_RELAXED);
  q[13]=__atomic_load_n(&tglHostRPSAnswered,__ATOMIC_RELAXED);
@@ -760,7 +760,9 @@ bool tglPowerSerialize(void *target,void *,OSSerialize *serializer) {
     q[7]=*reinterpret_cast<uint32_t *>(ctl+0xec8);
     q[8]=*reinterpret_cast<uint32_t *>(ctl+0xecc);
     q[9]=ctl[0xb68];q[10]=ctl[0x1904]|(uint32_t(ctl[0x1980])<<8);
-    q[1]=1;
+    // Reject a wholly unreadable MMIO window. Preserve the raw values for
+    // diagnostics. A single all-ones residency counter can be legitimate.
+    q[1]=(q[3] & q[4] & q[5] & q[6]) != UINT32_MAX;
    }
   }
  }
