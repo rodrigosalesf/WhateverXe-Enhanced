@@ -1,0 +1,969 @@
+{
+  "environment": "macOS 26.7.3, 8086:46a3, loaded WhateverXe 0.9.0, concurrent builds, not a performance qualification",
+  "procedure": "player-smoke.sh synthetic 640x360 SDR clips. Direct then pooled during rebuild, reverse order with rebuilt executables. No decoder hardware attribution.",
+  "motion": "The original graph lost its texture leases after draining the completion callback. Corrected graphs passed full row A/A/B/B and ownership checks on BGRA, plus independent half float midpoint on both paths. The cause of earlier A/B divergence remains unproven.",
+  "metalValidation": "ColorMotionTests failed with CompilerError 2, Xe compiler unsupported serialized request",
+  "pipeline": "Delimiter collision reproduced before change. Distinct keys, 128 concurrent requests and Int32 bounds passed after.",
+  "results": {
+    "h264-direct": {
+      "formats": [
+        "640x360/875704438/709 -> 960x540"
+      ],
+      "decoder": "unknown",
+      "elapsedSeconds": 3.0081379209996157,
+      "smokePassed": true,
+      "positivePresentationTimes": 86,
+      "gpuMs": {
+        "p50": 0.0717189996066736,
+        "p95": 2.207657000326435,
+        "p99": 2.5202599999829545
+      },
+      "pullToPresentMs": {
+        "p50": 41.324634999909904,
+        "p95": 74.82050900034665,
+        "p99": 141.14668899946992
+      },
+      "presentationIntervalMs": {
+        "p50": 16.6864410002745,
+        "p95": 33.40862299955916,
+        "p99": 133.30072899952938
+      },
+      "frameGeneration": {
+        "absolutePresentationTargetErrorMs": {
+          "p50": 23.77807999982906,
+          "p95": 53.36586233352136,
+          "p99": 124.44505099938397
+        },
+        "drawableAcquireMs": {
+          "p50": 0.17684400063444627,
+          "p95": 8.414443000219762,
+          "p99": 93.01173400035623
+        },
+        "droppedMidpoints": 3,
+        "duplicateInputs": 0,
+        "encodeMs": {
+          "p50": 0.5418199998530326,
+          "p95": 2.4596969997219276,
+          "p99": 4.160778000368737
+        },
+        "failures": 0,
+        "fallbacks": 0,
+        "generatedLagAgainstPlayerClockMs": {
+          "p50": 40.8216400000001,
+          "p95": 65.97467033333338,
+          "p99": 140.7698456666666
+        },
+        "generatedPullToPresentMs": {
+          "p50": 24.65450999989116,
+          "p95": 41.01871799957735,
+          "p99": 124.44505099938397
+        },
+        "lateOriginalsPresented": 0,
+        "originalLagAgainstPlayerClockMs": {
+          "p50": 36.64963933333332,
+          "p95": 61.837731000000005,
+          "p99": 136.63815033333316
+        },
+        "presentedGenerated": 40,
+        "presentedOriginals": 46,
+        "presentedSceneHolds": 0,
+        "presentedUnchangedHolds": 0,
+        "presentedUnqualified": 0,
+        "submissionToCompletionMs": {
+          "p50": 2.1953720006422373,
+          "p95": 3.459941999608418,
+          "p99": 26.32897100011178
+        },
+        "videoOutputReadMs": {
+          "p50": 0.45545000011770753,
+          "p95": 0.9036460005518165,
+          "p99": 0.9651689997554058
+        }
+      },
+      "failed": false,
+      "unconfirmed": 0,
+      "peakInFlight": 2,
+      "intervalsOver60HzBudget": 52
+    },
+    "h264-pooled": {
+      "formats": [
+        "640x360/875704438/709 -> 960x540"
+      ],
+      "decoder": "unknown",
+      "elapsedSeconds": 3.0064104240000233,
+      "smokePassed": true,
+      "positivePresentationTimes": 48,
+      "gpuMs": {
+        "p50": 0.06598999971174635,
+        "p95": 2.3180729995146976,
+        "p99": 7.962239000335103
+      },
+      "pullToPresentMs": {
+        "p50": 58.09122499977093,
+        "p95": 91.3067379997301,
+        "p99": 91.53944399986358
+      },
+      "presentationIntervalMs": {
+        "p50": 33.31015299954743,
+        "p95": 33.36203899925749,
+        "p99": 66.6199899997082
+      },
+      "frameGeneration": {
+        "absolutePresentationTargetErrorMs": {
+          "p50": 36.216102334037714,
+          "p95": 61.22930266701587,
+          "p99": 69.5976723336571
+        },
+        "drawableAcquireMs": {
+          "p50": 0.30656199942313833,
+          "p95": 13.146604000212392,
+          "p99": 27.349396000317938
+        },
+        "droppedMidpoints": 12,
+        "duplicateInputs": 0,
+        "encodeMs": {
+          "p50": 0.521347999892896,
+          "p95": 2.4157899997589993,
+          "p99": 9.33946700024535
+        },
+        "failures": 0,
+        "fallbacks": 0,
+        "generatedLagAgainstPlayerClockMs": {
+          "p50": 56.564322000000054,
+          "p95": 73.35156266666668,
+          "p99": 73.35156266666668
+        },
+        "generatedPullToPresentMs": {
+          "p50": 41.366278999703354,
+          "p95": 58.22161599917308,
+          "p99": 58.22161599917308
+        },
+        "lateOriginalsPresented": 0,
+        "originalLagAgainstPlayerClockMs": {
+          "p50": 52.36657999999994,
+          "p95": 77.4646346666667,
+          "p99": 85.83300433333332
+        },
+        "presentedGenerated": 17,
+        "presentedOriginals": 31,
+        "presentedSceneHolds": 0,
+        "presentedUnchangedHolds": 0,
+        "presentedUnqualified": 0,
+        "submissionToCompletionMs": {
+          "p50": 1.138691999585717,
+          "p95": 4.028348000247206,
+          "p99": 11.388050000277872
+        },
+        "videoOutputReadMs": {
+          "p50": 0.4705020000983495,
+          "p95": 0.5772920003437321,
+          "p99": 0.696317999427265
+        }
+      },
+      "failed": false,
+      "unconfirmed": 0,
+      "peakInFlight": 2,
+      "intervalsOver60HzBudget": 36
+    },
+    "hevc-direct": {
+      "formats": [
+        "640x360/875704438/709 -> 960x540"
+      ],
+      "decoder": "unknown",
+      "elapsedSeconds": 3.0887991189993045,
+      "smokePassed": true,
+      "positivePresentationTimes": 36,
+      "gpuMs": {
+        "p50": 0.06546800068463199,
+        "p95": 2.1802080000270507,
+        "p99": 80.5000000000291
+      },
+      "pullToPresentMs": {
+        "p50": 40.61692999948718,
+        "p95": 58.13613600003009,
+        "p99": 91.48480400017434
+      },
+      "presentationIntervalMs": {
+        "p50": 16.699559999324265,
+        "p95": 83.30023599955894,
+        "p99": 916.5638980002768
+      },
+      "frameGeneration": {
+        "absolutePresentationTargetErrorMs": {
+          "p50": 20.328079000137222,
+          "p95": 66.16513433255022,
+          "p99": 899.3112426669541
+        },
+        "drawableAcquireMs": {
+          "p50": 0.269016999482119,
+          "p95": 10.776733000056993,
+          "p99": 12.553522000416706
+        },
+        "droppedMidpoints": 10,
+        "duplicateInputs": 0,
+        "encodeMs": {
+          "p50": 0.5534699994313996,
+          "p95": 2.5222309996024705,
+          "p99": 2.629147000334342
+        },
+        "failures": 0,
+        "fallbacks": 0,
+        "generatedLagAgainstPlayerClockMs": {
+          "p50": 45.15426966666669,
+          "p95": 86.89243499999999,
+          "p99": 86.89243499999999
+        },
+        "generatedPullToPresentMs": {
+          "p50": 24.65963800023019,
+          "p95": 907.7348350001557,
+          "p99": 907.7348350001557
+        },
+        "lateOriginalsPresented": 0,
+        "originalLagAgainstPlayerClockMs": {
+          "p50": 32.66889033333342,
+          "p95": 57.73494300000001,
+          "p99": 82.73447266666669
+        },
+        "presentedGenerated": 13,
+        "presentedOriginals": 23,
+        "presentedSceneHolds": 0,
+        "presentedUnchangedHolds": 0,
+        "presentedUnqualified": 0,
+        "submissionToCompletionMs": {
+          "p50": 1.268042000447167,
+          "p95": 17.194701000335044,
+          "p99": 81.18808800008992
+        },
+        "videoOutputReadMs": {
+          "p50": 0.16172600044228602,
+          "p95": 0.651516999823798,
+          "p99": 0.6848599996374105
+        }
+      },
+      "failed": false,
+      "unconfirmed": 1,
+      "peakInFlight": 2,
+      "intervalsOver60HzBudget": 28
+    },
+    "hevc-pooled": {
+      "formats": [
+        "640x360/875704438/709 -> 960x540"
+      ],
+      "decoder": "unknown",
+      "elapsedSeconds": 3.0025349059997097,
+      "smokePassed": true,
+      "positivePresentationTimes": 32,
+      "gpuMs": {
+        "p50": 0.06588500036741607,
+        "p95": 3.0782289995840983,
+        "p99": 15.965155999765557
+      },
+      "pullToPresentMs": {
+        "p50": 58.00894500043796,
+        "p95": 91.42281599997659,
+        "p99": 91.42281599997659
+      },
+      "presentationIntervalMs": {
+        "p50": 16.70665799974813,
+        "p95": 66.6518719999658,
+        "p99": 83.30314100021496
+      },
+      "frameGeneration": {
+        "absolutePresentationTargetErrorMs": {
+          "p50": 37.33885366727918,
+          "p95": 70.58948266694642,
+          "p99": 74.71511700077826
+        },
+        "drawableAcquireMs": {
+          "p50": 0.2807360006045201,
+          "p95": 25.612567999814928,
+          "p99": 25.63408799960598
+        },
+        "droppedMidpoints": 5,
+        "duplicateInputs": 0,
+        "encodeMs": {
+          "p50": 0.5735659997299081,
+          "p95": 2.492438000444963,
+          "p99": 2.571217999502551
+        },
+        "failures": 0,
+        "fallbacks": 0,
+        "generatedLagAgainstPlayerClockMs": {
+          "p50": 46.384765333333355,
+          "p95": 88.04443966666669,
+          "p99": 88.04443966666669
+        },
+        "generatedPullToPresentMs": {
+          "p50": 40.66968099959922,
+          "p95": 74.71511700077826,
+          "p99": 74.71511700077826
+        },
+        "lateOriginalsPresented": 0,
+        "originalLagAgainstPlayerClockMs": {
+          "p50": 42.17627299999999,
+          "p95": 83.91880533333332,
+          "p99": 83.91880533333332
+        },
+        "presentedGenerated": 13,
+        "presentedOriginals": 19,
+        "presentedSceneHolds": 0,
+        "presentedUnchangedHolds": 0,
+        "presentedUnqualified": 0,
+        "submissionToCompletionMs": {
+          "p50": 1.1107070004072739,
+          "p95": 16.73950100030197,
+          "p99": 17.09289100017486
+        },
+        "videoOutputReadMs": {
+          "p50": 0.4625289993782644,
+          "p95": 0.5906740007048938,
+          "p99": 0.6065219995434745
+        }
+      },
+      "failed": false,
+      "unconfirmed": 2,
+      "peakInFlight": 2,
+      "intervalsOver60HzBudget": 24
+    },
+    "main10-direct": {
+      "formats": [
+        "640x360/2016686640/709 -> 960x540"
+      ],
+      "decoder": "unknown",
+      "elapsedSeconds": 3.0007807160000084,
+      "smokePassed": true,
+      "positivePresentationTimes": 23,
+      "gpuMs": {
+        "p50": 0.06796900015615392,
+        "p95": 2.376249999542779,
+        "p99": 2.412030999948911
+      },
+      "pullToPresentMs": {
+        "p50": 41.51901899967925,
+        "p95": 140.49737899949832,
+        "p99": 140.49737899949832
+      },
+      "presentationIntervalMs": {
+        "p50": 16.6811429999143,
+        "p95": 133.36185200023465,
+        "p99": 849.8767249993762
+      },
+      "frameGeneration": {
+        "absolutePresentationTargetErrorMs": {
+          "p50": 24.5055206669349,
+          "p95": 840.3772140000001,
+          "p99": 840.3772140000001
+        },
+        "drawableAcquireMs": {
+          "p50": 0.2716830003919313,
+          "p95": 11.636545999863301,
+          "p99": 892.600045999643
+        },
+        "droppedMidpoints": 3,
+        "duplicateInputs": 0,
+        "encodeMs": {
+          "p50": 0.5369790005715913,
+          "p95": 2.5161720004689414,
+          "p99": 4.293304999919201
+        },
+        "failures": 0,
+        "fallbacks": 0,
+        "generatedLagAgainstPlayerClockMs": {
+          "p50": 37.58409233333332,
+          "p95": 854.1013833333334,
+          "p99": 854.1013833333334
+        },
+        "generatedPullToPresentMs": {
+          "p50": 24.91101899977366,
+          "p95": 840.3772140000001,
+          "p99": 840.3772140000001
+        },
+        "lateOriginalsPresented": 0,
+        "originalLagAgainstPlayerClockMs": {
+          "p50": 25.068916999999995,
+          "p95": 50.0969573333333,
+          "p99": 50.0969573333333
+        },
+        "presentedGenerated": 9,
+        "presentedOriginals": 14,
+        "presentedSceneHolds": 0,
+        "presentedUnchangedHolds": 0,
+        "presentedUnqualified": 0,
+        "submissionToCompletionMs": {
+          "p50": 2.3973469997145003,
+          "p95": 17.18132499991043,
+          "p99": 904.1607629997088
+        },
+        "videoOutputReadMs": {
+          "p50": 0.24401399969065096,
+          "p95": 0.6950199995117146,
+          "p99": 0.6950199995117146
+        }
+      },
+      "failed": false,
+      "unconfirmed": 2,
+      "peakInFlight": 2,
+      "intervalsOver60HzBudget": 15
+    },
+    "main10-pooled": {
+      "formats": [
+        "640x360/2016686640/709 -> 960x540"
+      ],
+      "decoder": "unknown",
+      "elapsedSeconds": 3.440257637000286,
+      "smokePassed": true,
+      "positivePresentationTimes": 71,
+      "gpuMs": {
+        "p50": 0.0701039998602937,
+        "p95": 2.4809890001051826,
+        "p99": 11.189009999725386
+      },
+      "pullToPresentMs": {
+        "p50": 41.40406900023663,
+        "p95": 91.33662800013553,
+        "p99": 107.92546999982733
+      },
+      "presentationIntervalMs": {
+        "p50": 16.686025000126392,
+        "p95": 50.01256800005649,
+        "p99": 799.8756970000613
+      },
+      "frameGeneration": {
+        "absolutePresentationTargetErrorMs": {
+          "p50": 20.468989666369453,
+          "p95": 41.295293999610294,
+          "p99": 774.5820416666902
+        },
+        "drawableAcquireMs": {
+          "p50": 0.2628250003908761,
+          "p95": 11.422335000133899,
+          "p99": 26.28078700035985
+        },
+        "droppedMidpoints": 5,
+        "duplicateInputs": 0,
+        "encodeMs": {
+          "p50": 0.5245570000624866,
+          "p95": 2.6269630006936495,
+          "p99": 7.442867000463593
+        },
+        "failures": 0,
+        "fallbacks": 0,
+        "generatedLagAgainstPlayerClockMs": {
+          "p50": 37.58002699999996,
+          "p95": 54.34261833333331,
+          "p99": 54.39037299999999
+        },
+        "generatedPullToPresentMs": {
+          "p50": 24.734893999266205,
+          "p95": 41.615365000325255,
+          "p99": 774.6846869995352
+        },
+        "lateOriginalsPresented": 0,
+        "originalLagAgainstPlayerClockMs": {
+          "p50": 33.41197600000001,
+          "p95": 75.11300933333342,
+          "p99": 100.13946100000004
+        },
+        "presentedGenerated": 33,
+        "presentedOriginals": 38,
+        "presentedSceneHolds": 0,
+        "presentedUnchangedHolds": 0,
+        "presentedUnqualified": 0,
+        "submissionToCompletionMs": {
+          "p50": 2.5603690000934876,
+          "p95": 5.766632999439025,
+          "p99": 43.03538399926765
+        },
+        "videoOutputReadMs": {
+          "p50": 0.26550300026428886,
+          "p95": 1.0745350000433973,
+          "p99": 1.285635999920487
+        }
+      },
+      "failed": false,
+      "unconfirmed": 1,
+      "peakInFlight": 2,
+      "intervalsOver60HzBudget": 43
+    },
+    "reverse-h264-direct": {
+      "formats": [
+        "640x360/875704438/709 -> 960x540"
+      ],
+      "decoder": "unknown",
+      "elapsedSeconds": 3.004209099000036,
+      "smokePassed": true,
+      "positivePresentationTimes": 64,
+      "gpuMs": {
+        "p50": 0.06739599939464824,
+        "p95": 2.244792000055895,
+        "p99": 4.149531000621209
+      },
+      "pullToPresentMs": {
+        "p50": 41.398056000616634,
+        "p95": 74.60299500053225,
+        "p99": 308.01658500058693
+      },
+      "presentationIntervalMs": {
+        "p50": 16.678707000210125,
+        "p95": 49.978916000327445,
+        "p99": 316.62979900011123
+      },
+      "frameGeneration": {
+        "absolutePresentationTargetErrorMs": {
+          "p50": 21.82068666752457,
+          "p95": 40.53269900032319,
+          "p99": 50.93857033443783
+        },
+        "drawableAcquireMs": {
+          "p50": 0.12080899978172965,
+          "p95": 12.037835999763047,
+          "p99": 246.46994799968525
+        },
+        "droppedMidpoints": 4,
+        "duplicateInputs": 0,
+        "encodeMs": {
+          "p50": 0.5113550005262368,
+          "p95": 2.255774999866844,
+          "p99": 2.985096999509551
+        },
+        "failures": 0,
+        "fallbacks": 0,
+        "generatedLagAgainstPlayerClockMs": {
+          "p50": 39.63948166666653,
+          "p95": 56.43595033333332,
+          "p99": 56.488440000000004
+        },
+        "generatedPullToPresentMs": {
+          "p50": 24.734253999668,
+          "p95": 40.85755799951585,
+          "p99": 41.30613400047878
+        },
+        "lateOriginalsPresented": 1,
+        "originalLagAgainstPlayerClockMs": {
+          "p50": 35.49496333333324,
+          "p95": 68.75736533333333,
+          "p99": 293.8183126666666
+        },
+        "presentedGenerated": 28,
+        "presentedOriginals": 36,
+        "presentedSceneHolds": 0,
+        "presentedUnchangedHolds": 0,
+        "presentedUnqualified": 0,
+        "submissionToCompletionMs": {
+          "p50": 1.7304990005868603,
+          "p95": 5.215791999944486,
+          "p99": 16.741135999836843
+        },
+        "videoOutputReadMs": {
+          "p50": 0.16542699995625298,
+          "p95": 0.5420309998953599,
+          "p99": 0.7645149999007117
+        }
+      },
+      "failed": false,
+      "unconfirmed": 2,
+      "peakInFlight": 2,
+      "intervalsOver60HzBudget": 42
+    },
+    "reverse-h264-pooled": {
+      "formats": [
+        "640x360/875704438/709 -> 960x540"
+      ],
+      "decoder": "unknown",
+      "elapsedSeconds": 3.0059152789999644,
+      "smokePassed": true,
+      "positivePresentationTimes": 83,
+      "gpuMs": {
+        "p50": 0.08041599994612625,
+        "p95": 2.1440629998323857,
+        "p99": 2.7382810003473423
+      },
+      "pullToPresentMs": {
+        "p50": 41.45444200003112,
+        "p95": 73.92150900068373,
+        "p99": 91.38864899978216
+      },
+      "presentationIntervalMs": {
+        "p50": 16.680807999364333,
+        "p95": 33.367183999871486,
+        "p99": 50.03820499950962
+      },
+      "frameGeneration": {
+        "absolutePresentationTargetErrorMs": {
+          "p50": 23.928472999614314,
+          "p95": 41.37598499983142,
+          "p99": 70.555315666752
+        },
+        "drawableAcquireMs": {
+          "p50": 0.12172800052212551,
+          "p95": 9.415323000212084,
+          "p99": 28.25699099958001
+        },
+        "droppedMidpoints": 3,
+        "duplicateInputs": 0,
+        "encodeMs": {
+          "p50": 0.5092690007586498,
+          "p95": 2.2043549997761147,
+          "p99": 4.668043000492617
+        },
+        "failures": 0,
+        "fallbacks": 0,
+        "generatedLagAgainstPlayerClockMs": {
+          "p50": 39.672532333333564,
+          "p95": 56.453120999999996,
+          "p99": 72.96216133333355
+        },
+        "generatedPullToPresentMs": {
+          "p50": 24.774425000032352,
+          "p95": 41.534527000294474,
+          "p99": 58.09065399989777
+        },
+        "lateOriginalsPresented": 0,
+        "originalLagAgainstPlayerClockMs": {
+          "p50": 35.473948666666644,
+          "p95": 52.18121433333334,
+          "p99": 60.44513766666682
+        },
+        "presentedGenerated": 39,
+        "presentedOriginals": 44,
+        "presentedSceneHolds": 0,
+        "presentedUnchangedHolds": 0,
+        "presentedUnqualified": 0,
+        "submissionToCompletionMs": {
+          "p50": 1.3970979998703115,
+          "p95": 3.3907390006788773,
+          "p99": 16.26910899994982
+        },
+        "videoOutputReadMs": {
+          "p50": 0.17385299997840775,
+          "p95": 0.7302240001081373,
+          "p99": 0.8068420002018684
+        }
+      },
+      "failed": false,
+      "unconfirmed": 0,
+      "peakInFlight": 1,
+      "intervalsOver60HzBudget": 50
+    },
+    "reverse-hevc-direct": {
+      "formats": [
+        "640x360/875704438/709 -> 960x540"
+      ],
+      "decoder": "unknown",
+      "elapsedSeconds": 3.0089093959995807,
+      "smokePassed": true,
+      "positivePresentationTimes": 96,
+      "gpuMs": {
+        "p50": 0.08177099971362622,
+        "p95": 2.215886000158207,
+        "p99": 2.4846879996403004
+      },
+      "pullToPresentMs": {
+        "p50": 41.40743099924293,
+        "p95": 57.92982699949789,
+        "p99": 73.91007200021704
+      },
+      "presentationIntervalMs": {
+        "p50": 16.679592999935267,
+        "p95": 33.373782000126084,
+        "p99": 83.32190100009029
+      },
+      "frameGeneration": {
+        "absolutePresentationTargetErrorMs": {
+          "p50": 24.139342999660585,
+          "p95": 41.179491000548296,
+          "p99": 57.203750000553555
+        },
+        "drawableAcquireMs": {
+          "p50": 0.15958299991325475,
+          "p95": 9.252658999685082,
+          "p99": 23.25749999999971
+        },
+        "droppedMidpoints": 2,
+        "duplicateInputs": 0,
+        "encodeMs": {
+          "p50": 0.5350419996830169,
+          "p95": 2.3203780001495034,
+          "p99": 8.958013999290415
+        },
+        "failures": 0,
+        "fallbacks": 0,
+        "generatedLagAgainstPlayerClockMs": {
+          "p50": 42.973442333333445,
+          "p95": 51.50147300000002,
+          "p99": 76.52240099999999
+        },
+        "generatedPullToPresentMs": {
+          "p50": 24.78240199980064,
+          "p95": 41.21242500059452,
+          "p99": 57.203750000553555
+        },
+        "lateOriginalsPresented": 0,
+        "originalLagAgainstPlayerClockMs": {
+          "p50": 38.82292500000006,
+          "p95": 47.35539599999999,
+          "p99": 72.39538966666669
+        },
+        "presentedGenerated": 46,
+        "presentedOriginals": 50,
+        "presentedSceneHolds": 0,
+        "presentedUnchangedHolds": 0,
+        "presentedUnqualified": 0,
+        "submissionToCompletionMs": {
+          "p50": 1.4352839998537092,
+          "p95": 3.3863879998534685,
+          "p99": 8.083598999292008
+        },
+        "videoOutputReadMs": {
+          "p50": 0.36959299995942274,
+          "p95": 0.6287759997576359,
+          "p99": 1.127763000113191
+        }
+      },
+      "failed": false,
+      "unconfirmed": 0,
+      "peakInFlight": 2,
+      "intervalsOver60HzBudget": 58
+    },
+    "reverse-hevc-pooled": {
+      "formats": [
+        "640x360/875704438/709 -> 960x540"
+      ],
+      "decoder": "unknown",
+      "elapsedSeconds": 3.01151917199968,
+      "smokePassed": true,
+      "positivePresentationTimes": 67,
+      "gpuMs": {
+        "p50": 0.06817699977545999,
+        "p95": 2.1146870003576623,
+        "p99": 3.6461980007516104
+      },
+      "pullToPresentMs": {
+        "p50": 54.86984900016978,
+        "p95": 74.83867400060262,
+        "p99": 224.67131099983817
+      },
+      "presentationIntervalMs": {
+        "p50": 16.684799999893585,
+        "p95": 50.00322999967466,
+        "p99": 216.62911000021268
+      },
+      "frameGeneration": {
+        "absolutePresentationTargetErrorMs": {
+          "p50": 24.836319999849366,
+          "p95": 57.38810200000444,
+          "p99": 203.837977666808
+        },
+        "drawableAcquireMs": {
+          "p50": 0.28181299967400264,
+          "p95": 12.314782999965246,
+          "p99": 185.94781600040733
+        },
+        "droppedMidpoints": 8,
+        "duplicateInputs": 0,
+        "encodeMs": {
+          "p50": 0.5700219999198453,
+          "p95": 2.7989290001642075,
+          "p99": 7.703805999881297
+        },
+        "failures": 0,
+        "fallbacks": 0,
+        "generatedLagAgainstPlayerClockMs": {
+          "p50": 40.99398166666679,
+          "p95": 65.92340199999991,
+          "p99": 74.422645
+        },
+        "generatedPullToPresentMs": {
+          "p50": 24.801261999527924,
+          "p95": 57.38810200000444,
+          "p99": 58.128739000494534
+        },
+        "lateOriginalsPresented": 0,
+        "originalLagAgainstPlayerClockMs": {
+          "p50": 45.07477233333334,
+          "p95": 86.95109466666666,
+          "p99": 220.20816066666666
+        },
+        "presentedGenerated": 27,
+        "presentedOriginals": 40,
+        "presentedSceneHolds": 0,
+        "presentedUnchangedHolds": 0,
+        "presentedUnqualified": 0,
+        "submissionToCompletionMs": {
+          "p50": 1.1434269999881508,
+          "p95": 3.211713000382588,
+          "p99": 16.80776099965442
+        },
+        "videoOutputReadMs": {
+          "p50": 0.18704299964156235,
+          "p95": 0.6262930000957567,
+          "p99": 1.0803980003402103
+        }
+      },
+      "failed": false,
+      "unconfirmed": 1,
+      "peakInFlight": 2,
+      "intervalsOver60HzBudget": 45
+    },
+    "reverse-main10-direct": {
+      "formats": [
+        "640x360/2016686640/709 -> 960x540"
+      ],
+      "decoder": "unknown",
+      "elapsedSeconds": 3.00045455199961,
+      "smokePassed": true,
+      "positivePresentationTimes": 81,
+      "gpuMs": {
+        "p50": 0.07489600011467701,
+        "p95": 2.395886000158498,
+        "p99": 2.6395310005682404
+      },
+      "pullToPresentMs": {
+        "p50": 41.37092600012693,
+        "p95": 58.26070599960076,
+        "p99": 74.81382999958441
+      },
+      "presentationIntervalMs": {
+        "p50": 16.678694999427535,
+        "p95": 33.35942800003977,
+        "p99": 66.66667999979836
+      },
+      "frameGeneration": {
+        "absolutePresentationTargetErrorMs": {
+          "p50": 23.831645999962348,
+          "p95": 41.4353520000077,
+          "p99": 52.93661466748745
+        },
+        "drawableAcquireMs": {
+          "p50": 0.13164699976186967,
+          "p95": 10.184407999986433,
+          "p99": 12.140034999902127
+        },
+        "droppedMidpoints": 4,
+        "duplicateInputs": 0,
+        "encodeMs": {
+          "p50": 0.5150890001459629,
+          "p95": 2.273666000291996,
+          "p99": 4.669318999731331
+        },
+        "failures": 0,
+        "fallbacks": 0,
+        "generatedLagAgainstPlayerClockMs": {
+          "p50": 37.399192333333446,
+          "p95": 54.22667366666661,
+          "p99": 54.249539
+        },
+        "generatedPullToPresentMs": {
+          "p50": 24.709723999876587,
+          "p95": 41.575896999347606,
+          "p99": 41.58380599983502
+        },
+        "lateOriginalsPresented": 0,
+        "originalLagAgainstPlayerClockMs": {
+          "p50": 33.207341,
+          "p95": 50.11140366666668,
+          "p99": 66.72750766666668
+        },
+        "presentedGenerated": 38,
+        "presentedOriginals": 43,
+        "presentedSceneHolds": 0,
+        "presentedUnchangedHolds": 0,
+        "presentedUnqualified": 0,
+        "submissionToCompletionMs": {
+          "p50": 1.3608950002890197,
+          "p95": 3.5693459994945442,
+          "p99": 16.390671000408474
+        },
+        "videoOutputReadMs": {
+          "p50": 0.1641589997234405,
+          "p95": 0.5106379994685994,
+          "p99": 0.7518819993492798
+        }
+      },
+      "failed": false,
+      "unconfirmed": 0,
+      "peakInFlight": 1,
+      "intervalsOver60HzBudget": 50
+    },
+    "reverse-main10-pooled": {
+      "formats": [
+        "640x360/2016686640/709 -> 960x540"
+      ],
+      "decoder": "unknown",
+      "elapsedSeconds": 3.005384459999732,
+      "smokePassed": true,
+      "positivePresentationTimes": 87,
+      "gpuMs": {
+        "p50": 0.06609400043089408,
+        "p95": 2.4209370003518416,
+        "p99": 2.6115110003956943
+      },
+      "pullToPresentMs": {
+        "p50": 41.368248000253516,
+        "p95": 57.34723999921698,
+        "p99": 58.0329240001447
+      },
+      "presentationIntervalMs": {
+        "p50": 16.670996000357263,
+        "p95": 33.39708200019231,
+        "p99": 50.0231400001212
+      },
+      "frameGeneration": {
+        "absolutePresentationTargetErrorMs": {
+          "p50": 23.81978099947446,
+          "p95": 36.88071466694964,
+          "p99": 41.35794600006193
+        },
+        "drawableAcquireMs": {
+          "p50": 0.10360099986428395,
+          "p95": 8.886944000551011,
+          "p99": 12.113658999624022
+        },
+        "droppedMidpoints": 3,
+        "duplicateInputs": 0,
+        "encodeMs": {
+          "p50": 0.5162589995961753,
+          "p95": 2.3257840002770536,
+          "p99": 8.892759999980626
+        },
+        "failures": 0,
+        "fallbacks": 0,
+        "generatedLagAgainstPlayerClockMs": {
+          "p50": 43.35026700000011,
+          "p95": 60.13897400000001,
+          "p99": 60.207902999999995
+        },
+        "generatedPullToPresentMs": {
+          "p50": 24.74044100017636,
+          "p95": 40.611188000184484,
+          "p99": 41.35794600006193
+        },
+        "lateOriginalsPresented": 0,
+        "originalLagAgainstPlayerClockMs": {
+          "p50": 31.10290633333334,
+          "p95": 55.97736966666667,
+          "p99": 56.049547666666655
+        },
+        "presentedGenerated": 41,
+        "presentedOriginals": 46,
+        "presentedSceneHolds": 0,
+        "presentedUnchangedHolds": 0,
+        "presentedUnqualified": 0,
+        "submissionToCompletionMs": {
+          "p50": 1.3802089997625444,
+          "p95": 3.651281000202289,
+          "p99": 12.975552999705542
+        },
+        "videoOutputReadMs": {
+          "p50": 0.16730100014683558,
+          "p95": 0.5628579992844607,
+          "p99": 0.8330079999723239
+        }
+      },
+      "failed": false,
+      "unconfirmed": 0,
+      "peakInFlight": 1,
+      "intervalsOver60HzBudget": 49
+    }
+  }
+}
