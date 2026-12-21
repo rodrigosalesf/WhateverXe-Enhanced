@@ -19,6 +19,27 @@ import Foundation
         guard !staleBuffer, !staleTexture, a.buffer === b.buffer, x.texture === y.texture else { exit(1) }
         try textures.release(y)
         try pool.release(b)
+        let request = BufferRequest(size: 256, alignment: 256, cpuAccessible: false, role: .indirect)
+        let old = try pool.lease(request)
+        try pool.release(old)
+        let fresh = try pool.lease(request)
+        guard fresh.buffer === old.buffer, (try? pool.resolve(old.handle)) == nil else {
+            print("FAIL private reuse"); exit(5)
+        }
+        try pool.release(fresh)
+        pool.setFreeBytesLimit(0)
+        guard pool.stats.capacityBytes == 0 else { exit(6) }
+        pool.setFreeBytesLimit(128 << 20)
+        let tiny = TexturePool(device: device, maxTextureBytes: 4096)
+        let large = try tiny.lease(req)
+        try tiny.release(large)
+        var small = req
+        small.width = 16
+        let half = try tiny.lease(small)
+        guard tiny.stats.entries == 1, (try? tiny.lease(req)) == nil else {
+            print("FAIL retained or reused over budget"); exit(7)
+        }
+        try tiny.release(half)
         DispatchQueue.concurrentPerform(iterations: 512) { _ in
             do {
                 let s = try pool.makeBuffer(size: 1024)

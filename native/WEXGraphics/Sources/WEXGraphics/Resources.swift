@@ -1,9 +1,5 @@
-// Resources.swift — real GPU pools. Buffer pool: 16 MiB shared slabs with bump
-// allocation (no reuse of freed sub-ranges → no aliasing while in flight) and
-// dedicated GPU-private entries. Tickets carry a generation; releasing a stale or
-// already-released ticket throws. Texture pool: same shape/format/usage reuse;
-// all pool textures are `.storageModePrivate`; contents are undefined on fresh and
-// resumed leases.
+// One live generation per Metal allocation. Only retired slots may be reused.
+// Pool budgets account for requested format bytes, excluding driver overhead.
 import Foundation
 import Metal
 
@@ -14,103 +10,84 @@ public final class BufferPool {
         let buffer: MTLBuffer
         let cpuAccessible: Bool
         let capacity: Int
-        var bumpUsed: Int
         var generation: UInt32
     }
     private struct Lease { let index: Int; let offset: Int; let length: Int }
     private var entries: [Int: Entry] = [:]
     private var freeSlabs: [Int] = []
-    private var generationByIndex: [Int: UInt32] = [:]
+    private var nextIndex = 0
     private var liveLeases: [UInt64: Lease] = [:]
     public let maxAlign: Int = 4096
     public let slabBytes: Int = 16 << 20
     public var freeBytesLimit: Int
     private let mutex = NSRecursiveLock()
     private var metrics = BufferPoolStats()
-    public var stats: BufferPoolStats { mutex.lock(); defer { mutex.unlock() }; return metrics }
+    public var stats: BufferPoolStats {
+        mutex.lock(); defer { mutex.unlock() }
+        var result = metrics
+        result.entries = entries.count
+        result.freeBytes = freeSlabs.reduce(0) { $0 + (entries[$1]?.capacity ?? 0) }
+        return result
+    }
     private unowned let device: MTLDevice
     public var retainAll = false
 
     init(device: MTLDevice, freeBytesLimit: Int = 128 << 20) {
         self.device = device; self.freeBytesLimit = freeBytesLimit
-        self.metrics.freeBytes = freeBytesLimit
     }
 
     public func setFreeBytesLimit(_ limit: Int) {
         mutex.lock(); defer { mutex.unlock() }; freeBytesLimit = max(0, limit); evictDeadEntries() }
 
-    /// Acquire a buffer for `request.size` writable bytes. CPU-accessible leases are
-    /// suballocated at `request.alignment` (<= 4096, power of two); GPU-private
-    /// leases are dedicated allocations of the requested size.
+    /// Acquire a whole buffer at offset zero with aligned capacity.
     public func lease(_ request: BufferRequest, label: String = "") throws -> BufferSlice {
-        mutex.lock(); defer { mutex.unlock() };
+        mutex.lock(); defer { mutex.unlock() }
         guard request.size > 0, request.size <= device.maxBufferLength, request.alignment <= maxAlign else { throw WEXError(.validation, "buffer request size must be > 0 (got \(request.size))") }
         guard request.alignment > 0, request.alignment & (request.alignment - 1) == 0 else {
             throw WEXError(.validation, "buffer alignment must be a power of two (got \(request.alignment))")
         }
         guard request.alignment <= maxAlign else { throw WEXError(.validation, "buffer alignment \(request.alignment) exceeds pool limit \(maxAlign)") }
-        if request.cpuAccessible {
-            let align = request.alignment
-            for idx in freeSlabs {
-                guard var e = entries[idx], e.cpuAccessible, e.capacity >= request.size, e.generation < 0xFFFFF else { continue }
-                freeSlabs.removeAll { $0 == idx }
-                let off = 0
-                e.bumpUsed = request.size
-                e.generation += 1
-                generationByIndex[idx] = e.generation
-                entries[idx] = e
-                let handle = Handle<BufferLeaseBox>.make(index: idx, generation: e.generation)
-                liveLeases[handle.raw] = Lease(index: idx, offset: off, length: request.size)
-                metrics.inUseBytes += request.size
-                metrics.reused += 1
-                return BufferSlice(handle: handle, buffer: e.buffer, offset: off, length: request.size, cpuAccessible: true, label: label)
-            }
-            let cap = max(slabBytes, alignUp(request.size, align))
-            guard let buf = device.makeBuffer(length: cap, options: .storageModeShared) else {
-                throw WEXError(.resource, "Metal buffer allocation failed (\(request.size) bytes)")
-            }
-            buf.label = "\(label) slab"
-            let idx = newIndex()
-            let gen = (generationByIndex[idx] ?? 0) &+ 1
-            generationByIndex[idx] = gen
-            entries[idx] = Entry(buffer: buf, cpuAccessible: true, capacity: cap, bumpUsed: request.size, generation: gen)
-            let handle = Handle<BufferLeaseBox>.make(index: idx, generation: gen)
-            liveLeases[handle.raw] = Lease(index: idx, offset: 0, length: request.size)
-            metrics.capacityBytes += cap
-            metrics.allocations += 1
-            metrics.inUseBytes += request.size
-            return BufferSlice(handle: handle, buffer: buf, offset: 0, length: request.size, cpuAccessible: true, label: label)
-        }
         let cap = alignUp(request.size, max(256, request.alignment))
-        guard let buf = device.makeBuffer(length: cap, options: .storageModePrivate) else {
-            throw WEXError(.resource, "Metal private buffer allocation failed (\(request.size) bytes)")
+        let shared = request.cpuAccessible
+        // Best fit within the same storage mode. Never wrap a 20-bit ticket.
+        let available = freeSlabs.filter {
+            guard let entry = entries[$0] else { return false }
+            return entry.cpuAccessible == shared && entry.capacity >= cap && entry.generation < 0xFFFFF
+        }.min { entries[$0]!.capacity < entries[$1]!.capacity }
+        let idx: Int
+        let entry: Entry
+        if let slot = available, var old = entries[slot] {
+            freeSlabs.removeAll { $0 == slot }
+            idx = slot
+            old.generation += 1
+            entry = old
+            metrics.reused += 1
+        } else {
+            guard let buf = device.makeBuffer(length: cap, options: shared ? .storageModeShared : .storageModePrivate) else {
+                throw WEXError(.resource, "Metal buffer allocation failed")
+            }
+            idx = nextIndex
+            nextIndex += 1
+            entry = Entry(buffer: buf, cpuAccessible: shared, capacity: cap, generation: 1)
+            metrics.capacityBytes += cap
+            metrics.peakBytes = max(metrics.peakBytes, metrics.capacityBytes)
+            metrics.allocations += 1
         }
-        buf.label = "\(label) (private)"
-        let idx = newIndex()
-        let gen = (generationByIndex[idx] ?? 0) &+ 1
-        generationByIndex[idx] = gen
-        entries[idx] = Entry(buffer: buf, cpuAccessible: false, capacity: cap, bumpUsed: cap, generation: gen)
-        let handle = Handle<BufferLeaseBox>.make(index: idx, generation: gen)
+        entry.buffer.label = label
+        entries[idx] = entry
+        let handle = Handle<BufferLeaseBox>.make(index: idx, generation: entry.generation)
         liveLeases[handle.raw] = Lease(index: idx, offset: 0, length: request.size)
-        metrics.capacityBytes += cap
-        metrics.allocations += 1
         metrics.inUseBytes += request.size
-        return BufferSlice(handle: handle, buffer: buf, offset: 0, length: request.size, cpuAccessible: false, label: label)
+        return BufferSlice(handle: handle, buffer: entry.buffer, offset: 0, length: request.size, cpuAccessible: shared, label: label)
     }
 
     public func makeBuffer(size: Int, alignment: Int = 256, role: BufferRole = .storage, label: String = "") throws -> BufferSlice {
         try lease(BufferRequest(size: size, alignment: alignment, cpuAccessible: true, role: role), label: label)
     }
 
-    private func newIndex() -> Int {
-        var i = 0
-        while entries[i] != nil || (generationByIndex[i] ?? 0) != 0 { i += 1 }
-        return i
-    }
-
     /// Resolve a live ticket (no state change). Throws on stale/released tickets.
     public func resolve(_ handle: Handle<BufferLeaseBox>) throws -> BufferSlice {
-        mutex.lock(); defer { mutex.unlock() };
+        mutex.lock(); defer { mutex.unlock() }
         guard let lease = liveLeases[handle.raw], let e = entries[lease.index], e.generation == handle.generation else {
             throw WEXError(.validation, "buffer ticket \(handle) is not live")
         }
@@ -120,50 +97,41 @@ public final class BufferPool {
     /// Return a lease to the pool. Caller must have confirmed completion of all GPU
     /// work reading it (or use deferred release through a CompletionHandle).
     public func release(_ handle: Handle<BufferLeaseBox>) throws {
-        mutex.lock(); defer { mutex.unlock() };
+        mutex.lock(); defer { mutex.unlock() }
         guard let lease = liveLeases.removeValue(forKey: handle.raw), let e = entries[lease.index], e.generation == handle.generation else {
             throw WEXError(.validation, "buffer ticket \(handle) is not live")
         }
         metrics.inUseBytes = max(0, metrics.inUseBytes - lease.length)
         metrics.freesToPool += 1
-        if e.cpuAccessible {
-            freeSlabs.append(lease.index)
-            if !retainAll { evictDeadEntries() }
-        } else {
-            entries[lease.index] = nil
-            metrics.capacityBytes = max(0, metrics.capacityBytes - e.capacity)
+        freeSlabs.append(lease.index)
+        if !retainAll { evictDeadEntries() }
+    }
+    public func release(_ slice: BufferSlice) throws { try release(slice.handle) }
+
+    private func evict(to limit: Int) {
+        var free = stats.freeBytes
+        while free > limit, let idx = freeSlabs.first {
+            freeSlabs.removeFirst()
+            guard let entry = entries.removeValue(forKey: idx) else { continue }
+            free -= entry.capacity
+            metrics.capacityBytes -= entry.capacity
             metrics.evictions += 1
         }
     }
-    public func release(_ slice: BufferSlice) throws {
-        mutex.lock(); defer { mutex.unlock() }; try release(slice.handle) }
 
-    /// Drop dead slabs/dedicated entries when the free budget is exceeded (oldest first).
     public func evictDeadEntries() {
-        mutex.lock(); defer { mutex.unlock() };
-        guard !retainAll else { return }
-        while metrics.capacityBytes - metrics.inUseBytes > freeBytesLimit {
-            let candidates = freeSlabs.sorted { (entries[$0]?.bumpUsed ?? 0) < (entries[$1]?.bumpUsed ?? 0) }
-            var dropped: Int? = nil
-            for i in candidates where entries[i] != nil {
-                // only dead entries (no live leases reference this entry)
-                do {
-                    let e = entries[i]!
-                    // shared slabs may still host live leases; check liveness by lease indexes
-                    if liveLeases.values.contains(where: { $0.index == i }) { continue }
-                    dropped = i; metrics.capacityBytes = max(0, metrics.capacityBytes - e.capacity); break
-                }
-            }
-            guard let i = dropped else { break }
-            entries[i] = nil; freeSlabs.removeAll { $0 == i }; metrics.evictions += 1
-        }
+        mutex.lock(); defer { mutex.unlock() }
+        if !retainAll { evict(to: freeBytesLimit) }
     }
+
     public func trim() {
-        mutex.lock(); defer { mutex.unlock() }; for i in freeSlabs { if let e = entries[i] { entries[i] = nil; metrics.capacityBytes = max(0, metrics.capacityBytes - e.capacity); metrics.evictions += 1 } }; freeSlabs.removeAll() }
+        mutex.lock(); defer { mutex.unlock() }
+        evict(to: 0)
+    }
 }
 
 public final class TexturePool {
-    struct Entry { let texture: MTLTexture; let key: TextureRequest; var generation: UInt32; var live: Bool }
+    struct Entry { let texture: MTLTexture; let key: TextureRequest; var generation: UInt32; var live: Bool; let cost: Int }
     public let maxTextureBytes: Int
     private var entries: [Int: Entry] = [:]
     private var freeList: [Int] = []
@@ -182,7 +150,7 @@ public final class TexturePool {
     /// Acquire a private texture. `resume` (optional) must match shape/format and
     /// only re-validates the existing lease; contents are undefined either way.
     public func lease(_ request: TextureRequest, resume: TextureLease? = nil, label: String? = nil) throws -> TextureLease {
-        mutex.lock(); defer { mutex.unlock() };
+        mutex.lock(); defer { mutex.unlock() }
         guard (1...16384).contains(request.width), (1...16384).contains(request.height) else { throw WEXError(.validation, "texture dimensions must be > 0") }
         guard request.usage.contains(.renderTarget) || request.usage.contains(.shaderRead) else {
             throw WEXError(.validation, "texture usage must include renderTarget or shaderRead")
@@ -199,40 +167,48 @@ public final class TexturePool {
             metrics.reused += 1
             return TextureLease(handle: r.handle, texture: e.texture, width: r.width, height: r.height, pixelFormat: r.pixelFormat, usage: r.usage, poolKey: req)
         }
+        let nbytes = req.byteSize ?? device.heapTextureSizeAndAlign(descriptor: req.descriptor()).size
+        guard nbytes > 0, nbytes <= maxTextureBytes - bytesLive else {
+            throw WEXError(.resource, "texture pool exhausted")
+        }
         for idx in freeList {
             guard var e = entries[idx], e.generation < 0xFFFFF, !e.live, e.key.width == req.width, e.key.height == req.height,
                   e.key.pixelFormat == req.pixelFormat, e.key.usage == req.usage else { continue }
             e.generation += 1
             generations[idx] = e.generation
             freeList.removeAll { $0 == idx }
-            entries[idx] = Entry(texture: e.texture, key: e.key, generation: e.generation, live: true)
-            metrics.reused += 1; bytesLive += req.byteSize ?? 0; refresh()
+            entries[idx] = Entry(texture: e.texture, key: e.key, generation: e.generation, live: true, cost: e.cost)
+            metrics.reused += 1; bytesLive += e.cost; refresh()
             return TextureLease(handle: Handle.make(index: idx, generation: e.generation), texture: e.texture,
                                 width: req.width, height: req.height, pixelFormat: req.pixelFormat, usage: req.usage, poolKey: req)
         }
-        let nbytes = req.byteSize ?? 0
-        if nbytes > 0 && bytesLive + nbytes > maxTextureBytes { throw WEXError(.resource, "texture pool exhausted") }
+        var retained = entries.values.reduce(0) { $0 + $1.cost }
+        while retained > maxTextureBytes - nbytes, let victim = freeList.first {
+            freeList.removeFirst()
+            if let entry = entries.removeValue(forKey: victim) { retained -= entry.cost }
+        }
+        refresh()
         guard let tex = device.makeTexture(descriptor: req.descriptor()) else { throw WEXError(.resource, "texture allocation failed") }
         tex.label = req.label
         let idx = newIndex(); let gen = (generations[idx] ?? 0) &+ 1; generations[idx] = gen
-        entries[idx] = Entry(texture: tex, key: req, generation: gen, live: true)
+        entries[idx] = Entry(texture: tex, key: req, generation: gen, live: true, cost: nbytes)
         metrics.allocations += 1; bytesLive += nbytes; refresh()
         return TextureLease(handle: Handle.make(index: idx, generation: gen), texture: tex, width: req.width, height: req.height,
                             pixelFormat: req.pixelFormat, usage: req.usage, poolKey: req)
     }
-    private func newIndex() -> Int { var i = 0; while entries[i] != nil { i += 1 }; return i }
+    private func newIndex() -> Int { var i = 0; while entries[i] != nil || (generations[i] ?? 0) >= 0xFFFFF { i += 1 }; return i }
     public func createTexture(_ request: TextureRequest) throws -> TextureLease { try lease(request) }
-    public func resume(_ previous: TextureLease) throws { try lease(previous.poolKey, resume: previous) }
+    public func resume(_ previous: TextureLease) throws { _ = try lease(previous.poolKey, resume: previous) }
 
     public func release(_ lease: TextureLease) throws {
-        mutex.lock(); defer { mutex.unlock() };
+        mutex.lock(); defer { mutex.unlock() }
         guard let e = entries[lease.handle.index], e.generation == lease.handle.generation, e.live else {
             throw WEXError(.validation, "texture ticket \(lease.handle) is not live")
         }
-        entries[lease.handle.index] = Entry(texture: e.texture, key: e.key, generation: e.generation, live: false)
+        entries[lease.handle.index] = Entry(texture: e.texture, key: e.key, generation: e.generation, live: false, cost: e.cost)
         freeList.append(lease.handle.index)
         metrics.freesToPool += 1
-        bytesLive = max(0, bytesLive - (lease.poolKey.byteSize ?? 0))
+        bytesLive = max(0, bytesLive - e.cost)
         refresh()
     }
     private func refresh() {
@@ -244,7 +220,7 @@ public final class TexturePool {
 
     /// Read texture bytes to host memory through a private staging buffer.
     public func readback(_ lease: TextureLease) throws -> [UInt8] {
-        mutex.lock(); defer { mutex.unlock() };
+        mutex.lock(); defer { mutex.unlock() }
         guard let entry = entries[lease.handle.index], entry.live, entry.generation == lease.handle.generation, entry.texture === lease.texture, let bpr = lease.poolKey.bytesPerRow, let queue = device.makeCommandQueue() else {
             throw WEXError(.unsupported, "readback for pixel format \(lease.pixelFormat.rawValue) not implemented")
         }
