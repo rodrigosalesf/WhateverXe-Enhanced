@@ -42,6 +42,18 @@ struct Register { uint32_t offset {}, value {}; };
 enum class GTStatus : uint32_t {
     NotAdmitted, ExistingOwner, AckTimeout, Unavailable, ProfileMismatch, ReleaseFailed, Complete
 };
+inline const char *gtStatusName(GTStatus status) {
+    switch(status) {
+        case GTStatus::NotAdmitted:return "not-admitted";
+        case GTStatus::ExistingOwner:return "existing-owner";
+        case GTStatus::AckTimeout:return "forcewake-timeout";
+        case GTStatus::Unavailable:return "readout-unavailable";
+        case GTStatus::ProfileMismatch:return "profile-mismatch";
+        case GTStatus::ReleaseFailed:return "forcewake-release-failed";
+        case GTStatus::Complete:return "readout-complete";
+    }
+    return "unknown";
+}
 struct GTReadout {
     uint32_t version {1};
     GTStatus status {GTStatus::NotAdmitted};
@@ -53,12 +65,21 @@ struct GTReadout {
     Register registers[16] {};
 };
 static_assert(sizeof(GTReadout)==60*4,"AlderLakeN GT readout layout");
+// Never present capacity from a failed or incomplete ownership transaction.
+inline const char *mobileTopologyDiagnostic(const GTReadout &gt) {
+    if(gt.status!=GTStatus::Complete && gt.status!=GTStatus::ProfileMismatch)return gtStatusName(gt.status);
+    if(gt.requestedMask!=3 || gt.releasedMask!=3 || gt.releaseFailedMask)return "ownership-incomplete";
+    Resources decoded;
+    return XELP::mobileGTStatusName(XELP::inspectMobileGT(gt.fuses,decoded));
+}
 
 // Linux v6.12 gen12 forcewake domains: fuses and BCS are GT, RCS is render.
 // Only acquire an unowned kernel bit0. Never reset domains or alter engines.
 template<class IO> GTReadout readGT(IO &io, bool admitted, uint32_t *edram=nullptr,
     bool (*decode)(const uint32_t *,Resources &)=nullptr) {
     GTReadout out;
+    // Never leave a previous successful EDRAM sample visible on early exit.
+    if(edram)*edram=UINT32_MAX;
     if(!admitted)return out;
     constexpr uint32_t request[] {0xA188,0xA278},ack[] {0x130044,0xD84};
     constexpr uint32_t fuse[] {0x9138,0x913C,0x9134,0x9118,0x9140};
@@ -68,6 +89,7 @@ template<class IO> GTReadout readGT(IO &io, bool admitted, uint32_t *edram=nullp
     for(unsigned d=0;d<2;++d)if(!io.readable(request[d]) || !io.readable(ack[d]))return out;
     for(auto reg:fuse)if(!io.readable(reg))return out;
     for(auto reg:engine)if(!io.readable(reg))return out;
+    if(edram && !io.readable(0x120010))return out;
     for(unsigned d=0;d<2;++d) {
         out.requestBefore[d]=io.read(request[d]);out.ackBefore[d]=io.read(ack[d]);
         if(out.requestBefore[d]==UINT32_MAX || out.ackBefore[d]==UINT32_MAX)return out;
@@ -119,6 +141,13 @@ template<class IO> GTReadout readGT(IO &io, bool admitted, uint32_t *edram=nullp
         else out.releaseFailedMask|=1U<<d;
     }
     if(out.releaseFailedMask)out.status=GTStatus::ReleaseFailed;
+    // Keep raw fuse/engine observations for diagnosis, but never expose a
+    // decoded capacity as qualified after a failed transaction.
+    if(out.status!=GTStatus::Complete)out.resources={};
+    // ProfileMismatch is a balanced raw sample used by the alternate
+    // small-GT decoder. Other failures revoke the optional EDRAM sample.
+    if(edram && out.status!=GTStatus::Complete &&
+       out.status!=GTStatus::ProfileMismatch)*edram=UINT32_MAX;
     return out;
 }
 enum class ReadoutStatus : uint32_t { NotAdmitted, Complete, Unavailable, PowerChanged };
@@ -312,6 +341,12 @@ template<class IO> bool dpSourceUnchanged(IO &io,const DisplayReadout &r,unsigne
     }
     return true;
 }
+// A running Combo link requires powered AUX before the firmware owner
+// can be replaced. The request may belong to a different power agent.
+inline bool comboBootAUXReady(const DisplayReadout &boot,unsigned ddi) {
+    uint32_t aux=0;
+    return ddi<2 && value(boot,Display13Power::AUX,aux) && (aux&(1U<<(2*ddi)));
+}
 // The GOP is already driving DP. Keep its physical AUX domain on without
 // inventing a native transaction reference or claiming the firmware request.
 // Caller holds the display owner lock throughout both proof and acquisition.
@@ -321,8 +356,7 @@ template<class IO> Display13Power::Result holdDPBootAUX(IO &io,const DisplayRead
     if(ddi>=2 || boot.activePipes!=1 || !dpSource(boot,0,ddi,nullptr,panel) || !dpSourceUnchanged(io,boot,0,ddi,0,nullptr,panel) ||
        bridge.bootPort!=ddi || bridge.bootAdopted || !bridge.bootPGProtected || !bridge.bootDDIProtected ||
        !bridge.outputHeld(io,ddi,0) || link.owner || link.bootPending || link.lease.owner)return r;
-    uint32_t aux=0;
-    if(!value(boot,AUX,aux) || !(aux&(1U<<(2*ddi))))return r; // No active-link cold power-up.
+    if(!comboBootAUXReady(boot,ddi))return r;
     r=acquire(io,bridge.state,link.lease,auxDomain(ddi));
     if(r.status!=Status::Complete)return r;
     link.port=ddi;link.bootPending=true;

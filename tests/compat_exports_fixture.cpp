@@ -106,7 +106,8 @@ static void dsbFailure(const char *mode) {
     assert(tglSetupDSB(&m.controller)==kIOReturnSuccess);
 }
 int main(int argc,char **argv) {
-    if(argc==2 && !strcmp(argv[1],"plugin-off")) {
+    const bool requestPitch = argc==2 && !strcmp(argv[1],"pitch-requested");
+    if(requestPitch || (argc==2 && !strcmp(argv[1],"plugin-off"))) {
         auto root=IORegistryEntry::getRegistryRoot();
         assert(!WEXGraphicsActivation::ready());
         assert(tglStart(nullptr,nullptr)==KERN_FAILURE);
@@ -123,8 +124,14 @@ int main(int argc,char **argv) {
             assert(tglStart(nullptr,nullptr)==KERN_FAILURE);
         }
         assert(!hostStarts);
+        for (auto byte : root->surfacePitchReceipt) assert(byte==0);
+        pitchRequestedAtBoot = requestPitch;
         activateFixturePlugin();
         assert(hostStarts==1 && WEXGraphicsActivation::ready());
+        const uint8_t request = requestPitch ? 1 : 0;
+        const uint8_t prefix[] {1,0,0,0, request,0,0,0, request,0,0,0, 0,0,0,0, 2,0,0,0};
+        assert(!memcmp(root->surfacePitchReceipt,prefix,sizeof(prefix)));
+        assert(!memcmp(root->surfacePitchReceipt+sizeof(prefix),"0123456789012345678901234567890123456789",40));
         assert(tglStart(nullptr,nullptr)==KERN_SUCCESS);
         return 0;
     }

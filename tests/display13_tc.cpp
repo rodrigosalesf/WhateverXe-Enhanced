@@ -28,10 +28,12 @@ struct PowerIO {
 struct PHYIO {
     std::map<uint32_t,uint32_t> regs;
     std::vector<std::pair<uint32_t,uint32_t>> writes;
-    bool power {true},inherited {},idle {true},rejectWrite {};unsigned time {};
+    bool power {true},inherited {},idle {true},rejectWrite {},failClearRead {};unsigned time {};
+    uint32_t invalidReadOnce {};
     bool readable(uint32_t r){return regs.count(r);}
-    uint32_t read(uint32_t r){assert(readable(r));return regs[r];}
-    void write(uint32_t r,uint32_t v){writes.emplace_back(r,v);if(!rejectWrite)regs[r]=v;}
+    uint32_t read(uint32_t r){assert(readable(r));if(r==invalidReadOnce){invalidReadOnce=0;return UINT32_MAX;}return regs[r];}
+    void write(uint32_t r,uint32_t v){writes.emplace_back(r,v);if(!rejectWrite)regs[r]=v;
+        if(failClearRead && !(v&64))invalidReadOnce=r;}
     void delayUs(unsigned n){time+=n;}
     bool powerHeld(uintptr_t owner,uintptr_t object,unsigned){return power && owner==0x100 && object==0x200;}
     bool inheritedVerified(uintptr_t,uintptr_t,unsigned){return inherited;}
@@ -149,6 +151,31 @@ int main(){
     {PHYIO io;io.regs={{0x161500,4},{0x64300,0}};io.rejectWrite=true;Display13TC::Ownership s;
      assert(s.acquire(io,0x100,0x200,3).status==Display13TC::Status::Readback && s.owner && !s.active);
      assert(s.release(io,0x100,0x200,3).status==Display13TC::Status::Complete && !s.owner);}
+    // A clear with failed readback is no longer an active ownership witness.
+    // Retry can retire an absent claim, but cannot clear a newly set bit or
+    // repeat a write which the device may not have accepted.
+    for(unsigned ddi=3;ddi<=6;++ddi)for(unsigned fault=0;fault<3;++fault) {
+        Display13TC::Port p;assert(Display13TC::Port::resolve(ddi,p));
+        PHYIO io;io.regs={{p.ready,4},{p.buffer,0x12300080}};Display13TC::Ownership own;
+        assert(own.acquire(io,0x100,0x200,ddi).status==Display13TC::Status::Complete);
+        io.failClearRead=fault!=2;io.rejectWrite=fault==2;bool lost=false;unsigned unblocks=0;
+        const auto unblock=[&](){++unblocks;return true;};
+        const auto result=own.release(io,0x100,0x200,ddi,&lost,unblock);
+        assert(result.status==(fault==2?Display13TC::Status::Readback:Display13TC::Status::Unavailable));
+        assert(own.releasePending && !own.active && own.owner==0x100 && own.identity==0x200 && !lost);
+        const auto writes=io.writes.size();
+        assert(own.acquire(io,0x100,0x200,ddi).status==Display13TC::Status::InUse && io.writes.size()==writes);
+        if(fault==1)io.regs[p.buffer]|=64; // A different owner arrives after our clear.
+        if(fault!=0) {
+            const auto buffer=io.regs[p.buffer];
+            assert(own.release(io,0x100,0x200,ddi,&lost,unblock).status==Display13TC::Status::InUse);
+            assert(io.regs[p.buffer]==buffer && io.writes.size()==writes && unblocks==1 && !lost);
+            io.regs[p.buffer]&=~64U; // Only the device/external owner returns this claim.
+        }
+        assert(own.release(io,0x100,0x200,ddi,&lost,unblock).status==Display13TC::Status::Complete);
+        assert(!own.owner && !own.identity && !own.active && !own.releasePending && !lost);
+        assert(io.writes.size()==writes && io.regs[p.buffer]==0x12300080);
+    }
     {Display13TC::Port p;assert(Display13TC::Port::resolve(3,p));DekelIO io;io.regs={{p.hip,1},{0x168200,0}};
      uint32_t v=0;io.rejected=p.hip;
      assert(Display13TC::Dekel::access(io,p,0x39,0x2200,false,v).status==Display13TC::Status::Readback);

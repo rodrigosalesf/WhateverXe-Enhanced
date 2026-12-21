@@ -20,7 +20,7 @@ public let wexQuadIndices: [UInt32] = [0, 1, 2, 2, 1, 3]
 
 struct PlannedDraw {
     let sourceIndex: Int
-    let command: Command
+    var command: Command
     let proxy: PipelineProxy
     let layer: Int
     /// Indirect path slot (index into layout buffers).
@@ -81,7 +81,7 @@ extension GraphicsEngine {
                 throw WEXError(.validation, "depth texture \(d.width)x\(d.height) does not match target \(target.width)x\(target.height)")
             }
         }
-        let backend: DrawBackend
+        var backend: DrawBackend
         switch selection {
         case .automatic(let s):
             backend = s == .direct ? .direct : autoSelect(commands: commands, backend: s)
@@ -92,8 +92,6 @@ extension GraphicsEngine {
         record.requests = commands.count
         var planned: [PlannedDraw] = []
         var gpuJobs: [GPUArgsJob] = []
-        var jobsMaxVisible = 0
-        var gpuJobSlots: [Int: Int] = [:]
         var hasNonInstanced = false
         for (i, cmd) in commands.enumerated() {
             func add(_ layer: Int, proxy: PipelineProxy) { planned.append(PlannedDraw(sourceIndex: i, command: cmd, proxy: proxy, layer: layer)) }
@@ -139,7 +137,7 @@ extension GraphicsEngine {
                 try validateLayer(i, c.layer)
                 try validateViewportScissor(i, viewport: c.viewport, scissor: c.scissor, target: target)
                 let args = try buffers.resolve(c.args)
-                guard c.argsOffsetBytes >= 0, c.argsOffsetBytes + 20 <= args.length else {
+                guard args.cpuAccessible, c.argsOffsetBytes >= 0, c.argsOffsetBytes % 4 == 0, c.argsOffsetBytes <= args.length - 20 else {
                     throw WEXError(.validation, "indirect args range [\(c.argsOffsetBytes), +20) exceeds buffer \(args.handle) (\(args.length) bytes)")
                 }
                 let ib = try buffers.resolve(c.indices)
@@ -185,7 +183,6 @@ extension GraphicsEngine {
                 gpuJobs.append(GPUArgsJob(sourceIndex: i, source: src, sourceOffset: g.sourceOffsetBytes, sourceCount: g.sourceCount, maxVisible: g.maxVisible,
                                           mode: g.mode, cullMask: g.cullMask, indices: ib, indexOffset: g.indexOffsetBytes, indicesPerInstance: g.indicesPerInstance,
                                           visibleSlot: 0, argsSlot: 0, statsSlot: 0))
-                jobsMaxVisible += g.maxVisible
             }
         }
         // stable sort by layer
@@ -193,9 +190,28 @@ extension GraphicsEngine {
         // Swift's sort is not stable; annotate with source index to guarantee stability.
         order.sort { a, b in planned[a].layer != planned[b].layer ? planned[a].layer < planned[b].layer : planned[a].sourceIndex < planned[b].sourceIndex }
         var sorted = order.map { planned[$0] }
+        // Only the built-in shaders are known to use instance_id strictly
+        // as an array index. Never combine across a state or ordering barrier.
+        if pipelines.libraryGeneration == 2 && (selection == .instanced || selection == .automatic(.adaptive)) {
+            let originalCount = sorted.count
+            var batches: [PlannedDraw] = []
+            for draw in sorted {
+                if let last = batches.last, let joined = join(last.command, draw.command) {
+                    batches[batches.count - 1].command = joined
+                } else {
+                    batches.append(draw)
+                }
+            }
+            sorted = batches
+            if batches.count < originalCount && backend == .direct {
+                backend = .instanced
+                record.backend = backend
+            }
+        }
         // Assign slots to indirect commands.
         var layout: IndirectLayout? = nil
-        let needsSlots = backend == .indirect || backend == .gpuArguments || !gpuJobs.isEmpty
+        let cpuIndirect = commands.contains { if case .indirect = $0 { return true }; return false }
+        let needsSlots = cpuIndirect || !gpuJobs.isEmpty
         if needsSlots {
             let slotCount = sorted.count
             guard slotCount > 0 else { return SubmissionPlan(target: target, depth: depth?.texture, backend: backend, draws: [], indirectLayout: nil, gpuJobs: [], record: record) }
@@ -244,6 +260,32 @@ extension GraphicsEngine {
         return SubmissionPlan(target: target, depth: depth?.texture, backend: backend, draws: sorted, indirectLayout: layout, gpuJobs: gpuJobs, record: record)
     }
 
+    // Called only after both ranges have been validated. Normalize only
+    // count and offset, leaving equality to check every other command field.
+    private func join(_ lhs: Command, _ rhs: Command) -> Command? {
+        switch (lhs, rhs) {
+        case (.draw(var a), .draw(var b)):
+            guard a.instances != nil, a.instanceCount > 0, b.instanceCount > 0,
+                  b.instanceOffsetBytes == a.instanceOffsetBytes + a.instanceCount * InstanceData.stride else { return nil }
+            let count = b.instanceCount
+            b.instanceOffsetBytes = a.instanceOffsetBytes
+            b.instanceCount = a.instanceCount
+            guard a == b else { return nil }
+            a.instanceCount += count
+            return .draw(a)
+        case (.drawIndexed(var a), .drawIndexed(var b)):
+            guard a.instances != nil, a.instanceCount > 0, b.instanceCount > 0,
+                  b.instanceOffsetBytes == a.instanceOffsetBytes + a.instanceCount * InstanceData.stride else { return nil }
+            let count = b.instanceCount
+            b.instanceOffsetBytes = a.instanceOffsetBytes
+            b.instanceCount = a.instanceCount
+            guard a == b else { return nil }
+            a.instanceCount += count
+            return .drawIndexed(a)
+        default: return nil
+        }
+    }
+
     private func validateLayer(_ i: Int, _ layer: Int) throws { if layer < 0 { throw WEXError(.validation, "command \(i): negative layer") } }
     private func validateViewportScissor(_ i: Int, viewport: ViewportRect?, scissor: ClipRect?, target: TextureLease) throws {
         if let v = viewport {
@@ -255,15 +297,15 @@ extension GraphicsEngine {
             }
         }
         if let s = scissor {
-            guard s.x >= 0, s.y >= 0, s.width > 0, s.height > 0, s.x + s.width <= target.width, s.y + s.height <= target.height else {
+            guard s.x >= 0, s.y >= 0, s.width > 0, s.height > 0, s.x <= target.width - s.width, s.y <= target.height - s.height else {
                 throw WEXError(.validation, "command \(i): scissor \(s) outside target \(target.width)x\(target.height)")
             }
         }
     }
     func validateRange(buffer: BufferSlice, offset: Int, stride: Int, count: Int, what: String) throws {
         guard offset >= 0, stride > 0, count >= 0 else { throw WEXError(.validation, "\(what): invalid range offset=\(offset) stride=\(stride) count=\(count)") }
-        guard offset + stride * count <= buffer.length else {
-            throw WEXError(.validation, "\(what): range [\(offset), \(offset + stride * count)) exceeds buffer \(buffer.handle) length \(buffer.length)")
+        guard offset <= buffer.length, count <= (buffer.length - offset) / stride else {
+            throw WEXError(.validation, "\(what): offset \(offset) count \(count) stride \(stride) exceeds buffer \(buffer.handle) length \(buffer.length)")
         }
     }
     func requireSpec(_ handle: Handle<PipelineLeaseBox>) throws -> PipelineSpec { try resolvePipeline(handle).spec }
@@ -275,8 +317,8 @@ extension GraphicsEngine {
         for c in commands {
             switch c {
             case .gpuIndirect: gpu += 1
-            case .draw(let d): if d.instances != nil && d.instanceCount >= 64 { instanced += 1; instances += d.instanceCount } else { other += 1 }
-            case .drawIndexed(let d): if d.instances != nil && d.instanceCount >= 64 { instanced += 1; instances += d.instanceCount } else { other += 1 }
+            case .draw(let d): if d.instances != nil && d.instanceCount >= 64 { instanced += 1; instances = 64 } else { other += 1 }
+            case .drawIndexed(let d): if d.instances != nil && d.instanceCount >= 64 { instanced += 1; instances = 64 } else { other += 1 }
             case .indirect: other += 1
             }
         }
@@ -300,20 +342,21 @@ extension GraphicsEngine {
             da.texture = depth; da.loadAction = .clear; da.storeAction = .dontCare
             da.clearDepth = Double(clearDepth)
         }
-        guard let enc = buffer.makeRenderCommandEncoder(descriptor: pass) else { throw WEXError(.encoding, "makeRenderCommandEncoder returned nil") }
-        enc.label = "WEXG render \\(record.ticket)"
-        var currentPipeline: String = ""
-        var currentViewport: MTLViewport? = nil
-        var currentScissor: MTLScissorRect? = nil
-        var currentMaterial: UInt32 = UInt32.max
-        let fullViewport = ViewportRect(x: 0, y: 0, width: Double(plan.target.width), height: Double(plan.target.height))
-        if plan.backend == .gpuArguments && !plan.gpuJobs.isEmpty {
-            try encodeCullCompute(plan: plan, buffer: buffer)
-        }
-        if let lay = plan.indirectLayout, plan.backend != .gpuArguments {
-            // CPU-filled args: copy from CPU-accessible args into GPU-private aligned slots.
+        // Metal allows only one active encoder. Produce all slots before rendering,
+        // including mixed lists and automatic backend selection.
+        if !plan.gpuJobs.isEmpty { try encodeCullCompute(plan: plan, buffer: buffer) }
+        if let lay = plan.indirectLayout, plan.draws.contains(where: {
+            if case .indirect = $0.command { return true }; return false
+        }) {
             try fillCPUSlots(plan: plan, layout: lay, buffer: buffer)
         }
+        guard let enc = buffer.makeRenderCommandEncoder(descriptor: pass) else { throw WEXError(.encoding, "makeRenderCommandEncoder returned nil") }
+        enc.label = "WEXG render \\(record.ticket)"
+        var currentViewport: MTLViewport? = nil
+        var currentScissor: MTLScissorRect? = nil
+        let fullViewport = ViewportRect(x: 0, y: 0, width: Double(plan.target.width), height: Double(plan.target.height))
+        var ended = false
+        defer { if !ended { enc.endEncoding() } }
         for planned in plan.draws {
             let viewport = commandViewport(planned.command) ?? fullViewport
             let vp = MTLViewport(originX: viewport.x, originY: viewport.y, width: viewport.width, height: viewport.height, znear: 0, zfar: 1)
@@ -325,10 +368,10 @@ extension GraphicsEngine {
             if currentScissor == nil || currentScissor!.x != sc.x || currentScissor!.y != sc.y || currentScissor!.width != sc.width || currentScissor!.height != sc.height {
                 enc.setScissorRect(sc); currentScissor = sc
             }
-            if planned.proxy.key != currentPipeline { enc.setRenderPipelineState(planned.proxy.pso); currentPipeline = planned.proxy.key }
             try encodeDraw(enc: enc, plan: plan, planned: planned)
         }
         enc.endEncoding()
+        ended = true
         return buffer
     }
 
@@ -357,16 +400,13 @@ extension GraphicsEngine {
         }
         enc.setRenderPipelineState(proxy.pso)
         let materialCol = commandMaterial(planned.command) ?? MaterialUniforms()
-        // Fold the material tint into the vertex colour (the fragment stage on this
-        // Intel driver drops regions when multiplying an instance-varying exponent
-        // by a separate constant-buffer tint; folding keeps output bit-identical).
-        var col = materialCol.tint * params.color
+        var col = params.color
         var p2 = SIMD4<Float>(params.shade, Float(params.key), 0, 0)
         enc.setVertexBytes(&col, length: 16, index: 3)
         enc.setVertexBytes(&p2, length: 16, index: 4)
-        enc.setFragmentBytes(&col, length: 16, index: 3)
-        var fp2 = SIMD4<Float>(0, 0, materialCol.seed, 0)
-        enc.setFragmentBytes(&col, length: 16, index: 0)
+        var tint = materialCol.tint
+        var fp2 = SIMD4<Float>(params.shade, Float(materialCol.mode), materialCol.seed, 0)
+        enc.setFragmentBytes(&tint, length: 16, index: 0)
         enc.setFragmentBytes(&fp2, length: 16, index: 1)
         switch planned.command {
         case .draw(let d):
@@ -375,7 +415,7 @@ extension GraphicsEngine {
                 enc.setVertexBuffer(slice.buffer, offset: slice.offset + d.instanceOffsetBytes, index: 2)
                 try setupDepthState(enc, plan: plan, cmd: d, depthCompare: d.depthCompare, depthWrite: d.depthWrite, cull: d.cull)
                 if d.instanceCount > 0 {
-                    enc.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: d.instanceCount)
+                    enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: d.instanceCount)
                     recordDraw(plan.record, indirect: false)
                 }
             } else {
@@ -423,7 +463,7 @@ extension GraphicsEngine {
     }
 
     private func isInstanced(_ c: Command) -> Bool {
-        switch c { case .draw(let d): return d.instances != nil; case .drawIndexed(let d): return d.instances != nil; case .indirect: return true; case .gpuIndirect: return true }
+        switch c { case .draw(let d): return d.instances != nil; case .drawIndexed(let d): return d.instances != nil; case .indirect(let c): return c.instances != nil; case .gpuIndirect: return true }
     }
     private func recordDraw(_ record: DispatchRecord, indirect: Bool) { record.drawCalls += 1; if indirect { record.indirectCalls += 1 } }
 

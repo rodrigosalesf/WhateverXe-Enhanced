@@ -1,0 +1,23 @@
+Device: Intel(R) TGL Unknown unified=true
+plain center=[239, 0, 0, 255] corner=[239, 0, 0, 255]
+instanced left=[0, 255, 0, 255] right=[0, 0, 255, 255] corner=[255, 0, 0, 255] draws=1
+instanced RGBA8 exact: 16384/16384
+direct materials RGBA8 exact: 16384/16384
+indexed instanced left=[0, 255, 0, 255] right=[0, 0, 255, 255] draws=1
+indexed RGBA8 exact: 16384/16384
+adjacent false direct RGBA8 exact: 16384/16384
+adjacent false instanced RGBA8 exact: 16384/16384
+adjacent false automatic.adaptive RGBA8 exact: 16384/16384
+adjacent true direct RGBA8 exact: 16384/16384
+adjacent true instanced RGBA8 exact: 16384/16384
+adjacent true automatic.adaptive RGBA8 exact: 16384/16384
+indirect CPU args left=[0, 255, 0, 255] right=[0, 0, 255, 255] indirectCalls=1
+CPU indirect RGBA8 exact: 16384/16384
+gpuArguments visible-2 left=[0, 255, 0, 255] right=[0, 0, 255, 255] indirectCalls=1
+GPU indirect RGBA8 exact: 16384/16384
+gpuArguments zero-visible left=[64, 64, 64, 255]
+zero visible RGBA8 exact: 16384/16384
+mixed cached RGBA8 exact: 16384/16384
+mixed cold RGBA8 exact: 16384/16384
+validation caught: [validation] indices: offset 0 count 12 stride 4 exceeds buffer BufferLeaseBox#0.1 length 24
+VERIFY OK

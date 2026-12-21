@@ -15,6 +15,7 @@ code=r'''
 #include <cstdint>
 #include <cstddef>
 #include <cstring>
+#include <cstdlib>
 #include <cassert>
 #include <cstdio>
 #include <vector>
@@ -26,10 +27,40 @@ code=r'''
 #define SYSLOG(...) ((void)0)
 #include "kern_xelp_platform.hpp"
 #include "kern_host_power_contract.hpp"
+#include "kern_host_graphics_abi.hpp"
 #include "kern_xelp_native_placement.hpp"
-size_t hostInstructionSize(const uint8_t*,size_t){return 0;}
-size_t hostFunctionExtent(uintptr_t,uintptr_t,size_t){return 0;}
+// Only the instructions emitted by the synthetic sleep, mode and paging functions.
+// Native instruction decoding has its own original-input replay.
+size_t hostInstructionSize(const uint8_t *bytes,size_t available){
+ if(!available)return 0;
+ size_t length=0;
+ switch(bytes[0]){
+  case 0x48:
+   if(available<2)return 0;
+   if(bytes[1]==0x89)length=3;
+   if(bytes[1]==0x8b)length=7;
+   break;
+  case 0xe8:length=5;break;
+  case 0x41:
+   if(available<2)return 0;
+   length=bytes[1]==0x80?8:bytes[1]==0x83?4:3;
+   break;
+  case 0x49:case 0x8d:length=3;break;
+  case 0x0f:length=6;break;
+  case 0x85:case 0x74:case 0xeb:length=2;break;
+  case 0x89:length=6;break;
+  case 0x8b:
+   if(available<2)return 0;
+   length=bytes[1]==0x47?3:6;
+   break;
+  case 0x90:case 0xc3:length=1;break;
+ }
+ return length<=available?length:0;
+}
 using mach_vm_address_t=uintptr_t;
+bool failAllocation=false;
+void *IOMalloc(size_t n){return failAllocation?nullptr:std::malloc(n);}
+void IOFree(void *p,size_t){std::free(p);}
 void clock_get_uptime(uint64_t *value){*value=0;}
 struct IORegistryEntry {static IORegistryEntry *getRegistryRoot(){static IORegistryEntry r;return &r;}void setProperty(const char*,bool){}void setProperty(const char*,const void*,size_t){}};
 std::vector<int> events;bool publish=true,published=false;uint32_t identity=0x9a498086;uint8_t revision=0;
@@ -56,17 +87,47 @@ namespace WIOKit {bool awaitPublishing(IOPCIDevice *){events.push_back(1);publis
 struct kmod_info_t {const char *name;uintptr_t address=0x1000;size_t size=0x1000;kmod_info_t *next=nullptr;};
 kmod_info_t *loadedHead=nullptr;bool validImage=true;unsigned imageUpdates=0;
 std::map<std::string,uintptr_t> symbols;
+uintptr_t shortRead=0;size_t shortReadLength=0;
+constexpr uintptr_t pagingImageBase=0x4000,pagingEntry=pagingImageBase+17;
+const uint8_t *pagingBacking=nullptr;
+unsigned pagingCopies=0;
+bool applySleepRoute=true,applyWSAARoute=true;unsigned sleepRoutes=0,notificationRoutes=0;
+uint64_t nofault(uint64_t src,uint64_t dst,uint64_t size) {
+ const uint8_t *source=reinterpret_cast<const uint8_t *>(src);
+ if(pagingBacking){
+  assert(src==pagingEntry && size==111);
+  ++pagingCopies;
+  source=pagingBacking;
+ }
+ if(src==shortRead && size>shortReadLength)size=shortReadLength;
+ memcpy(reinterpret_cast<void *>(dst),source,size);
+ return size;
+}
 static XELPNative::SurfaceABI tglHostSurfaceABI[2]{};
 struct KernelPatcher {
  struct KextInfo {static constexpr size_t Unloaded=0;const char *id=nullptr;size_t loadIndex=0;};
  enum class Error {NoError,BadImage};Error error=Error::NoError;Error getError(){return error;}
  static constexpr int KernelID=0;
- uintptr_t solveSymbol(int,const char *name){return !strcmp(name,"_kmod") && loadedHead ? reinterpret_cast<uintptr_t>(&loadedHead):0;}
+ uintptr_t solveSymbol(size_t,const char *name){
+  if(!strcmp(name,"_ml_nofault_copy"))return reinterpret_cast<uintptr_t>(&nofault);
+  if(!strcmp(name,"_kmod"))return reinterpret_cast<uintptr_t>(loadedHead?&loadedHead:nullptr);
+  return symbols[name];
+ }
  size_t updateRunningInfo(size_t,uintptr_t,size_t size){++imageUpdates;error=validImage?Error::NoError:Error::BadImage;return size;}
  template<class T>T solveSymbol(size_t,const char *name,mach_vm_address_t,size_t){return (T)symbols[name];}
- struct RouteRequest {template<class T>RouteRequest(const char*,T,uintptr_t&) {}};
- bool routeMultiple(size_t,RouteRequest*,unsigned,mach_vm_address_t,size_t){return true;}
- void routeBlock(uintptr_t,const uint8_t*,size_t){}
+ struct RouteRequest {
+  const char *name;
+  template<class T>RouteRequest(const char *symbol,T,uintptr_t&) : name(symbol) {}
+ };
+ bool routeMultiple(size_t,RouteRequest *route,unsigned,mach_vm_address_t,size_t){
+  if(strstr(route->name,"setWSAAAttribute"))return applyWSAARoute;
+  if(strstr(route->name,"display_change_handler"))++notificationRoutes;
+  return true;
+ }
+ void routeBlock(uintptr_t address,const uint8_t *bytes,size_t length){
+  ++sleepRoutes;
+  if(applySleepRoute)memcpy(reinterpret_cast<void *>(address),bytes,length);
+ }
  void clearError(){error=Error::NoError;}
 };
 bool PE_parse_boot_argn(const char*,void*,size_t){return false;}
@@ -87,6 +148,15 @@ namespace XeDataAccess {
 struct Graphics:KernelPatcher::KextInfo {Graphics(size_t i=4){loadIndex=i;id="com.apple.iokit.IOGraphicsFamily";}bool off=false;void switchOff(){off=true;}} graphics;
 KernelPatcher::KextInfo surface{"com.apple.iokit.IOSurface",6},backlight{"com.apple.driver.AppleBacklight",5},accelFamily{"com.apple.iokit.IOAcceleratorFamily2",7},kextAppleIntelTGLCompat{"org.b00t0x.AppleIntelTGLCompat",3};
 KernelPatcher::KextInfo kextIntelTGL{"com.apple.driver.AppleIntelTGLGraphics",2},kextIntelTGLFb{"com.apple.driver.AppleIntelTGLGraphicsFramebuffer",1};
+KernelPatcher::KextInfo hdaController{"com.apple.driver.AppleHDAController",99};
+KernelPatcher::KextInfo hdaMain{"com.apple.driver.AppleHDA",98};
+bool hdmiBootArg=false, audioBoardMatches=false, audioTarget=false;
+bool wexHDMIAudioTestTarget(){return audioTarget;}
+bool wexSelectHDMIAudioTestTarget(IOPCIDevice*){return audioTarget=audioBoardMatches;}
+bool wexHDAMainProcess(KernelPatcher&,size_t,mach_vm_address_t,size_t){events.push_back(98);return true;}
+bool wexFBNotifyTraceProcess(KernelPatcher&,size_t,mach_vm_address_t,size_t){return false;}
+bool checkKernelArgument(const char*arg){return hdmiBootArg && !strcmp(arg,"-wex-hdmi-audio");}
+bool wexHDADeferProcess(KernelPatcher&,size_t,mach_vm_address_t,size_t){events.push_back(99);return true;}
 using IOSimpleLock=int;int scopeLock=0;uintptr_t fakeThread=1;
 IOSimpleLock *IOSimpleLockAlloc(){return &scopeLock;}
 int IOSimpleLockLockDisableInterrupt(IOSimpleLock*){return 0;}
@@ -100,6 +170,7 @@ struct XeHost {
  static XeHost *callbackHost;
  HOST_STATE
  void processLoadedDependency(KernelPatcher&,KernelPatcher::KextInfo&);
+ bool sleepCountInline=false,sleepHookReady=false;
  uintptr_t sleepFBCount=0,sleepFBAt=0;uint32_t repeatedSleep=0,sleepNotifications=0,wakeNotifications=0;
  IOSimpleLock *sleepScopeLock=nullptr;
  struct SleepEntry {IOService *fb=nullptr;bool pending=false;};SleepEntry sleepEntries[3]{};
@@ -123,9 +194,12 @@ struct XeHost {
  bool requireProvider=false,providerReady=false,providerOK=true;unsigned rejectedDonors=0;
  bool tglRequested=false,display13FramebufferRequested=false,adlpLoadOnly=false;
  void setHostSurfaceABI(unsigned,unsigned);
- void setHostFramebufferEvent(uintptr_t){}
- void setHostSleepReady(bool){}
- void setHostWakeRecoveryReady(bool){}
+ uintptr_t pagingEvent=0;
+ void setHostFramebufferEvent(uintptr_t address){pagingEvent=address;}
+ bool hostSleepReady=false;
+ void setHostSleepReady(bool ready){hostSleepReady=ready;}
+ bool hostWakeReady=false;
+ void setHostWakeRecoveryReady(bool ready){hostWakeReady=ready;}
  std::vector<IOService*> owned;bool ownedDisplay13Framebuffer(IOService *f)const{return std::find(owned.begin(),owned.end(),f)!=owned.end();}
  IOFramebuffer *degraded=nullptr; bool failedDSIWakeFor(IOFramebuffer *f) const {return f && f==degraded;}
  void processKernel(KernelPatcher &,DeviceInfo *){events.push_back(8);}
@@ -184,7 +258,13 @@ assert(XeHost::wrapWSAAAttribute(&mei,1,1)==42 && XeHost::wrapWSAAAttribute(&gpu
 alignas(8) uint8_t accel[0xd00]{},machine[0x140]{};
 *reinterpret_cast<uint8_t **>(accel+0x378)=machine;
 exercised.sleepFBCount=reinterpret_cast<uintptr_t>(+[](void*)->uint32_t{return 3;});
+*reinterpret_cast<uint32_t *>(machine+0x108)=7;
+exercised.sleepCountInline=true;
+assert(XeHost::pendingSleepDisplays(accel)==7);
+exercised.sleepCountInline=false;
+assert(XeHost::pendingSleepDisplays(accel)==3);
 exercised.sleepScopeLock=&scopeLock;
+exercised.sleepHookReady=true;
 IOPCIDevice fb[3],foreign;exercised.xe.owned={fb,fb+1,fb+2};
 for(unsigned i=0;i<3;++i)reinterpret_cast<IOService**>(machine)[i]=fb+i;
 exercised.sleepFBAt=reinterpret_cast<uintptr_t>(+[](void *m,unsigned i)->IOService*{assert(i<3);return static_cast<IOService**>(m)[i];});
@@ -239,7 +319,7 @@ exercised.sleepScopes=nullptr;
 // through the real setter, not a fixture setter that silently discards them.
 // Synthesized leaf getters follow the retained IOSurface field contracts.
 for(bool original:{false,true})for(unsigned padding:{0U,17U,34U})for(bool framed:{false,true})
-for(unsigned bad=0;bad<4;++bad){
+for(unsigned bad=0;bad<6;++bad){
  using A=XELPNative::SurfaceABI;
  std::array<uint8_t,512> image{};symbols.clear();
  const char *names[]={"__ZNK9IOSurface14getPixelFormatEv","__ZNK9IOSurface13getPlaneCountEv",
@@ -257,11 +337,115 @@ for(unsigned bad=0;bad<4;++bad){
   memcpy(image.data()+128*i,bytes.data(),bytes.size());
   symbols[names[i]]=reinterpret_cast<uintptr_t>(image.data()+128*i);
  }
+ shortRead=(bad==4 || bad==5)?symbols[names[0]]:0;
+ shortReadLength=bad==4?1:padding+(framed?5:0)+7;
  XeHost host;host.kernelProcessed=true;host.active=true;host.processKext(patcher,6,reinterpret_cast<uintptr_t>(image.data()),image.size());
- const auto fb=(bad==1 || bad==3)?A::Unknown:original?A::Original:A::RelocatedFields;
- const auto accel=(bad==1 || bad==2)?A::Unknown:original?A::Original:A::Attachment6A;
+ shortRead=0;
+ const auto fb=(bad==1 || bad==3 || bad==4)?A::Unknown:original?A::Original:A::RelocatedFields;
+ const auto accel=(bad==1 || bad==2 || bad==4)?A::Unknown:original?A::Original:A::Attachment6A;
  assert(tglHostSurfaceABI[0]==fb && tglHostSurfaceABI[1]==accel);
 }
+symbols.clear();
+// Paging admission is independent of the WSAA route and passes the live
+// address to Display13 only if the native event layout survives capture.
+enum PagingCase { CompletePaging, ShortWithReturn, ShortWithoutReturn, WrongPagingField,
+                  OutsideImage, MissingPagingSymbol, UnreadablePaging, NoScratch };
+for(bool wsaa:{false,true})
+for(auto test:{CompletePaging,ShortWithReturn,ShortWithoutReturn,WrongPagingField,
+               OutsideImage,MissingPagingSymbol,UnreadablePaging,NoScratch}){
+ constexpr uint8_t paging[]{
+  0x49,0x89,0xfd,0x41,0x89,0xf4,       // this in r13, event in r12d
+  0x41,0x83,0xfc,4,0x0f,0x85,10,0,0,0,
+  0x41,0x80,0x8d,0x99,1,0,0,0x20,0xeb,14,
+  0x41,0x83,0xfc,8,0x74,0,
+  0x41,0x80,0x8d,0x99,1,0,0,0x20,0xc3
+ };
+ std::array<uint8_t,128> image{};
+ const auto base=pagingImageBase;
+ const auto entry=pagingEntry;
+ memcpy(image.data()+17,paging,sizeof(paging));
+ if(test==WrongPagingField)image[17+19]^=1;
+ if(test!=MissingPagingSymbol)
+  symbols["__ZN13IOFramebuffer11handleEventEiPv"]=test==OutsideImage?base+image.size():entry;
+ shortRead=entry;
+ shortReadLength=test==UnreadablePaging?0:test==ShortWithoutReturn?sizeof(paging)-1:sizeof(paging);
+ if(test==CompletePaging)shortRead=0;
+ failAllocation=test==NoScratch;applyWSAARoute=wsaa;
+ pagingBacking=image.data()+17;pagingCopies=0;
+ XeHost host;host.kernelProcessed=host.active=host.systemWakeRecovery=true;
+ host.processKext(patcher,graphics.loadIndex,base,image.size());
+ assert(host.xe.pagingEvent==((test==CompletePaging || test==ShortWithReturn)?entry:0));
+ assert(host.xe.hostWakeReady==wsaa);
+ assert(pagingCopies==unsigned(test!=OutsideImage && test!=MissingPagingSymbol && test!=NoScratch));
+ pagingBacking=nullptr;
+ shortRead=0;failAllocation=false;applyWSAARoute=true;symbols.clear();
+}
+// The normal callback resolves all three accelerator functions and installs
+// the wrapper only after the two calls, mode fields and written slot qualify.
+enum SleepCase { InlineGetter, NativeGetter, UnreadableGetter, WrongCallee,
+                 SleepPrefixWithReturn, SleepPrefixWithoutReturn,
+                 ModePrefixWithReturn, ModePrefixWithoutReturn, ForeignNotification, UnreadableNotification, MissingPatch };
+for(auto test:{InlineGetter,NativeGetter,UnreadableGetter,WrongCallee,
+               SleepPrefixWithReturn,SleepPrefixWithoutReturn,
+               ModePrefixWithReturn,ModePrefixWithoutReturn,ForeignNotification,UnreadableNotification,MissingPatch}){
+ // Keep the test image in rel32 reach of the compiled wrapper.
+ static std::array<uint8_t,512> image{};
+ image.fill(0);
+ constexpr size_t modeOffset=128,countOffset=256,notifyOffset=384;
+ constexpr uint8_t sleep[]{
+  0x48,0x89,0xfb,                     // save this in rbx
+  0x48,0x8b,0xbb,0x78,0x03,0,0,       // load the display machine
+  0xe8,0,0,0,0,                       // getFramebufferCount
+  0x41,0xb4,1,0x85,0xc0,0x74,12,      // set success flag; skip empty loop
+  0x48,0x8b,0xbb,0x78,0x03,0,0,
+  0xe8,0,0,0,0,0xc3                   // loop bound and return
+ };
+ constexpr uint8_t mode[]{
+  0x48,0x89,0xfb,
+  0x8b,0x83,0x0c,1,0,0,0x8d,0x48,1,0x89,0x8b,0x0c,1,0,0,0xc3
+ };
+ constexpr uint8_t inlineGetter[]{0x8b,0x87,0x08,0x01,0,0,0xc3};
+ constexpr uint8_t nativeGetter[]{0x8b,0x47,0x14,0xc3};
+ memcpy(image.data(),sleep,sizeof(sleep));
+ memcpy(image.data()+modeOffset,mode,sizeof(mode));
+ if(test==NativeGetter)memcpy(image.data()+countOffset,nativeGetter,sizeof(nativeGetter));
+ else memcpy(image.data()+countOffset,inlineGetter,sizeof(inlineGetter));
+ for(int32_t call:{10,29}){
+  const int32_t relative=int32_t(countOffset)-(call+5)+(test==WrongCallee && call==29);
+  memcpy(image.data()+call+1,&relative,sizeof(relative));
+ }
+ const auto base=reinterpret_cast<uintptr_t>(image.data());
+ symbols["__ZNK21IOAccelDisplayMachine19getFramebufferCountEv"]=base+countOffset;
+ symbols["__ZN22IOGraphicsAccelerator217system_will_sleepEib"]=base;
+ symbols["__ZN21IOAccelDisplayMachine24display_mode_will_changeEj"]=base+modeOffset;
+ memset(image.data()+notifyOffset,0x90,32);
+ symbols["__ZN18IOAccelDisplayPipe22display_change_handlerEPvP13IOFramebufferiS0_"]=
+  test==ForeignNotification?base+image.size():base+notifyOffset;
+ if(test==UnreadableNotification){shortRead=base+notifyOffset;shortReadLength=0;}
+ if(test==UnreadableGetter){shortRead=base+countOffset;shortReadLength=0;}
+ if(test==SleepPrefixWithReturn || test==SleepPrefixWithoutReturn){
+  shortRead=base;shortReadLength=sizeof(sleep)-(test==SleepPrefixWithoutReturn);
+ }
+ if(test==ModePrefixWithReturn || test==ModePrefixWithoutReturn){
+  shortRead=base+modeOffset;shortReadLength=sizeof(mode)-(test==ModePrefixWithoutReturn);
+ }
+ applySleepRoute=test!=MissingPatch;
+ sleepRoutes=notificationRoutes=0;
+ XeHost host;
+ host.kernelProcessed=host.active=host.systemWakeRecovery=true;
+ host.processKext(patcher,accelFamily.loadIndex,base,image.size());
+ const bool ready=test==InlineGetter || test==NativeGetter ||
+                  test==SleepPrefixWithReturn || test==ModePrefixWithReturn;
+ assert(host.xe.hostSleepReady==ready);
+ assert(sleepRoutes==unsigned(ready || test==MissingPatch));
+ assert(notificationRoutes==unsigned(ready || test==MissingPatch));
+ if(ready){
+  assert(image[3]==0x48 && image[4]==0x89 && image[5]==0xdf && image[6]==0xe8);
+  assert(host.sleepCountInline==(test!=NativeGetter));
+ }
+ shortRead=0;
+}
+applySleepRoute=true;
 symbols.clear();
 // A donor imports loaded hosts, but a KC host can have no load notification.
 // All native dependencies exist before each donor callback. Notification order
@@ -274,6 +458,21 @@ kmod_info_t modules[]={
  {backlight.id,0x5000,0x1000,modules+5},
  {XeDataAccess::dependency().id,0x6000,0x1000,nullptr}};
 loadedHead=modules;
+// SimpleHDA can load before graphics. Audio patching must occur before returning
+// to the native loader, while GPU initialization remains tied to Graphics.
+for(bool enabled:{false,true})for(bool boardMatches:{false,true}) {
+ XeHost host;
+ hdmiBootArg=enabled;audioBoardMatches=boardMatches;audioTarget=false;
+ events.clear();published=false;publish=true;DeviceInfo::value.videoBuiltin=&gpu;
+ host.processKext(patcher,99,0,0);
+ host.processKext(patcher,98,0,0);
+ assert(!host.kernelProcessed && !host.active && audioTarget==(enabled && boardMatches));
+ if(enabled && boardMatches)assert((events==std::vector<int>{1,9,99,98}));
+ else if(enabled)assert((events==std::vector<int>{1,9,1,9}));
+ else assert(events.empty());
+}
+hdmiBootArg=false;audioBoardMatches=false;audioTarget=false;
+
 // Dependencies notified before Graphics activation must be recovered, including
 // the Data-access sandbox and Display12 console/backlight hooks. A late duplicate
 // notification must not install a second trampoline.
@@ -398,5 +597,5 @@ puts("PASS actual host admission: absent/unpublished/unsupported GPUs never ente
 '''
 with tempfile.TemporaryDirectory(prefix='wxe-host-') as d:
  p=Path(d);(p/'test.cpp').write_text(code)
- subprocess.run(['clang++','-std=c++17','-fsanitize=address,undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
+ subprocess.run(['clang++','-std=c++17','-fsanitize=address,undefined','-fno-sanitize-recover=undefined','-I'+str(r/'WhateverXe'),str(p/'test.cpp'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)

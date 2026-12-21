@@ -14,13 +14,10 @@ public final class GraphicsEngine: @unchecked Sendable {
     /// GPU shared event signalled by each completed command buffer at its ticket value.
     public let sharedEvent: MTLSharedEvent
     public var eventPort: MTLSharedEventHandle
-    private let renderQueue: DispatchQueue
+    private let submissionLock = NSLock()
     private var nextTicketID: UInt64 = 0
-    private var eventValue: UInt64 = 0
     private var proxyByHandle: [Handle<PipelineLeaseBox>: PipelineProxy] = [:]
     private var nextProxyIndex = 0
-    private var timeline: [UInt64: DispatchRecord] = [:]
-    private var semaphores: [UInt64: DispatchSemaphore] = [:]
     private let lock = NSLock()
 
     public init(device: MTLDevice, backend: BackendSelection = .automatic(.adaptive)) throws {
@@ -32,7 +29,6 @@ public final class GraphicsEngine: @unchecked Sendable {
         self.buffers = BufferPool(device: device)
         self.textures = TexturePool(device: device)
         self.pipelines = PipelineCore(capacity: 64)
-        self.renderQueue = DispatchQueue(label: "wex.graphics.engine.serial", qos: .userInitiated)
         self.pipelines.engine = self
         let src = GPULayout.shaderSource
         if let dbg = ProcessInfo.processInfo.environment["WEX_DEMO_DEBUG_SOURCE"] { try? src.write(toFile: dbg, atomically: true, encoding: .utf8) }
@@ -45,17 +41,24 @@ public final class GraphicsEngine: @unchecked Sendable {
     public func setShaderLibrary(source: String) throws {
         let lib: MTLLibrary
         do { lib = try device.makeLibrary(source: source, options: nil) } catch { throw WEXError(.pipeline, "shader library compilation failed: \(error)") }
-        pipelines.install(library: lib)
+        installLibrary(lib)
     }
-    public func installLibrary(_ library: MTLLibrary) { pipelines.install(library: library) }
+    public func installLibrary(_ library: MTLLibrary) {
+        submissionLock.lock(); defer { submissionLock.unlock() }
+        lock.lock(); defer { lock.unlock() }
+        pipelines.install(library: library)
+        proxyByHandle.removeAll()
+    }
     @discardableResult public func purgePipelines() -> Int { pipelines.purge() }
 
     /// Compile or reuse a PSO (bounded LRU). Handle is stable per proxy within engine.
     public func pipeline(_ spec: PipelineSpec) throws -> Handle<PipelineLeaseBox> {
+        submissionLock.lock(); defer { submissionLock.unlock() }
         let proxy = try pipelines.resolve(spec, pixelFormat: spec.pixelFormat)
         return handle(for: proxy)
     }
     private func handle(for proxy: PipelineProxy) -> Handle<PipelineLeaseBox> {
+        lock.lock(); defer { lock.unlock() }
         for (h, p) in proxyByHandle where p.key == proxy.key { proxyByHandle[h] = proxy; return h }
         nextProxyIndex += 1
         let h = Handle<PipelineLeaseBox>.make(index: nextProxyIndex, generation: UInt32(truncatingIfNeeded: pipelines.libraryGeneration))
@@ -63,6 +66,7 @@ public final class GraphicsEngine: @unchecked Sendable {
         return h
     }
     public func resolvePipeline(_ handle: Handle<PipelineLeaseBox>) throws -> PipelineProxy {
+        lock.lock(); defer { lock.unlock() }
         guard let p = proxyByHandle[handle] else { throw WEXError(.validation, "unknown pipeline ticket \(handle)") }
         return p
     }
@@ -82,6 +86,8 @@ public final class GraphicsEngine: @unchecked Sendable {
                        depth: TextureLease? = nil, clearColor: SIMD4<Double> = .init(0, 0, 0, 1),
                        clearDepth: Float = 1.0) throws -> CompletionHandle {
         guard target.texture.storageMode == .private else { throw WEXError(.validation, "target must be a pool texture") }
+        submissionLock.lock(); defer { submissionLock.unlock() }
+        let initial = buffers.stats
         let selected = selection ?? defaultBackend
         let ticketID = nextTicket()
         let ticket = SubmissionTicket(id: ticketID)
@@ -89,76 +95,29 @@ public final class GraphicsEngine: @unchecked Sendable {
         record.ticket = ticketID; record.requestedBackend = selected.name
         let plan = try buildPlan(commands: commands, target: target, depth: depth, selection: selected, record: record)
         record.pipelineHits = pipelines.stats.hits; record.pipelineMisses = pipelines.stats.misses
-        let semaphore = DispatchSemaphore(value: 0)
-        eventValue += 1
-        let value = eventValue
-        lock.lock(); timeline[ticketID] = record; semaphores[ticketID] = semaphore; lock.unlock()
+        let completion = CompletionHandle(ticket: ticket, engine: self, event: sharedEvent, result: record)
+        if let scratch = plan.indirectLayout {
+            completion.release([scratch.argsBuffer.handle, scratch.visibleBuffer.handle, scratch.statsBuffer.handle])
+        }
         let t0 = DispatchTime.now().uptimeNanoseconds
-        var encodeStart = 0.0
         do {
             let buffer = try encode(plan: plan, record: record, clearColor: clearColor, clearDepth: clearDepth)
-            encodeStart = seconds(since: t0)
-            record.encodeSeconds = encodeStart
+            record.encodeSeconds = seconds(since: t0)
+            record.bufferAllocations = buffers.stats.allocations - initial.allocations
+            record.bufferCapacityBytes = buffers.stats.capacityBytes
             buffer.label = "WEXG \(ticketID) \(plan.backend.rawValue)"
-            let capturedTicket = ticketID
-            let myTicket: UInt64 = ticketID
-            buffer.addCompletedHandler { [weak self] cb in
-                let ok = cb.status == .completed
-                var msg = ""
-                if let err = cb.error { msg = "\(err)" }
-                if !ok && msg.isEmpty { msg = "command buffer status \(cb.status.rawValue)" }
-                self?.finish(ticket: capturedTicket, ok: ok, message: msg, eventValue: 0, sharedRel: nil, signal: true)
+            buffer.encodeSignalEvent(sharedEvent, value: ticketID)
+            buffer.addCompletedHandler { cb in
+                completion.finish(cb, since: t0)
             }
-            let ts = DispatchTime.now().uptimeNanoseconds
-            if let evBuf = buffer as? MTLCommandBuffer? {
-                _ = evBuf
-            }
-            buffer.encodeSignalEvent(sharedEvent, value: value)
-            buffer.commit()
-            _ = myTicket
-            record.submitSeconds = seconds(since: ts)
-            record.status = "submitted"
-            let now = DispatchTime.now().uptimeNanoseconds
-            _ = now
-            update(record)
-            return CompletionHandle(ticket: ticket, engine: self, semaphore: semaphore, event: sharedEvent, value: value)
+            completion.commit(buffer)
+            return completion
         } catch {
-            finish(ticket: ticketID, ok: false, message: "\(error)", eventValue: value, sharedRel: nil, signal: false)
+            completion.cancelEncoding()
             throw SubmissionError(ticket: ticket, "\(error)")
         }
     }
 
     func seconds(since ns: UInt64) -> Double { Double(DispatchTime.now().uptimeNanoseconds - ns) / 1e9 }
-
-    func nextTicket() -> UInt64 { lock.lock(); defer { lock.unlock() }; nextTicketID += 1; return nextTicketID }
-    func record(for ticket: SubmissionTicket) -> DispatchRecord? { lock.lock(); defer { lock.unlock() }; return timeline[ticket.id] }
-    func update(_ record: DispatchRecord) { lock.lock(); timeline[record.ticket] = record; lock.unlock() }
-
-    func finish(ticket: UInt64, ok: Bool, message: String, eventValue: UInt64, sharedRel: AnyObject?, signal: Bool) {
-        lock.lock()
-        if var r = timeline[ticket] {
-            r.status = ok ? "completed" : "failed: \(message)"
-            timeline[ticket] = r
-            let sem = semaphores.removeValue(forKey: ticket)
-            let deferred = deferredReleases[ticket] ?? []
-            if ok { deferredReleases.removeValue(forKey: ticket) }
-            let t = DispatchTime.now().uptimeNanoseconds
-            _ = t
-            lock.unlock()
-            if ok { for h in deferred { do { try buffers.release(h) } catch { } } }
-            sem?.signal()
-        } else { lock.unlock() }
-        _ = sharedRel; _ = signal; _ = eventValue; _ = message
-    }
-
-    private var deferredReleases: [UInt64: [Handle<BufferLeaseBox>]] = [:]
-    func addDeferred(_ ticket: SubmissionTicket, _ handles: [Handle<BufferLeaseBox>]) {
-        lock.lock(); deferredReleases[ticket.id, default: []].append(contentsOf: handles); lock.unlock()
-    }
-    func flushDeferredIfCompleted(_ ticket: SubmissionTicket) {
-        lock.lock()
-        guard let r = timeline[ticket.id], r.status == "completed", let hs = deferredReleases.removeValue(forKey: ticket.id) else { lock.unlock(); return }
-        lock.unlock()
-        for h in hs { do { try buffers.release(h) } catch { } }
-    }
+    private func nextTicket() -> UInt64 { nextTicketID += 1; return nextTicketID }
 }

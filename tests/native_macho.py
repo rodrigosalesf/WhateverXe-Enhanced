@@ -24,7 +24,7 @@ def get(buf, offset, kind='I'):
 
 class Image:
     def __init__(self, path):
-        self.data = Path(path).read_bytes()
+        self.data = path if isinstance(path, bytes) else Path(path).read_bytes()
         assert get(self.data, 0) == 0xfeedfacf and get(self.data, 4) == 0x1000007
         segments, commands = [], {}
         pos = 32

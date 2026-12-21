@@ -151,12 +151,12 @@ public struct PipelineSpec: Hashable {
         self.pixelFormat = pixelFormat; self.blend = blend; self.vertexDescriptor = vertexDescriptor
         self.constants = constants; self.label = label
     }
-    /// Stable FNV-1a 64-bit cache key (library generation included).
+    /// Length-prefixed fields prevent user names from injecting key separators.
     public func cacheKey(libraryGeneration: UInt64) -> String {
         var parts: [String] = ["lib=\(libraryGeneration)", "kind=\(kind)", "mat=\(material)", "vs=\(vertexShader)", "fs=\(fragmentShader)",
                               "fmt=\(pixelFormat.rawValue)", "blend=\(blend.rawValue)", "vd=\(vertexDescriptor)"]
         for (k, v) in constants.sorted(by: { $0.key < $1.key }) { parts.append("c[\(k)]=\(v)") }
-        return parts.joined(separator: "|")
+        return parts.map { "\($0.utf8.count):\($0)" }.joined()
     }
     public var kind: String { fragmentShader.isEmpty ? "depthOnly" : "draw" }
 }
@@ -186,8 +186,9 @@ public enum GPULayout {
     struct ViewGPU { float2 viewport; float width; float height; uint hasInstances; uint pad; };
     struct InstanceGPU {
         packed_float2 pos; packed_float2 size; float rotation; uint mask;
-        packed_float4 color; uint flags; uint group; float depth; float pad;
+        float4 color; uint flags; uint group; float depth; float pad;
     };
+    static_assert(sizeof(InstanceGPU) == 64, "Swift InstanceData stride");
     struct MaterialGPU { float4 tint; uint mode; float seed; float2 extra; };
     struct DrawParamsGPU { float4 color; float shade; uint key; float pad0; float pad1; };
     struct CullGPU { uint mask; uint instanceCount; uint maxVisible; uint mode; uint cullMask; uint indexCount; uint baseVertex; uint writeArgs; };
@@ -222,19 +223,12 @@ public enum GPULayout {
 
     vertex VOut instancedVertex(uint vid [[vertex_id]], uint iid [[instance_id]], constant InstanceGPU* instances [[buffer(2)]],
                                 constant float4& col [[buffer(3)]], constant float4& p2 [[buffer(4)]]) {
-        // Four-vertex strip: (x,y) = (vid>>1, vid&1). Read bytes explicitly so
-        // packed_float4 and Swift's SIMD storage/alignment cannot change offsets.
-        constant const float* raw = reinterpret_cast<constant const float*>(instances + iid);
-        const float2 position = float2(raw[0], raw[1]);
-        const float2 size = float2(raw[2], raw[3]);
-        const float depth = raw[12];
-        // G==0 is a valid channel value, not an extra brightness scale.
-        float2 unit = float2(float(vid >> 1), float(vid & 1u));
-        float2 corner = float2(unit.x, unit.y);
-        float2 ndc = float2(corner.x * 2.0 - 1.0, corner.y * 2.0 - 1.0) * size;
+        constant InstanceGPU& inst = instances[iid];
+        float2 corner = cornerOf(vid);
+        float2 ndc = toNDC(corner) * float2(inst.size);
         VOut o;
-        o.position = float4(ndc + position, depth, 1.0);
-        o.color = float4(float3(raw[6], raw[7], raw[8]) * col.rgb, col.a);
+        o.position = float4(ndc + float2(inst.pos), inst.depth, 1.0);
+        o.color = inst.color * col;
         o.local = corner;
         return o;
     }

@@ -14,5 +14,28 @@ int main() {
    assert(!nested && !irq);
   });
   assert(saved==prior && irq==prior && calls==2 && sets==4);
+  // Model an IRQ arriving during a counted operation. Deferred work must
+  // observe the native lock released, and prior-disabled callers stay masked.
+  bool held=false,pending=false;unsigned dispatched=0;
+  auto dispatch=[&]{assert(!held);++dispatched;pending=false;};
+  auto setDeferred=[&](bool value){bool old=irq;irq=value;
+   if(value && pending)dispatch();
+   return old;};
+  XELPForceWakeIRQ::protect(setDeferred,[&]{
+   assert(!irq);held=true;pending=true;assert(!dispatched);held=false;
+  });
+  assert(irq==prior && dispatched==unsigned(prior) && pending==!prior);
+  if(!prior){setDeferred(true);assert(dispatched==1 && !pending);}
+  // Production split: post-accounting may be preempted, never runs before
+  // the native critical section is complete; preserve initially masked IF.
+  irq=prior;held=false;pending=false;dispatched=0;unsigned accounted=0;
+  XELPForceWakeIRQ::protectThen(setDeferred,[&]{
+   assert(!irq);held=true;pending=true;held=false;
+  },[&](bool saved){
+   assert(saved==prior && irq==prior && !held);
+   assert(dispatched==unsigned(prior));++accounted;
+  });
+  assert(accounted==1 && irq==prior);
+  if(!prior){setDeferred(true);assert(dispatched==1 && !pending);}
  }
 }

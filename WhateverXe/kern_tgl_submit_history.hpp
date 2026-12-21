@@ -2,8 +2,24 @@
 #ifndef kern_tgl_submit_history_hpp
 #define kern_tgl_submit_history_hpp
 #include <stdint.h>
+#include "kern_tgl_capture_scalar.hpp"
 #include <string.h>
 namespace TGLSubmitHistory {
+// Only gates optional history. Never gate the submission or its barriers.
+// Decide once per pair. A reset, startup or lack of observed CSB progress
+// retains full capture. The independent pre-STOP snapshot bypasses this.
+struct Sampling {
+ uint64_t sequence {},generation {},completed {};
+ bool capture(uint64_t epoch,uint64_t consumed) {
+  const auto n=__atomic_fetch_add(&sequence,1ULL,__ATOMIC_RELAXED);
+  const auto previousEpoch=__atomic_exchange_n(&generation,epoch,__ATOMIC_RELAXED);
+  const auto previous=__atomic_exchange_n(&completed,consumed,__ATOMIC_RELAXED);
+  return n<32 || previousEpoch!=epoch || consumed<=previous || (n&15U)==0;
+ }
+};
+// All-ones MMIO is inaccessible, not an acknowledged render wake.
+// A readable ACK alone is not an ownership or lifetime guarantee.
+inline bool captureReadable(uint32_t ack) { return ack!=UINT32_MAX && (ack&2U); }
 constexpr uint32_t Registers[] {0x2030,0x2034,0x2038,0x203c,0x2064,0x2068,
  0x2074,0x2078,0x2084,0x209c,0x2234,0x2238,0x2510,0x2514,0x21c4,0x21c8};
 struct Record {
@@ -18,6 +34,8 @@ struct Record {
 };
 static_assert(sizeof(Record)==512,"submission history wire record");
 template<unsigned Capacity=256,unsigned Early=64> struct History {
+ static_assert(Capacity>0 && Early>0 && Capacity<=UINT32_MAX-Early,"bounded slot counts");
+ static constexpr unsigned RecentCount=Capacity, EarlyCount=Early, SlotCount=Capacity+Early;
  struct Slot {uint32_t busy;uint64_t sequence;Record record;};
  Slot recent[Capacity]{},early[Early]{};
  uint64_t attempts{},drops{},frozenAt{};
@@ -26,7 +44,9 @@ template<unsigned Capacity=256,unsigned Early=64> struct History {
  bool put(Slot &s,uint64_t sequence,const Record &r) {
   uint32_t free=0;
   if(!__atomic_compare_exchange_n(&s.busy,&free,1U,false,__ATOMIC_ACQUIRE,__ATOMIC_RELAXED))return false;
-  const bool ok=!stopped();
+  // A delayed writer can arrive after a newer attempt reused this slot.
+  // Reject stale/duplicate sequence numbers while holding the same slot gate.
+  const bool ok=!stopped() && sequence>s.sequence;
   if(ok) {s.record=r;s.sequence=sequence;}
   __atomic_store_n(&s.busy,0U,__ATOMIC_RELEASE);return ok;
  }
@@ -46,12 +66,17 @@ template<unsigned Capacity=256,unsigned Early=64> struct History {
   const auto sequence=s.sequence;if(sequence)out=s.record;
   __atomic_store_n(&s.busy,0U,__ATOMIC_RELEASE);return sequence;
  }
+ // Schema 1 exports early receipts first, then physical ring order.
+ uint64_t copyPublished(unsigned index,Record &out) {
+  if(index>=SlotCount)return 0;
+  return copy(index<Early?early[index]:recent[index-Early],out);
+ }
 };
+using TGLCapture::readScalar;
 template<class Read>
-void contextSlots(Record &r,Read read) {
+void contextSlots(Record &r,Read readBytes) {
  auto field=[&](uint64_t p,unsigned off,uint64_t &v,unsigned n=8) {
-  v=0;
-  if(!p || p+off+n<p || read(p+off,&v,n)!=n) {++r.q[10];return false;}
+  if(!readScalar(readBytes,p,off,v,n)) {++r.q[10];return false;}
   return true;
  };
  uint64_t owner=0,desc=0,engine=255;

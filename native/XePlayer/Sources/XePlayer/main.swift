@@ -491,13 +491,6 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
     private let upscaler: VideoUpscaler?
     private var scaledFrames = 0
     private var spatialFailures = 0
-#if WEX_GRAPHICS
-    private let engine: GraphicsEngine?
-    private var motionOutputPool: [TextureLease] = []
-    private var pooledSlots: [UInt64] = []
-    private var pooledReused = 0
-    private var pooledTotal = 0
-#endif
 #if WEX_MOTION
     private struct PendingOriginal {
         let image: CVPixelBuffer
@@ -593,7 +586,12 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         guard devices.count == 1, let device = devices.first, let q = device.makeCommandQueue()
         else { throw Failure.gpu }
         gpu = device
+#if WEX_GRAPHICS
+        let engine = options.pooled ? try GraphicsEngine(device: device) : nil
+        queue = engine?.queue ?? q
+#else
         queue = q
+#endif
         let settings = MTLCompileOptions()
         settings.languageVersion = .version2_3
         let library: MTLLibrary
@@ -608,14 +606,19 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         pipeline.colorAttachments[0].pixelFormat = .bgra8Unorm
         state = try device.makeRenderPipelineState(descriptor: pipeline)
         upscaler = options.spatial ? VideoUpscaler(device: device, library: library) : nil
-#if WEX_GRAPHICS
-        engine = options.pooled ? try GraphicsEngine(device: device) : nil
-#endif
 #if WEX_MOTION
         motionSourceFPS = nominalFPS
         if let motionURL = options.motionURL {
             let motionLibrary = try device.makeLibrary(URL: motionURL)
+#if WEX_GRAPHICS
+            if let engine {
+                motion = try MotionCore(device: device, library: motionLibrary, graphics: engine)
+            } else {
+                motion = try MotionCore(device: device, library: motionLibrary)
+            }
+#else
             motion = try MotionCore(device: device, library: motionLibrary)
+#endif
             guard let preview = VideoUpscaler.displayPipeline(device: device, library: library) else {
                 throw MotionFailure("The player render library lacks the scaledVideo presenter")
             }
@@ -1015,11 +1018,6 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         let frame: VideoFrame
         let previous: VideoFrame?
         let scaled: VideoUpscaler.Resources?
-#if WEX_GRAPHICS
-        let pooled: TextureLease?
-#else
-        let pooled: Void
-#endif
     }
 
     // The GPU writes once; read only after a drawable has a positive presentation timestamp.
@@ -1110,9 +1108,6 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
         var motionTexture: MTLTexture?
         var cutBuffer: MTLBuffer?
         var displayPipeline: MTLRenderPipelineState?
-#if WEX_GRAPHICS
-        var pooledDisplay: TextureLease?
-#endif
 #if WEX_MOTION
         if let earlier, midpointPTS != nil, let motion, frame.motionSDR, w <= 1920, h <= 1080,
            let previous = try? videoFrame(earlier), previous.motionSDR, previous.width == w, previous.height == h,
@@ -1134,31 +1129,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                     }
                 }
                 earlierFrame = previous
-                if let engine {
-                    // Acquire only after MotionCore's render target is ready;
-                    // the final shader writes the midpoint into an engine pool
-                    // texture. No synchronous wait or CPU round trip.
-                    let request = TextureRequest(width: result.texture.width,
-                        height: result.texture.height, pixelFormat: result.texture.pixelFormat,
-                        usage: [.shaderWrite, .shaderRead], label: "player.motion")
-                    let lease = try engine.textures.lease(request, label: "player.motion")
-                    let finalPass = MTLRenderPassDescriptor()
-                    finalPass.colorAttachments[0].texture = lease.texture
-                    finalPass.colorAttachments[0].loadAction = .dontCare
-                    finalPass.colorAttachments[0].storeAction = .store
-                    guard let copy = command.makeRenderCommandEncoder(descriptor: finalPass) else {
-                        try? engine.textures.release(lease)
-                        throw Failure.command
-                    }
-                    copy.setRenderPipelineState(motionDisplay!)
-                    copy.setFragmentTexture(result.texture, index: 0)
-                    copy.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-                    copy.endEncoding()
-                    pooledDisplay = lease
-                    motionTexture = lease.texture
-                } else {
-                    motionTexture = result.texture
-                }
+                motionTexture = result.texture
                 cutBuffer = result.cut
                 displayPipeline = motionDisplay
             } catch {
@@ -1275,19 +1246,7 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
                 self.finishIfReady()
             }
         }
-#if WEX_GRAPHICS
-        let pooledFrame: TextureLease? = pooledDisplay
-        if let engine, let pooledDisplay {
-            let tag = pooledDisplay.handle.raw
-            if pooledSlots.count < 65536, !pooledSlots.contains(tag) { pooledSlots.append(tag) }
-            pooledTotal += 1
-            pooledReused = engine.textures.stats.reused
-            motionOutputPool.append(pooledDisplay)
-        }
-#else
-        let pooledFrame: Void = ()
-#endif
-        let lease = FrameLease(frame: frame, previous: earlierFrame, scaled: scaled, pooled: pooledFrame)
+        let lease = FrameLease(frame: frame, previous: earlierFrame, scaled: scaled)
         let usesSpatialScaling = scaled != nil
         let submittedAt = CACurrentMediaTime()
 #if WEX_MOTION
@@ -1295,16 +1254,6 @@ private final class Player: NSObject, MTKViewDelegate, NSWindowDelegate {
 #endif
         command.addCompletedHandler { [weak self, lease] result in
             withExtendedLifetime(lease) {}
-#if WEX_GRAPHICS
-            if let ownEngine = self?.engine, let pooled = lease.pooled {
-                // Pool retirement belongs to the exact GPU completion. Previous
-                // drawables and their handlers may still observe this texture.
-                DispatchQueue.main.async { [weak self] in
-                    if result.status == .completed { try? ownEngine.textures.release(pooled) }
-                    self?.motionOutputPool.removeAll { $0.handle == pooled.handle }
-                }
-            }
-#endif
             let completedAt = CACurrentMediaTime()
             let ok = result.status == .completed
             let elapsed = (result.gpuEndTime - result.gpuStartTime) * 1000

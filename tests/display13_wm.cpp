@@ -1,4 +1,5 @@
 #include "kern_display13_wm.hpp"
+#include <array>
 #include <assert.h>
 #include <map>
 #include <stdio.h>
@@ -38,7 +39,7 @@ struct DisplayIO {
 struct LatchIO : DisplayIO {
     uint64_t elapsed {},clock {614400000};
     bool frozen {},losePower {},oldSurface {},changeClock {},resetFrame {},advanceForeign {};
-    uint32_t frameAdvance {1},surface {0x100000},cursorSurface {0x200000};
+    uint32_t frameAtUs {2000},frameAdvance {1},surface {0x100000},cursorSurface {0x200000};
     unsigned pipeIndex {};
     void moveToPipe(unsigned index) {
         assert(!pipeIndex && index<3);
@@ -76,7 +77,7 @@ struct LatchIO : DisplayIO {
     void delayUs(unsigned us) {
         const auto before=elapsed;elapsed+=us;
         if(advanceForeign && pipeIndex)++regs[0x70040];
-        if(before<2000 && elapsed>=2000) {
+        if(before<frameAtUs && elapsed>=frameAtUs) {
             const auto bank=pipeIndex*0x1000;
             if(!frozen)regs[0x70040+bank]=resetFrame ? 0 : regs[0x70040+bank]+frameAdvance;
             if(!oldSurface)regs[0x701AC+bank]=surface;
@@ -89,7 +90,52 @@ struct LatchIO : DisplayIO {
         return {&p,c,regs[0x7027C+pipeIndex*0x1000],regs[0x7017C+pipeIndex*0x1000],surface,cursorSurface,8,clock,only,c!=nullptr,pipeLineTime(p.htotal,p.pixelHz),p.pixelHz,pipeIndex};
     }
 };
+// Differential oracle: retain the previous eager arithmetic independently of
+// the production selection. Compare all fields, including disabled levels.
+static Level eagerLinearLevel(uint32_t width,uint32_t htotal,uint64_t pixelHz,uint32_t latencyUs,uint32_t allocation) {
+    Level l;
+    if(!latencyUs || !width || width>16384 || !htotal || htotal>16384 ||
+       !pixelHz || pixelHz>2000000000ULL || latencyUs>65793 || !allocation || allocation>4096)return l;
+    const auto bpl=ceilDiv(uint64_t(width)*4,512)+1;
+    const auto lineTime=ceilDiv(uint64_t(htotal)*1000000,pixelHz);
+    const auto method1=fixedDiv(uint64_t(latencyUs)*pixelHz*4,512000000)+65536;
+    const auto method2=ceilDiv(uint64_t(latencyUs)*pixelHz,uint64_t(htotal)*1000000)*bpl*65536;
+    const bool shortLine=uint64_t(htotal)*4<512 && uint64_t(width)*4<512;
+    const auto selected=shortLine || latencyUs>=lineTime ? method2 : method1;
+    auto blocks=ceilDiv(selected,65536)+1;
+    if(blocks<bpl)blocks=bpl;
+    const auto lines=ceilDiv(selected,bpl*65536);
+    const auto minimum=blocks+ceilDiv(blocks,10)+1;
+    if(lines>255 || blocks>4095 || minimum>allocation)return l;
+    l.blocks=static_cast<uint32_t>(blocks);l.lines=static_cast<uint32_t>(lines);
+    l.minimum=static_cast<uint32_t>(minimum);l.enable=true;return l;
+}
+static void linearSelectionEquivalence() {
+    const auto compare=[](uint32_t w,uint32_t h,uint64_t hz,uint32_t latency,uint32_t allocation) {
+        const auto a=eagerLinearLevel(w,h,hz,latency,allocation);
+        const auto b=linearLevel(w,h,hz,latency,allocation);
+        assert(a.blocks==b.blocks && a.lines==b.lines && a.minimum==b.minimum &&
+               a.enable==b.enable && a.encoded()==b.encoded());
+    };
+    for(uint32_t latency=0;latency<=65794;++latency)
+        compare(1920,2200,148500000,latency,2008);
+    uint32_t seed=0x6937da41U;
+    const auto next=[&] {seed=seed*1664525U+1013904223U;return seed;};
+    for(unsigned i=0;i<100000;++i) {
+        const auto w=next()%18000U;
+        const auto h=next()%18000U;
+        const auto latency=next()%70000U;
+        const auto allocation=next()%4500U;
+        const auto hz=next()%2100000001U;
+        compare(w,h,hz,latency,allocation);
+    }
+    compare(64,100,10000000,3,100);
+}
+
 int main() {
+    linearSelectionEquivalence();
+    for(unsigned bits=0;bits<4;++bits)
+        assert(directCursorReceipt(bits&1,bits&2)==(bits!=0));
     assert(arbitrationControl(0x84001000)==0x94001000);
     assert(arbitrationControl(0x82001000)==0x92001000);
     assert(arbitrationControl(0x94001000)==0x94001000);
@@ -157,9 +203,86 @@ int main() {
     assert(!directCursorSurface(0x6000000,1,0,0x6000000,0x6040000,0x6000000).valid);
     assert(!directCursorSurface(0x6000000,0,2,0x6000000,0x6040000,0x6000000).valid);
     assert(!directCursorSurface(0xFFFF0000,0,0,0xFFFF0000,0,0xFFFF0000).valid);
-    const TriggerPacket cursorAfterDirect[] {{0x70084,0x6040000,19}};
-    const auto overridden=triggerSurfaces(cursorAfterDirect,1,0x41300000,direct.surface);
+    // Check the ordinary fast path against the old unconditional observation.
+    // A trace or WM owner must retain the full valid/applied receipt.
+    for(unsigned pipe=0;pipe<4;++pipe)for(unsigned index=0;index<3;++index)
+        for(unsigned bad=0;bad<4;++bad) {
+            const uint32_t base=bad==3 ? 0xfffff000U : 0x6000000U;
+            const uint32_t first=(base+pipe*0x80000U)^(bad==1 ? 1U : 0U);
+            const uint32_t second=(base+pipe*0x80000U+0x40000U)^(bad==2 ? 1U : 0U);
+            const uint32_t samples[]{first,second,0,UINT32_MAX,0x6200000U};
+            for(auto baseline:samples)for(auto observed:samples)for(unsigned receipt=0;receipt<2;++receipt) {
+                const auto old=directCursorSurface(base,pipe,index,first,second,observed);
+                auto next=directCursorSurface(base,pipe,index,first,second,UINT32_MAX);
+                const bool read=directCursorNeedsRead(next,baseline,receipt);
+                if(read)next.applied=next.valid && observed==next.surface;
+                assert((old.valid && old.applied ? old.surface : baseline)==
+                       (next.valid && next.applied ? next.surface : baseline));
+                if(receipt)assert(read && next.valid==old.valid && next.applied==old.applied && next.surface==old.surface);
+                else assert(read==(next.valid && next.surface!=baseline));
+            }
+        }
+    assert(!directCursorNeedsRead(direct,0x6000000,false));
+    assert(directCursorNeedsRead(direct,0x6040000,false));
+    assert(directCursorNeedsRead(direct,0x6000000,true));
+    const std::array<TriggerPacket,1> cursorAfterDirect {{{0x70084,0x6040000,19}}};
+    const auto overridden=triggerSurfaces(cursorAfterDirect.data(),cursorAfterDirect.size(),0x41300000,direct.surface);
     assert(overridden.valid && overridden.cursor==0x6040000 && overridden.changed==2);
+    // Native packets override the directly armed cursor only for the affected
+    // pipe. Verify the pre-flush intent that the next update will inherit.
+    for(unsigned pipe=0;pipe<3;++pipe) {
+        const uint32_t base=0x6000000;
+        const uint32_t directSurface=base+pipe*0x80000;
+        const uint32_t baseline=directSurface+0x40000;
+        const uint32_t cursorReg=0x70084+pipe*0x1000;
+        const uint32_t primaryReg=0x7019c+pipe*0x1000;
+        const uint32_t otherCursorReg=0x70084+((pipe+1)%3)*0x1000;
+        const std::array<TriggerPacket,4> packets {{{primaryReg,0x40401000,19},
+            {otherCursorReg,0x130000,20},{cursorReg,0x110000,21},{cursorReg,0x120000,22}}};
+        unsigned candidates=0,reads=0;
+        DirectCursorSurface candidate;
+        uint32_t observed=directSurface;
+        auto prepare=[&](const TriggerPacket *list,uint32_t count,bool receipt) {
+            candidates=reads=0;
+            candidate={};
+            return triggerSurfacesWithCursor(list,count,0x41300000,baseline,pipe,receipt,[&] {
+                ++candidates;
+                candidate=directCursorSurface(base,pipe,0,directSurface,baseline,UINT32_MAX);
+                if(directCursorNeedsRead(candidate,baseline,receipt)) {
+                    ++reads;
+                    candidate.applied=candidate.valid && observed==candidate.surface;
+                }
+                return candidate;
+            });
+        };
+        for(bool receipt:{false,true}) {
+            const auto prepared=prepare(packets.data(),packets.size(),receipt);
+            assert(prepared.valid && prepared.primary==0x40401000 &&
+                   prepared.cursor==0x120000 && prepared.changed==3);
+            assert(candidates==(receipt ? 1U : 0U));
+            assert(reads==(receipt ? 1U : 0U) && candidate.applied==receipt);
+            const auto next=triggerSurfaces(nullptr,0,prepared.primary,prepared.cursor,pipe);
+            assert(next.valid && next.primary==0x40401000 && next.cursor==0x120000);
+        }
+        for(auto sample:{directSurface,baseline,UINT32_MAX}) {
+            observed=sample;
+            const auto prepared=prepare(packets.data(),2,false);
+            assert(prepared.valid && prepared.primary==0x40401000 && prepared.changed==1);
+            assert(prepared.cursor==(sample==directSurface ? directSurface : baseline));
+            assert(candidates==1 && reads==1);
+        }
+
+        observed=directSurface;
+        const std::array<TriggerPacket,1> malformed {{{cursorReg,0x120001,20}}};
+        const auto rejected=prepare(malformed.data(),malformed.size(),true);
+        assert(!rejected.valid && rejected.changed==0 && rejected.cursor==directSurface && candidate.applied);
+        assert(candidates==1 && reads==1);
+
+        // A partially decoded packet list cannot publish any surface.
+        const std::array<TriggerPacket,2> incomplete {{{primaryReg,0x40401000,19},malformed[0]}};
+        const auto discarded=prepare(incomplete.data(),incomplete.size(),false);
+        assert(!discarded.valid && discarded.changed==1 && candidates==0 && reads==0);
+    }
     // Captured native RGB8888/Y-tiled control, not the GOP linear control.
     assert(supportedRGBControl(0x94001008) && supportedRGBControl(0x94000008));
     // Actual dual hot-add switches pipe A to 32bpp RGB2101010, while B
@@ -311,14 +434,64 @@ int main() {
     // An invalid read remains a fault, even at the live-register boundary.
     LatchIO invalidLive(p);invalidLive.oldSurface=true;invalidLive.regs[0x701AC]=UINT32_MAX;
     assert(latch(invalidLive,invalidLive.snapshot(p)).status==Status::Readback);
+    // Display 10+/13 processes two pixels per CDCLK; nativeHz == 2 * CDCLK.
     auto clockPlan=committed.snapshot(p);
-    assert(clockFits(clockPlan,1305600000) && clockFits(clockPlan,297000000));
-    assert(!clockFits(clockPlan,296999999));
+    assert(clockFits(clockPlan,1305600000) && clockFits(clockPlan,148500000));
+    assert(!clockFits(clockPlan,148499999));
     auto fasterCursor=cursor;fasterCursor.pixelHz=200000000;
     auto cursorClockPlan=committed.snapshot(p,&fasterCursor);
-    assert(clockFits(cursorClockPlan,400000000) && !clockFits(cursorClockPlan,399999999));
+    assert(clockFits(cursorClockPlan,200000000) && !clockFits(cursorClockPlan,199999999));
     clockPlan.pipePixelHz=200000000;clockPlan.pipeLineTime=pipeLineTime(p.htotal,clockPlan.pipePixelHz);
-    assert(!clockFits(clockPlan,384000000));
+    assert(clockFits(clockPlan,384000000) && !clockFits(clockPlan,199999999));
+    // Pipe-scaler HiDPI downscaling (4608x2592 -> 3840x2160@60Hz: width > htotal,
+    // height > vtotal, adjusted plane pixel clock > 1*CDCLK but <= 2*CDCLK).
+    const auto scaledLat=decodeLatency(0x63503300U,0x9B9B9B9BU,35U);
+    assert(scaledLat.status==Status::Complete);
+    const auto scaledPlan=plan(4608,4400,855360000ULL,984,scaledLat,true,true,2592);
+    assert(scaledPlan.status==Status::Complete && scaledPlan.normal[0].enable && scaledPlan.sagv.enable);
+    LatchIO scaledIO(scaledPlan);
+    scaledIO.clock=1305600000ULL;
+    scaledIO.regs[0x60000]=((4400U-1)<<16)|(3840U-1);
+    scaledIO.regs[0x6000C]=((2250U-1)<<16)|(2160U-1);
+    scaledIO.regs[0x70180]=0x82001000U;
+    scaledIO.regs[0x70190]=((2592U-1)<<16)|(4608U-1);
+    scaledIO.regs[0x7027C]=0x03FF0028U;
+    scaledIO.regs[0x45270]=pipeLineTime(4400,594000000ULL);
+    auto scaledSnap=scaledIO.snapshot(scaledPlan);
+    scaledSnap.pipePixelHz=594000000ULL;
+    scaledSnap.pipeLineTime=scaledIO.regs[0x45270];
+    assert(clockFits(scaledSnap,1305600000ULL) && !clockFits(scaledSnap,855359999ULL));
+    assert(latch(scaledIO,scaledSnap).status==Status::Complete);
+    // Pipe-scaler downscale (2880x1800 -> 2560x1600@60Hz): WM_LINETIME uses unscaled
+    // base pipe dotclock (276.48 MHz -> 79 = 0x4f), while clockFits still enforces
+    // the scaler-adjusted pipePixelHz (349.91 MHz) against CDCLK.
+    const auto edpScaled=plan(2880,2720,349907343ULL,984,scaledLat,true,true,1800);
+    assert(edpScaled.status==Status::Complete);
+    LatchIO edpIO(edpScaled);
+    edpIO.clock=614400000ULL;
+    edpIO.regs[0x60000]=((2720U-1)<<16)|(2560U-1);
+    edpIO.regs[0x6000C]=((1694U-1)<<16)|(1600U-1);
+    edpIO.regs[0x70180]=0x82001000U;
+    edpIO.regs[0x70190]=((1800U-1)<<16)|(2880U-1);
+    edpIO.regs[0x7027C]=0x03FF0028U;
+    edpIO.regs[0x45270]=0x4f;
+    auto edpSnap=edpIO.snapshot(edpScaled);
+    edpSnap.pipePixelHz=349907343ULL;
+    edpSnap.basePipePixelHz=276480000ULL;
+    edpSnap.pipeLineTime=edpIO.regs[0x45270];
+    assert(clockFits(edpSnap,614400000ULL) && !clockFits(edpSnap,349907342ULL));
+    // A frame at 45 ms fits three physical frames, but would miss the
+    // shorter budget computed with the scaler-adjusted bandwidth rate.
+    edpIO.frameAtUs=45000;
+    const auto scaledProof=latch(edpIO,edpSnap);
+    assert(scaledProof.status==Status::Complete &&
+           scaledProof.budgetUs==50998 && scaledProof.waitUs==45000 &&
+           edpIO.writes.empty());
+    edpIO.regs[0x45270]=0x3f;
+    const auto adjustedLineTime=latch(edpIO,edpSnap);
+    assert(adjustedLineTime.status==Status::Readback && adjustedLineTime.lastReg==0x45270);
+    edpIO.regs[0x6000C]=((1600U-1)<<16)|(1601U-1);
+    assert(latch(edpIO,edpSnap).status==Status::Input);
     LatchIO afterCrawl(p);afterCrawl.clock=1305600000;
     assert(latch(afterCrawl,afterCrawl.snapshot(p)).status==Status::Complete && afterCrawl.writes.empty());
     LatchIO sameFrame(p);sameFrame.frozen=true;
@@ -469,7 +642,11 @@ int main() {
     assert(!linearLevel(1920,2200,148500000,5000,4096).enable);
     assert(linearLevel(64,100,10000000,3,100).blocks==3); // Both byte counts below one block select method2.
     assert(!linearLevel(0,2200,148500000,3,2008).enable);
-    assert(!linearLevel(1920,1900,148500000,3,2008).enable);
+    assert(!linearLevel(1920,0,148500000,3,2008).enable);
+    assert(!yTiledLevel(1920,0,148500000,3,2008).enable);
+    // Hardware pipe-scaler downscaling (mirroring / HiDPI) legitimately has width > htotal.
+    assert(linearLevel(1920,1900,148500000,3,2008).enable);
+    assert(yTiledLevel(3840,3320,480000000,3,2008).enable);
     assert(!linearLevel(1920,2200,0,3,2008).enable);
     // All supported arithmetic remains bounded even at maximum PCODE block time.
     assert(!linearLevel(16384,16384,2000000000ULL,65793,4096).enable);

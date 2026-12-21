@@ -1,0 +1,102 @@
+{
+  "findings": [
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "error",
+      "V547",
+      "Expression 'state.error != Error::NotInitialized' is always false.",
+      "io.writeEntry(i, Sentinel);\nif(state.error!=Error::NotInitialized)return false;\n}"
+    ],
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "warning",
+      "V560",
+      "A part of conditional expression is always false: state.error != Error::NotInitialized.",
+      "io.flushEntriesAndTail();\nif(state.error!=Error::NotInitialized || !reset())return false;\nstate.head = ResetIndex;"
+    ],
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "error",
+      "V547",
+      "Expression 'state.error != Error::None' is always false.",
+      "const uint32_t tail = io.readTail();\nif (state.error != Error::None)\nreturn state.error;"
+    ],
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "error",
+      "V547",
+      "Expression 'state.error != Error::None' is always false.",
+      "io.readFence();\nif (state.error != Error::None)\nreturn state.error;"
+    ],
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "error",
+      "V547",
+      "Expression 'state.error != Error::None' is always false.",
+      "// failure. Never let admission or a later read error overwrite it.\nif (state.error != Error::None)\nreturn state.error;"
+    ],
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "error",
+      "V547",
+      "Expression 'state.error != Error::None' is always false.",
+      "io.readFence();\nif (state.error != Error::None) return state.error;\nconst auto late = io.readEntry(next);"
+    ],
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "error",
+      "V547",
+      "Expression 'state.error != Error::None' is always false.",
+      "const auto late = io.readEntry(next);\nif (state.error != Error::None) return state.error;\nif (late != Sentinel && late != sample.raw)"
+    ],
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "error",
+      "V547",
+      "Expression 'state.error != Error::None' is always false.",
+      "io.writeEntry(next, Sentinel);\nif (state.error != Error::None)\nreturn state.error;"
+    ]
+  ],
+  "marks": [
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "V547",
+      "io.writeEntry(i, Sentinel);\nif(state.error!=Error::NotInitialized)return false;\n}"
+    ],
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "V560",
+      "io.flushEntriesAndTail();\nif(state.error!=Error::NotInitialized || !reset())return false;\nstate.head = ResetIndex;"
+    ],
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "V547",
+      "const uint32_t tail = io.readTail();\nif (state.error != Error::None)\nreturn state.error;"
+    ],
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "V547",
+      "io.readFence();\nif (state.error != Error::None)\nreturn state.error;"
+    ],
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "V547",
+      "// failure. Never let admission or a later read error overwrite it.\nif (state.error != Error::None)\nreturn state.error;"
+    ],
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "V547",
+      "io.readFence();\nif (state.error != Error::None) return state.error;\nconst auto late = io.readEntry(next);"
+    ],
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "V547",
+      "const auto late = io.readEntry(next);\nif (state.error != Error::None) return state.error;\nif (late != Sentinel && late != sample.raw)"
+    ],
+    [
+      "WhateverXe/kern_tgl_csb.hpp",
+      "V547",
+      "io.writeEntry(next, Sentinel);\nif (state.error != Error::None)\nreturn state.error;"
+    ]
+  ]
+}

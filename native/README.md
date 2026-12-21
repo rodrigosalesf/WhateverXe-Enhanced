@@ -27,13 +27,19 @@ to its release directory containing `libWEXGraphics.dylib` and `Modules`). The
 application code binds only public pool APIs; no fake engine is compiled here.
 The `-D WEX_GRAPHICS` guard preserves builds without the optional dependency.
 The opt-in executables use `@loader_path` with the dylib beside them and ad hoc
-signing. Check `otool -L` and `codesign -dv` on the local output. These checks
-confirm linkage, not pixel correctness. An independent GPE shader-only host
-passed the original BGRA/P010/pacing fixtures; the 16:34 local opt-in A/B host
-did execute and retire the pool but did not establish equal output against the
-direct graph (early host observations even differed between direct passes).
-The pooled path therefore must not be described as output-qualified. This
-build and early pool exercise do not qualify an engine or rendering output.
+signing. Check `otool -L` and `codesign -dv` on the local output. Run the following checks from the wex build directory. The image test
+compares the complete active rows of a 49×41 translation, cut and unchanged
+fixture, including a direct repeat, two pooled renders and a drained main
+queue. The independent translation oracle covers the interior of the synthetic
+luma fixture. The P010 test measures a known RGBA16Float midpoint from
+synthetic 16-bit luma and supplied colors, excluding Core Video conversion.
+
+```sh
+./PipelineIdentity
+./FramePacerTests
+./ColorMotionTests Motion.metallib
+MTL_DEBUG_LAYER=1 ./ColorMotionTests Motion.metallib
+```
 
 ## MotionCore opt-in
 
@@ -48,26 +54,17 @@ import WEXMotionCore
 
 let engine = try GraphicsEngine(device: device)
 let motion = try MotionCore(device: device, library: library, graphics: engine)
-// Encode and commit on engine.queue. Submit a new pair after retirement if
-// the earlier graph is still in flight. Hold the result until its drawable
-// presentation completes; do not resolve-and-reuse the cut while readback is pending.
+// Serialize encoding and commit in order on engine.queue. Consume the
+// output in this command. Read the per-result cut only after completion.
 ```
 
-The pooled texture graph has luma A/B, color A/B and output (five engine
-leases); flow pyramid fields are still direct Metal allocations. The four-byte
-scene-cut buffer is a shared engine slab lease at its nonzero suballocation
-offset. Resource retirement happens after command completion; the next graph
-is refused synchronously while that lease set is pending. The default owns
-the legacy Metal objects without a pool. `WEX_GRAPHICS` compile guard has no
-effect on default deployment. Compute PSOs remain direct Metal because the
-engine public PSO cache is for render pipelines.
-
-Motion capture host must be launched explicitly; it never starts from build or
-tests. Use the original filters and source selection syntax on a local build.
-`SCStream`, CoreVideo source textures, MetalFX/SpatialScaler and the preview
-UI are unchanged. No Screen Recording permission is requested or granted by
-the project. The opt-in is currently the MotionCore engine library rather
-than a capture-host screen-capture mode.
+The workspace owns its five texture leases until replacement or teardown.
+Every GPU command using it also retains the leases through completion.
+Flow fields remain direct Metal allocations. Each result owns a dedicated
+shared cut buffer because presentation may read it after the GPU callback.
+The direct path remains the default. Set `WEX_MOTION_POOL=1` to opt in when
+launching the wex build of WEXMotion with generation enabled. No test starts
+screen capture. The existing source selection and permissions still apply.
 
 ## XePlayer opt-in and preserved path
 
@@ -77,17 +74,16 @@ work/build/apps/wex/XePlayer --wex-graphics --frame-gen /path/to/Motion.metallib
 ```
 
 `--frame-gen`, `--p010-fg` need the compile option `WEX_MOTION`. `--wex-graphics`
-uses `GraphicsEngine` for the final midpoint render target (engine texture pool,
-layout `[.shaderWrite, .shaderRead]`, copy only inside the same command buffer,
-release after completion and after presentation), and the MotionCore cut-buffer
-path. It does not replace AVFoundation/AVPlayer software/video decoding. AVPlayer
-retains decoding and audio clock. Local MP4/WebM may use the optional PyAV CPU
-decode stream (`--stream`), and the baseline `direct.sh` launcher preserves that
-route. The default does not encode H.264/HEVC or provide a hardware encoder.
-The real engine library currently accumulates reused pooled allocations but
-has unresolved rendering issues reported by the engine work; it is an active
-development dependency. Do not use this opt-in as production playback until
-both its headless output comparison and the engine qualify it.
+runs MotionCore on the engine queue using pooled textures and samples the
+midpoint directly in the display pass. This removes the redundant render
+into a shader-only texture and avoids the BGRA-only copy pipeline for float
+output. AVPlayer controls decoding and audio. Run the optional visible test
+with synthetic SDR clips from the wex build directory. The test requires
+FFmpeg with libx264 and libx265 and writes to a new temporary directory.
+
+```sh
+bash /path/to/native/scripts/player-smoke.sh
+```
 
 The ordinary `options` switches (`--gpu`, `--smoke`, `--ten`, `--metalfx-spatial`,
 `--trace`, etc.) preserve defaults and the original fallback path. Existing
@@ -98,20 +94,13 @@ and resources are retained until GPU completion. The original nominal-Motion
 rate gate, duplicate/cut handling, MetalFX display path and on-error native
 fallback remain present.
 
-Instrumentation: optional engine texture `stats.{allocations,reused,inUse}`
-and final-output retained counts supplement the existing `--trace` output.
-The direct decode pipelines and original counters remain; this is not a
-whole-player allocation or latency improvement claim.
-
 ## Attribution and validation boundary
 
 See [Licenses](Licenses) and the original copyright notices in `Motion/`,
 `MotionCore/`, `Motion/CapturePreview.swift`, and `MotionCore/Sources/WEXMotionCore/VideoLuma.swift`.
 They describe the historical work on which these application fixtures are
 based, not external Windows desktop/game binaries or a diagnostic replay.
-Original shaders and public interfaces are exercised by real headless host
-fixtures; the opt-in A/B run is **unqualified** (not a pixel-equality pass).
-A compiled host is not evidence of a window, display presentation, decoder
-selection, correctness under capture, or A/B performance in an app session.
-No screen capture, UI playback, user installation or long-running test was
-initiated for this integration. The `--help` path is used without opening a window.
+The headless fixtures cannot establish the cause of the historical BGRA
+mismatch, desktop capture correctness, decoder hardware selection or
+performance. The smoke log counts presented frames separately from
+successful midpoint generation. Keep both application integrations opt-in.

@@ -2,6 +2,7 @@
 #ifndef kern_tgl_hang_prestop_hpp
 #define kern_tgl_hang_prestop_hpp
 #include <stdint.h>
+#include "kern_tgl_capture_scalar.hpp"
 #include <string.h>
 namespace TGLHangPreStop {
 // Read-only position/status registers, no FIFO/pop or context-only registers.
@@ -20,7 +21,8 @@ template<class Read,class MMIO>
 void collect(Capture &c,uint64_t owner,uint64_t scheduler,Read read,MMIO mmio,bool gtLease=false) {
  c.q[0]=2;c.q[1]=1;c.q[4]=owner;c.q[5]=scheduler;
  auto field=[&](uint64_t p,unsigned offset,uint64_t &v,unsigned n=8) {
-  v=0;return (p>>47)==0x1ffff && p+offset+n>=p && read(p+offset,&v,n)==n;
+  if((p>>47)!=0x1ffff) {v=0;return false;}
+  return TGLCapture::readScalar(read,p,offset,v,n);
  };
  uint64_t so=0,streamer=0;
  if(!owner || !field(scheduler,0x10,so) || so!=owner ||

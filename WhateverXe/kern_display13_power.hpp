@@ -14,8 +14,13 @@ namespace Display13Power {
 template<class Read,class Write> bool restoreGGTT(Read read,Write write) {
     constexpr uint32_t reg=0x42084,bit=1U<<30;
     const auto before=read(reg);if(before==UINT32_MAX)return false;
-    if(!(before&bit))write(reg,before|bit);
-    return read(reg)==(before|bit);
+    const auto expected=before|bit;
+    // All-ones is an inaccessible-register sentinel, not a valid posting
+    // certificate. Never issue a write that cannot be verified unambiguously.
+    if(expected==UINT32_MAX)return false;
+    if(before!=expected)write(reg,expected);
+    const auto after=read(reg);
+    return after!=UINT32_MAX && after==expected;
 }
 enum class Domain : uint32_t { PW1, PW2, PipeA, PipeB, PipeC, DDIB, AUXB, DDIA, AUXA, DDIC, AUXC, DDITC1, AUXTC1, DDITC2, AUXTC2, DDITC3, AUXTC3, DDITC4, AUXTC4, Count };
 constexpr unsigned Count = static_cast<unsigned>(Domain::Count);
@@ -152,15 +157,23 @@ template<class IO> auto tcAuxSupported(IO &io,int) -> decltype(io.tcAuxSupported
 template<class IO> bool tcAuxSupported(IO &,long) {return false;}
 template<class IO> auto prepareTCAux(IO &io,unsigned tc,int) -> decltype(io.prepareTCAux(tc),bool()) {return io.prepareTCAux(tc);}
 template<class IO> bool prepareTCAux(IO &,unsigned,long) {return false;}
-template<class IO> auto tcAuxHealthy(IO &io,unsigned tc,int) -> decltype(io.tcAuxHealthy(tc),bool()) {return io.tcAuxHealthy(tc);}
-template<class IO> bool tcAuxHealthy(IO &,unsigned,long) {return false;}
+// A transient uC health miss can be polled. A transfer of the PHY
+// invalidates the transaction even if a later sample looks healthy.
+struct TCAuxHealth {
+    bool ready, ownerLost;
+    TCAuxHealth(bool ok,bool lost=false):ready(ok),ownerLost(lost) {}
+};
+template<class IO> auto tcAuxHealthy(IO &io,unsigned tc,int) -> decltype(TCAuxHealth(io.tcAuxHealthy(tc))) {return io.tcAuxHealthy(tc);}
+template<class IO> TCAuxHealth tcAuxHealthy(IO &,unsigned,long) {return false;}
 template<class IO> Status enableTCAux(IO &io,unsigned d) {
     if(!prepareTCAux(io,(d-12)/2,0))return Status::UnqualifiedTCAUX;
     return Status::Complete;
 }
 template<class IO> Status waitTCAuxHealth(IO &io,unsigned d) {
     for(unsigned us=0;;++us) {
-        if(tcAuxHealthy(io,(d-12)/2,0))return Status::Complete;
+        const auto health=tcAuxHealthy(io,(d-12)/2,0);
+        if(health.ownerLost)return Status::UnqualifiedTCAUX;
+        if(health.ready)return Status::Complete;
         if(us==1000)return Status::AuxHealthTimeout;
         io.delayUs(1);
     }
@@ -203,7 +216,8 @@ template<class IO> Result acquire(IO &io, State &s, Lease &lease, uint32_t domai
         }
         if (!(value & request(d))) {
             io.write(control(d), value | request(d)); ++r.writes;
-            s.owned |= mask; added |= mask;
+            // A vanished predecessor request is now ours, not borrowed.
+            s.owned |= mask; s.borrowed &= ~mask; added |= mask;
         } else if (!(s.owned & mask)) s.borrowed |= mask;
         if (!valid(io, control(d), value)) { r.status = Status::Unavailable; break; }
         if (!(value & request(d))) { r.status = Status::RequestLost; break; }
@@ -327,6 +341,7 @@ template<class IO,class PrepareDDIA> Result restore(IO &io,State &s,bool deferTC
         if(!(value&request(d))) {
             if(!s.suspended) {r.status=Status::RequestLost;break;}
             io.write(control(d),value|request(d));++r.writes;s.owned|=1U<<d;
+            s.borrowed&=~(1U<<d); // No surviving predecessor request for this domain.
         }
         if(!valid(io,control(d),value)) {r.status=Status::Unavailable;break;}
         if(!(value&request(d))) {r.status=Status::RequestLost;break;}

@@ -19,6 +19,83 @@ static constexpr Entry entries[]={
  {"__ZN21AppleIntelDisplayPath18getFirstPathByPortEP14AppleIntelPort",0x91bca,{0x55,0x48,0x89,0xe5,0x53,0x50,0x48,0xff,0x05,0xc1,0xa4,0x05,0x00,0x48,0x85,0xff}},
  {"__ZN14AppleIntelPort12getPortByDDIEj",0x1b1ea,{0x55,0x48,0x89,0xe5,0x48,0xff,0x05,0x53,0xb0,0x0b,0x00,0x44,0x8b,0x05,0xbc,0xd8}},
 };
+// Pinned donor: only these callers test a single free path (test eax,eax).
+struct SinglePathCalls {
+    struct Call {uint32_t offset;uint8_t bytes[5],original[5];};
+    Call sites[2] {{0x6B97D,{},{}},{0x6B98F,{},{}}};
+    bool prepared {};
+    enum class Install {Complete,Restored,Faulted};
+    bool prepare(uintptr_t image,uintptr_t target) {
+        prepared=false;
+        for(auto &site:sites) {
+            const auto pc=image+site.offset;
+            const auto code=reinterpret_cast<const uint8_t *>(pc);
+            int32_t rel=0;__builtin_memcpy(&rel,code+1,4);
+            if(code[0]!=0xE8 || pc+5+rel!=image+0x91672 ||
+               code[5]!=0x85 || code[6]!=0xC0 || code[7]!=0x74)return false;
+            const int64_t delta=static_cast<int64_t>(target)-static_cast<int64_t>(pc+5);
+            if(delta<INT32_MIN || delta>INT32_MAX)return false;
+            rel=static_cast<int32_t>(delta);
+            site.bytes[0]=0xE8;__builtin_memcpy(site.bytes+1,&rel,4);
+            __builtin_memcpy(site.original,code,sizeof(site.original));
+        }
+        prepared=true;
+        return true;
+    }
+
+    // Both native single-path callers and the lid route form one optional
+    // capability. A rejected install must restore every attempted call before
+    // external-only startup. Never overwrite bytes from a different writer.
+    template <class Writer, class LidRoute>
+    Install install(uintptr_t image, Writer write, LidRoute routeLid) const {
+        if (!prepared)
+            return Install::Restored;
+        unsigned touched = 0;
+        bool complete = true;
+        for (const auto &site : sites) {
+            ++touched;
+            const auto address = image + site.offset;
+            if (!write(address, site.bytes, sizeof(site.bytes)) ||
+                __builtin_memcmp(reinterpret_cast<const void *>(address), site.bytes,
+                                 sizeof(site.bytes))) {
+                complete = false;
+                break;
+            }
+        }
+        if (complete && routeLid())
+            return Install::Complete;
+
+        bool restored = true;
+        while (touched) {
+            const auto &site = sites[--touched];
+            const auto address = image + site.offset;
+            const auto live = reinterpret_cast<const uint8_t *>(address);
+            const auto owned = [&]() {
+                // A prefix can belong to the installation or to an interrupted
+                // restoration. Recheck before each write, including a retry.
+                for (unsigned prefix = 0; prefix <= sizeof(site.bytes); ++prefix) {
+                    if ((!__builtin_memcmp(live, site.bytes, prefix) &&
+                         !__builtin_memcmp(live + prefix, site.original + prefix,
+                                          sizeof(site.bytes) - prefix)) ||
+                        (!__builtin_memcmp(live, site.original, prefix) &&
+                         !__builtin_memcmp(live + prefix, site.bytes + prefix,
+                                          sizeof(site.bytes) - prefix)))
+                        return true;
+                }
+                return false;
+            };
+            for (unsigned attempt = 0; attempt < 2 &&
+                 __builtin_memcmp(live, site.original, sizeof(site.original)); ++attempt) {
+                if (!owned())
+                    break;
+                write(address, site.original, sizeof(site.original));
+            }
+            if (__builtin_memcmp(live, site.original, sizeof(site.original)))
+                restored = false;
+        }
+        return restored ? Install::Restored : Install::Faulted;
+    }
+};
 struct Span {uint32_t offset;uint8_t length;uint8_t bytes[40];};
 static constexpr Span spans[]={
  {0x6ac66,12,{0x48,0x8d,0x73,0x08,0x4c,0x89,0xff,0xe8,0xaa,0x08,0xfb,0xff}},

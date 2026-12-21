@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><title>WebGL e vídeo local</title>
+<style>body{font:16px system-ui;max-width:960px;margin:auto}video{display:block;width:100%;max-height:60vh;background:black}canvas{width:128px;image-rendering:pixelated}pre{white-space:pre-wrap}</style>
+<h1>WebGL e vídeo local</h1>
+<p>Abra um clipe local e alterne a tela cheia nos controles do vídeo. Os dois quadros devem manter as cores durante a reprodução.</p>
+<input type="file" accept="video/*"><video controls playsinline muted></video>
+<canvas width="2" height="2"></canvas> <canvas width="2" height="2"></canvas><pre></pre>
+<script>
+"use strict";
+const video = document.querySelector("video");
+const report = {webgl:{}, webgl2:{}, fullscreenTransitions:0};
+let url;
+document.querySelector("input").onchange = event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    if (url) URL.revokeObjectURL(url);
+    video.src = url = URL.createObjectURL(file);
+};
+for (const name of ["webkitbeginfullscreen", "webkitendfullscreen", "fullscreenchange"]) {
+    document.addEventListener(name, () => report.fullscreenTransitions++, true);
+}
+function probe(canvas, kind) {
+    const result = report[kind];
+    canvas.addEventListener("webglcontextlost", () => { result.status = "context-lost"; });
+    const gl = canvas.getContext(kind, {antialias:false, preserveDrawingBuffer:true});
+    if (!gl) { result.status = "unavailable"; return; }
+    const check = stage => {
+        const error = gl.getError();
+        if (gl.isContextLost() || error === gl.CONTEXT_LOST_WEBGL) result.status = "context-lost";
+        else if (error) result.status = "gl-error";
+        else return true;
+        Object.assign(result, {stage,error});
+        return false;
+    };
+    if (!check("context")) return;
+    result.renderer = gl.getParameter(gl.RENDERER);
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    const fb = gl.createFramebuffer();
+    const pixels = new Uint8Array([255,0,0,255, 0,255,0,255, 0,0,255,255, 255,255,255,255]);
+    const got = new Uint8Array(16);
+    result.verified = 0;
+    function frame() {
+        if (result.status === "context-lost") return;
+        pixels[0] = 192 + result.verified % 64;
+        gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+        gl.clearColor(pixels[0]/255,kind==="webgl"?0:1,0,1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,2,2,0,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
+        got.fill(0);
+        gl.readPixels(0,0,2,2,gl.RGBA,gl.UNSIGNED_BYTE,got);
+        if (!check("texture-readback")) return;
+        if (!got.every((x,i)=>x===pixels[i])) { result.status="pixel-mismatch"; return; }
+        result.verified++;
+        result.status="running";
+        setTimeout(frame,1000);
+    }
+    frame();
+}
+document.querySelectorAll("canvas").forEach((c,i)=>probe(c,i?"webgl2":"webgl"));
+setInterval(()=>{
+    const q=video.getVideoPlaybackQuality?.();
+    report.video={time:video.currentTime,total:q?.totalVideoFrames,dropped:q?.droppedVideoFrames,
+        error:video.error?.code,visibility:document.visibilityState};
+    document.querySelector("pre").textContent=JSON.stringify(report,null,2);
+},500);
+</script></html>

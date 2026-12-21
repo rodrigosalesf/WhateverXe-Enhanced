@@ -1,5 +1,11 @@
 import Foundation
+#if WEX_CORE_MODULE
+import WEXMotionCore
+#endif
 import Metal
+#if WEX_GRAPHICS
+import WEXGraphics
+#endif
 
 @main
 struct ColorMotionTests {
@@ -30,8 +36,20 @@ struct ColorMotionTests {
     }
 
     static func test(_ device: MTLDevice, library: MTLLibrary) throws {
-        let generator = try MotionCore(device: device, library: library)
+        let direct = try MotionCore(device: device, library: library)
+#if WEX_GRAPHICS
+        let engine = try GraphicsEngine(device: device)
+        // Keep a competing storage lease live throughout graph reuse.
+        let sentinel = try engine.buffers.lease(BufferRequest(size: 256, alignment: 16, cpuAccessible: true, role: .storage), label: "sentinel")
+        defer { try? engine.buffers.release(sentinel.handle) }
+        sentinel.contents(as: UInt32.self)!.pointee = 999
+        let pooled = try MotionCore(device: device, library: library, graphics: engine)
+        let queue = engine.queue
+        let variants = [direct, direct, pooled, pooled]
+#else
         guard let queue = device.makeCommandQueue() else { throw MotionFailure("No Metal test queue") }
+        let variants = [direct]
+#endif
         func raster(_ dx: Int, _ dy: Int) -> [UInt8] {
             (0..<height).flatMap { y in (0..<width).map { x in sample(x: x - dx, y: y - dy) } }
         }
@@ -54,38 +72,57 @@ struct ColorMotionTests {
         ] {
             let first = try source(device, 1, before), second = try source(device, 1, after)
             let firstColor = try source(device, 4, beforeRGB), secondColor = try source(device, 4, afterRGB)
-            guard let command = queue.makeCommandBuffer(),
-                  let buffer = device.makeBuffer(length: alignedRow * height, options: .storageModeShared) else {
-                throw MotionFailure("Could not allocate color readback")
-            }
-            let result = try generator.encode(first: first, second: second, in: command) { a, b in
-                guard let copy = command.makeBlitCommandEncoder() else { throw MotionFailure("Could not copy color fixtures") }
-                for (input, target) in [(firstColor, a), (secondColor, b)] {
-                    copy.copy(from: input, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
-                              sourceSize: size, to: target, destinationSlice: 0, destinationLevel: 0,
-                              destinationOrigin: MTLOrigin())
-                }
-                copy.endEncoding()
-            }
-            guard let blit = command.makeBlitCommandEncoder() else { throw MotionFailure("Could not read color result") }
-            blit.copy(from: result.texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
-                      sourceSize: size, to: buffer, destinationOffset: 0, destinationBytesPerRow: alignedRow,
-                      destinationBytesPerImage: alignedRow * height)
-            blit.endEncoding()
-            let complete = DispatchSemaphore(value: 0)
-            command.addCompletedHandler { _ in complete.signal() }
-            command.commit()
-            guard complete.wait(timeout: .now() + .seconds(15)) == .success, command.status == .completed else {
-                throw MotionFailure("Color command did not complete")
-            }
-            guard result.cut.contents().load(as: UInt32.self) == expectedScene else {
-                throw MotionFailure("Scene classification mismatch")
-            }
-            let bytes = buffer.contents().assumingMemoryBound(to: UInt8.self)
-            for y in (expectedScene != 0 ? 0..<height : 12..<28) {
-                for x in (expectedScene != 0 ? 0..<width : 12..<36) {
-                    for channel in 0..<4 where bytes[y * alignedRow + x * 4 + channel] != expected[(y * width + x) * 4 + channel] {
-                        throw MotionFailure("Color mismatch at (\(x),\(y)), channel \(channel)")
+            for rgb in [false, true] {
+                var reference: [UInt8]?
+                for (variant, generator) in variants.enumerated() {
+                    guard let command = queue.makeCommandBuffer(),
+                          let buffer = device.makeBuffer(length: alignedRow * height, options: .storageModeShared) else {
+                        throw MotionFailure("Could not allocate color readback")
+                    }
+                    let result = try generator.encode(first: rgb ? firstColor : first, second: rgb ? secondColor : second, in: command) { a, b in
+                        guard let copy = command.makeBlitCommandEncoder() else { throw MotionFailure("Could not copy color fixtures") }
+                        for (input, target) in [(firstColor, a), (secondColor, b)] {
+                            copy.copy(from: input, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
+                                      sourceSize: size, to: target, destinationSlice: 0, destinationLevel: 0,
+                                      destinationOrigin: MTLOrigin())
+                        }
+                        copy.endEncoding()
+                    }
+                    guard let blit = command.makeBlitCommandEncoder() else { throw MotionFailure("Could not read color result") }
+                    blit.copy(from: result.texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(),
+                              sourceSize: size, to: buffer, destinationOffset: 0, destinationBytesPerRow: alignedRow,
+                              destinationBytesPerImage: alignedRow * height)
+                    blit.endEncoding()
+                    let complete = DispatchSemaphore(value: 0)
+                    command.addCompletedHandler { _ in complete.signal() }
+                    command.commit()
+                    guard complete.wait(timeout: .now() + .seconds(15)) == .success, command.status == .completed else {
+                        throw MotionFailure("Color command did not complete")
+                    }
+                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+                    #if WEX_GRAPHICS
+                    if generator === pooled, engine.textures.stats.inUse < 5 {
+                        throw MotionFailure("Live workspace aliases retired textures")
+                    }
+                    #endif
+                    guard result.cut.contents().load(as: UInt32.self) == expectedScene else {
+                        throw MotionFailure("Scene classification mismatch variant \(variant), got \(result.cut.contents().load(as: UInt32.self)), expected \(expectedScene)")
+                    }
+                    let bytes = buffer.contents().assumingMemoryBound(to: UInt8.self)
+                    let image = (0..<height).flatMap { y in
+                        Array(UnsafeBufferPointer(start: bytes + y * alignedRow, count: width * 4))
+                    }
+                    if let reference, image != reference {
+                        throw MotionFailure("BGRA A/B mismatch variant \(variant), rgb \(rgb), scene \(expectedScene), bytes \(zip(reference, image).filter { $0 != $1 }.count)")
+                    }
+                    reference = image
+                    if rgb && expectedScene == 0 { continue } // RGB-derived luma differs from synthetic motion vectors.
+                    for y in (expectedScene != 0 ? 0..<height : 12..<28) {
+                        for x in (expectedScene != 0 ? 0..<width : 12..<36) {
+                            for channel in 0..<4 where bytes[y * alignedRow + x * 4 + channel] != expected[(y * width + x) * 4 + channel] {
+                                throw MotionFailure("Color mismatch at (\(x),\(y)), channel \(channel)")
+                            }
+                        }
                     }
                 }
             }
@@ -107,42 +144,60 @@ struct ColorMotionTests {
             }
             return result
         }
-        let core = try MotionCore(device: device, library: library)
+#if WEX_GRAPHICS
+        let engine = try GraphicsEngine(device: device)
+        let cores = [try MotionCore(device: device, library: library),
+                     try MotionCore(device: device, library: library, graphics: engine)]
+        let queue = engine.queue
+#else
+        let cores = [try MotionCore(device: device, library: library)]
+        guard let queue = device.makeCommandQueue() else { throw MotionFailure("No queue") }
+#endif
         let first = try texture(.r16Unorm, 512 << 6, 2), next = try texture(.r16Unorm, 513 << 6, 2)
         let a = try texture(.rgba16Float, 0x3802, 8)
         let b = try texture(.rgba16Float, 0x3806, 8)
-        guard let command = device.makeCommandQueue()?.makeCommandBuffer(),
-              let readback = device.makeBuffer(length: 32 * 16 * 8, options: .storageModeShared) else {
-            throw MotionFailure("P010 readback allocation")
-        }
-        let result = try core.encode(first: first, second: next, in: command) { targetA, targetB in
-            guard let blit = command.makeBlitCommandEncoder() else { throw MotionFailure("P010 write fixtures") }
-            for (src, dst) in [(a, targetA), (b, targetB)] {
-                blit.copy(from: src, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: size,
-                          to: dst, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin())
+        for core in cores {
+            guard let command = queue.makeCommandBuffer(),
+                  let readback = device.makeBuffer(length: 32 * 16 * 8, options: .storageModeShared) else {
+                throw MotionFailure("P010 readback allocation")
             }
+            let result = try core.encode(first: first, second: next, in: command) { targetA, targetB in
+                guard let blit = command.makeBlitCommandEncoder() else { throw MotionFailure("P010 write fixtures") }
+                for (src, dst) in [(a, targetA), (b, targetB)] {
+                    blit.copy(from: src, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: size,
+                              to: dst, destinationSlice: 0, destinationLevel: 0, destinationOrigin: MTLOrigin())
+                }
+                blit.endEncoding()
+            }
+            guard result.texture.pixelFormat == .rgba16Float, let blit = command.makeBlitCommandEncoder() else {
+                throw MotionFailure("P010 path lost float precision")
+            }
+            blit.copy(from: result.texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: size,
+                      to: readback, destinationOffset: 0, destinationBytesPerRow: 256, destinationBytesPerImage: 4096)
             blit.endEncoding()
-        }
-        guard result.texture.pixelFormat == .rgba16Float, let blit = command.makeBlitCommandEncoder() else {
-            throw MotionFailure("P010 path lost float precision")
-        }
-        blit.copy(from: result.texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: size,
-                  to: readback, destinationOffset: 0, destinationBytesPerRow: 256, destinationBytesPerImage: 4096)
-        blit.endEncoding()
-        let done = DispatchSemaphore(value: 0)
-        command.addCompletedHandler { _ in done.signal() }
-        command.commit()
-        guard done.wait(timeout: .now() + .seconds(15)) == .success, command.status == .completed,
-              result.cut.contents().load(as: UInt32.self) == 0 else { throw MotionFailure("P010 midpoint execution") }
-        let data = readback.contents().assumingMemoryBound(to: UInt16.self)
-        let expected: UInt16 = 0x3804 // IEEE binary16 midpoint, 0.501953125
-        guard (0..<(32 * 16 * 4)).allSatisfy({ data[$0] == expected }) else {
-            throw MotionFailure("P010 sub-8-bit distinction lost in midpoint")
+            let done = DispatchSemaphore(value: 0)
+            command.addCompletedHandler { _ in done.signal() }
+            command.commit()
+            guard done.wait(timeout: .now() + .seconds(15)) == .success, command.status == .completed,
+                  result.cut.contents().load(as: UInt32.self) == 0 else { throw MotionFailure("P010 midpoint execution") }
+            let data = readback.contents().assumingMemoryBound(to: UInt16.self)
+            let expected: UInt16 = 0x3804 // IEEE binary16 midpoint, 0.501953125
+            guard (0..<(32 * 16 * 4)).allSatisfy({ data[$0] == expected }) else {
+                throw MotionFailure("P010 sub-8-bit distinction lost in midpoint")
+            }
         }
         print("PASS P010 luma input preserves a sub-8-bit midpoint in RGBA16Float")
     }
 
-    static func main() throws {
+    static func main() {
+        do { try run() }
+        catch {
+            print("FAIL Motion: \(error)")
+            exit(1)
+        }
+    }
+
+    static func run() throws {
         let arguments = CommandLine.arguments
         guard arguments.count == 2 else { throw MotionFailure("Usage: ColorMotionTests Motion.metallib") }
         guard let device = MTLCreateSystemDefaultDevice() else {
