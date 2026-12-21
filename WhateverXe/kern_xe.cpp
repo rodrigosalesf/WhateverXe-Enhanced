@@ -4619,8 +4619,11 @@ bool XE::xelpInstallHostRPS(KernelPatcher &patcher,size_t index,mach_vm_address_
         checkKernelArgument("-disablegfxfirmware") &&
         checkKernelArgument("-wex-e6-rps-response");
     if(response) {
-        __atomic_store_n(&tglE6RPSV3,checkKernelArgument("-wex-e6-rps-v3"),__ATOMIC_RELEASE);
-        __atomic_store_n(&tglE6RPSEfficient,checkKernelArgument("-wex-e6-rps-rpe"),__ATOMIC_RELEASE);
+        // Mirror tglHostRPSEncode precedence. With both switches, the
+        // efficient branch returns before V3 can affect a request.
+        const bool efficient=checkKernelArgument("-wex-e6-rps-rpe");
+        __atomic_store_n(&tglE6RPSV3,!efficient && checkKernelArgument("-wex-e6-rps-v3"),__ATOMIC_RELEASE);
+        __atomic_store_n(&tglE6RPSEfficient,efficient,__ATOMIC_RELEASE);
         __atomic_store_n(&tglE6RPSResponse,true,__ATOMIC_RELEASE);
     }
     IORegistryEntry::getRegistryRoot()->setProperty("WEXE6RPSEfficientEnabled",

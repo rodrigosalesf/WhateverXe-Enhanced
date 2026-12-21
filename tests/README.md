@@ -2102,3 +2102,4 @@ The tgl_rps_notify mode also runs the production power serializer against a
 modeled register window and XNU serialization sink. It checks raw retention,
 invalid all-ones reads, one wrapping counter and the 512-sample cutoff. It
 does not measure power, access physical registers or qualify sleep and wake.
+The same mode checks all eight combinations of admitted response, efficiency and V3 switches against registry publication. The efficient path takes precedence in the callback.

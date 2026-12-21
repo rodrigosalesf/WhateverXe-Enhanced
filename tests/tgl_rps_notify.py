@@ -164,3 +164,49 @@ with tempfile.TemporaryDirectory() as tmp:
                     '-x', 'c++', '-', '-o', str(exe)], input=power, text=True, check=True)
     subprocess.run([str(exe)], check=True)
     print('PASS power serializer')
+
+# Exercise the admitted install branch, including the actual property writes.
+# The donor/OS/physical gate is upstream and is not modeled by this fixture.
+start = source.index('    if(response) {', source.index('bool XE::xelpInstallHostRPS'))
+publish = source[start:source.index('    return ready;', start)]
+fixture = r'''
+#include <cstring>
+#include <cstdio>
+bool tglE6RPSResponse, tglE6RPSV3, tglE6RPSEfficient;
+unsigned args;
+bool checkKernelArgument(const char *key) {
+ return !strcmp(key,"-wex-e6-rps-rpe") ? args&1 :
+        !strcmp(key,"-wex-e6-rps-v3") && (args&2);
+}
+struct IORegistryEntry {
+ bool efficient=false, v3=false, active=false;
+ static IORegistryEntry *getRegistryRoot(){static IORegistryEntry root;return &root;}
+ void setProperty(const char *key,bool value){
+  if(!strcmp(key,"WEXE6RPSEfficientEnabled")) efficient=value;
+  if(!strcmp(key,"WEXE6RPSV3Enabled")) v3=value;
+  if(!strcmp(key,"WEXE6RPSResponseEnabled")) active=value;
+ }
+};
+void publish(bool response){
+''' + publish + r'''
+}
+int main(){
+ for(args=0;args<8;++args){
+  tglE6RPSResponse=tglE6RPSV3=tglE6RPSEfficient=false;
+  *IORegistryEntry::getRegistryRoot()={};
+  publish(args&4);
+  auto root=IORegistryEntry::getRegistryRoot();
+  if(root->active!=(args>=4) || root->efficient!=(args==5||args==7) ||
+     root->v3!=(args==6)){
+   fprintf(stderr,"RPS mask %u efficient=%d v3=%d\n",args,root->efficient,root->v3);
+   return 1;
+  }
+ }
+}
+'''
+with tempfile.TemporaryDirectory() as tmp:
+    exe = Path(tmp) / 'policy'
+    subprocess.run(['clang++', '-std=c++17', '-x', 'c++', '-', '-o', str(exe)],
+                   input=fixture, text=True, check=True)
+    subprocess.run([str(exe)], check=True)
+    print('PASS effective RPS selection')
