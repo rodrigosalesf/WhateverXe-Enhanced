@@ -1,0 +1,205 @@
+{
+  "uuid": "95D512AC-8560-3CC2-990A-D2F5EB6E95E5",
+  "macOS": "26.7.3",
+  "library_sha256": "63756378c431c74b0dac20684160f66edfd03aadab6c0bccc90ffb783bf76b62",
+  "batch_exit": 1,
+  "batch": {
+    "archive": [
+      "phase=library-loaded",
+      "phase=archive-create",
+      "no target architecture for binary archives"
+    ],
+    "archiveMiss": [
+      "no target architecture for binary archives"
+    ],
+    "archiveRead": [
+      "no target architecture for binary archives"
+    ],
+    "archiveWrite": [
+      "no target architecture for binary archives"
+    ],
+    "color-1": [
+      "phase=library-loaded",
+      "phase=render-pso depth=false icb=false async=false",
+      "PASS color direct-vs-gpu-indirect repetitions=12"
+    ],
+    "color-2": [
+      "phase=library-loaded",
+      "phase=render-pso depth=false icb=false async=false",
+      "PASS color direct-vs-gpu-indirect repetitions=12"
+    ],
+    "compute-1": [
+      "phase=library-loaded",
+      "phase=compute-pso icb=false async=false",
+      "PASS compute direct-vs-gpu-indirect repetitions=12"
+    ],
+    "compute-2": [
+      "phase=library-loaded",
+      "phase=compute-pso icb=false async=false",
+      "PASS compute direct-vs-gpu-indirect repetitions=12"
+    ],
+    "depth-1": [
+      "phase=library-loaded",
+      "phase=render-pso depth=true icb=false async=false",
+      "PASS depth direct-vs-gpu-indirect repetitions=12"
+    ],
+    "depth-2": [
+      "phase=library-loaded",
+      "phase=render-pso depth=true icb=false async=false",
+      "PASS depth direct-vs-gpu-indirect repetitions=12"
+    ],
+    "invalid-count": [],
+    "invalid-library": [
+      "MTLLibraryErrorDomain"
+    ],
+    "native-color-async": [
+      "phase=library-loaded",
+      "phase=render-pso depth=false icb=false async=false",
+      "phase=render-pso depth=false icb=true async=true",
+      "unsupported fragment state"
+    ],
+    "native-color": [
+      "phase=library-loaded",
+      "phase=render-pso depth=false icb=false async=false",
+      "phase=render-pso depth=false icb=true async=false",
+      "unsupported fragment state"
+    ],
+    "native-compute-async": [
+      "phase=library-loaded",
+      "phase=compute-pso icb=false async=false",
+      "phase=compute-pso icb=true async=true",
+      "unsupported compute state"
+    ],
+    "native-compute": [
+      "phase=library-loaded",
+      "phase=compute-pso icb=false async=false",
+      "phase=compute-pso icb=true async=false",
+      "unsupported compute state"
+    ],
+    "native-depth-async": [
+      "phase=library-loaded",
+      "phase=render-pso depth=true icb=false async=false",
+      "phase=render-pso depth=true icb=true async=true"
+    ],
+    "native-depth": [
+      "phase=library-loaded",
+      "phase=render-pso depth=true icb=false async=false",
+      "phase=render-pso depth=true icb=true async=false"
+    ]
+  },
+  "experiments": {
+    "debug-0-2.3": {
+      "exit": 0,
+      "observations": [
+        "library ok",
+        "verified factor=3",
+        "verified factor=17"
+      ]
+    },
+    "debug-0-3.0": {
+      "exit": 0,
+      "observations": [
+        "library ok",
+        "verified factor=3",
+        "verified factor=17"
+      ]
+    },
+    "debug-0-4.0": {
+      "exit": 0,
+      "observations": [
+        "library ok",
+        "verified factor=3",
+        "verified factor=17"
+      ]
+    },
+    "debug-0-draw": {
+      "exit": 1,
+      "observations": [
+        "allocation nil"
+      ]
+    },
+    "debug-0-dispatch": {
+      "exit": 1,
+      "observations": [
+        "allocation nil"
+      ]
+    },
+    "debug-0-compute": {
+      "exit": 0,
+      "observations": [
+        "PASS compute direct-vs-gpu-indirect repetitions=3"
+      ]
+    },
+    "debug-0-color": {
+      "exit": 0,
+      "observations": [
+        "PASS color direct-vs-gpu-indirect repetitions=3"
+      ]
+    },
+    "debug-0-depth": {
+      "exit": 0,
+      "observations": [
+        "PASS depth direct-vs-gpu-indirect repetitions=3"
+      ]
+    },
+    "debug-1-2.3": {
+      "exit": 1,
+      "observations": [
+        "library ok",
+        "Metal API Validation Enabled",
+        "Xe compiler unsupported serialized request"
+      ]
+    },
+    "debug-1-3.0": {
+      "exit": 1,
+      "observations": [
+        "library ok",
+        "Metal API Validation Enabled",
+        "Xe compiler unsupported serialized request"
+      ]
+    },
+    "debug-1-4.0": {
+      "exit": 1,
+      "observations": [
+        "library ok",
+        "Metal API Validation Enabled",
+        "Xe compiler unsupported serialized request"
+      ]
+    },
+    "debug-1-draw": {
+      "exit": 1,
+      "observations": [
+        "allocation nil",
+        "Metal API Validation Enabled"
+      ]
+    },
+    "debug-1-dispatch": {
+      "exit": 1,
+      "observations": [
+        "allocation nil",
+        "Metal API Validation Enabled"
+      ]
+    },
+    "debug-1-compute": {
+      "exit": 1,
+      "observations": [
+        "Metal API Validation Enabled",
+        "Xe compiler unsupported serialized request"
+      ]
+    },
+    "debug-1-color": {
+      "exit": 1,
+      "observations": [
+        "Metal API Validation Enabled",
+        "Xe compiler unsupported serialized request"
+      ]
+    },
+    "debug-1-depth": {
+      "exit": 1,
+      "observations": [
+        "Metal API Validation Enabled",
+        "Xe compiler unsupported serialized request"
+      ]
+    }
+  }
+}
