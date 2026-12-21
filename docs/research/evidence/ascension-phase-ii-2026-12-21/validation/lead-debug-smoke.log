@@ -1,0 +1,4 @@
+Device: Intel(R) TGL Unknown unified=true
+Capabilities: Intel(R) TGL Unknown unified=true maxBuffer=2147483648 sharedEvent=true icbUsed=false
+smoke: drawCalls=1 encode=0.505ms status=completed center=(255, 0, 0, 255)
+SMOKE OK

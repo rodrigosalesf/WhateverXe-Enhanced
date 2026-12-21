@@ -1,0 +1,9 @@
+          cmd LC_RPATH
+      cmdsize 32
+         path /usr/lib/swift (offset 12)
+Load command 49
+      cmd LC_FUNCTION_STARTS
+  cmdsize 16
+  dataoff 214824
+ datasize 528
+codesign=1

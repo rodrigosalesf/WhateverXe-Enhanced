@@ -1,0 +1,3772 @@
+{
+  "schema": 2,
+  "summary": {
+    "passed": 221,
+    "failed": [],
+    "skipped": {
+      "dsi_aperture_adapter_native": [
+        "donor"
+      ],
+      "display13_boot_handoff_native": [
+        "donor"
+      ],
+      "tgl_aux_native_native": [
+        "donor"
+      ],
+      "tgl_boot_power_native": [
+        "donor"
+      ],
+      "tgl_disable_native_native": [
+        "donor"
+      ],
+      "display13_agdc_native": [
+        "donor"
+      ],
+      "display13_shutdown_native": [
+        "donor"
+      ],
+      "dsi_update_dispatch_native": [
+        "donor"
+      ],
+      "dsi_path_disposal_native": [
+        "donor"
+      ],
+      "dsi_surface_native": [
+        "donor"
+      ],
+      "dsi_native_cache_native": [
+        "donor"
+      ],
+      "dsi_native_mode_native": [
+        "donor"
+      ],
+      "dsi_boot_probe_native": [
+        "donor"
+      ],
+      "dsi_port_adapter_native": [
+        "donor"
+      ],
+      "dsi_apple_adapter_native": [
+        "donor"
+      ],
+      "dsi_apple_timing_native": [
+        "donor"
+      ],
+      "adls_ddi_power_native": [
+        "donor"
+      ],
+      "display13_tc_preparation_native": [
+        "donor"
+      ],
+      "display13_retirement_native": [
+        "donor"
+      ],
+      "display13_port_wait_native": [
+        "donor"
+      ],
+      "framebuffer_training_registration_native": [
+        "donor"
+      ],
+      "framebuffer_common_native": [
+        "donor"
+      ],
+      "tgl_hdmi_wiring_native": [
+        "donor"
+      ],
+      "framebuffer_donor_runtime_native": [
+        "donor"
+      ],
+      "display13_training_lease_native": [
+        "donor"
+      ],
+      "display13_tc_native_native": [
+        "donor"
+      ],
+      "display13_ddc_native": [
+        "donor"
+      ],
+      "tgl_power_fuses_native": [
+        "donor"
+      ],
+      "display13_aux_native": [
+        "donor"
+      ],
+      "display13_sst_native": [
+        "donor"
+      ],
+      "display13_combo_clock_native": [
+        "donor"
+      ],
+      "adls_panel_pwm_native": [
+        "donor"
+      ],
+      "display13_panel_runtime_native": [
+        "donor"
+      ],
+      "tgl_panel_timing_native": [
+        "donor"
+      ],
+      "tgl_agdc_port_status_native": [
+        "donor"
+      ],
+      "tgl_tc_native_native": [
+        "donor"
+      ],
+      "tgl_tc_mode_native": [
+        "donor"
+      ],
+      "tgl_mode_native_native": [
+        "donor"
+      ],
+      "tgl_panel_depth_route_native": [
+        "donor"
+      ],
+      "adls_donor_native": [
+        "donor"
+      ],
+      "adls_clock_native_native": [
+        "donor"
+      ],
+      "xelp_video_irq_native": [
+        "accelerator"
+      ],
+      "adlp_video_route_native": [
+        "accelerator"
+      ],
+      "tgl_ccs_native": [
+        "accelerator"
+      ],
+      "tgl_completion_cache_native": [
+        "accelerator"
+      ],
+      "tgl_cps_color_pipe_native": [
+        "accelerator"
+      ],
+      "tgl_ff_dop_native": [
+        "accelerator"
+      ],
+      "tgl_ff_mode_native": [
+        "accelerator"
+      ],
+      "tgl_object_preemption_native": [
+        "accelerator"
+      ],
+      "tgl_object_selector_native": [
+        "accelerator"
+      ],
+      "tgl_render_flush_native": [
+        "accelerator"
+      ],
+      "dsi_backing_adapter_native": [
+        "accelerator"
+      ],
+      "dsi_backing_native": [
+        "accelerator"
+      ],
+      "tgl_rpcs_native": [
+        "accelerator"
+      ],
+      "small_gt_urb_native": [
+        "accelerator"
+      ],
+      "tgl_tlb_preparser_native": [
+        "accelerator"
+      ],
+      "tgl_semaphore_tlb_native": [
+        "accelerator"
+      ],
+      "tgl_iosurface_compression_native": [
+        "accelerator"
+      ],
+      "tgl_gt2_urb_native": [
+        "accelerator"
+      ],
+      "tgl_ccs_alignment_native": [
+        "accelerator",
+        "ccs_records"
+      ],
+      "tgl_outer_flush_native": [
+        "accelerator"
+      ],
+      "tgl_dkl_signal_native": [
+        "donor",
+        "linux_tables"
+      ],
+      "display13_boot_resource_native": [
+        "donor",
+        "accelerator"
+      ],
+      "tgl_pcode_edram_native": [
+        "pcode_donor"
+      ],
+      "xelp_forcewake_irq_native": [
+        "accelerator"
+      ],
+      "tgl_reset_poll_native": [
+        "accelerator"
+      ],
+      "tgl_recovery_native": [
+        "accelerator",
+        "ioaccel"
+      ],
+      "bigsur_pmap_native": [
+        "BigSur",
+        "hde_source"
+      ],
+      "monterey_pmap_native": [
+        "Monterey",
+        "hde_source"
+      ],
+      "ventura_pmap_native": [
+        "Ventura",
+        "hde_source"
+      ],
+      "sonoma_pmap_native": [
+        "Sonoma",
+        "hde_source"
+      ],
+      "sequoia_pmap_native": [
+        "Sequoia",
+        "hde_source"
+      ],
+      "tahoe_pmap_native": [
+        "Tahoe",
+        "hde_source"
+      ],
+      "host_power_native": [
+        "host",
+        "hde_source"
+      ]
+    },
+    "required_skips": [],
+    "fully_executed": false,
+    "not_selected": 0
+  },
+  "jobs": {
+    "accelerator_resources": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.688
+    },
+    "adlp_fb_candidate": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.649
+    },
+    "adlp_load_only": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 5.525
+    },
+    "adlp_resources": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.05
+    },
+    "adlp_video_route_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "adls_aux_parent": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.832
+    },
+    "adls_boot": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 6.004
+    },
+    "adls_boot_runtime": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.75
+    },
+    "adls_clock_guard": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.119
+    },
+    "adls_clock_native_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "adls_clock_runtime": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.75
+    },
+    "adls_ddi_power_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "adls_donor_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "adls_lane_power": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.075
+    },
+    "adls_panel_pwm": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 8.539
+    },
+    "adls_panel_pwm_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "alderlake_n": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 12.6
+    },
+    "alderlake_s": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.114
+    },
+    "backlight_adapter": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.185
+    },
+    "backlight_profile": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.618
+    },
+    "bigsur_pmap": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.651
+    },
+    "bigsur_pmap_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "BigSur",
+        "hde_source"
+      ]
+    },
+    "boot_arguments": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.286
+    },
+    "boot_stack_limits": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.471
+    },
+    "compat_bundle_version": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.27
+    },
+    "compat_exports": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 15.521
+    },
+    "compat_producer": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 14.022
+    },
+    "device_selection": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.132
+    },
+    "display13_agdc": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.465
+    },
+    "display13_agdc_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "display13_aux": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 10.892
+    },
+    "display13_aux_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "display13_boot": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 13.672
+    },
+    "display13_boot_aux": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 11.29
+    },
+    "display13_boot_handoff": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 15.015
+    },
+    "display13_boot_handoff_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "display13_boot_resource_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor",
+        "accelerator"
+      ]
+    },
+    "display13_clock": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.291
+    },
+    "display13_clock_runtime": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 5.836
+    },
+    "display13_clock_set": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 6.126
+    },
+    "display13_color": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.186
+    },
+    "display13_combo_clock": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 5.643
+    },
+    "display13_combo_clock_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "display13_cursor": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 5.261
+    },
+    "display13_cursor_resize": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.9
+    },
+    "display13_dbuf": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 9.842
+    },
+    "display13_dbuf_setup": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 8.46
+    },
+    "display13_ddc": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.861
+    },
+    "display13_ddc_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "display13_dp_alt_probe": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.641
+    },
+    "display13_dsi_trial": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 5.882
+    },
+    "display13_fb_gtt": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.318
+    },
+    "display13_fb_irq": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 12.107
+    },
+    "display13_fb_memory": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 14.687
+    },
+    "display13_fb_surface": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 6.149
+    },
+    "display13_fb_sysmem": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 6.838
+    },
+    "display13_fb_topology": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.374
+    },
+    "display13_hdmi_wiring": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.418
+    },
+    "display13_irq_rearm": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 6.118
+    },
+    "display13_linear_dp": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 13.784
+    },
+    "display13_offline": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.031
+    },
+    "display13_panel": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 12.218
+    },
+    "display13_panel_runtime": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 12.108
+    },
+    "display13_panel_runtime_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "display13_port_wait": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.233
+    },
+    "display13_port_wait_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "display13_power": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 13.802
+    },
+    "display13_power_bridge": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 15.515
+    },
+    "display13_power_dispatch": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.751
+    },
+    "display13_retirement": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.176
+    },
+    "display13_retirement_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "display13_shared_registration": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.445
+    },
+    "display13_shared_restore": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.641
+    },
+    "display13_shutdown": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.953
+    },
+    "display13_shutdown_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "display13_sst": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 10.816
+    },
+    "display13_sst_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "display13_tc": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 14.038
+    },
+    "display13_tc_aux": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 11.175
+    },
+    "display13_tc_boot": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 19.09
+    },
+    "display13_tc_clock": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 15.121
+    },
+    "display13_tc_disconnect": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 5.756
+    },
+    "display13_tc_lightup": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.053
+    },
+    "display13_tc_mode": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 14.332
+    },
+    "display13_tc_native": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.165
+    },
+    "display13_tc_native_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "display13_tc_preparation": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 5.929
+    },
+    "display13_tc_preparation_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "display13_tiling": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.753
+    },
+    "display13_training_frontend": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 16.929
+    },
+    "display13_training_lease_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "display13_trial_retirement": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.968
+    },
+    "display13_wake_notifications": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.692
+    },
+    "display13_wm": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 20.295
+    },
+    "display_backend_dispatch": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.334
+    },
+    "display_contract_adapter": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.118
+    },
+    "dsi_aperture_adapter": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 7.006
+    },
+    "dsi_aperture_adapter_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "dsi_apple_adapter": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 7.168
+    },
+    "dsi_apple_adapter_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "dsi_apple_timing": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.091
+    },
+    "dsi_apple_timing_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "dsi_backing_adapter": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.211
+    },
+    "dsi_backing_adapter_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "dsi_backing_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "dsi_backlight": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 7.906
+    },
+    "dsi_backlight_adapter": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.577
+    },
+    "dsi_boot": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 16.317
+    },
+    "dsi_boot_adapter": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 9.337
+    },
+    "dsi_boot_adoption": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 5.65
+    },
+    "dsi_boot_probe": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 6.217
+    },
+    "dsi_boot_probe_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "dsi_clock": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.817
+    },
+    "dsi_command_adapter": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 6.27
+    },
+    "dsi_commands": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 6.99
+    },
+    "dsi_ggtt": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.853
+    },
+    "dsi_host": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 10.928
+    },
+    "dsi_irq_live": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.76
+    },
+    "dsi_lifecycle_dispatch": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.163
+    },
+    "dsi_native_backing": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 6.198
+    },
+    "dsi_native_cache": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 6.546
+    },
+    "dsi_native_cache_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "dsi_native_mode": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.594
+    },
+    "dsi_native_mode_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "dsi_panel": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 15.404
+    },
+    "dsi_path_disposal": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.854
+    },
+    "dsi_path_disposal_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "dsi_port_adapter": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 5.033
+    },
+    "dsi_port_adapter_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "dsi_presentation": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.796
+    },
+    "dsi_profile": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 13.848
+    },
+    "dsi_quiesce": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.515
+    },
+    "dsi_quiesce_adapter": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 10.256
+    },
+    "dsi_readout": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 12.845
+    },
+    "dsi_resources": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 6.176
+    },
+    "dsi_restart": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 13.913
+    },
+    "dsi_sequence": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 11.139
+    },
+    "dsi_session": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.106
+    },
+    "dsi_surface": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 5.851
+    },
+    "dsi_surface_adapter": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 15.593
+    },
+    "dsi_surface_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "dsi_update_dispatch": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.968
+    },
+    "dsi_update_dispatch_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "dvmt": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.739
+    },
+    "fatal_log_storage": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.472
+    },
+    "firmware_panel_identity": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 10.461
+    },
+    "firmware_ports": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 15.094
+    },
+    "firmware_readout": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 19.599
+    },
+    "framebuffer_common": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.292
+    },
+    "framebuffer_common_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "framebuffer_donor": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 10.875
+    },
+    "framebuffer_donor_runtime": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.687
+    },
+    "framebuffer_donor_runtime_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "framebuffer_training_registration": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.243
+    },
+    "framebuffer_training_registration_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "host_power_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "host",
+        "hde_source"
+      ]
+    },
+    "host_publication": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.382
+    },
+    "kernel_os_updates": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.325
+    },
+    "monterey_pmap": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.557
+    },
+    "monterey_pmap_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "Monterey",
+        "hde_source"
+      ]
+    },
+    "native_placement": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 10.788
+    },
+    "native_surface": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 8.502
+    },
+    "profile_admission": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.407
+    },
+    "provider_binding": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 21.849
+    },
+    "released_physical_admission": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.429
+    },
+    "released_topology": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 17.217
+    },
+    "sequoia_pmap": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.578
+    },
+    "sequoia_pmap_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "Sequoia",
+        "hde_source"
+      ]
+    },
+    "small_gt_urb": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.987
+    },
+    "small_gt_urb_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "sonoma_iosurface": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.486
+    },
+    "sonoma_pmap": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.567
+    },
+    "sonoma_pmap_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "Sonoma",
+        "hde_source"
+      ]
+    },
+    "tahoe_iosurface": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.623
+    },
+    "tahoe_pmap": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.58
+    },
+    "tahoe_pmap_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "Tahoe",
+        "hde_source"
+      ]
+    },
+    "test_runner_contract": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.161
+    },
+    "tgl_agdc_aux_observer": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.842
+    },
+    "tgl_agdc_port_status": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.375
+    },
+    "tgl_agdc_port_status_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "tgl_aux_call": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 8.34
+    },
+    "tgl_aux_live": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.003
+    },
+    "tgl_aux_native_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "tgl_aux_observer": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.369
+    },
+    "tgl_aux_parent": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.928
+    },
+    "tgl_boot_power_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "tgl_boot_readout": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.715
+    },
+    "tgl_bootstrap_aux": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.764
+    },
+    "tgl_bootstrap_host": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.224
+    },
+    "tgl_ccs": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.444
+    },
+    "tgl_ccs_alignment_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator",
+        "ccs_records"
+      ]
+    },
+    "tgl_ccs_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "tgl_clock_order": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.861
+    },
+    "tgl_combo_aux_gate": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.78
+    },
+    "tgl_combo_aux_lifetime": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.504
+    },
+    "tgl_combo_dp": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.73
+    },
+    "tgl_combo_pll": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.296
+    },
+    "tgl_combo_pll_write": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.852
+    },
+    "tgl_combo_signal": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 8.511
+    },
+    "tgl_combo_signal_guard": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.639
+    },
+    "tgl_completion_cache_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "tgl_context_cache": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.58
+    },
+    "tgl_copy_routing": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.829
+    },
+    "tgl_cps_color_pipe_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "tgl_csb": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 7.3
+    },
+    "tgl_disable_native_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "tgl_display_observers": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.755
+    },
+    "tgl_dkl_signal_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor",
+        "linux_tables"
+      ]
+    },
+    "tgl_dp_alt_fia": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.951
+    },
+    "tgl_dp_mode_replace": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.755
+    },
+    "tgl_edp_transcoder": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.497
+    },
+    "tgl_fb_binding": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.74
+    },
+    "tgl_ff_dop_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "tgl_ff_mode_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "tgl_fia": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.772
+    },
+    "tgl_gmbus": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.784
+    },
+    "tgl_gsync": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.985
+    },
+    "tgl_gt2_urb": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.496
+    },
+    "tgl_gt2_urb_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "tgl_hang_detail": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 8.958
+    },
+    "tgl_hang_ggtt": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.976
+    },
+    "tgl_hang_graph": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 9.639
+    },
+    "tgl_hang_pending": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.374
+    },
+    "tgl_hang_prestop": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 5.216
+    },
+    "tgl_hang_select": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.454
+    },
+    "tgl_hdmi_wiring": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 5.254
+    },
+    "tgl_hdmi_wiring_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "tgl_iosurface_compression": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.378
+    },
+    "tgl_iosurface_compression_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "tgl_mode_native_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "tgl_object_preemption_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "tgl_object_selector_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "tgl_outer_flush_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "tgl_panel_depth": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.855
+    },
+    "tgl_panel_depth_route": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.828
+    },
+    "tgl_panel_depth_route_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "tgl_panel_power": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.555
+    },
+    "tgl_panel_timing": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.784
+    },
+    "tgl_panel_timing_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "tgl_pcode_edram_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "pcode_donor"
+      ]
+    },
+    "tgl_pcode_gate": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.569
+    },
+    "tgl_phy_clock_gating": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.808
+    },
+    "tgl_port_map": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 25.942
+    },
+    "tgl_port_use": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.153
+    },
+    "tgl_power_fuses": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.955
+    },
+    "tgl_power_fuses_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "tgl_probe": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.653
+    },
+    "tgl_recovery": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 14.29
+    },
+    "tgl_recovery_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator",
+        "ioaccel"
+      ]
+    },
+    "tgl_render_flush_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "tgl_reset_poll_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "tgl_rpcs": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.837
+    },
+    "tgl_rpcs_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "tgl_same_tail": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.629
+    },
+    "tgl_semaphore_tlb_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "tgl_sink_framing": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.899
+    },
+    "tgl_start_order": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.24
+    },
+    "tgl_start_order_cpp": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.324
+    },
+    "tgl_stream_ack": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.973
+    },
+    "tgl_submit_capture": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.209
+    },
+    "tgl_submit_history": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.852
+    },
+    "tgl_tc_cold": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 6.011
+    },
+    "tgl_tc_mode_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "tgl_tc_native_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "donor"
+      ]
+    },
+    "tgl_tlb_preparser_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "tgl_training_leases": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 8.725
+    },
+    "tgl_training_pattern": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 5.342
+    },
+    "tgl_transition_live": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.635
+    },
+    "tgl_transmitter_observer": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.119
+    },
+    "tgl_vm": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.48
+    },
+    "tgl_wiring": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 4.213
+    },
+    "ventura_pmap": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.56
+    },
+    "ventura_pmap_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "Ventura",
+        "hde_source"
+      ]
+    },
+    "xe_data_access": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.782
+    },
+    "xe_data_policy": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.147
+    },
+    "xelp_call_target": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.909
+    },
+    "xelp_combo_clock": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.027
+    },
+    "xelp_combo_clock_guard": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.134
+    },
+    "xelp_combo_policy": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.811
+    },
+    "xelp_display_contract": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.705
+    },
+    "xelp_display_resources": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.948
+    },
+    "xelp_forcewake_irq": {
+      "kind": "source-lint",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.23
+    },
+    "xelp_forcewake_irq_cpp": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.597
+    },
+    "xelp_forcewake_irq_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    },
+    "xelp_geometry": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.661
+    },
+    "xelp_memory_layout": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.856
+    },
+    "xelp_mmio_bar": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "script",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.761
+    },
+    "xelp_panel_power": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.898
+    },
+    "xelp_panel_pwm": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 0.663
+    },
+    "xelp_platform": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 5.473
+    },
+    "xelp_queue_memory": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 2.893
+    },
+    "xelp_queue_trace": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.63
+    },
+    "xelp_sst_program": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 3.687
+    },
+    "xelp_sst_route": {
+      "kind": "cpu",
+      "requires": [],
+      "status": "passed",
+      "stages": [
+        {
+          "stage": "compile",
+          "returncode": 0
+        },
+        {
+          "stage": "execute",
+          "returncode": 0
+        }
+      ],
+      "seconds": 1.289
+    },
+    "xelp_video_irq_native": {
+      "kind": "binary-check",
+      "status": "skipped",
+      "missing": [
+        "accelerator"
+      ]
+    }
+  }
+}

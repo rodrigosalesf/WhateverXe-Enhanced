@@ -1,0 +1,4 @@
+wex: x86_64 host executable builds only; desktop capture never invoked
+wex: x86_64 host executable builds only; desktop capture never invoked
+wex: x86_64 host executable builds only; desktop capture never invoked
+wex: x86_64 host executable builds only; desktop capture never invoked

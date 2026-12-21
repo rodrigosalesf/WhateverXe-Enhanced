@@ -1,0 +1,11 @@
+PASS color BGRA midpoint, hard cut and sampled unchanged classification on Intel(R) TGL Unknown
+PASS P010 luma input preserves a sub-8-bit midpoint in RGBA16Float
+PASS pacing: 24/30/60 FPS, display budgets, duplicates, seeks, missing input and pause
+HOST bgra case=0 cut=0 sha256=a6d18db07b2e7572c48006e2618d8578f560285b3497aaed6a04368335fa20e3
+HOST bgra case=1 cut=0 sha256=46785d073dba023ae6451db523f8f93ddbab2736ad9ff6bdef72d1f1b9eaea26
+HOST bgra case=2 cut=0 sha256=a6d18db07b2e7572c48006e2618d8578f560285b3497aaed6a04368335fa20e3
+HOST bgra case=3 cut=0 sha256=46785d073dba023ae6451db523f8f93ddbab2736ad9ff6bdef72d1f1b9eaea26
+HOST r8->bgra case=0 cut=0 sha256=a1f6da846b41d1a0b51d638f05269374d5aa326fca575d2c0249465d4805f629
+HOST r8->bgra case=1 cut=1 sha256=3886f55b98334263d3c1e15ebe1801639f385ee69df38f9bf69f09399dc38bb4
+HOST r8->bgra case=2 cut=0 sha256=a1f6da846b41d1a0b51d638f05269374d5aa326fca575d2c0249465d4805f629
+HOST r8->bgra case=3 cut=1 sha256=3886f55b98334263d3c1e15ebe1801639f385ee69df38f9bf69f09399dc38bb4

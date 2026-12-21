@@ -1,0 +1,4 @@
+DEVICE Intel(R) TGL Unknown unified=true
+WAIT status=completed draws=1 encode=4.665566ms submit=1.147461ms completion=0.0ms
+RGBA first=[0, 0, 0, 255] last=[0, 0, 0, 255] len=16384
+SECOND status=completed draws=1 first=[0, 0, 0, 255] reused=0 alloc=2

@@ -1,0 +1,1 @@
+XePlayer [--gpu HEX] [--smoke SECONDS] [--ten] [--metalfx-spatial] [--trace] [--half-speed] [--library PATH] [--stream] [--integrated FILE] [FILE] Optional WEX_MOTION: --frame-gen Motion.metallib [--p010-fg]; WEX_GRAPHICS: --wex-graphics. No H.264 encoder is provided.

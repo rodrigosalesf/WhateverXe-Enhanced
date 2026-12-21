@@ -1,0 +1,139 @@
+error: emit-module command failed with exit code 1 (use -v to see invocation)
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:24:16: error: cannot find type 'PipelineProxy' in scope
+ 22 |     let sourceIndex: Int
+ 23 |     let command: Command
+ 24 |     let proxy: PipelineProxy
+    |                `- error: cannot find type 'PipelineProxy' in scope
+ 25 |     let layer: Int
+ 26 |     /// Indirect path slot (index into layout buffers).
+
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:20:59: error: cannot find type 'PipelineProxy' in scope
+ 18 |     private var nextTicketID: UInt64 = 0
+ 19 |     private var eventValue: UInt64 = 0
+ 20 |     private var proxyByHandle: [Handle<PipelineLeaseBox>: PipelineProxy] = [:]
+    |                                                           `- error: cannot find type 'PipelineProxy' in scope
+ 21 |     private var nextProxyIndex = 0
+ 22 |     private var timeline: [UInt64: DispatchRecord] = [:]
+
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:57:36: error: cannot find type 'PipelineProxy' in scope
+ 55 |         return handle(for: proxy)
+ 56 |     }
+ 57 |     private func handle(for proxy: PipelineProxy) -> Handle<PipelineLeaseBox> {
+    |                                    `- error: cannot find type 'PipelineProxy' in scope
+ 58 |         for (h, p) in proxyByHandle where p.key == proxy.key { proxyByHandle[h] = proxy; return h }
+ 59 |         nextProxyIndex += 1
+
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:64:79: error: cannot find type 'PipelineProxy' in scope
+ 62 |         return h
+ 63 |     }
+ 64 |     public func resolvePipeline(_ handle: Handle<PipelineLeaseBox>) throws -> PipelineProxy {
+    |                                                                               `- error: cannot find type 'PipelineProxy' in scope
+ 65 |         guard let p = proxyByHandle[handle] else { throw WEXError(.validation, "unknown pipeline ticket \(handle)") }
+ 66 |         return p
+
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Pipelines.swift:19:25: error: cannot find type 'PipelineProxy' in scope
+ 17 | public final class PipelineCore {
+ 18 |     weak var engine: GraphicsEngine?
+ 19 |     var cache: [String: PipelineProxy] = [:]
+    |                         `- error: cannot find type 'PipelineProxy' in scope
+ 20 |     var order: [String] = []
+ 21 |     let capacity: Int
+
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Pipelines.swift:47:93: error: cannot find type 'PipelineProxy' in scope
+ 45 |     }
+ 46 | 
+ 47 |     func resolve(_ spec: PipelineSpec, pixelFormat: MTLPixelFormat = .rgba8Unorm) throws -> PipelineProxy {
+    |                                                                                             `- error: cannot find type 'PipelineProxy' in scope
+ 48 |         let key = spec.cacheKey(libraryGeneration: libraryGeneration)
+ 49 |         if let hit = cache[key] {
+
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Types.swift:72:15: error: type 'TextureRequest' does not conform to protocol 'Decodable'
+ 70 | }
+ 71 | 
+ 72 | public struct TextureRequest: Hashable, Codable {
+    |               `- error: type 'TextureRequest' does not conform to protocol 'Decodable'
+ 73 |     public var width: Int
+ 74 |     public var height: Int
+ 75 |     public var pixelFormat: MTLPixelFormat
+    |                `- note: cannot automatically synthesize 'Decodable' because 'MTLPixelFormat' does not conform to 'Decodable'
+ 76 |     public var usage: MTLTextureUsage
+    |                `- note: cannot automatically synthesize 'Decodable' because 'MTLTextureUsage' does not conform to 'Decodable'
+ 77 |     public var label: String
+ 78 |     public init(width: Int, height: Int, pixelFormat: MTLPixelFormat, usage: MTLTextureUsage = [.renderTarget, .shaderRead], label: String = "") {
+
+Swift.Decodable.init:2:1: note: protocol requires initializer 'init(from:)' with type 'Decodable'
+1 | protocol Decodable {
+2 | init(from decoder: any Decoder) throws}
+  | `- note: protocol requires initializer 'init(from:)' with type 'Decodable'
+3 | 
+
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Types.swift:72:15: error: type 'TextureRequest' does not conform to protocol 'Hashable'
+ 70 | }
+ 71 | 
+ 72 | public struct TextureRequest: Hashable, Codable {
+    |               `- error: type 'TextureRequest' does not conform to protocol 'Hashable'
+ 73 |     public var width: Int
+ 74 |     public var height: Int
+ 75 |     public var pixelFormat: MTLPixelFormat
+ 76 |     public var usage: MTLTextureUsage
+    |                `- note: stored property type 'MTLTextureUsage' does not conform to protocol 'Hashable', preventing synthesized conformance of 'TextureRequest' to 'Hashable'
+ 77 |     public var label: String
+ 78 |     public init(width: Int, height: Int, pixelFormat: MTLPixelFormat, usage: MTLTextureUsage = [.renderTarget, .shaderRead], label: String = "") {
+
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Types.swift:72:15: error: type 'TextureRequest' does not conform to protocol 'Encodable'
+ 70 | }
+ 71 | 
+ 72 | public struct TextureRequest: Hashable, Codable {
+    |               `- error: type 'TextureRequest' does not conform to protocol 'Encodable'
+ 73 |     public var width: Int
+ 74 |     public var height: Int
+ 75 |     public var pixelFormat: MTLPixelFormat
+    |                `- note: cannot automatically synthesize 'Encodable' because 'MTLPixelFormat' does not conform to 'Encodable'
+ 76 |     public var usage: MTLTextureUsage
+    |                `- note: cannot automatically synthesize 'Encodable' because 'MTLTextureUsage' does not conform to 'Encodable'
+ 77 |     public var label: String
+ 78 |     public init(width: Int, height: Int, pixelFormat: MTLPixelFormat, usage: MTLTextureUsage = [.renderTarget, .shaderRead], label: String = "") {
+
+Swift.Encodable.encode:2:6: note: protocol requires function 'encode(to:)' with type 'Encodable'
+1 | protocol Encodable {
+2 | func encode(to encoder: any Encoder) throws}
+  |      `- note: protocol requires function 'encode(to:)' with type 'Encodable'
+3 | 
+
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Types.swift:132:15: error: type 'PipelineSpec' does not conform to protocol 'Decodable'
+130 | /// (bool = 0/1) specialised into the PSO; stable cache key includes shader library
+131 | /// generation, stage functions, format, blend, vertex layout and all constants.
+132 | public struct PipelineSpec: Hashable, Codable {
+    |               `- error: type 'PipelineSpec' does not conform to protocol 'Decodable'
+133 |     public var material: String
+134 |     public var vertexShader: String
+135 |     public var fragmentShader: String
+136 |     public var pixelFormat: MTLPixelFormat
+    |                `- note: cannot automatically synthesize 'Decodable' because 'MTLPixelFormat' does not conform to 'Decodable'
+137 |     public var blend: BlendMode
+138 |     /// `scene` (position, colour) or anything else (built-in primitive/instanced layout).
+
+Swift.Decodable.init:2:1: note: protocol requires initializer 'init(from:)' with type 'Decodable'
+1 | protocol Decodable {
+2 | init(from decoder: any Decoder) throws}
+  | `- note: protocol requires initializer 'init(from:)' with type 'Decodable'
+3 | 
+
+work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Types.swift:132:15: error: type 'PipelineSpec' does not conform to protocol 'Encodable'
+130 | /// (bool = 0/1) specialised into the PSO; stable cache key includes shader library
+131 | /// generation, stage functions, format, blend, vertex layout and all constants.
+132 | public struct PipelineSpec: Hashable, Codable {
+    |               `- error: type 'PipelineSpec' does not conform to protocol 'Encodable'
+133 |     public var material: String
+134 |     public var vertexShader: String
+135 |     public var fragmentShader: String
+136 |     public var pixelFormat: MTLPixelFormat
+    |                `- note: cannot automatically synthesize 'Encodable' because 'MTLPixelFormat' does not conform to 'Encodable'
+137 |     public var blend: BlendMode
+138 |     /// `scene` (position, colour) or anything else (built-in primitive/instanced layout).
+
+Swift.Encodable.encode:2:6: note: protocol requires function 'encode(to:)' with type 'Encodable'
+1 | protocol Encodable {
+2 | func encode(to encoder: any Encoder) throws}
+  |      `- note: protocol requires function 'encode(to:)' with type 'Encodable'
+3 | 

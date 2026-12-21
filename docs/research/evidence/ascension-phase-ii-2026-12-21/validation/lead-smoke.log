@@ -1,0 +1,116 @@
+DEVICE Intel(R) TGL Unknown unified=true
+ERROR [pipeline] builtin shader compilation failed: Error Domain=MTLLibraryErrorDomain Code=3 "program_source:86:21: error: no matching constructor for initialization of 'DrawIndexedGPU'
+        out->args = DrawIndexedGPU(u.indexCount, min(k, u.maxVisible), 0u, int(u.baseVertex), 0u);
+                    ^              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+struct DrawIndexedGPU { uint indexCount; uint instanceCount; uint indexStart; int baseVertex; uint baseInstance; };
+       ^
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit default constructor) not viable: requires 0 arguments, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit default constructor) not viable: requires 0 arguments, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit default constructor) not viable: requires 0 arguments, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit default constructor) not viable: requires 0 arguments, but 5 were provided
+" UserInfo={NSLocalizedDescription=program_source:86:21: error: no matching constructor for initialization of 'DrawIndexedGPU'
+        out->args = DrawIndexedGPU(u.indexCount, min(k, u.maxVisible), 0u, int(u.baseVertex), 0u);
+                    ^              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+struct DrawIndexedGPU { uint indexCount; uint instanceCount; uint indexStart; int baseVertex; uint baseInstance; };
+       ^
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit copy constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit move constructor) not viable: requires 1 argument, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit default constructor) not viable: requires 0 arguments, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit default constructor) not viable: requires 0 arguments, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit default constructor) not viable: requires 0 arguments, but 5 were provided
+program_source:12:8: note: candidate constructor (the implicit default constructor) not viable: requires 0 arguments, but 5 were provided
+}

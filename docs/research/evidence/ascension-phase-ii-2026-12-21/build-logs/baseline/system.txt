@@ -1,0 +1,56 @@
+Hardware:
+
+    Hardware Overview:
+
+      Model Name: MacBook Pro
+      Model Identifier: MacBookPro16,2
+      Processor Name: Intel Core i5-12450H
+      Processor Speed: 2.5 GHz
+      Number of Processors: 1
+      Total Number of Cores: 4
+      L2 Cache (per Core): 1.3 MB
+      L3 Cache: 12 MB
+      Hyper-Threading Technology: Enabled
+      Memory: 20 GB
+      System Firmware Version: 2094.80.5.0.0
+      OS Loader Version: 583~6005
+      Serial Number (system): C02DM2Y3ML7H
+      Hardware UUID: B040DA66-6B1A-5163-9383-1FA62FF53E8C
+      Provisioning UDID: B040DA66-6B1A-5163-9383-1FA62FF53E8C
+
+Graphics/Displays:
+
+    Intel UHD Graphics:
+
+      Chipset Model: Intel UHD Graphics
+      Type: GPU
+      Bus: Built-In
+      VRAM (Dynamic, Max): 1536 MB
+      Vendor: Intel
+      Device ID: 0x46a3
+      Revision ID: 0x000c
+      Metal Support: Metal 2
+      Displays:
+        Display:
+          Resolution: 1920 x 1080 (1080p FHD - Full High Definition)
+          UI Looks like: 1920 x 1080
+          Framebuffer Depth: 24-Bit Color (ARGB8888)
+          Main Display: Yes
+          Mirror: Off
+          Online: Yes
+          Automatically Adjust Brightness: Yes
+          Connection Type: Internal
+
+Software:
+
+    System Software Overview:
+
+      System Version: macOS 26.7.3 (25G342)
+      Kernel Version: Darwin 25.6.0
+      Boot Volume: Mackintosh HD
+      Boot Mode: Normal
+      User Name: Rodrigo Fernandes (rodrigo)
+      Secure Virtual Memory: Enabled
+      System Integrity Protection: Disabled
+      Time since boot: 6 horas e 35 minutos
+

@@ -1,0 +1,51 @@
+work/WhateverXe-Enhanced/native/EngineProbe/Sources/EngineProbe/main.swift:63:9: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+ 61 |         d.color = .init(Float(1 + i % 3), Float(1 + (i / 3) % 3), Float(1 + (i / 9) % 3), 1)
+ 62 |         d.color *= 0.3333
+ 63 |         d.size = .init(Float(0.4 + Double(i % 5) * 0.1), Float(0.4 + Double((i / 5) % 5) * 0.1)).map { .init(x: min($0, cellX * 0.5), y: min($0, cellY * 0.5)) }
+    |         `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+ 64 |         d.size = .init(min(d.size.x, cellX * 0.5), min(d.size.y, cellY * 0.5))
+ 65 |         ptr[i] = d
+
+work/WhateverXe-Enhanced/native/EngineProbe/Sources/EngineProbe/main.swift:112:39: error: value of optional type 'UnsafeMutablePointer<UInt32>?' must be unwrapped to refer to member 'assign' of wrapped base type 'UnsafeMutablePointer<UInt32>'
+110 |     let instP = await_pipeline(engine, material: "inst", vertex: "instancedVertex")
+111 |     let indexList = try engine.buffers.lease(BufferRequest(size: 6 * 4, alignment: 16, cpuAccessible: true, role: .index), label: "quad indices")
+112 |     indexList.contents(as: UInt32.self).assign(from: wexQuadIndices, count: 6)
+    |                                       |- error: value of optional type 'UnsafeMutablePointer<UInt32>?' must be unwrapped to refer to member 'assign' of wrapped base type 'UnsafeMutablePointer<UInt32>'
+    |                                       |- note: chain the optional using '?' to access member 'assign' only for non-'nil' base values
+    |                                       `- note: force-unwrap using '!' to abort execution if the optional value contains 'nil'
+113 |     // 1) plain full-target red, .5 shade -> expected r ~ 128
+114 |     let h1 = try engine.submit([.draw(DrawCommand(pipeline: plain, params: DrawParamsGPU(color: .init(1, 0, 0, 1), shade: 0.5)))], target: target, selection: .direct, clearColor: .init(0, 0, 1, 1))
+
+work/WhateverXe-Enhanced/native/EngineProbe/Sources/EngineProbe/main.swift:197:43: error: value of optional type 'UnsafeMutablePointer<UInt32>?' must be unwrapped to refer to member 'assign' of wrapped base type 'UnsafeMutablePointer<UInt32>'
+195 |         let p = try engine.pipeline(spec)
+196 |         let indexList = try engine.buffers.lease(BufferRequest(size: 24, alignment: 16, cpuAccessible: true, role: .index), label: "quad indices")
+197 |         indexList.contents(as: UInt32.self).assign(from: wexQuadIndices, count: 6)
+    |                                           |- error: value of optional type 'UnsafeMutablePointer<UInt32>?' must be unwrapped to refer to member 'assign' of wrapped base type 'UnsafeMutablePointer<UInt32>'
+    |                                           |- note: chain the optional using '?' to access member 'assign' only for non-'nil' base values
+    |                                           `- note: force-unwrap using '!' to abort execution if the optional value contains 'nil'
+198 |         var rows: [BenchRow] = []
+199 |         let counts = [64, 512, 2048, 4096]
+
+work/WhateverXe-Enhanced/native/EngineProbe/Sources/EngineProbe/main.swift:208:30: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+206 |             let cols = 64, rowsN = max(1, (n + cols - 1) / cols)
+207 |             let cellX = 2.0 / Float(cols), cellY = 2.0 / Float(rowsN)
+208 |             for i in 0..<n { ptr[i] = InstanceData(position: .init(-1 + cellX * (Float(i % cols) + 0.5), 1 - cellY * (Float(i / cols) + 0.5)), size: .init(cellX * 0.3, cellY * 0.3), color: .init(Float((i % 7) + 1) / 7, Float((i % 5) + 1) / 5, Float((i % 3) + 1) / 3, 1), depth: 0.5, mask: 1) }
+    |                              `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+209 |             // CPU args: one args buffer holding n records at unaligned-per-record offsets (4-byte stepping, copied to aligned slots).
+210 |             let args = try engine.buffers.lease(BufferRequest(size: n * 24 + 16, alignment: 16, cpuAccessible: true, role: .indirect), label: "bench cpu args")
+
+work/WhateverXe-Enhanced/native/EngineProbe/Sources/EngineProbe/main.swift:217:80: error: cannot convert value of type 'DrawBackend' to expected argument type 'BackendSelection'
+215 |                     let cmds = makeCommands(backend: b, n: n, inst: inst, p: p, idx: indexList, args: args)
+216 |                     let t0 = DispatchTime.now().uptimeNanoseconds
+217 |                     let h = try engine.submit(cmds, target: target, selection: b)
+    |                                                                                `- error: cannot convert value of type 'DrawBackend' to expected argument type 'BackendSelection'
+218 |                     let r = try h.wait()
+219 |                     let total = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6
+
+work/WhateverXe-Enhanced/native/EngineProbe/Sources/EngineProbe/main.swift:234:80: error: cannot convert value of type 'DrawBackend' to expected argument type 'BackendSelection'
+232 |                     let cmds = makeCommands(backend: b, n: n, inst: inst, p: p, idx: indexList, args: args)
+233 |                     let t0 = DispatchTime.now().uptimeNanoseconds
+234 |                     let h = try engine.submit(cmds, target: target, selection: b)
+    |                                                                                `- error: cannot convert value of type 'DrawBackend' to expected argument type 'BackendSelection'
+235 |                     let rec = try h.wait()
+236 |                     let total = Double(DispatchTime.now().uptimeNanoseconds - t0) / 1e6

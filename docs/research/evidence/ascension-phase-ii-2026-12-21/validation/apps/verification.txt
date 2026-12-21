@@ -1,0 +1,27 @@
+Mon Dec 21 16:35:02 -03 2026
+---wex files
+-rwxr-xr-x  1 rodrigo  staff  348576 Dec 21 16:29:42 2026 work/build/apps/wex/WEXMotion
+-rwxr-xr-x  1 rodrigo  staff  532624 Dec 21 16:29:42 2026 work/build/apps/wex/XePlayer
+-rwxr-xr-x  1 rodrigo  staff  893752 Dec 21 16:29:10 2026 work/build/apps/wex/libWEXGraphics.dylib
+---WEXMotion
+work/build/apps/wex/WEXMotion:
+	@rpath/libWEXGraphics.dylib (compatibility version 0.0.0, current version 0.0.0)
+Load command 50
+          cmd LC_RPATH
+      cmdsize 32
+         path @loader_path (offset 12)
+Load command 51
+signs=0
+---XePlayer
+	@rpath/libWEXGraphics.dylib (compatibility version 0.0.0, current version 0.0.0)
+Load command 53
+          cmd LC_RPATH
+      cmdsize 32
+         path @loader_path (offset 12)
+Load command 54
+signs=0
+---ABhost
+POOL fmt=80 textures=TexturePoolStats(entries: 5, inUse: 0, free: 5, allocations: 5, reused: 0, freesToPool: 5, evictions: 0, peakEntries: 5, bytesInUse: 0, budgetBytes: 536870912) buffers=BufferPoolStats(capacityBytes: 16777216, inUseBytes: 0, freeBytes: 134217728, allocations: 1, reused: 7, freesToPool: 8, evictions: 0, peakBytes: 0, entries: 0)
+AB fmt=80 pair=0 direct=0:7fa76b49efeb88acfafd3eb828f4a9b9fd8f114d2e08b0b3e1ec376fc3eded93 pooled=0:7fa76b49efeb88acfafd3eb828f4a9b9fd8f114d2e08b0b3e1ec376fc3eded93 match=true
+AB fmt=80 pair=1 direct=0:36a106fe90b9cfe3acb5efffaa9618f3b97e660a61e3e2242730e72d643cb73c pooled=0:d0b7d4b1529bff3c8c243e861dea2bf54b81df98b3d7fe62e9753053ff07ad06 match=false
+A/B exact mismatch fmt=80 pair=1

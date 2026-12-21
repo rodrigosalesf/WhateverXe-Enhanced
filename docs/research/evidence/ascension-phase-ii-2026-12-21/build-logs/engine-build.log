@@ -1,0 +1,512 @@
+Building for production...
+[0/4] Write sources
+[1/4] Write swift-version--58304C5D6DBC2206.txt
+[3/5] Compiling WEXGraphics CommandEngine.swift
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:192:58: error: cannot find type 'IndirectDrawCommand' in scope
+190 |     }
+191 | 
+192 |     private func encodeIndirect(plan: SubmissionPlan, c: IndirectDrawCommand, originalIndex: Int) throws -> Int {
+    |                                                          `- error: cannot find type 'IndirectDrawCommand' in scope
+193 |         let spec = engine.pipelineSpec(for: c.pipeline)
+194 |         let proxy = try engine.pipelines.resolve(spec, pixelFormat: plan.colorFormat, depthStencilFormat: plan.depthFormat)
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:113:19: error: type 'Command' has no member 'clearColor'
+111 |         while index < commands.count {
+112 |             switch commands[index] {
+113 |             case .clearColor(let color, let rect):
+    |                   `- error: type 'Command' has no member 'clearColor'
+114 |                 encoder.setScissorRect(MTLScissorRect(x: rect.x, y: rect.y, width: max(1, rect.width), height: max(1, rect.height)))
+115 |                 encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(plan.width), height: Double(plan.height), znear: 0, zfar: 1))
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:128:19: error: type 'Command' has no member 'clearDepth'
+126 |                 // via a SubmissionClear on a new submission instead.
+127 |                 throw WEXError(.unsupported, "mid-pass clearColor is not supported by Metal render encoders; start a new submission with SubmissionClear.colour")
+128 |             case .clearDepth(let value):
+    |                   `- error: type 'Command' has no member 'clearDepth'
+129 |                 // Depth-only clear mid-pass is also not expressible on a render encoder.
+130 |                 _ = value
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:116:39: error: missing argument label 'red:' in call
+114 |                 encoder.setScissorRect(MTLScissorRect(x: rect.x, y: rect.y, width: max(1, rect.width), height: max(1, rect.height)))
+115 |                 encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(plan.width), height: Double(plan.height), znear: 0, zfar: 1))
+116 |                 encoder.setBlendColor(MTLClearColor(red: color.red, green: color.green, blue: color.blue, alpha: color.alpha))
+    |                                       `- error: missing argument label 'red:' in call
+117 |                 // Metal has no scissored clear in a render encoder; emulate by a
+118 |                 // simple full-target clear sampled with the existing load action.
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:116:39: error: missing arguments for parameters 'green', 'blue', 'alpha' in call
+114 |                 encoder.setScissorRect(MTLScissorRect(x: rect.x, y: rect.y, width: max(1, rect.width), height: max(1, rect.height)))
+115 |                 encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(plan.width), height: Double(plan.height), znear: 0, zfar: 1))
+116 |                 encoder.setBlendColor(MTLClearColor(red: color.red, green: color.green, blue: color.blue, alpha: color.alpha))
+    |                                       `- error: missing arguments for parameters 'green', 'blue', 'alpha' in call
+117 |                 // Metal has no scissored clear in a render encoder; emulate by a
+118 |                 // simple full-target clear sampled with the existing load action.
+
+Metal.MTLRenderCommandEncoder.setBlendColor:2:6: note: 'setBlendColor(red:green:blue:alpha:)' declared here
+1 | protocol MTLRenderCommandEncoder {
+2 | func setBlendColor(red: Float, green: Float, blue: Float, alpha: Float)}
+  |      `- note: 'setBlendColor(red:green:blue:alpha:)' declared here
+3 | 
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:116:39: error: cannot convert value of type 'MTLClearColor' to expected argument type 'Float'
+114 |                 encoder.setScissorRect(MTLScissorRect(x: rect.x, y: rect.y, width: max(1, rect.width), height: max(1, rect.height)))
+115 |                 encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: Double(plan.width), height: Double(plan.height), znear: 0, zfar: 1))
+116 |                 encoder.setBlendColor(MTLClearColor(red: color.red, green: color.green, blue: color.blue, alpha: color.alpha))
+    |                                       `- error: cannot convert value of type 'MTLClearColor' to expected argument type 'Float'
+117 |                 // Metal has no scissored clear in a render encoder; emulate by a
+118 |                 // simple full-target clear sampled with the existing load action.
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:147:68: error: cannot convert value of type 'SubmissionPlan.ResolvedPipeline' to closure result type 'PipelineProxy'
+145 | 
+146 |     private func encodeDraw(plan: SubmissionPlan, c: DrawCommand, indexed: Bool, originalIndex: Int) throws -> Int {
+147 |         let proxy = try plan.defaultPipelines[originalIndex].map { $0 } ?? engine.pipelines.resolve(engine.pipelineSpec(for: c.pipeline), pixelFormat: plan.colorFormat, depthStencilFormat: plan.depthFormat)
+    |                                                                    `- error: cannot convert value of type 'SubmissionPlan.ResolvedPipeline' to closure result type 'PipelineProxy'
+148 |         applyPipeline(proxy.pipeline, key: "c:\(proxy.key)")
+149 |         let vp = c.viewport ?? ViewportRect(0, 0, Double(plan.width), Double(plan.height))
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:147:108: error: value of type 'GraphicsEngine' has no member 'pipelineSpec'
+145 | 
+146 |     private func encodeDraw(plan: SubmissionPlan, c: DrawCommand, indexed: Bool, originalIndex: Int) throws -> Int {
+147 |         let proxy = try plan.defaultPipelines[originalIndex].map { $0 } ?? engine.pipelines.resolve(engine.pipelineSpec(for: c.pipeline), pixelFormat: plan.colorFormat, depthStencilFormat: plan.depthFormat)
+    |                                                                                                            `- error: value of type 'GraphicsEngine' has no member 'pipelineSpec'
+148 |         applyPipeline(proxy.pipeline, key: "c:\(proxy.key)")
+149 |         let vp = c.viewport ?? ViewportRect(0, 0, Double(plan.width), Double(plan.height))
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:149:44: error: missing argument labels 'x:y:width:height:' in call
+147 |         let proxy = try plan.defaultPipelines[originalIndex].map { $0 } ?? engine.pipelines.resolve(engine.pipelineSpec(for: c.pipeline), pixelFormat: plan.colorFormat, depthStencilFormat: plan.depthFormat)
+148 |         applyPipeline(proxy.pipeline, key: "c:\(proxy.key)")
+149 |         let vp = c.viewport ?? ViewportRect(0, 0, Double(plan.width), Double(plan.height))
+    |                                            `- error: missing argument labels 'x:y:width:height:' in call
+150 |         applyViewport(vp); applyScissor(c.scissor ?? vp.clip.intersect(ClipRect(x: 0, y: 0, width: plan.width, height: plan.height)))
+151 |         encoder.setDepthCompareFunction(c.depthCompare)
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:151:17: error: value of type 'any MTLRenderCommandEncoder' has no member 'setDepthCompareFunction'
+149 |         let vp = c.viewport ?? ViewportRect(0, 0, Double(plan.width), Double(plan.height))
+150 |         applyViewport(vp); applyScissor(c.scissor ?? vp.clip.intersect(ClipRect(x: 0, y: 0, width: plan.width, height: plan.height)))
+151 |         encoder.setDepthCompareFunction(c.depthCompare)
+    |                 `- error: value of type 'any MTLRenderCommandEncoder' has no member 'setDepthCompareFunction'
+152 |         encoder.setDepthAttachment(depth: plan.depth, loadAction: .load, storeAction: .dontCare)
+153 |         encoder.setBlendColor(MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1))
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:152:17: error: value of type 'any MTLRenderCommandEncoder' has no member 'setDepthAttachment'
+150 |         applyViewport(vp); applyScissor(c.scissor ?? vp.clip.intersect(ClipRect(x: 0, y: 0, width: plan.width, height: plan.height)))
+151 |         encoder.setDepthCompareFunction(c.depthCompare)
+152 |         encoder.setDepthAttachment(depth: plan.depth, loadAction: .load, storeAction: .dontCare)
+    |                 `- error: value of type 'any MTLRenderCommandEncoder' has no member 'setDepthAttachment'
+153 |         encoder.setBlendColor(MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1))
+154 |         let vertices = try engine.buffers.resolve(c.vertices)
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:152:68: error: cannot infer contextual base in reference to member 'load'
+150 |         applyViewport(vp); applyScissor(c.scissor ?? vp.clip.intersect(ClipRect(x: 0, y: 0, width: plan.width, height: plan.height)))
+151 |         encoder.setDepthCompareFunction(c.depthCompare)
+152 |         encoder.setDepthAttachment(depth: plan.depth, loadAction: .load, storeAction: .dontCare)
+    |                                                                    `- error: cannot infer contextual base in reference to member 'load'
+153 |         encoder.setBlendColor(MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1))
+154 |         let vertices = try engine.buffers.resolve(c.vertices)
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:152:88: error: cannot infer contextual base in reference to member 'dontCare'
+150 |         applyViewport(vp); applyScissor(c.scissor ?? vp.clip.intersect(ClipRect(x: 0, y: 0, width: plan.width, height: plan.height)))
+151 |         encoder.setDepthCompareFunction(c.depthCompare)
+152 |         encoder.setDepthAttachment(depth: plan.depth, loadAction: .load, storeAction: .dontCare)
+    |                                                                                        `- error: cannot infer contextual base in reference to member 'dontCare'
+153 |         encoder.setBlendColor(MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1))
+154 |         let vertices = try engine.buffers.resolve(c.vertices)
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:153:31: error: missing argument label 'red:' in call
+151 |         encoder.setDepthCompareFunction(c.depthCompare)
+152 |         encoder.setDepthAttachment(depth: plan.depth, loadAction: .load, storeAction: .dontCare)
+153 |         encoder.setBlendColor(MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1))
+    |                               `- error: missing argument label 'red:' in call
+154 |         let vertices = try engine.buffers.resolve(c.vertices)
+155 |         encoder.setVertexBuffer(vertices.buffer, offset: vertices.offset, index: 0)
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:153:31: error: missing arguments for parameters 'green', 'blue', 'alpha' in call
+151 |         encoder.setDepthCompareFunction(c.depthCompare)
+152 |         encoder.setDepthAttachment(depth: plan.depth, loadAction: .load, storeAction: .dontCare)
+153 |         encoder.setBlendColor(MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1))
+    |                               `- error: missing arguments for parameters 'green', 'blue', 'alpha' in call
+154 |         let vertices = try engine.buffers.resolve(c.vertices)
+155 |         encoder.setVertexBuffer(vertices.buffer, offset: vertices.offset, index: 0)
+
+Metal.MTLRenderCommandEncoder.setBlendColor:2:6: note: 'setBlendColor(red:green:blue:alpha:)' declared here
+1 | protocol MTLRenderCommandEncoder {
+2 | func setBlendColor(red: Float, green: Float, blue: Float, alpha: Float)}
+  |      `- note: 'setBlendColor(red:green:blue:alpha:)' declared here
+3 | 
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:153:31: error: cannot convert value of type 'MTLClearColor' to expected argument type 'Float'
+151 |         encoder.setDepthCompareFunction(c.depthCompare)
+152 |         encoder.setDepthAttachment(depth: plan.depth, loadAction: .load, storeAction: .dontCare)
+153 |         encoder.setBlendColor(MTLClearColor(red: 1, green: 1, blue: 1, alpha: 1))
+    |                               `- error: cannot convert value of type 'MTLClearColor' to expected argument type 'Float'
+154 |         let vertices = try engine.buffers.resolve(c.vertices)
+155 |         encoder.setVertexBuffer(vertices.buffer, offset: vertices.offset, index: 0)
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:176:46: error: extraneous argument label 'primitiveType:' in call
+174 |             let baseVertex = c.instanceCount > 0 ? 0 : 0
+175 |             if let inst = c.instances {
+176 |                 encoder.drawIndexedPrimitives(primitiveType: mtlType(c.primitive), indexCount: c.indexCount, indexType: .uint32,
+    |                                              `- error: extraneous argument label 'primitiveType:' in call
+177 |                                               indexBuffer: ib.buffer, indexBufferOffset: ib.offset + c.indexOffsetBytes,
+178 |                                               instanceCount: c.instanceCount, baseVertex: baseVertex, baseInstance: c.instanceOffsetBytes / max(1, c.instanceStride))
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:180:46: error: extraneous argument label 'primitiveType:' in call
+178 |                                               instanceCount: c.instanceCount, baseVertex: baseVertex, baseInstance: c.instanceOffsetBytes / max(1, c.instanceStride))
+179 |             } else {
+180 |                 encoder.drawIndexedPrimitives(primitiveType: mtlType(c.primitive), indexCount: c.indexCount, indexType: .uint32,
+    |                                              `- error: extraneous argument label 'primitiveType:' in call
+181 |                                               indexBuffer: ib.buffer, indexBufferOffset: ib.offset + c.indexOffsetBytes,
+182 |                                               instanceCount: c.instanceCount)
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:193:27: error: value of type 'GraphicsEngine' has no member 'pipelineSpec'
+191 | 
+192 |     private func encodeIndirect(plan: SubmissionPlan, c: IndirectDrawCommand, originalIndex: Int) throws -> Int {
+193 |         let spec = engine.pipelineSpec(for: c.pipeline)
+    |                           `- error: value of type 'GraphicsEngine' has no member 'pipelineSpec'
+194 |         let proxy = try engine.pipelines.resolve(spec, pixelFormat: plan.colorFormat, depthStencilFormat: plan.depthFormat)
+195 |         applyPipeline(proxy.pipeline, key: "c:\(proxy.key)")
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:196:44: error: missing argument labels 'x:y:width:height:' in call
+194 |         let proxy = try engine.pipelines.resolve(spec, pixelFormat: plan.colorFormat, depthStencilFormat: plan.depthFormat)
+195 |         applyPipeline(proxy.pipeline, key: "c:\(proxy.key)")
+196 |         let vp = c.viewport ?? ViewportRect(0, 0, Double(plan.width), Double(plan.height))
+    |                                            `- error: missing argument labels 'x:y:width:height:' in call
+197 |         applyViewport(vp); applyScissor(c.scissor ?? vp.clip.intersect(ClipRect(x: 0, y: 0, width: plan.width, height: plan.height)))
+198 |         encoder.setDepthCompareFunction(c.depthCompare)
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:198:17: error: value of type 'any MTLRenderCommandEncoder' has no member 'setDepthCompareFunction'
+196 |         let vp = c.viewport ?? ViewportRect(0, 0, Double(plan.width), Double(plan.height))
+197 |         applyViewport(vp); applyScissor(c.scissor ?? vp.clip.intersect(ClipRect(x: 0, y: 0, width: plan.width, height: plan.height)))
+198 |         encoder.setDepthCompareFunction(c.depthCompare)
+    |                 `- error: value of type 'any MTLRenderCommandEncoder' has no member 'setDepthCompareFunction'
+199 |         encoder.setDepthAttachment(depth: plan.depth, loadAction: .load, storeAction: .dontCare)
+200 |         let vertices = try engine.buffers.resolve(c.vertices)
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:199:17: error: value of type 'any MTLRenderCommandEncoder' has no member 'setDepthAttachment'
+197 |         applyViewport(vp); applyScissor(c.scissor ?? vp.clip.intersect(ClipRect(x: 0, y: 0, width: plan.width, height: plan.height)))
+198 |         encoder.setDepthCompareFunction(c.depthCompare)
+199 |         encoder.setDepthAttachment(depth: plan.depth, loadAction: .load, storeAction: .dontCare)
+    |                 `- error: value of type 'any MTLRenderCommandEncoder' has no member 'setDepthAttachment'
+200 |         let vertices = try engine.buffers.resolve(c.vertices)
+201 |         encoder.setVertexBuffer(vertices.buffer, offset: vertices.offset, index: 0)
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:199:68: error: cannot infer contextual base in reference to member 'load'
+197 |         applyViewport(vp); applyScissor(c.scissor ?? vp.clip.intersect(ClipRect(x: 0, y: 0, width: plan.width, height: plan.height)))
+198 |         encoder.setDepthCompareFunction(c.depthCompare)
+199 |         encoder.setDepthAttachment(depth: plan.depth, loadAction: .load, storeAction: .dontCare)
+    |                                                                    `- error: cannot infer contextual base in reference to member 'load'
+200 |         let vertices = try engine.buffers.resolve(c.vertices)
+201 |         encoder.setVertexBuffer(vertices.buffer, offset: vertices.offset, index: 0)
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:199:88: error: cannot infer contextual base in reference to member 'dontCare'
+197 |         applyViewport(vp); applyScissor(c.scissor ?? vp.clip.intersect(ClipRect(x: 0, y: 0, width: plan.width, height: plan.height)))
+198 |         encoder.setDepthCompareFunction(c.depthCompare)
+199 |         encoder.setDepthAttachment(depth: plan.depth, loadAction: .load, storeAction: .dontCare)
+    |                                                                                        `- error: cannot infer contextual base in reference to member 'dontCare'
+200 |         let vertices = try engine.buffers.resolve(c.vertices)
+201 |         encoder.setVertexBuffer(vertices.buffer, offset: vertices.offset, index: 0)
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/CommandEngine.swift:216:38: error: extraneous argument label 'primitiveType:' in call
+214 |         encoder.setVertexBuffer(vertices.buffer, offset: vertices.offset, index: 0)
+215 |         guard let slot = plan.indirectSlots[originalIndex] else { return originalIndex + 1 }
+216 |         encoder.drawIndexedPrimitives(primitiveType: mtlType(.triangles), indexType: .uint32, indexBuffer: ib.buffer,
+    |                                      `- error: extraneous argument label 'primitiveType:' in call
+217 |                                       indexBufferOffset: ib.offset, indirectBuffer: slot.buffer, indirectBufferOffset: slot.offset)
+218 |         return originalIndex + 1
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:38:5: error: initializer must be declared fileprivate because its parameter uses a private type
+ 36 |     public let completionValue: UInt64
+ 37 |     public let source: CompletionSource
+ 38 |     init(ticket: SubmissionTicket, core: CompletionCore, notify: DispatchSemaphore, event: MTLSharedEvent, value: UInt64, source: CompletionSource) {
+    |     `- error: initializer must be declared fileprivate because its parameter uses a private type
+ 39 |         self.ticket = ticket; self.core = core; self.notify = notify; self.completion = event
+ 40 |         self.completionValue = value; self.source = source
+    :
+ 56 | }
+ 57 | 
+ 58 | private final class CompletionCore {
+    |                     `- note: type declared here
+ 59 |     private let pool: BufferPool
+ 60 |     private let queueLock = NSLock()
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:137:16: error: property cannot be declared public because its type uses an internal type
+135 |     public let buffers: BufferPool
+136 |     public let textures: TexturePool
+137 |     public let pipelines: PipelineCore
+    |                `- error: property cannot be declared public because its type uses an internal type
+138 |     public let defaultBackend: BackendSelection
+139 |     public let sharedEvent: MTLSharedEvent
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Pipelines.swift:56:13: note: type declared here
+ 54 | }
+ 55 | 
+ 56 | final class PipelineCore {
+    |             `- note: type declared here
+ 57 |     weak var engine: GraphicsEngine?
+ 58 |     var cache: [String: (proxy: PipelineProxy, lease: UInt64)] = [:]
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:143:26: error: cannot find type 'AutoTuner' in scope
+141 |     public var eventPort: MTLSharedEventHandle
+142 |     public var eventPortData: Data
+143 |     public var autotune: AutoTuner
+    |                          `- error: cannot find type 'AutoTuner' in scope
+144 |     public let probe: MetalProbe
+145 | 
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:144:23: error: cannot find type 'MetalProbe' in scope
+142 |     public var eventPortData: Data
+143 |     public var autotune: AutoTuner
+144 |     public let probe: MetalProbe
+    |                       `- error: cannot find type 'MetalProbe' in scope
+145 | 
+146 |     let completion: CompletionCore
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:146:9: error: property must be declared fileprivate because its type uses a private type
+ 56 | }
+ 57 | 
+ 58 | private final class CompletionCore {
+    |                     `- note: type declared here
+ 59 |     private let pool: BufferPool
+ 60 |     private let queueLock = NSLock()
+    :
+144 |     public let probe: MetalProbe
+145 | 
+146 |     let completion: CompletionCore
+    |         `- error: property must be declared fileprivate because its type uses a private type
+147 |     let serial: DispatchQueue
+148 |     let stateLock = NSLock()
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:91:13: warning: variable 'r' was never mutated; consider changing to 'let' constant
+ 89 |     func processCompletion(_ ticket: SubmissionTicket, outcome: Result<Void, Error>, semaphore: DispatchSemaphore?) {
+ 90 |         queueLock.lock()
+ 91 |         var r = records[ticket.id]
+    |             `- warning: variable 'r' was never mutated; consider changing to 'let' constant
+ 92 |         var handles: [Handle<BufferLeaseBox>] = []
+ 93 |         switch outcome {
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:176:50: error: cannot convert value of type 'UInt64' to expected argument type 'Int'
+174 |             deviceName: device.name, unifiedMemory: device.hasUnifiedMemory, maxBufferLength: device.maxBufferLength,
+175 |             supportsNonUniformThreadgroups: true, sharedEventSupported: true, hasUnifiedMemory: device.hasUnifiedMemory,
+176 |             recommendedMaxWorkingSetSize: device.recommendedMaxWorkingSetSize, registryID: Int(device.registryID),
+    |                                                  `- error: cannot convert value of type 'UInt64' to expected argument type 'Int'
+177 |             metalFamilyApple7: hasApple7, metalFamilyMac2: hasMac2,
+178 |             hasTier2ArgumentBuffers: t2.rawValue >= MTLArgumentBuffersTier.tier2.rawValue,
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:182:22: error: cannot find 'MetalProbe' in scope
+180 |         self.completion = CompletionCore(pool: buffers)
+181 |         self.serial = DispatchQueue(label: "wex.graphics.engine.serial", qos: .userInitiated)
+182 |         self.probe = MetalProbe(device: device)
+    |                      `- error: cannot find 'MetalProbe' in scope
+183 |         self.pipelines = PipelineCore(capacity: try Self.resolveCapacity())
+184 |         self.pipelines.engine = self
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:185:25: error: cannot find 'AutoTuner' in scope
+183 |         self.pipelines = PipelineCore(capacity: try Self.resolveCapacity())
+184 |         self.pipelines.engine = self
+185 |         self.autotune = AutoTuner()
+    |                         `- error: cannot find 'AutoTuner' in scope
+186 |         try installBuiltinLibrary()
+187 |         try probe.validateLayoutsAndCaps()
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/GraphicsEngine.swift:218:19: error: cannot find 'GPULayout' in scope
+216 | 
+217 |     private func installBuiltinLibrary() throws {
+218 |         let src = GPULayout.mslTypes(storageMode: "private")
+    |                   `- error: cannot find 'GPULayout' in scope
+219 |         try setShaderLibrary(source: src)
+220 |     }
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Pipelines.swift:37:30: error: cannot find 'kind' in scope
+ 35 |         parts.append("vs=\(vertexShader)")
+ 36 |         parts.append("fs=\(fragmentShader)")
+ 37 |         parts.append("kind=\(kind)")
+    |                              `- error: cannot find 'kind' in scope
+ 38 |         parts.append("fmt=\(pixelFormat.rawValue)")
+ 39 |         parts.append("blend=\(blend.rawValue)")
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Pipelines.swift:126:77: error: extra argument 'name' in call
+124 |                 for (name, value) in spec.constants.sorted(by: { $0.key < $1.key }) {
+125 |                     var v = Int32(truncatingIfNeeded: value)
+126 |                     values.setConstantValue(&v, type: .int, index: 0, name: name)
+    |                                                                             `- error: extra argument 'name' in call
+127 |                 }
+128 |                 vs = try library.makeFunction(name: spec.vertexShader, constantValues: values)
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Pipelines.swift:169:70: error: cannot force unwrap value of non-optional type 'any MTLDevice'
+167 |         if spec.vertexDescriptor == "scene" { desc.vertexDescriptor = defaultVertexDescriptor ?? SceneVertex.layout() }
+168 |         var pso: MTLRenderPipelineState
+169 |         do { pso = try (engine?.device ?? desc.vertexFunction!.device!).makeRenderPipelineState(descriptor: desc) }
+    |                                                                      `- error: cannot force unwrap value of non-optional type 'any MTLDevice'
+170 |         catch { throw WEXError(.pipeline, "makeRenderPipelineState failed for \(key): \(error)") }
+171 |         stats.compilations += 1
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Pipelines.swift:192:113: error: value of type 'PipelineSpec' has no member 'kind'
+190 |     /// Resolve for rendering into a colour RGBA8 target with a depth32Float attachment.
+191 |     func resolve(_ spec: PipelineSpec, pixelFormat: MTLPixelFormat, depthStencilFormat: MTLPixelFormat = .depth32Float) throws -> PipelineProxy {
+192 |         try lease(spec: spec, pixelFormat: pixelFormat, depthStencilFormat: depthStencilFormat, depthOnly: spec.kind == "depthOnly")
+    |                                                                                                                 `- error: value of type 'PipelineSpec' has no member 'kind'
+193 |     }
+194 | }
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Resources.swift:93:83: error: extra argument 'allocatedLength' in call
+ 91 |                         stats.highWaterInUse = max(stats.highWaterInUse, stats.inUseBytes)
+ 92 |                         return BufferSlice(handle: Handle.make(index: idx, generation: e.generation), buffer: e.buffer, offset: offset,
+ 93 |                                            length: request.size, allocatedLength: bucket, cpuAccessible: true, label: label)
+    |                                                                                   `- error: extra argument 'allocatedLength' in call
+ 94 |                     }
+ 95 |                 }
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Resources.swift:105:79: error: extra argument 'allocatedLength' in call
+103 |                     stats.highWaterInUse = max(stats.highWaterInUse, stats.inUseBytes)
+104 |                     return BufferSlice(handle: Handle.make(index: idx, generation: e.generation), buffer: e.buffer, offset: offset,
+105 |                                        length: request.size, allocatedLength: bucket, cpuAccessible: true, label: label)
+    |                                                                               `- error: extra argument 'allocatedLength' in call
+106 |                 }
+107 |             }
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Resources.swift:127:71: error: extra argument 'allocatedLength' in call
+125 |             stats.highWaterInUse = max(stats.highWaterInUse, stats.inUseBytes)
+126 |             return BufferSlice(handle: Handle.make(index: idx, generation: gen), buffer: buf, offset: offset,
+127 |                                length: request.size, allocatedLength: bucket, cpuAccessible: true, label: label)
+    |                                                                       `- error: extra argument 'allocatedLength' in call
+128 |         }
+129 |         // GPU-private dedicated entry.
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Resources.swift:146:67: error: extra argument 'allocatedLength' in call
+144 |         stats.highWaterInUse = max(stats.highWaterInUse, stats.inUseBytes)
+145 |         return BufferSlice(handle: Handle.make(index: idx, generation: gen), buffer: buf, offset: 0,
+146 |                            length: request.size, allocatedLength: length, cpuAccessible: false, label: label)
+    |                                                                   `- error: extra argument 'allocatedLength' in call
+147 |     }
+148 | 
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Resources.swift:166:108: error: extra argument 'allocatedLength' in call
+164 |             throw WEXError(.validation, "buffer ticket \(handle) is not live")
+165 |         }
+166 |         return BufferSlice(handle: handle, buffer: e.buffer, offset: 0, length: e.used, allocatedLength: e.used,
+    |                                                                                                            `- error: extra argument 'allocatedLength' in call
+167 |                            cpuAccessible: e.cpuAccessible, label: e.label)
+168 |     }
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Resources.swift:295:41: error: extra argument 'id' in call
+293 |                 stats.inUse += 1; stats.free -= 1; stats.reused += 1
+294 |                 bytesInUse += totalBytes
+295 |                 return TextureLease(id: 0, handle: r.handle, texture: e.texture, width: r.width, height: r.height, pixelFormat: r.pixelFormat, usage: r.usage, poolKey: req)
+    |                                         `- error: extra argument 'id' in call
+296 |             }
+297 |         }
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Resources.swift:307:37: error: extra argument 'id' in call
+305 |             stats.inUse += 1; stats.free -= 1; stats.reused += 1
+306 |             bytesInUse += totalBytes
+307 |             return TextureLease(id: 0, handle: Handle.make(index: idx, generation: e.generation), texture: e.texture, width: req.width, height: req.height, pixelFormat: req.pixelFormat, usage: req.usage, poolKey: req)
+    |                                     `- error: extra argument 'id' in call
+308 |         }
+309 |         guard totalBytes == 0 || totalBytes <= maxTextureBytes else {
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Resources.swift:329:33: error: extra argument 'id' in call
+327 |         stats.peakEntries = max(stats.peakEntries, stats.entries)
+328 |         bytesInUse += totalBytes
+329 |         return TextureLease(id: 0, handle: Handle.make(index: idx, generation: gen), texture: tex, width: req.width, height: req.height, pixelFormat: req.pixelFormat, usage: req.usage, poolKey: req)
+    |                                 `- error: extra argument 'id' in call
+330 |     }
+331 | 
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Types.swift:94:15: error: type 'TextureRequest' does not conform to protocol 'Decodable'
+ 92 | // MARK: - Textures
+ 93 | 
+ 94 | public struct TextureRequest: Hashable, Codable {
+    |               `- error: type 'TextureRequest' does not conform to protocol 'Decodable'
+ 95 |     public var width: Int
+ 96 |     public var height: Int
+ 97 |     public var pixelFormat: MTLPixelFormat
+    |                `- note: cannot automatically synthesize 'Decodable' because 'MTLPixelFormat' does not conform to 'Decodable'
+ 98 |     public var usage: MTLTextureUsage
+    |                `- note: cannot automatically synthesize 'Decodable' because 'MTLTextureUsage' does not conform to 'Decodable'
+ 99 |     public var label: String
+100 |     public init(width: Int, height: Int, pixelFormat: MTLPixelFormat, usage: MTLTextureUsage = [.renderTarget, .shaderRead], label: String = "") {
+
+Swift.Decodable.init:2:1: note: protocol requires initializer 'init(from:)' with type 'Decodable'
+1 | protocol Decodable {
+2 | init(from decoder: any Decoder) throws}
+  | `- note: protocol requires initializer 'init(from:)' with type 'Decodable'
+3 | 
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Types.swift:94:15: error: type 'TextureRequest' does not conform to protocol 'Hashable'
+ 92 | // MARK: - Textures
+ 93 | 
+ 94 | public struct TextureRequest: Hashable, Codable {
+    |               `- error: type 'TextureRequest' does not conform to protocol 'Hashable'
+ 95 |     public var width: Int
+ 96 |     public var height: Int
+ 97 |     public var pixelFormat: MTLPixelFormat
+ 98 |     public var usage: MTLTextureUsage
+    |                `- note: stored property type 'MTLTextureUsage' does not conform to protocol 'Hashable', preventing synthesized conformance of 'TextureRequest' to 'Hashable'
+ 99 |     public var label: String
+100 |     public init(width: Int, height: Int, pixelFormat: MTLPixelFormat, usage: MTLTextureUsage = [.renderTarget, .shaderRead], label: String = "") {
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Types.swift:94:15: error: type 'TextureRequest' does not conform to protocol 'Encodable'
+ 92 | // MARK: - Textures
+ 93 | 
+ 94 | public struct TextureRequest: Hashable, Codable {
+    |               `- error: type 'TextureRequest' does not conform to protocol 'Encodable'
+ 95 |     public var width: Int
+ 96 |     public var height: Int
+ 97 |     public var pixelFormat: MTLPixelFormat
+    |                `- note: cannot automatically synthesize 'Encodable' because 'MTLPixelFormat' does not conform to 'Encodable'
+ 98 |     public var usage: MTLTextureUsage
+    |                `- note: cannot automatically synthesize 'Encodable' because 'MTLTextureUsage' does not conform to 'Encodable'
+ 99 |     public var label: String
+100 |     public init(width: Int, height: Int, pixelFormat: MTLPixelFormat, usage: MTLTextureUsage = [.renderTarget, .shaderRead], label: String = "") {
+
+Swift.Encodable.encode:2:6: note: protocol requires function 'encode(to:)' with type 'Encodable'
+1 | protocol Encodable {
+2 | func encode(to encoder: any Encoder) throws}
+  |      `- note: protocol requires function 'encode(to:)' with type 'Encodable'
+3 | 
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Types.swift:164:15: error: type 'PipelineSpec' does not conform to protocol 'Decodable'
+162 | /// function constants specialised at PSO creation (bools passed as 0/1) — no
+163 | /// binary archives and no shader-source text patching.
+164 | public struct PipelineSpec: Hashable, Codable {
+    |               `- error: type 'PipelineSpec' does not conform to protocol 'Decodable'
+165 |     public var material: String
+166 |     public var vertexShader: String
+167 |     public var fragmentShader: String
+168 |     public var pixelFormat: MTLPixelFormat
+    |                `- note: cannot automatically synthesize 'Decodable' because 'MTLPixelFormat' does not conform to 'Decodable'
+169 |     public var blend: BlendMode
+170 |     /// `scene` (position, colour) or `quad` (instanced quad corner + per-instance
+
+Swift.Decodable.init:2:1: note: protocol requires initializer 'init(from:)' with type 'Decodable'
+1 | protocol Decodable {
+2 | init(from decoder: any Decoder) throws}
+  | `- note: protocol requires initializer 'init(from:)' with type 'Decodable'
+3 | 
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Types.swift:164:15: error: type 'PipelineSpec' does not conform to protocol 'Encodable'
+162 | /// function constants specialised at PSO creation (bools passed as 0/1) — no
+163 | /// binary archives and no shader-source text patching.
+164 | public struct PipelineSpec: Hashable, Codable {
+    |               `- error: type 'PipelineSpec' does not conform to protocol 'Encodable'
+165 |     public var material: String
+166 |     public var vertexShader: String
+167 |     public var fragmentShader: String
+168 |     public var pixelFormat: MTLPixelFormat
+    |                `- note: cannot automatically synthesize 'Encodable' because 'MTLPixelFormat' does not conform to 'Encodable'
+169 |     public var blend: BlendMode
+170 |     /// `scene` (position, colour) or `quad` (instanced quad corner + per-instance
+
+Swift.Encodable.encode:2:6: note: protocol requires function 'encode(to:)' with type 'Encodable'
+1 | protocol Encodable {
+2 | func encode(to encoder: any Encoder) throws}
+  |      `- note: protocol requires function 'encode(to:)' with type 'Encodable'
+3 | 
+
+<workspace>/work/WhateverXe-Enhanced/native/WEXGraphics/Sources/WEXGraphics/Types.swift:401:14: error: value of type 'GPUIndirect' has no member 'pipeline'
+399 |                 viewport: ViewportRect? = nil, scissor: ClipRect? = nil, layer: Int = 0, label: String = "",
+400 |                 mapping: IndirectMapping = .instanced) {
+401 |         self.pipeline = pipeline; self.sourceInstances = sourceInstances; self.sourceOffsetBytes = sourceOffsetBytes
+    |              `- error: value of type 'GPUIndirect' has no member 'pipeline'
+402 |         self.sourceCount = sourceCount; self.maxVisible = maxVisible; self.mode = mode; self.cullMask = cullMask
+403 |         self.indexBuffer = indexBuffer; self.indexOffsetBytes = indexOffsetBytes; self.indexCapacity = indexCapacity
