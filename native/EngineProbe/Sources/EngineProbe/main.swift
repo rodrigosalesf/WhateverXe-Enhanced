@@ -167,6 +167,22 @@ func verify(device: MTLDevice) throws {
     log("indexed instanced left=\(l3) right=\(r3p) draws=\(r3.drawCalls)")
     check(l3[1] > 200 && r3p[2] > 200, "indexed instances drawn")
     compare(px, "indexed", clear: [0,0,0,255])
+    for indexed in [false, true] {
+        let split: [Command] = [0, InstanceData.stride].map { off in
+            if indexed {
+                return .drawIndexed(IndexedDrawCommand(pipeline: instP, indices: indexList.handle, indexCount: 6,
+                    instances: insts.handle, instanceOffsetBytes: off))
+            }
+            return .draw(DrawCommand(pipeline: instP, instances: insts.handle, instanceOffsetBytes: off))
+        }
+        for selection in [BackendSelection.direct, .instanced, .automatic(.adaptive)] {
+            let r = try engine.submit(split, target: target, selection: selection).wait()
+            compare(try engine.textures.readback(target), "adjacent \(indexed) \(selection.name)", clear: [0,0,0,255])
+            check(r.drawCalls == (selection == .direct ? 2 : 1), "coalesced draw count \(r.drawCalls)")
+        }
+        let reverse = try engine.submit(Array(split.reversed()), target: target, selection: .instanced).wait()
+        check(reverse.drawCalls == 2, "noncontiguous offsets stay separate")
+    }
     // 4) indirect CPU args: OpenGL/Metal row-major, 20 bytes, unaligned 4-byte args offset
     let args = try engine.buffers.lease(BufferRequest(size: 64, alignment: 16, cpuAccessible: true, role: .indirect), label: "cpu args")
     let a = DrawIndexedArguments(indexCount: 6, instanceCount: 2, indexStart: 0, baseVertex: 0, baseInstance: 0)

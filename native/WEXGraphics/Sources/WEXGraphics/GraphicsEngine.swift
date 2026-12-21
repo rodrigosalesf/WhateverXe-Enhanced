@@ -41,13 +41,19 @@ public final class GraphicsEngine: @unchecked Sendable {
     public func setShaderLibrary(source: String) throws {
         let lib: MTLLibrary
         do { lib = try device.makeLibrary(source: source, options: nil) } catch { throw WEXError(.pipeline, "shader library compilation failed: \(error)") }
-        pipelines.install(library: lib)
+        installLibrary(lib)
     }
-    public func installLibrary(_ library: MTLLibrary) { pipelines.install(library: library) }
+    public func installLibrary(_ library: MTLLibrary) {
+        submissionLock.lock(); defer { submissionLock.unlock() }
+        lock.lock(); defer { lock.unlock() }
+        pipelines.install(library: library)
+        proxyByHandle.removeAll()
+    }
     @discardableResult public func purgePipelines() -> Int { pipelines.purge() }
 
     /// Compile or reuse a PSO (bounded LRU). Handle is stable per proxy within engine.
     public func pipeline(_ spec: PipelineSpec) throws -> Handle<PipelineLeaseBox> {
+        submissionLock.lock(); defer { submissionLock.unlock() }
         let proxy = try pipelines.resolve(spec, pixelFormat: spec.pixelFormat)
         return handle(for: proxy)
     }
