@@ -3,3 +3,6 @@ Lilu.kext
 MacKernelSDK
 __pycache__/
 .DS_Store
+native/WEXGraphics/.build/
+native/EngineProbe/.build/
+native/**/.swiftpm/
