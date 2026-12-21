@@ -151,12 +151,12 @@ public struct PipelineSpec: Hashable {
         self.pixelFormat = pixelFormat; self.blend = blend; self.vertexDescriptor = vertexDescriptor
         self.constants = constants; self.label = label
     }
-    /// Stable FNV-1a 64-bit cache key (library generation included).
+    /// Length-prefixed fields prevent user names from injecting key separators.
     public func cacheKey(libraryGeneration: UInt64) -> String {
         var parts: [String] = ["lib=\(libraryGeneration)", "kind=\(kind)", "mat=\(material)", "vs=\(vertexShader)", "fs=\(fragmentShader)",
                               "fmt=\(pixelFormat.rawValue)", "blend=\(blend.rawValue)", "vd=\(vertexDescriptor)"]
         for (k, v) in constants.sorted(by: { $0.key < $1.key }) { parts.append("c[\(k)]=\(v)") }
-        return parts.joined(separator: "|")
+        return parts.map { "\($0.utf8.count):\($0)" }.joined()
     }
     public var kind: String { fragmentShader.isEmpty ? "depthOnly" : "draw" }
 }

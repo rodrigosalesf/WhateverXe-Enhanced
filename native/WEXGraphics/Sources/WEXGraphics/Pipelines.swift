@@ -1,5 +1,5 @@
 // Pipelines.swift — bounded real-PSO LRU with stable keys and explicit invalidation.
-// No binary archives: integer/bool constants go through MTLFunctionConstantValues.
+// No binary archives: Int32 constants go through MTLFunctionConstantValues.
 import Foundation
 import Metal
 
@@ -28,49 +28,56 @@ final class PipelineCore {
     var cache: [String: PipelineProxy] = [:]
     var order: [String] = []
     let capacity: Int
-    internal(set) var stats = PipelineCacheStats()
-    var library: MTLLibrary?
-    var libraryGeneration: UInt64 = 1
+    private let mutex = NSLock()
+    private var counters = PipelineCacheStats()
+    private var installed: MTLLibrary?
+    private var generation: UInt64 = 1
+    var stats: PipelineCacheStats { mutex.withLock { counters } }
+    var library: MTLLibrary? { mutex.withLock { installed } }
+    var libraryGeneration: UInt64 { mutex.withLock { generation } }
 
     init(capacity: Int) {
         self.capacity = max(1, capacity)
-        stats.capacity = max(1, capacity)
+        counters.capacity = max(1, capacity)
     }
 
     @discardableResult
     func install(library: MTLLibrary) -> Int {
+        mutex.lock(); defer { mutex.unlock() }
         let n = cache.count
         cache.removeAll(); order.removeAll()
-        stats.entries = 0; stats.invalidations += n
-        self.library = library; libraryGeneration &+= 1
+        counters.entries = 0; counters.invalidations += n
+        installed = library; generation &+= 1
         return n
     }
 
     @discardableResult
     func purge() -> Int {
+        mutex.lock(); defer { mutex.unlock() }
         let n = cache.count
-        cache.removeAll(); order.removeAll(); stats.entries = 0; stats.evictions += n
+        cache.removeAll(); order.removeAll(); counters.entries = 0; counters.evictions += n
         return n
     }
 
     func resolve(_ spec: PipelineSpec, pixelFormat: MTLPixelFormat = .rgba8Unorm) throws -> PipelineProxy {
-        let key = spec.cacheKey(libraryGeneration: libraryGeneration)
-        if let hit = cache[key] {
-            if let i = order.firstIndex(of: key) { order.remove(at: i); order.append(key) }
-            stats.hits += 1
-            return hit
-        }
-        stats.misses += 1
-        guard let library = library else { throw WEXError(.pipeline, "no shader library loaded") }
+        mutex.lock(); defer { mutex.unlock() }
         guard spec.pixelFormat == pixelFormat else {
             throw WEXError(.pipeline, "pipeline pixelFormat \(spec.pixelFormat.rawValue) differs from target \(pixelFormat.rawValue)")
         }
+        let key = spec.cacheKey(libraryGeneration: generation)
+        if let hit = cache[key] {
+            if let i = order.firstIndex(of: key) { order.remove(at: i); order.append(key) }
+            counters.hits += 1
+            return hit
+        }
+        counters.misses += 1
+        guard let library = installed else { throw WEXError(.pipeline, "no shader library loaded") }
         guard let pso = try makePSO(spec: spec, library: library) else { throw WEXError(.pipeline, "empty pipeline spec") }
-        stats.compilations += 1
+        counters.compilations += 1
         let proxy = PipelineProxy(spec: spec, key: key, pso: pso)
-        if cache.count >= capacity, let oldest = order.first { order.removeFirst(); cache.removeValue(forKey: oldest); stats.evictions += 1 }
+        if cache.count >= capacity, let oldest = order.first { order.removeFirst(); cache.removeValue(forKey: oldest); counters.evictions += 1 }
         cache[key] = proxy; order.append(key)
-        stats.entries = cache.count; stats.peakEntries = max(stats.peakEntries, cache.count)
+        counters.entries = cache.count; counters.peakEntries = max(counters.peakEntries, cache.count)
         return proxy
     }
 
@@ -88,7 +95,9 @@ final class PipelineCore {
             } else {
                 let values = MTLFunctionConstantValues()
                 for (name, value) in spec.constants {
-                    var v = Int32(truncatingIfNeeded: value)
+                    guard var v = Int32(exactly: value) else {
+                        throw WEXError(.pipeline, "function constant exceeds Int32")
+                    }
                     values.setConstantValue(&v, type: .int, withName: name)
                 }
                 vs = try library.makeFunction(name: spec.vertexShader, constantValues: values)
@@ -116,6 +125,6 @@ final class PipelineCore {
         do {
             guard let device = engine?.device else { throw WEXError(.pipeline, "pipeline cache without engine") }
             return try device.makeRenderPipelineState(descriptor: desc)
-        } catch let e as WEXError { throw e } catch { throw WEXError(.pipeline, "makeRenderPipelineState failed for \(spec.cacheKey(libraryGeneration: libraryGeneration)): \(error)") }
+        } catch let e as WEXError { throw e } catch { throw WEXError(.pipeline, "makeRenderPipelineState failed for \(spec.cacheKey(libraryGeneration: generation)): \(error)") }
     }
 }
