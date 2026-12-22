@@ -222,3 +222,42 @@ validated results remain in sections 1–7. A CI run on this branch is requested
   engine submission, per-operation completion fence, coherency, bounded wait/cancel/
   retirement, reset/power integration (see `CHECKPOINT.md` and B8). The next session should
   spend most effort there, not on more simulated codec tests.
+
+### GitHub Actions run on this checkpoint (attempt 2)
+
+- Run [`51123992431`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/51123992431)
+  on commit `3820c4c2689f8f09668b4afd78df1ea42d57f237`, branch
+  `research/whateverxe-xegfx-native-backend`. Attempt 1 could not acquire hosted runners and
+  cancelled both macOS jobs before any step ran. Attempt 2:
+  - **`Test and build` (macos-26-intel): success.** Quality gates, pinned-donor
+    qualification, full CPU suite (`300 passed, 0 failed, 91 skipped`, required
+    `wexbridge_core`, `wexbridge_colour`, `wexbridge_parsers`, `wexbridge_adapter` and
+    `wexbridge_assets` passed), Metal diagnostic compile/verify, **Build DEBUG**,
+    **Build RELEASE**, Clang analyzer, package.py packaging, bridge host tools build/ad-hoc
+    signature verification, selftest/simulate/capabilities, bridge candidate packaging and
+    artifact upload all succeeded.
+  - **`Packaged artifact security audit (read only)` (ubuntu-24.04): success.**
+  - **`HDMI reference ABI audit (read only)` (macos-15-intel): cancelled without runner**
+    (GitHub annotation: "The job was not acquired by Runner of type hosted even after
+    multiple attempts"); no steps ran and it is an unrelated runner availability failure, not
+    a code failure. It should remain recorded as not run on this attempt.
+  - Optional donor/accelerator replay, matrix and release jobs were skipped by their existing
+    branch conditions as expected.
+- Downloaded the CI `bridge-candidate` artifact (4,769,744 bytes) into a fresh directory and
+  ran `verify_candidate.sh`: `verify_candidate: ok`. Manifest records
+  `git_commit=3820c4c2689f8f09668b4afd78df1ea42d57f237`, `source_tree_clean=true`, selftest
+  `69 checks / 0 failures`. CI artifact hashes:
+  - DEBUG ZIP `02465b81ffb7882b1ef5c2cc260f56f4463d58632c4b1808d2ad8d09d15dca92`
+    (UUID `342BD70E-FC12-35D9-9C6D-4BDD8E79716C`, executable
+    `d7741a954914874c1b3f2e1460dc0043e08d7c22f20a628c7817646ee5a648b7`)
+  - RELEASE ZIP `b6edf6a681e43d7863fd68ac142db4b48e834ad455d198976da01a6abc226b42`
+    (UUID `806DE5DB-BA36-3152-81BD-0B58208CACF2`, executable
+    `a7d6945345049ae35949dc48d79584b62fb328ac14d07530971e021b4cd91864`)
+  - `manifest.json` `c92258404a49564f940540210fa227b540c12a4f0495f4f1f54f270329d8068b`,
+    `SHA256SUMS` `4423aa9c685ad393f9db7f184c38f40d9f041c7718d30c177e038517a71436ec`
+  - Host tools: `wexbridge` `c59cd2a697ab9d4fabb09e52f28d4476946d790e764d4f517f0a8a1e58c99186`,
+    `wexbridge-probe` `3df0d7fbba894e793ed657b0cd8cd1bcf801035718db508f82c5261b9bc0c4cb`.
+- CI artifact contains only the same 0.9.0 `WhateverXe.kext`/dSYM packages and host tools; the
+  preserved XeGfx video/Vulkan sources are tracked in git and are not built into or packaged
+  in the candidate. No EFI/system/NVRAM/SIP/AMFI change was made and nothing was installed or
+  booted.
