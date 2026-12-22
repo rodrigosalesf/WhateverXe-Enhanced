@@ -50,7 +50,7 @@ dsi_restart dsi_panel dsi_command_adapter dsi_irq_live dsi_surface_adapter dsi_a
 display13_shutdown display13_wake_notifications display13_scanout_observer display13_patch_contract display13_wm_arm released_physical_admission released_topology
 accelerator_resources display13_power_dispatch tgl_recovery test_runner_contract kext_build_symbols kext_package sleepable_delay
 tgl_iosurface_install tgl_iosurface_abi_install adlp_video_route_install display13_power_release display13_surface_owner tgl_h264_pitch_install
-hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe xelp_flight_recorder_mutants install_preflight tgl_csb_integration tgl_csb_guard_mutants tgl_rps_notify e51_qualification e6_display_probe e6_qualification e6_ui_probe e6_visual_model e6_color_pipeline e6_gamma_pipeline plist_safe checked_exec pvs_gate_test
+hdmi_audio_probe hdmi_audio_abi hdmi_hotplug_replay gpu_telemetry_probe gpu_frequency_probe gpu_rc6_probe display_power_probe frame_pacing_probe gpu_memory_probe xelp_flight_recorder_mutants install_preflight tgl_csb_integration tgl_csb_guard_mutants tgl_rps_notify e51_qualification e6_display_probe e6_qualification e6_ui_probe e6_visual_model e6_color_pipeline e6_gamma_pipeline plist_safe checked_exec pvs_gate_test wexbridge_assets
 """.split()
 MACOS_HOST_TESTS = set('tgl_ccs bigsur_pmap monterey_pmap ventura_pmap sonoma_pmap sequoia_pmap tahoe_pmap sonoma_iosurface tahoe_iosurface tgl_boot_depth dsi_boot_adapter'.split())
 FAMILIES = {'BigSur':'bigsur', 'Monterey':'monterey', 'Ventura':'ventura',
@@ -99,7 +99,7 @@ def host_jobs(root, output):
                              '-I'+str(root/'WhateverXe'),str(source),'-o',str(release_exe)]),
                 ('execute', [str(release_exe)])]))
     for name in PYTHON_TESTS:
-        kind = 'source-lint' if name == 'xelp_forcewake_irq' else 'cpu'
+        kind = 'source-lint' if name in {'xelp_forcewake_irq', 'wexbridge_assets'} else 'cpu'
         requirements = ('macos',) if name in MACOS_HOST_TESTS else ()
         if name == 'tgl_vdenc':
             requirements = ('macos', 'x86_64_process')
