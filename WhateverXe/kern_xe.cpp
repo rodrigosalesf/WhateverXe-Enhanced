@@ -15,6 +15,7 @@
 #include "kern_dsi_native_backing.hpp"
 #include "kern_dsi_native_mode.hpp"
 #include "kern_xe.hpp"
+#include "kern_xe_bridge.hpp"
 #include "kern_framebuffer_donor.hpp"
 #include "kern_xelp_os.hpp"
 #include "kern_xelp_call_target.hpp"
@@ -15097,6 +15098,8 @@ bool XE::wrapTGLAcceleratorStart(IOService *that, IOService *provider) {
 	auto bar = pci ? pci->getDeviceMemoryWithRegister(0x10) : nullptr;
 	__atomic_store_n(&callbackXE->tglAcceleratorOwner,that,__ATOMIC_RELEASE);
 	callbackXE->tglAcceleratorBARSize = bar ? bar->getLength() : 0;
+	if (checkKernelArgument("-wexbridge"))
+		WexBridgeKernel::publishReadOnly(pci, callbackXE->tglAcceleratorBARSize);
 	if (checkKernelArgument("-disablegfxfirmware")) {
   tglHost.startingOwner=that;
   // One fixed capture per boot. Never reset slots while an older callback
