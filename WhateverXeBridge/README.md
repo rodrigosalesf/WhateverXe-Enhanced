@@ -2,14 +2,18 @@
 
 Cooperative research layer for interoperating with selected component ideas from
 [XeGfx v0.1.5](https://github.com/rodgod-rr/XeGfx-intel-drivers) while **WhateverXe remains
-the sole GPU owner**. Branch: `research/whateverxe-bridge-0.9.0`, based on tag
-`v0.9.0-enhanced-acer.1` (`b63fc37f4eb38b862ca1247ed6f5e43a93af9ee8`).
+the sole GPU owner**. Experiment branch: `research/whateverxe-xegfx-native-backend`, derived
+from validated bridge base `research/whateverxe-bridge-0.9.0` (`34805ab`) on tag
+`v0.9.0-enhanced-acer.1` (`b63fc37f4eb38b862ca1247ed6f5e43a93af9ee8`). See
+`docs/bridge/CHECKPOINT.md` for the exact checkpoint and resume plan.
 
 The bridge is disabled by default, gated by the boot argument `-wexbridge`, and currently
 implements a bounded host-verified state machine, media metadata inspection/admission,
-colour math and audit records, plus a **read-only** kernel IORegistry publication hook. It
-does not dispatch GPU work, does not load XeGfx, does not bypass SIP/AMFI, and does not claim
-hardware media/encode/display/zero-copy execution.
+colour math, licensed XeGfx parser reuse, hash-pinned XeGfx video/Vulkan source preservation,
+and audit records, plus a **read-only** kernel IORegistry publication hook. It does not
+dispatch GPU work, does not load XeGfx, does not bypass SIP/AMFI, and does not claim
+hardware media/encode/display/zero-copy execution. Native VideoToolbox VP9 P0/P2 works on
+the host through the existing Apple/XeVP9 stack and is explicitly not XeGfx execution.
 
 ## Layout
 
@@ -25,9 +29,15 @@ WhateverXeBridge/
   Media/WexBridgeMediaParsers.hpp  namespaced host parser glue + IVF helpers
   Media/Fixtures/                generated real ffmpeg bitstream fixtures + generator
   License/                       XeGfx BSD-2 text and verbatim xefb_colour.h oracle
+  XeGfxAdapter/Backend/          XeGfx v0.1.5 video sources + notices (preserved, not wired)
+  XeGfxAdapter/Compatibility/    Khronos Vulkan-Headers v1.4.328 subset for the video sources
   Tools/                         host CLI, read-only probe, build/diagnose scripts
   Scripts/                       candidate packaging/verification, manual install/rollback notes
 ```
+
+The preserved XeGfx video/Vulkan source subset is not built into the candidates yet; its
+origin, hashes and execution boundary are documented in
+`XeGfxAdapter/Backend/XEGFX_VIDEO_ORIGIN.md`.
 
 Kernel hook: `WhateverXe/kern_xe_bridge.hpp`, included only by `WhateverXe/kern_xe.cpp` and
 called once from `XE::wrapTGLAcceleratorStart` when `checkKernelArgument("-wexbridge")` is true.
@@ -85,8 +95,10 @@ Physical loading requires maintainer authorization on an experimental USB EFI.
 | Capability profile for target `8086:46A3` ADL-P | compiled + unit + read-only hardware identity evidence |
 | Kernel publication hook | compiled DEBUG/RELEASE; gated; **not run with `-wexbridge` on hardware yet** |
 | H.264/HEVC/VP9/AV1 metadata parsers | vendored BSD-2 parsers, real-fixture host tests |
-| Media session admission (decode/encode plans) | implemented host planner; **no hardware backend** |
-| H.264/HEVC encoding | admission only — **blocked** on hardware backend |
+| Media session admission (decode/encode plans) | implemented host planner; **no cooperative hardware backend** |
+| XeGfx video/Vulkan source subset | preserved, byte-identical, hash-pinned; exploratory local compile only; **not wired or executable under WhateverXe ownership** |
+| H.264/HEVC encoding | admission only + preserved XeGfx `xeenc` source — **blocked** on cooperative owner backend |
+| Native VideoToolbox VP9 control | real P0/P2 decode via Apple/XeVP9 (30/30 MD5-matched frames each); **not XeGfx execution** |
 | Colour math | ported, differential host tests; **not wired** to display pipeline |
 | Zero-copy | pure planner only; **no IOSurface sharing/mapping**, hardware blocked |
 | Metal/Vulkan interop | **unsupported/blocked** (licenses + XeGfx stack + AMFI note) |
@@ -94,12 +106,14 @@ Physical loading requires maintainer authorization on an experimental USB EFI.
 
 Full details, evidence and tracking: `docs/bridge/{MASTER_PLAN,ARCHITECTURE,UPSTREAM_AUDIT,
 LICENSE_MATRIX,COMPATIBILITY_MATRIX,IMPLEMENTATION_STATUS,TEST_RESULTS,KNOWN_BLOCKERS,
-NEXT_STEPS}.md`.
+NEXT_STEPS,CHECKPOINT}.md`.
 
 ## Attribution and licensing
 
 WEX-authored files are BSD-3-Clause (`SPDX-License-Identifier: BSD-3-Clause`). Vendored
-XeGfx parser files and the colour-math reference are BSD-2-Clause from XeGfx v0.1.5
-(`ff43e26ab6442dd3bc33af823a4445c8b834def0`); see `License/XeGfx-BSD-2-Clause.txt`,
-`Media/XEGFX_ORIGIN.md` and `docs/bridge/LICENSE_MATRIX.md`. No PolyForm Noncommercial or
-LGPL code is included.
+XeGfx parser files, the colour-math reference and the preserved video subset are BSD-2-Clause
+from XeGfx v0.1.5 (`ff43e26ab6442dd3bc33af823a4445c8b834def0`); the preserved video subset
+also retains MIT (`mickys/nvenc`) and WebKit BSD-2 notices, and the Vulkan compatibility
+headers retain the Khronos Apache-2.0/MIT notice. See `License/XeGfx-BSD-2-Clause.txt`,
+`Media/XEGFX_ORIGIN.md`, `XeGfxAdapter/Backend/XEGFX_VIDEO_ORIGIN.md` and
+`docs/bridge/LICENSE_MATRIX.md`. No PolyForm Noncommercial or LGPL code is included.

@@ -154,3 +154,71 @@ certificate was added, and SIP/AMFI/AMFIAnchor/OpenCore policy is unchanged. Hos
   above is the authoritative 0.9.0 bridge candidate. Kext hashes differ by commit because
   `tools/build.py` embeds the clean source revision in `kern_start.cpp`. Kexts remain unsigned
   by the repository's established flow; host tools are ad-hoc signed and verified.
+
+## 8. Experimental checkpoint — `research/whateverxe-xegfx-native-backend`
+
+Checked on 2026-12-22 from base `research/whateverxe-bridge-0.9.0` at
+`34805abbce126573cf49e0f8968bb739a315c97e`. No kext, EFI, NVRAM, SIP/AMFI, system kext
+or system library was installed, loaded, unloaded, signed or modified.
+
+### Local checks at checkpoint
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Provenance/license/SPDX/docs/home-path lint, including 17 preserved video + 15 Vulkan file hashes | `python3 tests/wexbridge_assets.py` | `wexbridge_assets: ok` |
+| Audit table updated for corrected XeGfxIntelFB BSD classification and preserved video source | `clang++ -std=c++17 -O1 -g -fsanitize=address,undefined ... tests/wexbridge_adapter.cpp` | `wexbridge_adapter: ok (13 components)` |
+| Bridge core regression (unchanged) | same ASan/UBSan build of `tests/wexbridge_core.cpp` | `wexbridge_core: ok` |
+| Real-fixture parser/planner regression (unchanged) | same ASan/UBSan build of `tests/wexbridge_parsers.cpp` | `wexbridge_parsers: ok` |
+
+The colour test, full 300-test suite, kext DEBUG/RELEASE builds and candidate packaging were
+not re-run locally for this checkpoint; the experimental branch changes only vendored
+source/provenance, audit metadata, documentation and the CI branch condition, and the base
+validated results remain in sections 1–7. A CI run on this branch is requested via
+`workflow_dispatch` after push; its outcome is tracked in the final checkpoint report.
+
+### Preserved source and exploratory compile (not a completed build)
+
+- 33 upstream files were copied byte-identically:
+  - `WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/src/` — 12 decoder/encoder files
+    (`xevp9dec`, `xeh264dec`, `xehevcdec`, `xeav1dec`, `xevk`, `xeenc`, `.c/.h`).
+  - `.../vt/` — `xevt.c`, `xevtenc.c`; `.../third_party/` — `LICENSE.nvenc`,
+    `SOURCE.nvenc`, `webkit-spi/CMBaseObjectSPI.h`.
+  - `WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/` — 15 Khronos Vulkan-Headers
+    `v1.4.328` headers plus `Licenses/Khronos-LICENSE.md`.
+- An exploratory temporary compile of all video translation units against those headers
+  succeeded locally and linked. This proves source/header compatibility only; it produced no
+  repository build script, candidate library or integration.
+- The later in-repo shell build attempt failed at zsh argument word-splitting and left only
+  an empty ignored `build/xegfx-video`; it is not a completed build.
+- No file under `build/` is committed or packaged.
+
+### Execution evidence and negative boundary
+
+- **Real hardware (existing Apple/XeVP9 path, not XeGfx):** VideoToolbox decoded the
+  `Diagnostico/perfil0.ivf` (VP9 P0, 8-bit NV12 `420v`) and `perfil2.ivf` (VP9 P2, 10-bit
+  P010 `x420`) 640x360 clips. In both cases 30/30 frames matched the libvpx MD5 list, with
+  `hw=true`; the decoder used the existing 0.9.0 Acer path
+  (`-wex-acer-vp9`/`IOGVAXDecode=2`, installed `V9`/`TGLVA`/`AppleIntelTGLGraphicsVADriver`).
+  This is native Apple VideoToolbox execution, not XeGfx Vulkan execution.
+- **XeGfx Vulkan probe (host CPU binary):** `xevp9dec_open(640,360)` compiled and ran on
+  this boot and failed cleanly: Vulkan instance device enumeration returned `-3`; open
+  returned `-1`. `/dev/dri` is absent; `XeGfx*.kext` are installed but dormant under
+  WhateverXe 0.9.0 ownership. No XeGfx frame was decoded or encoded.
+- **IntelMediaBridge probe:** `NativeVp9Decoder::probeTarget` found the target accelerator
+  (`8086:46a3`, accelerator registry ID `4294968879`), but `open()` with
+  `RequiredDecoderGPURegistryID` returned `-12906`. A default hardware-required VT session
+  opened with `hw=true`. This confirms native fallback behavior and the absence of an
+  owner-issued custom media submission API.
+- **Simulation:** no new simulated backend behavior was added for this checkpoint; the
+  existing `wexbridge simulate` state-machine trace is unchanged. Passing simulation is
+  explicitly not hardware execution.
+
+### Classification summary for this branch
+
+- **Implementation status:** preserved XeGfx video/Vulkan source + provenance/asset pins +
+  checkpoint documentation; no new cooperative backend implementation, adapter, transport,
+  build script or package wiring.
+- **Blocked:** owner-side media context, resource import/GPU address binding, validated
+  engine submission, per-operation completion fence, coherency, bounded wait/cancel/
+  retirement, reset/power integration (see `CHECKPOINT.md` and B8). The next session should
+  spend most effort there, not on more simulated codec tests.

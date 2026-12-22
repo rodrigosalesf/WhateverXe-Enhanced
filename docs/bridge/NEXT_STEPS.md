@@ -1,6 +1,23 @@
 # Next steps
 
-Ordered by dependency; none require changing SIP/AMFI or SSD EFI.
+Checkpoint state for `research/whateverxe-xegfx-native-backend` is recorded in
+`CHECKPOINT.md`. Priority for the next session is the cooperative backend (roughly 80% of
+effort): owner-side contract, communication, memory/context sharing, bounded submission and
+fences, then codecs and tooling. None of these steps require changing SIP/AMFI or the SSD EFI.
+Do not load XeGfx or treat native VideoToolbox as XeGfx execution.
+
+0. **Implement the owner-side cooperative media/engine service inside WhateverXe (B2/B8)**
+   - Add a versioned, fixed-size, bounded owner contract in `WhateverXe/kern_xe_bridge.hpp`
+     (and supporting headers as needed) for media context creation, resource allocation/import
+     into the owner's GPU address space, validated codec submission routed through existing
+     owner scheduler/CSB paths, per-operation completion/fence, coherency, timeout/cancel/
+     retirement and reset/power coordination. Keep it opt-in (existing `-wexbridge` gate) and
+     fail-closed. Do not copy XeGfx's kernel stack or expose raw memory/MMIO/commands.
+   - Prove one small real operation end to end (submission -> completion fence -> readback)
+     before integrating codecs. Prefer an already-owned resource/engine primitive and verify
+     on an authorized experimental USB EFI boot.
+   - Only if needed, add a bounded lab transport (fixed-size records, no pointers/raw
+     addresses) for a userspace client; keep the first proof host/kernel-only if possible.
 
 1. **Maintainer physical boot of the read-only hook (B4)**
    - On an experimental USB EFI only, boot with `-wexbridge` added to existing WhateverXe
@@ -10,16 +27,17 @@ Ordered by dependency; none require changing SIP/AMFI or SSD EFI.
      matching `8086:46a3`, no new kext dependencies, no panic, no change to display/accel.
    - If a mismatch appears, treat as blocker and fix before any further hardware step.
 
-2. **Owner-side backend design (B1/B2)**
-   - Design an internal WhateverXe media/engine service API owned by WhateverXe (not XeGfx):
-     explicit job format, command-buffer validation, memory pinning rules, fence/timeline
-     ownership, cancellation, timeout/reset semantics, and per-client accounting.
-   - Bind bridge `SubmitRequest`/`MediaPlan` to that service behind `-wexbridge` with a
+2. **Connect the preserved XeGfx codec logic to the owner service**
+   - The license-compatible XeGfx video/Vulkan source subset is preserved and hash-pinned in
+     `XeGfxAdapter/Backend/XeGfxVideo` and `Compatibility/Vulkan` (see `XEGFX_VIDEO_ORIGIN.md`).
+     Add the in-repo build script/adapter only when the owner contract exists; keep the
+     unmodified Vulkan path fail-closed when no XeGfx DRM/Vulkan device is available.
+   - Bind bridge `SubmitRequest`/`MediaPlan` to the owner service behind `-wexbridge` with a
      fail-closed path; keep hardware submission feature bit off until tests and hardware
-     evidence exist.
-   - Implement actual NV12/P010 surface allocation via owner-approved memory descriptors and
-     validate against real hardware readback (e.g. encode a generated 320x240 frame with
-     H.264/HEVC and inspect output with ffprobe on the target).
+     evidence exist. First target VP9 P0/P2 or the smallest validated engine operation, then
+     H.264/HEVC encode, AV1/HEVC decode, using real fixtures and reference hashes.
+   - Preserve the native VideoToolbox XeVP9 path as a clearly labelled fallback/control; never
+     attribute its results to XeGfx.
 
 3. **Colour integration (display)**
    - Study whether WhateverXe's Display13 pipeline has a safe colour-stage seam; wire

@@ -1,6 +1,8 @@
 # Implementation status
 
-Updated 2026-12-22 on branch `research/whateverxe-bridge-0.9.0` (base tag `v0.9.0-enhanced-acer.1`, commit `b63fc37f4eb3`).
+Updated 2026-12-22 on branch `research/whateverxe-xegfx-native-backend` (derived from
+`research/whateverxe-bridge-0.9.0` at `34805abbce126573cf49e0f8968bb739a315c97e`, base tag
+`v0.9.0-enhanced-acer.1`, commit `b63fc37f4eb3`). See `CHECKPOINT.md` for the full resume state.
 Status terms: implemented (source wired), compiled, unit, integration, simulation, hardware,
 partial, blocked, unsupported.
 
@@ -15,8 +17,10 @@ partial, blocked, unsupported.
 | Kernel read-only hook | `WhateverXe/kern_xe_bridge.hpp`, call in `WhateverXe/kern_xe.cpp` | implemented, compiled (DEBUG + RELEASE) | `python3 tools/build.py --output build/DEBUG` and `--release`; gated by `checkKernelArgument("-wexbridge")`; not loaded/tested on hardware |
 | Media parsers (H.264/HEVC/VP9/AV1) | `Media/XeGfxParsers/*` (vendored BSD-2), `Media/WexBridgeMediaParsers.hpp`, `Core/WexBridgeMedia.hpp` | implemented (host), compiled, unit, integration (CPU fixtures) | `tests/wexbridge_parsers.cpp` on real ffmpeg fixtures; 8 file hashes pinned |
 | Media session planner | `Core/WexBridgeMedia.hpp` | implemented, compiled, unit | NV12/P010 layout, VCS/VCS2/VECS choice, denials; cross-checked with `validateSurface` and zero-copy |
-| H.264/HEVC encode | planner only | partial | admission records for VECS; no encoder, no hardware backend |
-| VP9/AV1 decode | parser + planner only | partial | metadata inspection; no decoder |
+| H.264/HEVC encode | planner only; XeGfx `xeenc.c` preserved | partial | admission records for VECS; vendored XeGfx source compiles only in an exploratory local probe; no adapter, no hardware backend |
+| VP9/AV1 decode | parser + planner only; XeGfx decoders preserved | partial | metadata inspection; vendored XeGfx `xevp9dec`/`xeav1dec` cannot open a Vulkan device without XeGfx DRM ownership; no cooperative backend |
+| XeGfx video source preservation | `XeGfxAdapter/Backend/XeGfxVideo/*`, `Compatibility/Vulkan/*`, `XEGFX_VIDEO_ORIGIN.md` | preserved, hashes pinned; exploratory local compile only | 33 upstream files pinned in `tests/wexbridge_assets.py`; no checked-in build script, adapter, package artifact or runtime wiring |
+| Native VideoToolbox VP9 control | existing Apple/XeVP9 path (`V9`, `IOGVAXDecode=2`, `-wex-acer-vp9`) | observed on target, not XeGfx | real P0/P2 30/30 frame MD5 match on host; explicitly labelled native VideoToolbox, not cooperative XeGfx execution |
 | Display colour math | `Display/WexBridgeColour.hpp` | implemented, compiled, unit (differential) | `tests/wexbridge_colour.cpp` compares bit-exact against vendored `xefb_colour.h.orig`; not wired into kext display path |
 | Zero-copy planner | `Core/WexBridgeZeroCopy.hpp` | implemented, compiled, unit | verdict matrix in `tests/wexbridge_core.cpp`; not wired to IOSurface or memory mapping |
 | Metal/Vulkan interop | none | unsupported / blocked | dependency chain and licenses documented; no bridge code |
@@ -30,13 +34,20 @@ partial, blocked, unsupported.
 - **Implemented + compiled + CPU-tested**: ABI/core/zero-copy/media planner, colour math,
   parser wrapper with vendored parsers, adapter audit table, host tools, asset/provenance lint,
   kernel publication hook (compiled into both configurations).
+- **Preserved source only**: XeGfx v0.1.5 video/Vulkan compatibility files are byte-identical,
+  hash-pinned and locally compiled in an exploratory temporary build; they are not wired into the
+  kext, host tools, candidate package or CI build. See `CHECKPOINT.md`.
 - **Simulation**: deterministic arbitration/fence/timeout/recovery trace (`wexbridge simulate`);
   explicitly not hardware execution.
-- **Hardware**: read-only probe identity/loaded-kext evidence only. No bridge hardware
-  submission, media operation, display colour, zero-copy scanout or recovery was observed.
-- **Partial**: media admission exists without backend; colour math exists without display wiring;
-  kernel hook exists but was not booted with `-wexbridge`.
-- **Blocked**: XeGfx execution/coexistence, all hardware decode/encode, Metal/Vulkan interop,
+- **Hardware**: read-only probe identity/loaded-kext evidence, plus real native VideoToolbox
+  VP9 P0/P2 decode through the existing Apple/XeVP9 stack (30/30 frames each, MD5 match).
+  No cooperative XeGfx backend, bridge hardware submission, encode, display colour, zero-copy
+  scanout or recovery was observed.
+- **Partial**: media admission exists without cooperative backend; colour math exists without
+  display wiring; kernel hook exists but was not booted with `-wexbridge`; native VP9 path works
+  and is explicitly not XeGfx execution.
+- **Blocked**: XeGfx Vulkan execution under WhateverXe ownership/coexistence, cooperative owner
+  context/resource/submission/fence API, custom hardware decode/encode, Metal/Vulkan interop,
   GPU zero-copy, physical validation boot.
 - **Unsupported**: VP8 decode advert, AV1/VP9 encode, hardware submission, XeGfx kernel coexistence.
 

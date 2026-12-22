@@ -83,6 +83,30 @@ facts are reused as records; nothing from XeGfx is called at runtime.
   deterministic H.264/HEVC/VP9/AV1/IVF metadata inspectors; real ffmpeg fixtures tested in
   `tests/wexbridge_parsers.cpp`.
 
+## Experimental branch addendum (2026-12-22)
+
+On `research/whateverxe-xegfx-native-backend`, further source inspection confirmed:
+
+- `kexts/XeGfxIntelFB/` is BSD-2-Clause (with a BSD-3 backlight curve), not PolyForm;
+  it remains blocked for cooperative use because it competes for display ownership and was
+  not copied.
+- XeGfx `video/src` and `video/vt` compile locally against Khronos Vulkan-Headers `v1.4.328`
+  in an exploratory build and are preserved byte-identically under
+  `WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/` with MIT/WebKit notices.
+- The unmodified video backend always opens Vulkan Video through ANV/libdrm to `/dev/dri`
+  provided by `XeGfx.kext`. On the target with WhateverXe owning `8086:46A3`, XeGfx kernel
+  kexts are dormant, `/dev/dri` is absent, and `xevp9dec_open` fails cleanly (`-1`, Vulkan
+  error `-3`). No XeGfx hardware execution occurred.
+- Real VP9 P0/P2 hardware decode was observed only through the existing Apple/XeVP9
+  VideoToolbox path (30/30 MD5-matched frames each); it is not XeGfx Vulkan execution.
+- Existing WhateverXe owner-bound hooks (`installTGLVDEnc`/`TGLVDEnc::convert`, CSB host
+  submission, `kern_xelp_video_irq.hpp`, GT resource admission, read-only `-wexbridge`
+  publication) do not provide an external media context/resource/submission/fence API.
+- `origin/codex/intel-media-bridge-*` branches contain portable KPI/Core/DarwinMediaKPI and a
+  bounded DriverKit transport with a conditional NativeVideoToolbox consumer, but explicitly
+  report all eight owner obligations missing and provide no custom GPU executor.
+- See `CHECKPOINT.md` for the exact resume point and priority next steps.
+
 ## Audit gaps and limits
 
 - Upstream issue discussions themselves were not fetched; only repository-pinned text was
