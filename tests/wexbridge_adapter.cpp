@@ -65,9 +65,9 @@ int main() {
         if (c.flags & (XeRequiresPciOwnership | XeRequiresXeGfxKext)) CHECK(!isKernelCoexistent(c));
         if (!(c.flags & (XeRequiresPciOwnership | XeRequiresXeGfxKext))) CHECK(isKernelCoexistent(c));
     }
-    CHECK_EQ(vendored, 1u);       // video-parsers
+    CHECK_EQ(vendored, 2u);       // video-parsers and preserved video-codecs source
     CHECK_EQ(adopted, 1u);        // display-colour math ported with attribution
-    CHECK(blocked >= 5u);         // accel, intelfb, agdc, metal-plugin, translator, libdrm patch
+    CHECK(blocked >= 4u);         // accel, agdc, metal-plugin, translator, libdrm patch
     CHECK(pciOwners >= 7u);
 
     // Specific audited facts that the architecture rests on.
@@ -87,7 +87,11 @@ int main() {
     const ComponentInfo *translator = find("shader-translator");
     CHECK(translator && translator->license == License::LGPL3 && (translator->flags & XeCoupledLicense));
     const ComponentInfo *video = find("video-codecs");
-    CHECK(video && video->license == License::BSD2 && (video->flags & XeRequiresXeGfxKext));
+    CHECK(video && video->license == License::BSD2 && (video->flags & XeRequiresXeGfxKext) &&
+          (video->flags & XeVendoredInBridge) && (video->flags & XeUserspaceOnly));
+    const ComponentInfo *fb = find("framebuffer-display");
+    CHECK(fb && fb->license == License::BSD2 && (fb->flags & XeRequiresDisplayOwnership) &&
+          !(fb->flags & XeNonCommercial));
     CHECK(find("firmware") && (find("firmware")->flags & XeFirmwareBlob));
 
     // Licence predicate coverage.
