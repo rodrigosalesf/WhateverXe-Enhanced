@@ -41,9 +41,9 @@ Ordered by dependency; none require changing SIP/AMFI or SSD EFI.
      current design assumes caller serialization and must say so explicitly.
 
 6. **CI and packaging follow-through**
-   - Keep `.github/workflows/ci.yml` steps for `wexbridge selftest`, tool build, candidate
-     packaging and artifact upload (already added on this branch); record run URL/result in
-     `TEST_RESULTS.md` after push.
+   - Keep `.github/workflows/ci.yml` steps for `wexbridge selftest`, tool build/ad-hoc
+     signatures, package.py-based candidate packaging and artifact upload (already added on
+     this branch); record run URL/result in `TEST_RESULTS.md` after push.
    - Add a job that downloads the uploaded candidate artifact and runs `verify_candidate.sh`
      from a clean checkout to prove artifact reproducibility.
 

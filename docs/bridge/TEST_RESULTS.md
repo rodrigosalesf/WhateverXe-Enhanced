@@ -1,81 +1,107 @@
 # Test results
 
-All results below were produced on the development machine on 2026-12-22 (macOS 26.7.3 /
-25G342, Apple clang, Python 3, `x86_64`). Nothing was installed, loaded, unloaded, signed into
-the AuxKC, written to NVRAM or booted. Physical validation of `-wexbridge` has **not** been
-performed.
+Results below were produced on the development machine on 2026-12-22 (macOS 26.7.3 /
+25G342, Apple clang, Python 3, `x86_64`) on branch `research/whateverxe-bridge-0.9.0`,
+based on `v0.9.0-enhanced-acer.1` (`b63fc37f4eb38b862ca1247ed6f5e43a93af9ee8`). Nothing was
+installed, loaded, unloaded, signed into the AuxKC, written to NVRAM or booted. Physical
+validation of `-wexbridge` has **not** been performed.
 
 ## 1. Host CPU contract tests
 
-Runner: `python3 tools/test.py` (C++17, `-O1 -g -fsanitize=address,undefined`, discovered from
-`tests/*.cpp`; Python tests from `tests/*.py` with `wexbridge_assets` registered as
-`source-lint`). Individual bridge runs:
+Runner: `build/quality-venv/bin/python tools/test.py` (project diagnostic dependency
+installed from `requirements-diagnostics.txt`: `defusedxml==0.7.1`; C++17, `-O1 -g
+-fsanitize=address,undefined`; Python tests with `wexbridge_assets` registered as
+`source-lint`). Bridge-specific selections passed:
 
 | Test | Command | Result |
 | --- | --- | --- |
-| Core ABI/lifecycle/resources/fences/arbitration/recovery/zero-copy/media planner | `python3 tools/test.py --only wexbridge_core` | passed (ASan/UBSan) |
-| Colour math differential vs vendored `xefb_colour.h.orig` | `python3 tools/test.py --only wexbridge_colour` | passed |
-| Real-fixture bitstream parsers + admission planner | `python3 tools/test.py --only wexbridge_parsers` | passed |
-| XeGfx audit/license/coexistence table | `python3 tools/test.py --only wexbridge_adapter` | passed |
+| Core ABI/lifecycle/resources/fences/arbitration/recovery/zero-copy/media planner | `verify` / `--only wexbridge_core` | passed (ASan/UBSan) |
+| Colour math differential vs vendored `xefb_colour.h.orig` | `--only wexbridge_colour` | passed |
+| Real-fixture bitstream parsers + admission planner | `--only wexbridge_parsers` | passed |
+| XeGfx audit/license/coexistence table | `--only wexbridge_adapter` | passed |
 | Provenance/SPDX/kernel-hook/docs lint | `python3 tests/wexbridge_assets.py` | passed |
 
-Grouped run `python3 tools/test.py --only 'wexbridge*'`: 5 passed, 0 failed (after adding
-`docs/bridge/TEST_RESULTS.md`; the initial run failed only on missing tracking documents).
+Full suite on the integrated 0.9.0 base: **300 passed, 0 failed**; 91 skipped for absent
+optional donor/accelerator/linux-tsan prerequisites, 0 required skips, 0 not selected. The
+0.9.0 baseline tests (including `kext_build_symbols`, `kext_package`, `install_preflight`,
+HDMI/audio/display/E6 suites) all passed alongside the five bridge checks.
 
-Full suite run (recorded after the bridge additions): see section 7.
+Integration adaptation: `tests/accelerator_resources.py` and `tests/tgl_iosurface_install.py`
+extract `XE::wrapTGLAcceleratorStart` into host fixtures that provide no kernel bridge symbols.
+They now remove the exact boot-arg-gated two-line `-wexbridge` publication snippet from the
+extracted fixture copy only, preserving the production hook and all other admission assertions.
 
 ## 2. Host tools
 
-Built with `sh WhateverXeBridge/Tools/build_tools.sh build/tools` on the workspace host.
+Built with `sh WhateverXeBridge/Tools/build_tools.sh build/tools-090` on the workspace host
+(both executables ad-hoc signed and verified with `codesign --verify --strict`).
 
 | Tool / command | Result | Artifact |
 | --- | --- | --- |
-| `wexbridge selftest` | 68 checks, 0 failures, `status: passed`, `hardware_dispatch: false` | `docs/bridge/evidence/2026-12-22-host-selftest.json` |
-| `wexbridge simulate` | deterministic trace `wexbridge-simulate-v1`; 3 round-robin dispatches (A,B,A), fences A=2/C=1, two timeouts → `recovering` → recovery epoch 1, summary submitted 5 / completed 3 / timedOut 2 / recoveries 1 | `docs/bridge/evidence/2026-12-22-host-simulate.json` |
-| `wexbridge capabilities` | ADL-P `8086:46A3`: six engines, decode h264/hevc/vp9/av1, encode h264/hevc, `hardware_submission: false`, `kernel_coexistence_with_xegfx: false` | reproduced by package script as `capabilities-adlp.json` |
-| `wexbridge-probe` | valid JSON, read-only IOKit enumeration | `docs/bridge/evidence/2026-12-22-probe-readonly.json` |
-| `diagnose.sh` | runs probe, filtered loaded-kext list, host selftest; no writes | local output only |
+| `wexbridge selftest` | 68 checks, 0 failures, `status: passed`, `hardware_dispatch: false` | `docs/bridge/evidence/2026-12-22-host-selftest-090.json` |
+| `wexbridge simulate` | deterministic trace `wexbridge-simulate-v1`; round-robin dispatches, fences, two timeouts → `recovering` → recovery epoch 1 | `docs/bridge/evidence/2026-12-22-host-simulate-090.json` |
+| `wexbridge capabilities` | ADL-P `8086:46A3`: six engines, h264/hevc/vp9/av1 decode, h264/hevc encode, `hardware_submission: false`, `kernel_coexistence_with_xegfx: false` | `docs/bridge/evidence/2026-12-22-capabilities-adlp-090.json` |
+| `wexbridge-probe` | valid JSON, read-only IOKit enumeration | `docs/bridge/evidence/2026-12-22-probe-readonly-090.json` |
+| `diagnose.sh` | read-only host diagnostics; no writes | local output only |
 
-## 3. Kext builds
+## 3. Kext builds (0.9.0)
 
 | Build | Command | Result |
 | --- | --- | --- |
-| DEBUG | `python3 tools/build.py --output build/DEBUG` | exit 0; WhateverXe `0.8.5` sha256 `0718a6fa…`; AppleIntelTGLCompat `0.8.1` sha256 `b3980555…` |
-| RELEASE | `python3 tools/build.py --release --output build/RELEASE` | exit 0; WhateverXe `0.8.5` sha256 `8f3ab936…`; AppleIntelTGLCompat `0.8.1` sha256 `8178fe62…` |
+| DEBUG | `python3 tools/build.py --output build/DEBUG-090-integrate` | exit 0; WhateverXe `0.9.0`, `source_revision` `084291de0c606fbc9be172972f30a225117fa474`, sha256 `3fe810b6029818b50bd5ada0d89b80d6e585dc5947bdef36a140e2fe8607f0fe`; AppleIntelTGLCompat `0.8.1` sha256 `44149c92a05f2a674cf1d514e9a5770346954d71629b94c4d198203a122a86f8` |
+| RELEASE | `python3 tools/build.py --release --output build/RELEASE-090-integrate` | exit 0; WhateverXe `0.9.0`, `source_revision` `084291de0c606fbc9be172972f30a225117fa474`, sha256 `e993395a8abc2c75c2c96a90a69635abffaa7f59a8d1e6c1eb7505a6849bc7e4`; AppleIntelTGLCompat `0.8.1` sha256 `0170bdad9cca7458a9c765c17716ba302dc3ba8c3c0572803e20b9c2edec9f75` |
 
-`tools/build.py` runs its kext metadata assertions (`_kmod_info`, `__realmain`/`__start`), scans
-undefined symbols for forbidden userspace/DriverKit imports (`chkstk_darwin`, `___memcpy_chk`,
-`___memmove_chk`, `DispatchE5IORPC`) and unresolved local implementations (`__ZN2XE`,
-`__ZN6XeHost`, `__ZN11DVMTCalcFix`), and writes `boot-stack.json`. Both builds succeeded with the
-gated `kern_xe_bridge.hpp` included from `kern_xe.cpp`. Kept build warnings were pre-existing in
-`Lilu.kext` headers; no bridge-specific warning appeared after the `WexBridgeStatusCode` cast fix.
-
-Note: the locally loaded system kexts observed read-only during evidence collection were
-WhateverXe `0.9.0` + AppleIntelTGLCompat `0.8.1` (a release bundle), whereas `tools/build.py`
-stamps local builds `0.8.5` / `0.8.1`; the newly built kexts were not loaded.
+`tools/build.py` ran its metadata/unresolved-symbol/boot-stack assertions and recorded the
+clean source revision. The prior 0.8.5 mismatch is resolved: the source base is
+`v0.9.0-enhanced-acer.1`, version is `0.9.0`, and the 0.9.0 HDMI-audio/VP9/Enhanced work is
+preserved.
 
 ## 4. Candidate package
 
 ```sh
 sh WhateverXeBridge/Scripts/package_candidate.sh \
-    --debug build/DEBUG --release build/RELEASE --output build/bridge-candidate
+    --debug build/DEBUG-090-integrate --release build/RELEASE-090-integrate \
+    --output build/bridge-candidate-090
 ```
 
-Result: `verify_candidate: ok`; candidate written to `build/bridge-candidate` containing
-DEBUG/RELEASE kexts, host tools, `manifest.json`, `SHA256SUMS`, docs, evidence and manual
-install/rollback notes. Verification checked every SHA-256, manifest/plist consistency, x86_64
-architecture of each kext executable, tool permissions/hashes, bundled selftest and absence of
-absolute home paths. Local candidate build only; not copied to any EFI partition.
+Result: `verify_candidate: ok`; candidate written to `build/bridge-candidate-090` (and
+re-verified from a fresh copy). It contains project-packaged
+`packages/WhateverXe-0.9.0-{DEBUG,RELEASE}.zip` (only `WhateverXe.kext` +
+`WhateverXe.kext.dSYM`), both build manifests, ad-hoc signed host tools, manifest,
+`SHA256SUMS`, docs, evidence and manual install/rollback notes. Verification checked every
+SHA-256, manifest/plist/version/source-revision consistency, ZIP contents and CRC,
+x86_64 architecture, executable/dSYM UUID match, host-tool ad-hoc signatures, bundled
+selftest and absence of absolute home paths. Local candidate build only; not copied to any
+EFI partition.
+
+| Package | SHA-256 | UUID executable = dSYM |
+| --- | --- | --- |
+| `WhateverXe-0.9.0-DEBUG.zip` | `609ed33208a63a58264c8a1b1b1a1dd40b5cd5100b0fba007fc058a8808960fa` | `105EEAAB-A37F-3603-A01D-4E454BABFE82` |
+| `WhateverXe-0.9.0-RELEASE.zip` | `c9df29ef429be3e63a6db45c2b8ba0f0a711d5b539e177755c83ee311426d5cf` | `35814C0F-9BF6-38C6-86B0-C88E3963EE13` |
+
+Manifest provenance: `base_tag=v0.9.0-enhanced-acer.1`, `base_commit=b63fc37f4eb38b862ca1247ed6f5e43a93af9ee8`,
+`git_commit=084291de0c606fbc9be172972f30a225117fa474`, `source_tree_clean=true`.
+`AppleIntelTGLCompat` 0.8.1 is an external preinstalled dependency under
+`/Library/Extensions` supplied by WhateverXe Graphics 0.4.6; it is not packaged and is not an
+EFI `Kernel > Add` entry. The preinstalled system bundle was observed read-only as signed by
+OCLP Hackintosh Mod Software Signing (CDHash `cabb83e49aa475eacfd64f52dac7b4e1a06832d549b94dc5204c283b7f84e128`,
+binary SHA-256 `796e041f7a923706bf5ea47933297d8a72ea22aeb6535809cba099727dc6232c`).
+
+Signing policy: the repository's established `tools/build.py`/`tools/package.py` flow leaves
+WhateverXe.kext unsigned (like the published 0.9.0 release asset); no ad-hoc or invented kext
+certificate was added, and SIP/AMFI/AMFIAnchor/OpenCore policy is unchanged. Host tools
+`wexbridge` and `wexbridge-probe` are ad-hoc signed and individually verified (`codesign
+--verify --strict`), matching the project's user-space packaging flow (`XePlayer`).
 
 ## 5. Read-only host evidence (not physical bridge validation)
 
-- `docs/bridge/evidence/2026-12-22-probe-readonly.json`: platform macOS 26.7.3 (25G342),
+- `docs/bridge/evidence/2026-12-22-probe-readonly-090.json`: platform macOS 26.7.3 (25G342),
   `hw.model` `MacBookPro16,2` (spoofed SMBIOS), display PCI `IGPU@2` vendor `0x8086`, device
   `0x46a3`, revision `0x0c`, subsystem `0x1025:0x1616`, class `0x030000`; accelerator
   `IntelAccelerator` with `MetalPluginName=AppleIntelTGLGraphicsMTLDriver`; boot-arg flags did
   **not** include `-wexbridge`; `wexbridge_root_properties` was empty.
-- `docs/bridge/evidence/2026-12-22-loaded-kexts.txt`: Lilu 1.7.3, WhateverXe 0.9.0,
-  AppleIntelTGLCompat 0.8.1; no XeGfx kext loaded.
+- Loaded kexts observed read-only: Lilu 1.7.3, WhateverXe 0.9.0, AppleIntelTGLCompat 0.8.1;
+  no XeGfx kext loaded.
 - Interpretation: confirms platform identity and that the default (flag-absent) boot does not
   publish bridge properties. It does **not** exercise the bridge kernel hook, media, encode,
   display colour, zero-copy or GPU submission.
@@ -85,7 +111,7 @@ absolute home paths. Local candidate build only; not copied to any EFI partition
 | Class | What exists |
 | --- | --- |
 | implemented | ABI/core/zero-copy/media planner, colour port, parser wrapper, adapter table, tools, scripts, docs, kernel hook |
-| compiled | host tests, host tools, DEBUG and RELEASE kexts |
+| compiled | host tests, host tools, DEBUG and RELEASE 0.9.0 kexts |
 | unit | `wexbridge_{core,colour,parsers,adapter}.cpp`; 68 selftest checks |
 | integration (CPU) | real ffmpeg-encoded H.264/HEVC/VP9/AV1 fixtures through vendored parsers into planner |
 | simulation | `wexbridge simulate` deterministic arbitration/fence/timeout/recovery trace |
@@ -95,25 +121,12 @@ absolute home paths. Local candidate build only; not copied to any EFI partition
 
 ## 7. Full test suite and CI
 
-- Full local `python3 tools/test.py`: **226 passed, 0 failed**, exit 0 (baseline 221 +
-  `wexbridge_core`, `wexbridge_colour`, `wexbridge_parsers`, `wexbridge_adapter`,
-  `wexbridge_assets`). Optional native replay tests remained skipped for missing donor
-  inputs exactly as before; no required skip failed and the runner reported
-  `"failed": []`.
-- The new diagnostic boot argument `-wexbridge` was registered in
-  `tests/fixtures/boot_argument_names.json` (no aliases); the existing `boot_arguments`
-  namespace contract then passed again without changing its assertions.
-- CI workflow `.github/workflows/ci.yml` adds host tool build, bridge selftest/simulate,
-  candidate packaging and `bridge-candidate` artifact upload after the existing steps.
-  Branch `research/whateverxe-xegfx-bridge` is dispatched manually with
-  `gh workflow run ci.yml --ref research/whateverxe-xegfx-bridge`.
-- CI run [`50981496439`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/50981496439)
-  on commit `b818bbca5929ca189688244f2b24ee1cc17924bf`: **completed successfully**
-  (`Test and build` 5m48s, all steps green: CPU tests, DEBUG/RELEASE builds, package,
-  bridge host tools, selftest/simulator, candidate packaging, both artifact uploads).
-- Downloaded the CI `bridge-candidate` artifact into a fresh directory and ran
-  `verify_candidate.sh`: `verify_candidate: ok`; manifest `git_commit`
-  `b818bbca5929ca189688244f2b24ee1cc17924bf`, selftest 68 checks / 0 failures, DEBUG
-  WhateverXe `0.8.5`. Artifact contents matched the locally verified layout.
-- CI annotation only: GitHub reports Node.js 20 actions forced to Node.js 24; unrelated to
-  the bridge code.
+- Full local `python3 tools/test.py` (with project diagnostic dependency):
+  **300 passed, 0 failed**, 91 skipped for optional prerequisites, 0 required skips.
+- CI workflow `.github/workflows/ci.yml` keeps the 0.9.0 quality/build/package/security
+  steps, requires all five bridge checks in the CPU job, builds/verifies ad-hoc signed bridge
+  host tools, runs selftest/simulate/capabilities, packages the candidate with the new
+  `package.py`-based flow, uploads `bridge-candidate`, and retains source/build manifests for
+  `research/whateverxe-bridge-0.9.0`. YAML parse validated locally.
+- CI dispatch command: `env -u GITHUB_TOKEN -u GH_TOKEN gh workflow run ci.yml --ref research/whateverxe-bridge-0.9.0`.
+  Run URL, commit and downloaded-artifact verification are recorded here after completion.

@@ -35,7 +35,7 @@
 - To test the kernel hook: boot an experimental USB EFI with `-wexbridge` added to boot-args
   (alongside existing WhateverXe configuration), verify IORegistry `WexBridge*` properties,
   kernel log line, absence of panics/regressions, and collect probe JSON. No physical evidence
-  exists yet for `-wexbridge`. The 2026-12-22 probe evidence is from a boot without it.
+  exists yet for `-wexbridge`. The 2026-12-22 probe evidence (`2026-12-22-probe-readonly-090.json`) is from a boot without it.
 
 ## B5. Metal/Vulkan interop and zero-copy execution are design-blocked
 
