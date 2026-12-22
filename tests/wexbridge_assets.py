@@ -4,7 +4,10 @@
 Verifies traceability and licence-boundary invariants that the C++ host tests cannot see:
   * the eight vendored XeGfx parser files are byte-identical to XeGfx v0.1.5
     (ff43e26ab6442dd3bc33af823a4445c8b834def0), checked by SHA-256;
-  * the vendored xefb_colour.h oracle and the BSD-2 licence text are present;
+  * the experimental XeGfx video backend/Vulkan compatibility files are
+    byte-identical to their pinned upstream sources, checked by SHA-256;
+  * the vendored xefb_colour.h oracle, third-party notices and BSD-2/Khronos
+    licence texts are present;
   * no PolyForm/LGPL reference implementation files were copied into the tree;
   * every WEX-authored bridge source has an SPDX identifier;
   * the kernel hook is gated by the -wexbridge boot argument in kern_xe.cpp and does
@@ -35,10 +38,48 @@ UPSTREAM_PARSERS = {
 XEFB_ORIGIN = ("WhateverXeBridge/License/xefb_colour.h.orig",
                "1ff62724b34a37bbf497b6fdeb2a54a9450ef9ad22ff903fbfa33b7d7422fbe0")
 
+UPSTREAM_XEGFX_VIDEO = {
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/src/xeav1dec.c": "faac2b99fe9996817e37b0911fa9c336448e3c39822a2ec2507a22846023832d",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/src/xeav1dec.h": "161687b1b1ebfb9978d2d23aa6f69d207fbfe5935e8af3d7fb777aae3addced4",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/src/xeenc.c": "d0817578e566253b23ebc4b1ba5191868cf38c45e4f10b8e972369c176ec6640",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/src/xeenc.h": "eed372491bfe6e8fad267a3dc1a4141d5f1944c9051777a90fe4ae1a9a4b75b8",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/src/xeh264dec.c": "074ac0eba0ff5e968d9d8b2fcc2e3109c4b1faf36fc8eb64d6d3f14f3e9071d8",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/src/xeh264dec.h": "516ca509a4a27eac9e9f295067c22fedebf5ff5a44a41f7f5e6481881a570329",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/src/xehevcdec.c": "c8ffa66268a558886fedc090e841b81f34f18ba8ac300726e6f5ee7e91640fe5",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/src/xehevcdec.h": "67df21f6cc9c12b210096c1ed317cbf60e843b52d20a4b6a950169f01f86356b",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/src/xevk.c": "a4a436c97de1a1d220f2cfdb36d2c1579d42cb3c480d92211d31bf9e30bdbb0c",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/src/xevk.h": "0c65aa3f39c5be1724332d468368cc756af2b79d238903869aa630fb0d6359f0",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/src/xevp9dec.c": "ceb6212acfb50b070cea28740e2aac2d21ba5b5494d03583826158b5bbac1cc2",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/src/xevp9dec.h": "369520a730f998280448599de20e6745ed0a69e0113a087876a4d7a9cdcde6a8",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/vt/xevt.c": "c08527c4bc6891566300ffa37a214c10c63421e668ab6144e1e54b74779f07d3",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/vt/xevtenc.c": "31d8eb9c3cc5d2c5ea0b431d059eb5d675c85a9f91ba7e2ec8617edd28847732",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/third_party/LICENSE.nvenc": "8bc30783c2c29e486daccf38aa5717883fd42fc0596a090ed08a3dbd7f195ca2",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/third_party/SOURCE.nvenc": "6af75ac6b80954e57e36f0205ef2b07623b921d423cbab33f4f0e24e29f7b191",
+    "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/third_party/webkit-spi/CMBaseObjectSPI.h": "2e30b39dadff06145a1dfc29f735b9067eb99d08151a7fe8b9464803df784a62",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/include/vulkan/vulkan.h": "20c7e1ac42fe62b3ed526612c52ddfc21e2265f5c69ca9a5e9dd182cc4c8625b",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/include/vulkan/vulkan_core.h": "fb8ef9af80116f26eb4967c83666dff72df8b19e9d0f4191ed64d4627718fa07",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/include/vulkan/vk_platform.h": "2fa47dd60cd94eb6fd8d7615953878f5664eb57fdff3b1b9b856c1d8f1496737",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/include/vk_video/vulkan_video_codecs_common.h": "7afc98e84d3bea72e40a65161463abbd4be2ff1e1853eca3f8c331afb7329a8b",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/include/vk_video/vulkan_video_codec_av1std.h": "23d31b4b03ed48140dbb1d8d69d983f468cded93ea0ff090ab5dd53fca50fb08",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/include/vk_video/vulkan_video_codec_av1std_decode.h": "2b912389d39d6627ee8af01e052e9557d213b27c0b79a0e25f5366cfe1942f1a",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/include/vk_video/vulkan_video_codec_av1std_encode.h": "93ad363de123988cd7b27acc7930f7f93497bc2e5d74f8420ee8ba18e8746e0a",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/include/vk_video/vulkan_video_codec_h264std.h": "0b715c26af3eecc950ebedcf6831fd8b8a7d6c662780fd8b8a37d9082ac07fae",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/include/vk_video/vulkan_video_codec_h264std_decode.h": "9667ecc76eaba22e311e5d2d48b38af47ca307865ae35477897790343ba3ad14",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/include/vk_video/vulkan_video_codec_h264std_encode.h": "c68a1fa4ebadd1b50992a61fb93310a6686d5ea932b91b850d3ad9bc8dec488e",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/include/vk_video/vulkan_video_codec_h265std.h": "42a2daf1b396f1071f1855262bcadedd544b90da67e2c90d24885720177adf83",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/include/vk_video/vulkan_video_codec_h265std_decode.h": "38a7c0d6688280795efe00f9ce8506795afbbe558300c9f7eacd764daa42f7e2",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/include/vk_video/vulkan_video_codec_h265std_encode.h": "aa8c75beac0962abf752a5ec741a42b1a108ee28fb6b3abcdc995e57e20c6c14",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/include/vk_video/vulkan_video_codec_vp9std.h": "80df697fad03a9acddadb8ae4944bb25b5df4b1a427157ad7fbdeb77112a3c89",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/include/vk_video/vulkan_video_codec_vp9std_decode.h": "318a21532405f31a7b977c340effbf5bff30790734153c29ed6ad9a8230efbaf",
+    "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/Licenses/Khronos-LICENSE.md": "ac24e5ea920e4318e4d02c4086ae51f53cfb03feed06c18df1019e7ada1ec7bc",
+}
+
+XEGFX_VIDEO_ORIGIN = "WhateverXeBridge/XeGfxAdapter/Backend/XEGFX_VIDEO_ORIGIN.md"
+
 BRIDGE_DOCS = [
     "MASTER_PLAN", "ARCHITECTURE", "UPSTREAM_AUDIT", "LICENSE_MATRIX",
     "COMPATIBILITY_MATRIX", "IMPLEMENTATION_STATUS", "TEST_RESULTS",
-    "KNOWN_BLOCKERS", "NEXT_STEPS",
+    "KNOWN_BLOCKERS", "NEXT_STEPS", "CHECKPOINT",
 ]
 
 BLOCKED_FILES = [
@@ -57,7 +98,7 @@ def main() -> int:
     def fail(message: str) -> None:
         errors.append(message)
 
-    for rel, expected in sorted(UPSTREAM_PARSERS.items()) + [XEFB_ORIGIN]:
+    for rel, expected in sorted(UPSTREAM_PARSERS.items()) + sorted(UPSTREAM_XEGFX_VIDEO.items()) + [XEFB_ORIGIN]:
         path = ROOT / rel
         if not path.is_file():
             fail(f"missing vendored file: {rel}")
@@ -81,9 +122,9 @@ def main() -> int:
             fail(f"blocked reference component copied into bridge tree: {path.relative_to(ROOT)}")
 
     # Every WEX-authored bridge source carries an SPDX identifier. Vendored upstream
-    # parser sources are exempt because they are byte-identical to upstream and covered
-    # by the XeGfx BSD-2 licence copy.
-    exempt = set(UPSTREAM_PARSERS) | {XEFB_ORIGIN[0]}
+    # sources are exempt because they are byte-identical to upstream and covered by
+    # the pinned XeGfx/MIT/WebKit licence copies; the Khronos headers already carry SPDX.
+    exempt = set(UPSTREAM_PARSERS) | set(UPSTREAM_XEGFX_VIDEO) | {XEFB_ORIGIN[0]}
     for path in sorted(bridge.rglob("*")):
         if not path.is_file() or path.suffix not in {".hpp", ".cpp", ".h", ".c", ".py", ".sh"}:
             continue
@@ -128,6 +169,21 @@ def main() -> int:
         text = origin.read_text()
         if "ff43e26ab6442dd3bc33af823a4445c8b834def0" not in text or "BSD-2" not in text:
             fail("XEGFX_ORIGIN.md must pin the upstream commit and licence")
+    video_origin = ROOT / XEGFX_VIDEO_ORIGIN
+    if not video_origin.is_file():
+        fail("missing WhateverXeBridge/XeGfxAdapter/Backend/XEGFX_VIDEO_ORIGIN.md")
+    else:
+        text = video_origin.read_text()
+        if "ff43e26ab6442dd3bc33af823a4445c8b834def0" not in text or "BSD-2" not in text:
+            fail("XEGFX_VIDEO_ORIGIN.md must pin the upstream commit and licence")
+    for required in (
+        "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/third_party/LICENSE.nvenc",
+        "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/third_party/SOURCE.nvenc",
+        "WhateverXeBridge/XeGfxAdapter/Backend/XeGfxVideo/third_party/webkit-spi/CMBaseObjectSPI.h",
+        "WhateverXeBridge/XeGfxAdapter/Compatibility/Vulkan/Licenses/Khronos-LICENSE.md",
+    ):
+        if not (ROOT / required).is_file():
+            fail(f"missing vendored licence/notice file: {required}")
 
     # No private home paths in tracked bridge sources or docs (public repository rule).
     for path in list(bridge.rglob("*")) + list((ROOT / "docs/bridge").glob("*.md")):
