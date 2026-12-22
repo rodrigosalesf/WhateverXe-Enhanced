@@ -1,0 +1,44 @@
+{
+  "probe": "wexbridge-probe",
+  "evidence_class": "read-only-userspace-discovery",
+  "hardware_dispatch": false,
+  "platform": {
+    "hw.model": "MacBookPro16,2",
+    "kern.osproductversion": "26.7.3",
+    "kern.osversion": "25G342",
+    "boot_arg_flags": ["-amfipassbeta", "-disablegfxfirmware", "-igfxdvmt", "-vi2c-force-polling", "-wex-e6-rps-response", "-wex-e6-rps-v3", "-wex-e6-rps-rpe", "-wex-e6-csb-post", "-wex-e6-spatial", "-wex-e6-trunc", "-wex-e6-st1", "-wex-experimental-push-wait", "-wex-h264-pitch-fix", "-tgldmicadlsvc", "-wex-media-deadlines", "-wex-rcs-sparse", "-wex-hdmi-audio", "-wex-audio-wake", "-wex-audio-pinbuf", "-wex-acer-vp9", "-allow3d"],
+    "wexbridge_flag_present": false
+  },
+  "display_pci_devices": [
+    {
+      "path": "IOService:/AppleACPIPlatformExpert/PC00/AppleACPIPCI/MC@0",
+      "vendor_id": "0x8086",
+      "device_id": "0x4629",
+      "revision": "0x02",
+      "subsystem_vendor": "0x1025",
+      "subsystem_id": "0x1616",
+      "class_code": "0x060000",
+      "display_class": false
+    },
+    {
+      "path": "IOService:/AppleACPIPlatformExpert/PC00/AppleACPIPCI/IGPU@2",
+      "vendor_id": "0x8086",
+      "device_id": "0x46a3",
+      "revision": "0x0c",
+      "subsystem_vendor": "0x1025",
+      "subsystem_id": "0x1616",
+      "class_code": "0x030000",
+      "display_class": true
+    }
+  ],
+  "accelerators": [
+    {
+      "path": "IOService:/AppleACPIPlatformExpert/PC00/AppleACPIPCI/IGPU@2/IntelAccelerator",
+      "IOClass": "IntelAccelerator",
+      "IOProviderClass": "IOPCIDevice",
+      "MetalPluginName": "AppleIntelTGLGraphicsMTLDriver",
+      "IOGLBundleName": "AppleIntelTGLGraphicsGLDriver"
+    }
+  ],
+  "wexbridge_root_properties": {}
+}

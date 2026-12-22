@@ -1,0 +1,9 @@
+{
+  "tool": "wexbridge selftest",
+  "identity": "org.b00t0x.WhateverXeBridge",
+  "abi": "1.0.0",
+  "checks": 68,
+  "failures": 0,
+  "status": "passed",
+  "hardware_dispatch": false
+}
