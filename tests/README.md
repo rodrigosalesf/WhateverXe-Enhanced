@@ -2103,3 +2103,19 @@ modeled register window and XNU serialization sink. It checks raw retention,
 invalid all-ones reads, one wrapping counter and the 512-sample cutoff. It
 does not measure power, access physical registers or qualify sleep and wake.
 The same mode checks all eight combinations of admitted response, efficiency and V3 switches against registry publication. The efficient path takes precedence in the callback.
+
+### ADLP HDMI resume experiment
+
+`adlp_hdmi_resume` exercises the actual resume arm/schedule/worker source and
+native audio property producer in modeled IOKit/owner/thread-call contexts.
+An owned, previously active TMDS route gets at most one native reprobe request
+per completed shared restore generation. No request is issued for initial
+boot, unchanged generation, failed shared recovery, unowned/panel paths,
+disabled experiment, or a stale queued callback. Allocation failure remains
+retryable; modeled references and allocation lifetime balance. The producer
+replay preserves the native return and corrects the recorded 04 -> 06 pin
+on the admitted board when the live DDI is enabled; invalid DDI or foreign
+target does not force the pin. The system request can reprobe all displays.
+These fixtures model request delivery, power epochs, MMIO and registry;
+they do not establish the loaded Tahoe donor ABI, real callback timing,
+physical video recovery, AppleHDA stream creation or playback.

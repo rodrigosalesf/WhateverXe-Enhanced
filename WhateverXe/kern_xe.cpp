@@ -1,5 +1,6 @@
 #include "kern_display13_color.hpp"
 #include "kern_sleepable_delay.hpp"
+#include "kern_adlp_hdmi_resume.hpp"
 #include <mach/clock.h>
 #include <IOKit/IOMessage.h>
 #include <IOKit/IOTimerEventSource.h>
@@ -5041,6 +5042,7 @@ struct Display13FBPowerContext {
     bool engineEnabled {};
     // Shared reset generation; output callbacks consume it independently.
     uint32_t restoreEpoch {};
+    ADLPHDMIResume::Epoch hdmiResume;
     bool restorePending {};
     volatile uintptr_t arbitrationWriterBase {}; // Qualified in sleepable engine context.
     IOLock *lock {};
@@ -5095,9 +5097,28 @@ volatile uint8_t *d13AudBase();
 uint32_t audUnplugRec[8] {1};
 bool audUnplugFix() {return checkKernelArgument("-wex-hdmi-audio") && !checkKernelArgument("-wex-aud-apple-unplug");}
 void audUnplugPublish() {IORegistryEntry::getRegistryRoot()->setProperty("WEXHDMIAudioUnplug",audUnplugRec,sizeof(audUnplugRec));}
+// Repair the pin at the native producer, after it has published its properties.
+static void refreshADLPHDMIPin(void *target) {
+ if(!hdmiAudioTestTarget || !checkKernelArgument("-wex-adlp-hdmi-resume") || !target)return;
+ auto fb=static_cast<IOService *>(target);
+ auto ct=OSDynamicCast(OSData,fb->getProperty("connector-type"));
+ auto aci=OSDynamicCast(OSData,fb->getProperty("audio-codec-info"));
+ if(!ct || ct->getLength()!=4 || !aci || aci->getLength()!=4)return;
+ uint32_t connector;memcpy(&connector,ct->getBytesNoCopy(),4);
+ uint8_t info[4];memcpy(info,aci->getBytesNoCopy(),4);
+ IOPCIDevice *pci=nullptr;
+ for(IOService *p=fb;p && !pci;p=p->getProvider())pci=OSDynamicCast(IOPCIDevice,p);
+ if(!pci || pci->configRead32(0)!=0x46A38086U || pci->configRead32(0x2C)!=0x16161025U ||
+    !ADLPHDMIResume::pinPublication(connector,info[0],(pci->configRead16(4)&2)!=0))return;
+ // Existing implementation requires all-pins admission and a live, enabled DDI.
+ // When the transcoder is unavailable, leave native state alone and retry via
+ // the next native property publication or audio enable; never guess the pin.
+ hdaFixAudioCodecInfo(fb);
+}
 uint64_t wrapD13AudEnable(void *c,void *fb,void *path) {
  __atomic_add_fetch(&d13AudEnableCalls,1U,__ATOMIC_RELAXED);
  const auto r=FunctionCast(wrapD13AudEnable,orgD13AudEnable)(c,fb,path);d13AudEnableRet=r;
+ if(!r)refreshADLPHDMIPin(fb);
  auto b=audUnplugRec[1] && audUnplugFix() ? d13AudBase() : nullptr;
  if(b) {
   auto vld=reinterpret_cast<volatile uint32_t *>(b+0x650C0);const uint32_t v=*vld;
@@ -5128,7 +5149,9 @@ bool wrapD13AudSupport(void *fb,uint8_t *edid) {
 }
 uint64_t wrapD13AudProps(void *fb) {
  __atomic_add_fetch(&d13AudPropsCalls,1U,__ATOMIC_RELAXED);
- return FunctionCast(wrapD13AudProps,orgD13AudProps)(fb);
+ const auto r=FunctionCast(wrapD13AudProps,orgD13AudProps)(fb);
+ refreshADLPHDMIPin(fb);
+ return r;
 }
 uint64_t wrapD13AudBufDisable(void *c) {
  __atomic_add_fetch(&d13AudBufDisableCalls,1U,__ATOMIC_RELAXED);

@@ -61,6 +61,9 @@ struct XE {
  static void recordDSIClient(IOService*,unsigned,uint32_t,uint32_t){}
  bool ownedDisplay13Framebuffer(IOService*)const;
  bool finishDisplay13SystemWake(IOService*,bool=false);
+ // HDMI-specific workers are exercised independently; these fixtures retain their native/DSI boundary.
+ void armADLPHDMIResume(IOService*){}
+ void scheduleADLPHDMIResume(IOService*){}
  static uint32_t wrapDisplay13SetPowerState(IOService*,uint32_t);
 };XE *callbackXE;
 FUNCTIONS

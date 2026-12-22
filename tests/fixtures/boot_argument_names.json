@@ -1,14 +1,5 @@
 {
-  "-wex-media-deadlines": [],
-  "-wex-rcs-sparse": [],
-  "-wex-dsi-audit": [],
-  "-wex-dsi-60hz": [],
-  "-wex-dsi-adopt": [],
-  "-wex-dsi-panel-only": [],
-  "-wex-dsi-command-test": [],
-  "-wex-dsi-panel-test": [],
-  "-wex-dsi-host-test": [],
-  "-wex-dsi-stop-test": [],
+  "-wex-acer-vp9": [],
   "-wex-adln-config-stage": [
     "-adlnconfigstage",
     "-n97configstage"
@@ -113,77 +104,87 @@
     "-adlntaskstage",
     "-n97taskstage"
   ],
+  "-wex-adlp-hdmi-resume": [],
+  "-wex-adlp-load-only": [],
+  "-wex-adlp-readout": [],
+  "-wex-aud-apple-unplug": [],
+  "-wex-audio-freq": [],
+  "-wex-audio-pinbuf": [],
+  "-wex-audio-snap": [],
+  "-wex-audio-wake": [],
+  "-wex-csbflight": [],
+  "-wex-display-trace": [],
+  "-wex-display13-offline": [],
   "-wex-display13-trace": [
     "-display13trace",
     "-n97displaytrace"
   ],
-  "-wex-tgl-edp-keep": [],
-  "-wex-tgl-off": [
-    "-igfxtgloff"
-  ],
-  "-wex-tgl-prog-off": [
-    "-tglprogoff"
-  ],
+  "-wex-dsi-60hz": [],
+  "-wex-dsi-adopt": [],
+  "-wex-dsi-audit": [],
+  "-wex-dsi-command-test": [],
+  "-wex-dsi-hdmi-test": [],
+  "-wex-dsi-host-test": [],
+  "-wex-dsi-panel-only": [],
+  "-wex-dsi-panel-test": [],
+  "-wex-dsi-power-test": [],
+  "-wex-dsi-stop-test": [],
+  "-wex-e6-csb-post": [],
+  "-wex-e6-round": [],
+  "-wex-e6-rps-response": [],
+  "-wex-e6-rps-rpe": [],
+  "-wex-e6-rps-v3": [],
+  "-wex-e6-spatial": [],
+  "-wex-e6-st1": [],
+  "-wex-e6-st2": [],
+  "-wex-e6-trunc": [],
+  "-wex-experimental-push-wait": [],
+  "-wex-h264-pitch-fix": [],
+  "-wex-hda-allpins": [],
+  "-wex-hda-defer": [],
+  "-wex-hda-discover": [],
+  "-wex-hda-early-wells": [],
+  "-wex-hda-eld": [],
+  "-wex-hda-late": [],
+  "-wex-hda-noproc": [],
+  "-wex-hda-probe": [],
+  "-wex-hda-readyfb": [],
+  "-wex-hda-regfx": [],
+  "-wex-hda-reprobe": [],
+  "-wex-hda-trace": [],
+  "-wex-hda-verbtest": [],
+  "-wex-hdmi-audio": [],
+  "-wex-media-deadlines": [],
+  "-wex-no-edp": [],
   "-wex-no-host-rps": [
     "-tglnohostrps"
   ],
-  "-wex-tgl-hold-render-wake": [
-    "-tglholdrenderwake"
-  ],
+  "-wex-noaccel": [],
+  "-wex-noccs": [],
+  "-wex-rcs-sparse": [],
   "-wex-tc-aux": [
     "-tgltc-aux"
   ],
   "-wex-tc-bootstrap": [
     "-tgltc-bootstrap"
   ],
-  "-wexoff": [
-    "-wxeoff"
+  "-wex-tgl-edp-keep": [],
+  "-wex-tgl-hold-render-wake": [
+    "-tglholdrenderwake"
   ],
-  "-wexdbg": [
-    "-wxedbg"
+  "-wex-tgl-off": [
+    "-igfxtgloff"
+  ],
+  "-wex-tgl-prog-off": [
+    "-tglprogoff"
   ],
   "-wexbeta": [
     "-wxebeta"
   ],
-  "-wex-noaccel": [],
-  "-wex-display-trace": [],
-  "-wex-adlp-readout": [],
-  "-wex-adlp-load-only": [],
-  "-wex-display13-offline": [],
-  "-wex-dsi-hdmi-test": [],
-  "-wex-dsi-power-test": [],
-  "-wex-noccs": [],
-  "-wex-csbflight": [],
-  "-wex-e6-spatial": [],
-  "-wex-e6-trunc": [],
-  "-wex-e6-rps-response": [],
-  "-wex-e6-st1": [],
-  "-wex-e6-round": [],
-  "-wex-e6-rps-v3": [],
-  "-wex-e6-st2": [],
-  "-wex-e6-csb-post": [],
-  "-wex-e6-rps-rpe": [],
-  "-wex-experimental-push-wait": [],
-  "-wex-h264-pitch-fix": [],
-  "-wex-no-edp": [],
-  "-wex-acer-vp9": [],
-  "-wex-audio-wake": [],
-  "-wex-audio-freq": [],
-  "-wex-hda-verbtest": [],
-  "-wex-hda-noproc": [],
-  "-wex-hda-late": [],
-  "-wex-hda-defer": [],
-  "-wex-hda-reprobe": [],
-  "-wex-hda-trace": [],
-  "-wex-audio-snap": [],
-  "-wex-audio-pinbuf": [],
-  "-wex-hda-regfx": [],
-  "-wex-hda-readyfb": [],
-  "-wex-hda-discover": [],
-  "-wex-hda-allpins": [],
-  "-wex-hda-eld": [],
-  "-wex-hdmi-audio": [],
-  "-wex-hda-probe": [],
-  "-wex-hda-early-wells": [],
-  "-wex-aud-apple-unplug": []
+  "-wexdbg": [
+    "-wxedbg"
+  ],
+  "-wexoff": [
+    "-wxeoff"
+  ]
 }
