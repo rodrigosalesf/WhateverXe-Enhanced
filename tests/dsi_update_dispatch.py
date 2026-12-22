@@ -122,6 +122,9 @@ struct XE {
  uint32_t saveDSIBrightness(IOService*,uintptr_t value){assert(fbLock.depth && !owner);return value<=UINT32_MAX?0U:kIOReturnUnsupported;}
  uint32_t setDSIBrightness(IOService*,uintptr_t value){assert(fbLock.depth && !owner);return value<=65535?0U:kIOReturnUnsupported;}
  static uint32_t wrapDSISetConnectionAttribute(IOService*,int32_t,uint32_t,uintptr_t);
+ // HDMI-specific workers are exercised independently; these fixtures retain their native/DSI boundary.
+ void armADLPHDMIResume(IOService*){}
+ void scheduleADLPHDMIResume(IOService*){}
  static uint32_t wrapDisplay13SetPowerState(IOService*,uint32_t);
  uintptr_t orgDSITransaction[5]{};
  static int beginDSIFramebufferWriter(IOService*);

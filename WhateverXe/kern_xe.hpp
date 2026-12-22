@@ -479,6 +479,9 @@ private:
     static bool restoreDisplay13ResourcesLocked(void *power,bool waking);
     static bool restoreDisplay13Ports(IOService *controller,unsigned onlyDDI=UINT32_MAX);
     static bool prepareDisplay13Wake(IOService *fb);
+    void armADLPHDMIResume(IOService *fb);
+    void scheduleADLPHDMIResume(IOService *fb);
+    static void runADLPHDMIResume(void *context,void *);
 	static void wrapAlderLakeNPowerOverride(void *power,bool enable);
 	static void wrapAlderLakeNPowerRestore(void *power,bool waking);
 	__attribute__((noinline)) bool processDisplay13FramebufferLifecycle(KernelPatcher &patcher,size_t index,mach_vm_address_t address,size_t size);

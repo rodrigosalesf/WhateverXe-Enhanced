@@ -80,6 +80,7 @@ uint32_t XE::wrapDisplay13SetPowerState(IOService *fb,uint32_t state) {
                 return callbackXE->dsiNativeWriterHooksReady && dsiNativeUpdateAllowed(fb) ? kIOReturnSuccess : kIOReturnNotReady;
             }
         }
+        if(state<2)callbackXE->armADLPHDMIResume(fb);
         if(state==2 && !prepareDisplay13Wake(fb))return kIOReturnNotReady;
         const bool enteringWake=state==2 && callbackXE->ownedDisplay13Framebuffer(fb) &&
             Display13FBMemory::field<uint32_t>(fb,0x4284)!=2;
@@ -114,8 +115,103 @@ uint32_t XE::wrapDisplay13SetPowerState(IOService *fb,uint32_t state) {
         IORegistryEntry::getRegistryRoot()->setProperty("WEXDSIPowerNotifications",notice,sizeof(notice));
     }
     if(busy && state==2 && result==kIOReturnSuccess)__atomic_store_n(&callbackXE->dsiWakeIncomplete,0U,__ATOMIC_RELEASE);
+    if(state==2 && result==kIOReturnSuccess)callbackXE->scheduleADLPHDMIResume(fb);
     recordDSIClient(fb,9,state,result);
     return result;
+}
+
+// Only arm an output with an active, owned HDMI binding before power-down.
+// No new modeset, native hotplug call or forced connector type in this path.
+void XE::armADLPHDMIResume(IOService *fb) {
+    if(!hdmiAudioTestTarget || !checkKernelArgument("-wex-adlp-hdmi-resume") ||
+       !ownedDisplay13Framebuffer(fb) || Display13FBMemory::field<uint32_t>(fb,0x4284)!=2)return;
+    auto &c=display13FBPower;
+    if(!c.lock)return;
+    IOLockLock(c.lock);
+    if(c.controller==adlnTopologyController && c.bridge.begun && c.engineEnabled &&
+       !c.bridge.state.suspended && !c.bridge.state.faulted) {
+        const auto pipe=Display13FBMemory::boundPipe(c.pipe,fb);
+        const auto slot=Display13FBMemory::field<uint32_t>(fb,0x1DC);
+        bool active=false;
+        if(pipe<3) {
+            const auto &binding=c.pipe[pipe].powerPath.binding;
+            active=binding.status==TGLFBBinding::Status::Complete &&
+                binding.ddi<Display13OutputWiring::Ports &&
+                adlnOutputWiring.transport(binding.ddi)==Display13OutputWiring::Transport::TMDS;
+        }
+        c.hdmiResume.arm(slot,c.restoreEpoch,active);
+    }
+    IOLockUnlock(c.lock);
+}
+
+namespace {
+struct ADLPHDMIResumeWork {
+    IOService *fb;
+    uint32_t epoch;
+    thread_call_t call;
+};
+}
+
+void XE::scheduleADLPHDMIResume(IOService *fb) {
+    if(!hdmiAudioTestTarget || !checkKernelArgument("-wex-adlp-hdmi-resume") ||
+       !ownedDisplay13Framebuffer(fb) || Display13FBMemory::field<uint32_t>(fb,0x4284)!=2)return;
+    auto &c=display13FBPower;
+    if(!c.lock)return;
+    const auto slot=Display13FBMemory::field<uint32_t>(fb,0x1DC);
+    IOLockLock(c.lock);
+    const auto ready=[&] {
+        return c.controller==adlnTopologyController && c.bridge.begun && c.engineEnabled &&
+            !c.bridge.state.suspended && !c.bridge.state.faulted && !c.restorePending &&
+            !c.clockStopped && !c.clockFaulted && !c.memoryFaulted;
+    };
+    const auto epoch=c.restoreEpoch;
+    const bool eligible=c.hdmiResume.eligible(slot,epoch,ready());
+    IOLockUnlock(c.lock);
+    if(!eligible)return;
+    // Allocate outside the owner lock. A concurrent callback may win admission.
+    auto work=static_cast<ADLPHDMIResumeWork *>(IOMalloc(sizeof(ADLPHDMIResumeWork)));
+    if(!work)return;
+    work->fb=fb;work->epoch=epoch;
+    work->call=thread_call_allocate(runADLPHDMIResume,work);
+    if(!work->call){IOFree(work,sizeof(*work));return;}
+    IOLockLock(c.lock);
+    const bool accepted=c.restoreEpoch==epoch && ownedDisplay13Framebuffer(fb) &&
+        c.hdmiResume.eligible(slot,epoch,ready()) &&
+        Display13FBMemory::field<uint32_t>(fb,0x4284)==2;
+    if(accepted){c.hdmiResume.consume(epoch);fb->retain();}
+    IOLockUnlock(c.lock);
+    if(!accepted){thread_call_free(work->call);IOFree(work,sizeof(*work));return;}
+    // External requestProbe is rejected inside the IOGraphics system gate.
+    // Use a separate thread context after native power/notification completion.
+    uint64_t deadline;
+    clock_interval_to_deadline(750,NSEC_PER_MSEC,&deadline);
+    thread_call_enter_delayed(work->call,deadline);
+}
+
+void XE::runADLPHDMIResume(void *context,void *) {
+    auto work=static_cast<ADLPHDMIResumeWork *>(context);
+    auto fb=work->fb;
+    auto self=callbackXE;
+    auto &c=display13FBPower;
+    bool ready=false;
+    if(c.lock && self && self->ownedDisplay13Framebuffer(fb)) {
+        IOLockLock(c.lock);
+        ready=c.restoreEpoch==work->epoch && c.hdmiResume.current(work->epoch,
+            c.controller==self->adlnTopologyController && c.bridge.begun && c.engineEnabled &&
+            !c.bridge.state.suspended && !c.bridge.state.faulted && !c.restorePending &&
+            !c.clockStopped && !c.clockFaulted && !c.memoryFaulted) &&
+            Display13FBMemory::field<uint32_t>(fb,0x4284)==2;
+        IOLockUnlock(c.lock);
+    }
+    // A newer power transition invalidates the request. IOGraphics performs
+    // its own system-power/capture/workloop checks at admission and delivery.
+    const auto status=ready ? fb->requestProbe(kIOFBUserRequestProbe) : kIOReturnNotReady;
+    uint32_t receipt[]={1,work->epoch,static_cast<uint32_t>(ready),static_cast<uint32_t>(status)};
+    IORegistryEntry::getRegistryRoot()->setProperty("WEXADLPHDMIResume",receipt,sizeof(receipt));
+    fb->release();
+    // XNU permits freeing an allocated thread call from its own callback.
+    thread_call_free(work->call);
+    IOFree(work,sizeof(*work));
 }
 
 bool XE::ownedDisplay13Framebuffer(IOService *fb) const {
