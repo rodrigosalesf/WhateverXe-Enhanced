@@ -62,6 +62,21 @@ jobs:
           name: Artifacts
           path: build/dist/*
           if-no-files-found: error
+      - name: Build bridge host tools
+        run: sh WhateverXeBridge/Tools/build_tools.sh build/tools
+      - name: Run bridge host selftest and simulator
+        run: |
+          build/tools/wexbridge selftest
+          build/tools/wexbridge simulate > /dev/null
+          build/tools/wexbridge capabilities > /dev/null
+      - name: Package bridge candidate
+        run: sh WhateverXeBridge/Scripts/package_candidate.sh --debug build/DEBUG --release build/RELEASE --output build/bridge-candidate
+      - name: Upload bridge candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: bridge-candidate
+          path: build/bridge-candidate/**
+          if-no-files-found: error
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4

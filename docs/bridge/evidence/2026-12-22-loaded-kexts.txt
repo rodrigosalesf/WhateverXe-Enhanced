@@ -1,0 +1,6 @@
+# Captured read-only with: kmutil showloaded --list-only | grep -E 'WhateverXe|AppleIntelTGLCompat|XeGfx|Lilu'
+# Date: 2026-12-22 (macOS 26.7.3 / 25G342, Acer reference IGPU 8086:46a3)
+# No kexts were loaded or unloaded by this work.
+   56   19 0xffffff800417c000 0x30000    0x30000    as.vit9696.Lilu (1.7.3) 38ACFA46-F60C-3795-B868-EF32F98C78ED <9 7 6 3 2 1>
+   58    0 0xffffff80041c0000 0x972000   0x972000   org.b00t0x.WhateverXe (0.9.0) 95D512AC-8560-3CC2-990A-D2F5EB6E95E5 <56 19 9 7 6 3 2 1>
+  147    2 0xffffff7f96d2a000 0x24b4     0x24b4     org.b00t0x.AppleIntelTGLCompat (0.8.1) FF6D035A-A77A-30B9-A30D-0193B1018C94 <19 9 7 6 3 2 1>
