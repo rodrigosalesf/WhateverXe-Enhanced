@@ -121,12 +121,36 @@ certificate was added, and SIP/AMFI/AMFIAnchor/OpenCore policy is unchanged. Hos
 
 ## 7. Full test suite and CI
 
-- Full local `python3 tools/test.py` (with project diagnostic dependency):
-  **300 passed, 0 failed**, 91 skipped for optional prerequisites, 0 required skips.
+- Full local `python3 tools/test.py` (with project diagnostic dependency) on the integrated
+  tree: **300 passed, 0 failed**, 91 skipped for optional prerequisites, 0 required skips.
+  CI `Test and build` passed the same required CPU/bridge selections on `153d085`.
 - CI workflow `.github/workflows/ci.yml` keeps the 0.9.0 quality/build/package/security
   steps, requires all five bridge checks in the CPU job, builds/verifies ad-hoc signed bridge
   host tools, runs selftest/simulate/capabilities, packages the candidate with the new
   `package.py`-based flow, uploads `bridge-candidate`, and retains source/build manifests for
   `research/whateverxe-bridge-0.9.0`. YAML parse validated locally.
-- CI dispatch command: `env -u GITHUB_TOKEN -u GH_TOKEN gh workflow run ci.yml --ref research/whateverxe-bridge-0.9.0`.
-  Run URL, commit and downloaded-artifact verification are recorded here after completion.
+- CI dispatch: `env -u GITHUB_TOKEN -u GH_TOKEN gh workflow run ci.yml --ref research/whateverxe-bridge-0.9.0`.
+- Final CI run [`51010864072`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/51010864072)
+  on commit `153d085bee758274ad8b40e8d7641b5f4b44efcb` (branch
+  `research/whateverxe-bridge-0.9.0`): **completed successfully** — `Test and build`
+  passed all steps (quality gates, CPU tests including required `wexbridge_*`, DEBUG and
+  RELEASE builds, Clang analyzer, `tools/package.py`, bridge host tools with ad-hoc
+  signature verification, selftest/simulate/capabilities, bridge candidate packaging and
+  upload); `HDMI reference ABI audit (read only)` and `Packaged artifact security audit
+  (read only)` also passed. Unselected donor/accelerator replay jobs skipped by their
+  existing branch conditions.
+- Downloaded the CI `bridge-candidate` artifact into a fresh directory and ran
+  `verify_candidate.sh`: `verify_candidate: ok`. Manifest records
+  `base_tag=v0.9.0-enhanced-acer.1`, `base_commit=b63fc37f4eb38b862ca1247ed6f5e43a93af9ee8`,
+  `git_commit=153d085bee758274ad8b40e8d7641b5f4b44efcb`, `source_tree_clean=true`, 68
+  selftest checks / 0 failures. CI artifact hashes: DEBUG ZIP `537bbfeadf90dd3f91d6140e0f85321d11f31d8daea54751532275c781d2c84f`
+  (UUID `07316FE8-9E38-37E5-9D0D-FE6FB5FC4510`, executable `a39a6c7a0ee6e1ef9d59c20b624e3f914c6fd12cf15c35a125b5cdaf0fcdae99`),
+  RELEASE ZIP `7869dac26876b37567bb9bd723940048da003b80b4e05aef03f3acbf4e346863`
+  (UUID `480E119B-E8B6-390A-A823-1439FA6ED21C`, executable `6304f1b5774f62825f682f525479e73978e29f9525c9356103356422b3f1b08a`),
+  `manifest.json` `19328421e2dccc23e118b0d9dc5db5447778ee2158f5500c2c59abd125846c76`,
+  `SHA256SUMS` `9854d434aeabe2cd17a0d602794f58f8ab9b859fa9da89e102bb05cea9d46955`.
+- Note: the earlier local validation candidate at commit `084291d` (hashes in section 3/4)
+  was rebuilt on the CI Tahoe Intel runner after commit `153d085`; the published CI artifact
+  above is the authoritative 0.9.0 bridge candidate. Kext hashes differ by commit because
+  `tools/build.py` embeds the clean source revision in `kern_start.cpp`. Kexts remain unsigned
+  by the repository's established flow; host tools are ad-hoc signed and verified.
