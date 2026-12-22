@@ -52,3 +52,6 @@ Acer Aspire 5 A515-57, i5-12450H ADL-P, Intel UHD `8086:46A3`, macOS 26.7.3 (25G
   engine, bounded queues, monotonic fences, fail-closed recovery. No speculative hardware
   submission.
 - Physical testing is not automated here; package contains manual instructions/rollback only.
+- CI on branch `research/whateverxe-xegfx-bridge` (run 50981496439, commit `b818bbc`) passed
+  CPU tests, both kext builds, bridge tool selftest/simulate, candidate packaging and artifact
+  upload; the downloaded artifact re-verified locally.
