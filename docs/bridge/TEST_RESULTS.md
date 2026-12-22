@@ -106,5 +106,14 @@ absolute home paths. Local candidate build only; not copied to any EFI partition
 - CI workflow `.github/workflows/ci.yml` adds host tool build, bridge selftest/simulate,
   candidate packaging and `bridge-candidate` artifact upload after the existing steps.
   Branch `research/whateverxe-xegfx-bridge` is dispatched manually with
-  `gh workflow run ci.yml --ref research/whateverxe-xegfx-bridge`; run URL/result:
-  _pending push._
+  `gh workflow run ci.yml --ref research/whateverxe-xegfx-bridge`.
+- CI run [`50981496439`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/50981496439)
+  on commit `b818bbca5929ca189688244f2b24ee1cc17924bf`: **completed successfully**
+  (`Test and build` 5m48s, all steps green: CPU tests, DEBUG/RELEASE builds, package,
+  bridge host tools, selftest/simulator, candidate packaging, both artifact uploads).
+- Downloaded the CI `bridge-candidate` artifact into a fresh directory and ran
+  `verify_candidate.sh`: `verify_candidate: ok`; manifest `git_commit`
+  `b818bbca5929ca189688244f2b24ee1cc17924bf`, selftest 68 checks / 0 failures, DEBUG
+  WhateverXe `0.8.5`. Artifact contents matched the locally verified layout.
+- CI annotation only: GitHub reports Node.js 20 actions forced to Node.js 24; unrelated to
+  the bridge code.
