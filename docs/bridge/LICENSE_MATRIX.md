@@ -38,9 +38,11 @@ regress.
 
 ## Distribution boundaries
 
-- Candidate packaging contains only WhateverXe/AppleIntelTGLCompat kexts built from this
-  repository plus WEX host tools, scripts and documentation. It does not include XeGfx
-  binaries, firmware, Mesa, ANV, libdrm or translator.
+- Candidate packaging contains only WhateverXe 0.9.0 kexts/dSYM produced by
+  `tools/package.py` plus WEX host tools, scripts and documentation. AppleIntelTGLCompat
+  0.8.1 is a preinstalled external dependency supplied by WhateverXe Graphics and is not
+  bundled or added to EFI `Kernel > Add`. It does not include XeGfx binaries, firmware,
+  Mesa, ANV, libdrm or translator.
 - The bridge never bypasses SIP/AMFI, never lowers security policy, never installs a
   LaunchDaemon and never modifies NVRAM. Any physical installation remains a manual
   maintainer action on an experimental USB EFI.

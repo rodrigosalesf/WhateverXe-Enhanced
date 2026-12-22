@@ -1661,7 +1661,7 @@ require their own evidence.
 
 ## WhateverXeBridge host contracts
 
-The experimental bridge tree (`WhateverXeBridge/`, branch `research/whateverxe-xegfx-bridge`)
+The experimental bridge tree (`WhateverXeBridge/`, branch `research/whateverxe-bridge-0.9.0`)
 is off by default and has no hardware media/submission backend. Its CPU checks are separate
 from WhateverXe driver qualification; passing them does not establish GPU execution, media
 playback, display output or physical coexistence with XeGfx.

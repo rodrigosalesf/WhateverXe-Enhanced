@@ -1,6 +1,6 @@
 # Implementation status
 
-Updated 2026-12-22 on branch `research/whateverxe-xegfx-bridge` (base `d0065a4eeb30`).
+Updated 2026-12-22 on branch `research/whateverxe-bridge-0.9.0` (base tag `v0.9.0-enhanced-acer.1`, commit `b63fc37f4eb3`).
 Status terms: implemented (source wired), compiled, unit, integration, simulation, hardware,
 partial, blocked, unsupported.
 
@@ -22,7 +22,7 @@ partial, blocked, unsupported.
 | Metal/Vulkan interop | none | unsupported / blocked | dependency chain and licenses documented; no bridge code |
 | Host tools | `Tools/wexbridge.cpp`, `Tools/wexbridge-probe.cpp`, `Tools/build_tools.sh`, `Tools/diagnose.sh` | implemented, compiled (host) | `wexbridge selftest` 68 checks pass; `simulate`; read-only probe ran on target and produced evidence JSON |
 | Packaging & verification | `Scripts/package_candidate.sh`, `Scripts/verify_candidate.sh`, candidate `INSTALL_USB_EFI.md`/`ROLLBACK.md` | implemented, executed locally | candidate directory built with DEBUG+RELEASE kexts, checksums verified; not installed |
-| CI integration | `.github/workflows/ci.yml` bridge steps | implemented, pending remote run | local test/build verified; workflow run recorded in TEST_RESULTS after push |
+| CI integration | `.github/workflows/ci.yml` bridge steps | implemented, remote run recorded | required bridge tests, host tools/ad-hoc signatures, candidate packaging/upload; run URL and results recorded in TEST_RESULTS.md |
 | Physical load/boot/validation | — | blocked | requires maintainer-controlled experimental USB EFI boot and authorization; no boot was modified or performed by this work |
 
 ## Classification summary

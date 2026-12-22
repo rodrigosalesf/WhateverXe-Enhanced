@@ -3,8 +3,8 @@
 ## Pinned inputs
 
 - Principal repository: `rodrigosalesf/WhateverXe-Enhanced`, branch
-  `research/whateverxe-xegfx-bridge`, based on `main` at
-  `d0065a4eeb30aa97c4c4746b271c9255458bb317`.
+  `research/whateverxe-bridge-0.9.0`, based on tag `v0.9.0-enhanced-acer.1` at
+  `b63fc37f4eb38b862ca1247ed6f5e43a93af9ee8` (release/acer1-vp9).
 - Reference repository: `rodgod-rr/XeGfx-intel-drivers`, tag `v0.1.5`, peeled commit
   `ff43e26ab6442dd3bc33af823a4445c8b834def0`. `main` was `cf98f0c` (three documentation
   commits after the tag). Release archive `XeGfx-0.1.5` was also inspected for layout.

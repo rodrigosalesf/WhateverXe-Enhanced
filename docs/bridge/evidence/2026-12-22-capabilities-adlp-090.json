@@ -1,0 +1,17 @@
+{
+  "identity": "org.b00t0x.WhateverXeBridge",
+  "abi": "1.0.0",
+  "admitted": true,
+  "pci": { "vendor": 32902, "device": 18083, "revision": 12 },
+  "family": "alderlake-p",
+  "display": "xe-lpd",
+  "gt": "adlp-mobile",
+  "engines": ["rcs", "ccs", "vcs", "vcs2", "bcs", "vecs"],
+  "surface_alignment": 64,
+  "max_surface_dimension": 4096,
+  "max_media_dimension": 4096,
+  "hardware_submission": false,
+  "kernel_coexistence_with_xegfx": false,
+  "decode_codecs": ["h264", "hevc", "vp9", "av1"],
+  "encode_codecs": ["h264", "hevc"]
+}

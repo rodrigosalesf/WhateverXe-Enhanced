@@ -2,7 +2,8 @@
 
 Cooperative research layer for interoperating with selected component ideas from
 [XeGfx v0.1.5](https://github.com/rodgod-rr/XeGfx-intel-drivers) while **WhateverXe remains
-the sole GPU owner**. Branch: `research/whateverxe-xegfx-bridge`.
+the sole GPU owner**. Branch: `research/whateverxe-bridge-0.9.0`, based on tag
+`v0.9.0-enhanced-acer.1` (`b63fc37f4eb38b862ca1247ed6f5e43a93af9ee8`).
 
 The bridge is disabled by default, gated by the boot argument `-wexbridge`, and currently
 implements a bounded host-verified state machine, media metadata inspection/admission,
@@ -36,7 +37,7 @@ called once from `XE::wrapTGLAcceleratorStart` when `checkKernelArgument("-wexbr
 Requirements: macOS with Apple clang / CLT, Python 3, `ffmpeg` only to regenerate fixtures.
 
 ```sh
-# CPU contract suite (existing 221 tests + wexbridge_* tests)
+# CPU contract suite (0.9.0 baseline plus wexbridge_* tests)
 python3 tools/test.py
 python3 tools/test.py --only 'wexbridge*'
 
@@ -67,10 +68,14 @@ sh WhateverXeBridge/Scripts/package_candidate.sh \
 sh build/bridge-candidate/verify_candidate.sh build/bridge-candidate
 ```
 
-The candidate contains DEBUG/RELEASE WhateverXe + AppleIntelTGLCompat kexts, host tools,
-selftest/simulation evidence, checksums, manifest, and manual `INSTALL_USB_EFI.md` /
-`ROLLBACK.md`. It does not install or sign anything. Local kexts are unsigned development
-builds; physical loading requires mainainer authorization on an experimental USB EFI.
+The candidate contains DEBUG/RELEASE `WhateverXe-0.9.0-*.zip` packages produced by the
+project's `tools/package.py` (only `WhateverXe.kext` + `WhateverXe.kext.dSYM`), host tools,
+selftest/simulation/capability evidence, checksums, a manifest recording the actual compiled
+commit, and manual `INSTALL_USB_EFI.md` / `ROLLBACK.md`. Kexts follow the repository's
+established unsigned packaging flow (do not add ad-hoc kext signatures); host tools are
+ad-hoc signed and verified. AppleIntelTGLCompat 0.8.1 is a preinstalled external dependency
+under `/Library/Extensions` and is deliberately not bundled or added to EFI `Kernel > Add`.
+Physical loading requires maintainer authorization on an experimental USB EFI.
 
 ## Current capabilities and limits (summary)
 

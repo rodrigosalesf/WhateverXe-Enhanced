@@ -19,4 +19,11 @@ xcrun clang++ -std=c++17 -O2 -Wall -Wextra -Wno-missing-field-initializers \
 xcrun clang++ -std=c++17 -O2 -Wall -Wextra -Wno-missing-field-initializers \
     -I"$ROOT/WhateverXe" WhateverXeBridge/Tools/wexbridge-probe.cpp \
     -framework IOKit -framework CoreFoundation -o "$OUT/wexbridge-probe"
-echo "built $OUT/wexbridge and $OUT/wexbridge-probe"
+
+# Match the project's established host-tool packaging flow: ad-hoc sign the
+# user-space executables (as CI does for XePlayer) and verify both signatures.
+for tool in wexbridge wexbridge-probe; do
+    codesign --force --sign - "$OUT/$tool"
+    codesign --verify --strict "$OUT/$tool"
+done
+echo "built and ad-hoc signed $OUT/wexbridge and $OUT/wexbridge-probe"

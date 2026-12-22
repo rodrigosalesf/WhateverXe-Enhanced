@@ -1,8 +1,10 @@
 # Master plan and phase status
 
-Branch `research/whateverxe-xegfx-bridge` (base `d0065a4eeb30aa97c4c4746b271c9255458bb317`).
-Reference pin: XeGfx v0.1.5 `ff43e26ab6442dd3bc33af823a4445c8b834def0`. Target reference:
-Acer Aspire 5 A515-57, i5-12450H ADL-P, Intel UHD `8086:46A3`, macOS 26.7.3 (25G342).
+Branch `research/whateverxe-bridge-0.9.0`, based on tag `v0.9.0-enhanced-acer.1`
+(`b63fc37f4eb38b862ca1247ed6f5e43a93af9ee8`) from `release/acer1-vp9`, the latest
+functional WhateverXe-Enhanced 0.9.0 Acer base. Reference pin: XeGfx v0.1.5
+`ff43e26ab6442dd3bc33af823a4445c8b834def0`. Target reference: Acer Aspire 5 A515-57,
+i5-12450H ADL-P, Intel UHD `8086:46A3`, macOS 26.7.3 (25G342), display `1025:1616` rev `0x0c`.
 
 ## Invariants
 
@@ -29,17 +31,22 @@ Acer Aspire 5 A515-57, i5-12450H ADL-P, Intel UHD `8086:46A3`, macOS 26.7.3 (25G
 | 7. Metal/Vulkan interop | Evaluate/implement interop | **Blocked/unsupported**: PolyForm/LGPL barriers, XeGfx ownership dependency, AMFI signing note | Audit and blocker records only; no interop code |
 | 8. Zero-copy | Surface layout compatibility and actual sharing | **Partial**: pure `planZeroCopy` verdicts + tests; **no IOSurface handle sharing/mapping/GPU copy** | `Core/WexBridgeZeroCopy.hpp`, `tests/wexbridge_core.cpp` |
 | 9. Performance | Measure bridge overhead and engine arbitration | **Simulation only**: deterministic arbitration/fence/recovery trace; **no hardware performance data** | `Tools/wexbridge.cpp simulate`, evidence JSON |
-| 10. Physical validation package | Build hook, tools, candidate package, docs, evidence, CI | **Partial**: read-only kernel hook compiled DEBUG/RELEASE, candidate packaging verified locally, read-only probe evidence collected on target without `-wexbridge`; **physical `-wexbridge` boot pending maintainer authorization** | `WhateverXe/kern_xe_bridge.hpp`, `Scripts/*`, `Tools/*`, `docs/bridge/evidence/*`, `TEST_RESULTS.md`, CI workflow |
+| 10. Physical validation package | Build hook, tools, candidate package, docs, evidence, CI | **Partial**: read-only kernel hook compiled into DEBUG/RELEASE 0.9.0, candidate packaged via `tools/package.py` with manifest/hashes, read-only probe evidence collected without `-wexbridge`; **physical `-wexbridge` boot pending maintainer authorization** | `WhateverXe/kern_xe_bridge.hpp`, `Scripts/*`, `Tools/*`, `docs/bridge/evidence/*`, `TEST_RESULTS.md`, CI workflow |
 
 ## Milestones delivered
 
-- Existing suite baseline preserved (221 passing before additions); all bridge CPU checks pass
-  in the same runner with ASan/UBSan.
-- Both debug and release kext builds succeed with the gated read-only hook; unresolved symbol
-  checks and boot-stack checks from `tools/build.py` pass.
-- Host tools compile and run: `wexbridge selftest` (68 checks), deterministic `simulate`,
-  capability printer, read-only IOKit probe.
-- Candidate packaging creates a self-verifying directory with checksums and manifest.
+- Integrated on the latest functional 0.9.0 base (`v0.9.0-enhanced-acer.1`), preserving the
+  0.9.0 HDMI-audio/VP9/Enhanced code and all existing bridge development.
+- Both DEBUG and RELEASE kext builds succeed at version 0.9.0 with `source_revision` recorded
+  as the actual clean compiled commit; unresolved symbol and boot-stack checks pass.
+- Host tools ad-hoc signed/verified as in the project's user-space packaging; `wexbridge
+  selftest` (68 checks), deterministic `simulate`, ADL-P capability printer, read-only IOKit
+  probe.
+- Candidate uses `tools/package.py` (`WhateverXe.kext` + `WhateverXe.kext.dSYM` only); the
+  preinstalled `/Library/Extensions/AppleIntelTGLCompat.kext` 0.8.1 is documented as an
+  external dependency, not bundled and not an EFI `Kernel > Add` entry.
+- Candidate manifest records `base_tag`, `base_commit`, actual compiled `git_commit`, clean
+  source flag, source revisions, package/executable/dSYM UUIDs and hashes, and verification.
 
 ## Decisions
 
@@ -51,7 +58,8 @@ Acer Aspire 5 A515-57, i5-12450H ADL-P, Intel UHD `8086:46A3`, macOS 26.7.3 (25G
 - Queue/engine/fence semantics are deliberately simple: non-preemptive single running job per
   engine, bounded queues, monotonic fences, fail-closed recovery. No speculative hardware
   submission.
+- Kexts follow the repository's established unsigned `build.py`/`package.py` flow; no
+  invented certificates or ad-hoc kext signatures. Host tools use ad-hoc signatures.
 - Physical testing is not automated here; package contains manual instructions/rollback only.
-- CI on branch `research/whateverxe-xegfx-bridge` (run 50981496439, commit `b818bbc`) passed
-  CPU tests, both kext builds, bridge tool selftest/simulate, candidate packaging and artifact
-  upload; the downloaded artifact re-verified locally.
+- Existing old branch `research/whateverxe-xegfx-bridge` at old `main` base is preserved
+  for history; this branch carries the integrated 0.9.0 work.

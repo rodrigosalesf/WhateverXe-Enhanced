@@ -79,4 +79,6 @@ Captured with `WhateverXeBridge/Tools/wexbridge-probe` and `kmutil showloaded --
   `WexBridge*` root properties were absent, so the kernel hook was not exercised in this boot.
 - Neither physical video decode/encode through the bridge nor display/colour integration is
   claimed from this observation. Loaded kext versions on this boot were WhateverXe 0.9.0 and
-  AppleIntelTGLCompat 0.8.1, while local build manifests report 0.8.5 / 0.8.1.
+  AppleIntelTGLCompat 0.8.1; the integrated 0.9.0 branch now builds WhateverXe 0.9.0 and
+  AppleIntelTGLCompat 0.8.1, matching the Acer release baseline. The preinstalled signed
+  AppleIntelTGLCompat 0.8.1 lives in `/Library/Extensions` and is not an EFI kernel-add entry.

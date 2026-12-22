@@ -1,0 +1,18 @@
+{
+  "trace": "wexbridge-simulate-v1",
+  "deterministic": true,
+  "hardware_dispatch": false,
+  "events": [
+    {"step": 0, "event": "init", "status": "ok", "state": "active", "family": "alderlake-p", "engines": 63, "features": 2047},
+    {"step": 1, "event": "clients_open", "count": 2, "client_a": 257, "client_b": 258},
+    {"step": 2, "event": "submit", "jobs": [{"client": 257, "job": 257, "fenceValue": 1}, {"client": 257, "job": 258, "fenceValue": 2}, {"client": 258, "job": 259, "fenceValue": 1}]},
+    {"step": 3, "event": "dispatch", "round": 0, "status": "ok", "client": 257, "engine": "rcs", "fenceValue": 1, "srcGpuAddress": 4295032832},
+    {"step": 3, "event": "dispatch", "round": 1, "status": "ok", "client": 258, "engine": "rcs", "fenceValue": 1, "srcGpuAddress": 4298113024},
+    {"step": 3, "event": "dispatch", "round": 2, "status": "ok", "client": 257, "engine": "rcs", "fenceValue": 2, "srcGpuAddress": 4295032832},
+    {"step": 4, "event": "fences", "clientAResult": {"value": 2, "error": false}, "clientCValue": 1, "jobsCompleted": 3},
+    {"step": 5, "event": "timeout", "attempt": 1, "state": "active", "fenceError": true, "jobsTimedOut": 1},
+    {"step": 6, "event": "timeout", "attempt": 2, "state": "recovering", "jobsTimedOut": 2},
+    {"step": 7, "event": "recovery", "status": "ok", "state": "active", "recoveryEpoch": 1, "recoveries": 1},
+    {"step": 8, "event": "summary", "jobsSubmitted": 5, "jobsCompleted": 3, "jobsFailed": 0, "jobsTimedOut": 2, "waitsSatisfied": 0, "recoveries": 1}
+  ]
+}

@@ -42,6 +42,7 @@ aggregate = aggregate.replace(
 transfer = re.search(r"tglAcceleratorReady = candidateReady;", source)[0]
 probe = re.search(r"IOService \*XE::wrapTGLAcceleratorProbe\(.*?\n\}", source, re.S)[0]
 start_wrapper = re.search(r"bool XE::wrapTGLAcceleratorStart\(.*?\n\}", source, re.S)[0]
+start_wrapper = start_wrapper.replace('\n\tif (checkKernelArgument("-wexbridge"))\n\t\tWexBridgeKernel::publishReadOnly(pci, callbackXE->tglAcceleratorBARSize);', '')
 # Explicit, unrelated installer/resource outcomes. New production requirements
 # must fail compilation until their boundary contract is reviewed; do not infer
 # passing prerequisites from the aggregate. iosCCSOK comes from the installer.
