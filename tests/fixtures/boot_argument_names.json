@@ -185,5 +185,6 @@
   "-wex-hdmi-audio": [],
   "-wex-hda-probe": [],
   "-wex-hda-early-wells": [],
-  "-wex-aud-apple-unplug": []
+  "-wex-aud-apple-unplug": [],
+  "-wexbridge": []
 }
