@@ -346,8 +346,14 @@ The branch is not in the workflow's `push` branch list, so CI is dispatched manu
   `cancel-in-progress`) when the run below started on the same ref. It produced no
   conclusion, so it carries no check evidence; the run below replaces it entirely.
 - Run [`51294155196`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/51294155196)
-  (`workflow_dispatch`, head `306d65d`) covers the lifecycle fix and its lint guards.
-  **Conclusion pending**; this section records it once the run completes.
+  (`workflow_dispatch`, head `306d65d`) covered the lifecycle fix and its lint guards, and was
+  itself **cancelled** by the same concurrency group when the NEXUS run below was dispatched on
+  the same ref. Dispatch one run per ref and let it finish: two dispatches in a row cancel the
+  earlier one rather than running both.
+- Run [`51298470378`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/51298470378)
+  (`workflow_dispatch`, head `0a6d7f7`) covers NEXUS First Light, the privilege gate, the CI
+  step for the GPU tool and the documentation. **Queued at the time of writing**, on a runner
+  queue that has been slow; its conclusion belongs in section 10 when it lands.
 
 Until a run completes green, the evidence in the table above is local: it was produced from
 this exact tree, and the recorded kext hashes were re-measured from `build/DEBUG` and
