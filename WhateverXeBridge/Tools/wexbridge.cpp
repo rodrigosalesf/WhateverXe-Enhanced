@@ -11,11 +11,13 @@
 //   selftest        run bounded built-in checks, print JSON summary, exit non-zero on failure
 //   simulate        print a deterministic arbitration / fence / recovery trace
 //   capabilities    print the bridge's capability contract for a PCI profile
+//   e2e             run the owner-service loopback proof (submit -> fence -> readback)
 //   version         print the bridge identity and ABI version
 
 #include "../Core/WexBridgeCore.hpp"
 #include "../Core/WexBridgeZeroCopy.hpp"
 #include "../Core/WexBridgeMedia.hpp"
+#include "../Core/WexBridgeOwnerService.hpp"
 #include "../Display/WexBridgeColour.hpp"
 #include "../XeGfxAdapter/WexBridgeXeGfxAdapter.hpp"
 #include "../Media/WexBridgeMediaParsers.hpp"
@@ -398,15 +400,188 @@ static int cmdSimulate() {
     return 0;
 }
 
+// --- e2e: owner-service loopback proof ---------------------------------------------------------
+
+// Host allocator for the loopback backend. Owner storage only; the pointer never leaves the
+// service, and the tool reports how much of it was live at each step.
+static uint64_t gE2eLiveBytes = 0;
+
+static void *e2eAllocate(void *, uint64_t bytes) {
+    void *p = std::calloc(1, bytes);
+    if (p) gE2eLiveBytes += bytes;
+    return p;
+}
+
+static void e2eRelease(void *, void *pointer, uint64_t bytes) {
+    if (!pointer) return;
+    gE2eLiveBytes -= bytes;
+    std::free(pointer);
+}
+
+static const WB::OwnerBackend kE2eLoopback = {
+    "loopback", 0u, WB::ownerLoopbackExecute, e2eAllocate, e2eRelease
+};
+
+// Runs the full contract path through the production owner service and prints a
+// deterministic JSON trace. Exits non-zero if any step deviates from the contract.
+static int cmdE2e() {
+    WB::OwnerService service {};
+    const WB::Status initSt = WB::ownerInit(service, acerDevice(), true, &kE2eLoopback, nullptr, 1000);
+    if (initSt != WB::Status::Ok) {
+        std::fprintf(stderr, "e2e: ownerInit failed: %s\n", WB::statusName(initSt));
+        return 1;
+    }
+
+    int steps = 0;
+    // STEP prints one JSON trace entry; the format string is always a literal at the call
+    // site, so the trace stays deterministic and greppable.
+#define STEP(...) do { \
+        std::printf("    {\"step\": %d, ", ++steps); \
+        std::printf(__VA_ARGS__); \
+        std::printf("},\n"); \
+    } while (0)
+
+    WB::OwnerResponse res {};
+    WB::OwnerRequest req {};
+
+    // Query first: the contract is inspectable before any session exists.
+    req = WB::ownerMakeRequest(WB::OwnerQuery);
+    WB::Status st = WB::ownerHandle(service, req, res, 1000);
+    if (st != WB::Status::Ok || res.hardwareDispatch != 0u) {
+        std::fprintf(stderr, "e2e: query failed (%s) or claimed hardware dispatch\n", WB::statusName(st));
+        return 1;
+    }
+    std::printf("{\n  \"tool\": \"wexbridge e2e\",\n  \"abi\": \"%u.%u.%u\",\n", WB::AbiMajor, WB::AbiMinor, WB::AbiPatch);
+    std::printf("  \"steps\": [\n");
+    STEP("\"event\": \"query\", \"status\": \"%s\", \"state\": \"%s\", \"backend\": \"%s\", \"hardwareDispatch\": %u, \"engines\": %u",
+         WB::statusName(st), WB::bridgeStateName(res.state), res.backend, res.hardwareDispatch, res.engines);
+
+    // Open a session and allocate the working set.
+    req = WB::ownerMakeRequest(WB::OwnerOpen);
+    req.args.open.features = WB::FeatureBase;
+    req.args.open.engines = WB::EngineAll;
+    st = WB::ownerHandle(service, req, res, 1000);
+    const uint32_t client = res.handle;
+    if (st != WB::Status::Ok || !client) {
+        std::fprintf(stderr, "e2e: open failed: %s\n", WB::statusName(st));
+        return 1;
+    }
+    STEP("\"event\": \"open\", \"status\": \"%s\", \"client\": %u, \"features\": %llu, \"quota\": %llu",
+         WB::statusName(st), client,
+         static_cast<unsigned long long>(res.value), static_cast<unsigned long long>(res.u64[0]));
+
+    auto create = [&](uint32_t kind, uint64_t size, uint32_t engines) -> uint32_t {
+        WB::OwnerRequest r = WB::ownerMakeRequest(WB::OwnerCreateResource, client);
+        r.args.create.kind = kind;
+        r.args.create.sizeBytes = size;
+        r.args.create.engines = engines;
+        WB::OwnerResponse out {};
+        const WB::Status s = WB::ownerHandle(service, r, out, 1000);
+        if (s != WB::Status::Ok) {
+            std::fprintf(stderr, "e2e: create kind=%u failed: %s\n", kind, WB::statusName(s));
+            std::exit(1);
+        }
+        return out.handle;
+    };
+
+    const uint32_t context = create(static_cast<uint32_t>(WB::ResourceKind::Context), 0, WB::EngineBCS);
+    const uint32_t src = create(static_cast<uint32_t>(WB::ResourceKind::Buffer), 4096, 0);
+    const uint32_t dst = create(static_cast<uint32_t>(WB::ResourceKind::Buffer), 4096, 0);
+    const uint32_t fence = create(static_cast<uint32_t>(WB::ResourceKind::Fence), 0, 0);
+    STEP("\"event\": \"create\", \"context\": %u, \"src\": %u, \"dst\": %u, \"fence\": %u, \"ownerLiveBytes\": %llu",
+         context, src, dst, fence, static_cast<unsigned long long>(gE2eLiveBytes));
+
+    // Upload a recognisable pattern into the source buffer.
+    req = WB::ownerMakeRequest(WB::OwnerUpload, client);
+    req.args.io.resource = src;
+    req.args.io.bytes = 64;
+    req.payloadBytes = 64;
+    for (uint32_t i = 0; i < 64; ++i) req.payload[i] = static_cast<uint8_t>(i ^ 0x5A);
+    st = WB::ownerHandle(service, req, res, 1000);
+    STEP("\"event\": \"upload\", \"status\": \"%s\", \"bytes\": %llu", WB::statusName(st),
+         static_cast<unsigned long long>(res.value));
+    if (st != WB::Status::Ok) return 1;
+
+    // Fence must be unsatisfied before the job runs.
+    req = WB::ownerMakeRequest(WB::OwnerWaitFence, client);
+    req.args.fence.resource = fence;
+    req.args.fence.value = 1;
+    st = WB::ownerHandle(service, req, res, 1000);
+    const bool pendingBefore = (st == WB::Status::Pending);
+    STEP("\"event\": \"wait-before\", \"status\": \"%s\", \"fenceValue\": %llu", WB::statusName(st),
+         static_cast<unsigned long long>(res.value));
+    if (!pendingBefore) return 1;
+
+    // Submit the bounded copy job.
+    req = WB::ownerMakeRequest(WB::OwnerSubmit, client);
+    req.args.submit.context = context;
+    req.args.submit.engine = WB::EngineBCS;
+    req.args.submit.srcResource = src;
+    req.args.submit.dstResource = dst;
+    req.args.submit.fence = fence;
+    req.args.submit.srcBytes = 64;
+    req.args.submit.dstBytes = 64;
+    req.args.submit.fenceValue = 1;
+    st = WB::ownerHandle(service, req, res, 1000);
+    const uint32_t job = res.handle;
+    STEP("\"event\": \"submit\", \"status\": \"%s\", \"job\": %u, \"engine\": \"blitter\"", WB::statusName(st), job);
+    if (st != WB::Status::Ok) return 1;
+
+    // Pump the engine: the loopback backend runs the validated transfer.
+    req = WB::ownerMakeRequest(WB::OwnerPump, client);
+    req.args.pump.engine = WB::EngineBCS;
+    st = WB::ownerHandle(service, req, res, 1000);
+    STEP("\"event\": \"pump\", \"status\": \"%s\", \"dispatched\": %llu, \"backendBytes\": %llu, \"backend\": \"%s\", \"hardwareDispatch\": %u",
+         WB::statusName(st), static_cast<unsigned long long>(res.u64[0]),
+         static_cast<unsigned long long>(res.u64[2]), res.backend, res.hardwareDispatch);
+    if (st != WB::Status::Ok || res.u64[0] != 1u || res.hardwareDispatch != 0u) return 1;
+
+    // The fence is satisfied and the bytes arrived.
+    req = WB::ownerMakeRequest(WB::OwnerWaitFence, client);
+    req.args.fence.resource = fence;
+    req.args.fence.value = 1;
+    st = WB::ownerHandle(service, req, res, 1000);
+    STEP("\"event\": \"wait-after\", \"status\": \"%s\", \"fenceValue\": %llu", WB::statusName(st),
+         static_cast<unsigned long long>(res.value));
+    if (st != WB::Status::Ok || res.value < 1u) return 1;
+
+    req = WB::ownerMakeRequest(WB::OwnerDownload, client);
+    req.args.io.resource = dst;
+    req.args.io.bytes = 64;
+    st = WB::ownerHandle(service, req, res, 1000);
+    bool matched = (st == WB::Status::Ok && res.payloadBytes == 64u);
+    for (uint32_t i = 0; matched && i < 64; ++i)
+        if (res.payload[i] != static_cast<uint8_t>(i ^ 0x5A)) matched = false;
+    STEP("\"event\": \"readback\", \"status\": \"%s\", \"bytes\": %llu, \"patternMatched\": %s",
+         WB::statusName(st), static_cast<unsigned long long>(res.payloadBytes), matched ? "true" : "false");
+    if (!matched) return 1;
+
+    // Close the session: owner storage must go back to zero.
+    req = WB::ownerMakeRequest(WB::OwnerClose, client);
+    st = WB::ownerHandle(service, req, res, 1000);
+    STEP("\"event\": \"close\", \"status\": \"%s\", \"ownerLiveBytes\": %llu", WB::statusName(st),
+         static_cast<unsigned long long>(gE2eLiveBytes));
+    if (st != WB::Status::Ok || gE2eLiveBytes != 0u) return 1;
+
+    WB::ownerShutdown(service);
+    ++steps;
+    std::printf("    {\"step\": %d, \"event\": \"summary\", \"result\": \"pass\", \"checks\": %d, \"failures\": 0}\n",
+                steps, steps);
+    std::printf("  ],\n  \"result\": \"pass\"\n}\n");
+#undef STEP
+    return 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: %s selftest | simulate | capabilities [options] | version\n", argv[0]);
+        std::fprintf(stderr, "usage: %s selftest | simulate | capabilities [options] | e2e | version\n", argv[0]);
         return 2;
     }
     const char *cmd = argv[1];
     if (std::strcmp(cmd, "selftest") == 0) return cmdSelftest();
     if (std::strcmp(cmd, "simulate") == 0) return cmdSimulate();
     if (std::strcmp(cmd, "capabilities") == 0) return cmdCapabilities(argc, argv);
+    if (std::strcmp(cmd, "e2e") == 0) return cmdE2e();
     if (std::strcmp(cmd, "version") == 0) {
         std::printf("%s ABI %u.%u.%u (host tool; no hardware backend)\n",
                     WB::BridgeIdentifier, WB::AbiMajor, WB::AbiMinor, WB::AbiPatch);

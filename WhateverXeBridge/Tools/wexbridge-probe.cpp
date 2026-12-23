@@ -123,6 +123,7 @@ int main() {
     const char *bridgeKeys[] = {
         "WexBridgeIdentifier", "WexBridgeAbiVersion", "WexBridgeState", "WexBridgeStatusCode",
         "WexBridgeEvidenceClass", "WexBridgeHardwareDispatch", "WexBridgeSubmissionBackend",
+        "WexBridgeTransport",
         "WexBridgePciVendorId", "WexBridgePciDeviceId", "WexBridgePciRevision",
         "WexBridgePciSubsystem", "WexBridgeFamily", "WexBridgeDisplay", "WexBridgeGt",
         "WexBridgeBar0Bytes", "WexBridgeFeatures", "WexBridgeEngines",
