@@ -166,9 +166,8 @@ engine-backed backend slots into the same selector without changing the contract
 
 ## Next experiments, in order
 
-1. In-kernel surface import: resolve an IOSurface on the kernel side so `WexBridgeService`
-   can import instead of answering `NotSupported`, and prove it on the physical boot (`BLOCKED`
-   on B4).
+1. In-kernel surface import: blocked on an ABI decision (port argument), not on code — see
+   the section above. It cannot be settled by more implementation on this branch.
 2. Workload large enough to measure: the current stage is far too small to show contention.
    A NSized workload with a real consumer (a playback or encode loop) is needed before any
    latency or power claim can be made (`HYPOTHESIS`).
@@ -177,6 +176,40 @@ engine-backed backend slots into the same selector without changing the contract
 4. Transport on hardware: the boot-time half of Stage 1 is still unproven — `WexBridgeService`
    registration, a first `IOConnectCallMethod`, and the same operation driven from userspace
    through the kernel transport instead of the host-side contract (see B4).
+
+
+## Why the kernel transport cannot import a surface (measured, 2026-12-23)
+
+The host path imports a surface because the process that runs the session is the process that
+owns the surface. The kernel has no such luxury, and the investigation behind `NotSupported` is
+recorded here so nobody re-opens it without new facts.
+
+1. **No kernel API exists in the build's headers.** `MacKernelSDK/Headers` contains no
+   `IOSurface` declaration at all (`grep -rn IOSurface MacKernelSDK/Headers` matches one
+   unrelated file), and the macOS `Kernel.framework` SDK ships no `IOSurface` header either.
+   `IOSurface` itself lives in `com.apple.iokit.IOSurface`.
+2. **The kext does not link it.** `WhateverXe.kext/Contents/Info.plist` declares only Lilu,
+   `com.apple.iokit.IOPCIFamily` and the `com.apple.kpi.*` libraries. Adding
+   `com.apple.iokit.IOSurface` as a dependency to reach a private symbol would make the driver's
+   load depend on a collection member it does not need today — and a kext that fails to resolve
+   a library does not load at all, with or without `-wexbridge`. That breaks the rule that the
+   bridge must never jeopardise a normal boot.
+3. **Surface IDs are task-scoped.** Measured on the reference machine: a surface created in one
+   process is *not* visible to another through `IOSurfaceLookup(id)` — neither from a forked
+   child (`lookupByID=0x0`) nor from an independently spawned process (`lookupByID=0x0`). The
+   `kIOSurfaceIsGlobal` flag that used to change this was deprecated in 10.11 as
+   "Global surfaces are insecure".
+4. **The supported handoff is a Mach port, which this contract refuses.** `IOSurfaceCreateMachPort`
+   plus a real Mach message (or an `IOUserClient` method that takes a port argument) is how a
+   surface legitimately crosses a task boundary; writing the port name through a pipe does not
+   transfer the right. A port argument is precisely the out-of-band, caller-owned capability that
+   the in-band-only transport was built to refuse.
+
+**Conclusion:** in-kernel surface import is not more code, it is an ABI decision — either the
+transport accepts a Mach port argument (validating the right, the surface format and the size
+before mapping anything) or surfaces stay a userspace/backend capability. Until that decision is
+made and tested on hardware, `WexBridgeService` answering `NotSupported` is the correct,
+fail-closed behaviour, and the working execution path (this document) does not need it.
 
 ## What remains structurally blocked
 

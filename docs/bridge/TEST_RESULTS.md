@@ -498,3 +498,26 @@ afterwards is refused; closing the session releases a held import.
 - **Does not prove:** that the kernel transport can import — `WexBridgeService` binds a backend
   with no import hook, so the boot-time service answers `NotSupported` until in-kernel
   `IOSurface` lookup exists and is tested on hardware (B4).
+
+## 13. Kernel surface import — investigation result (2026-12-23)
+
+No artifact changed in this step: the conclusion is that the kernel-side import cannot be
+implemented on this branch without an ABI decision, and the transport keeps answering
+`NotSupported`. The checks below are what the conclusion rests on, so it can be re-examined
+rather than re-argued.
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Kernel headers | `grep -rn "IOSurface" MacKernelSDK/Headers` | one unrelated match (`sys/kdebug.h`); no IOSurface declaration at all |
+| Kernel SDK | `grep -rln "IOSurfaceLookup\|IOSurfaceGetBaseAddress" <Kernel.framework>/Headers` | no match |
+| Kext library list | `plutil -p build/DEBUG/WhateverXe.kext/Contents/Info.plist` | Lilu, IOPCIFamily, `com.apple.kpi.*` only — no IOSurface linkage |
+| Surface id scope, forked child | producer process creates a surface and reports its id; parent calls `IOSurfaceLookup(id)` | `lookupByID=0x0` |
+| Surface id scope, independent process | same, via `posix_spawn` of a helper process | `lookupByID=0x0` |
+| Mach port through a pipe | producer calls `IOSurfaceCreateMachPort` and writes the port name; parent calls `IOSurfaceLookupFromMachPort` | `lookupPort=0x0` — the right is not transferred by a pipe |
+
+**Reading:** surface ids do not cross task boundaries, and the supported cross-task handoff is a
+Mach port carried by a Mach message or an `IOUserClient` port argument. Accepting a port is a
+deliberate change to the in-band-only transport contract (validation of the right, the surface
+format and its size before anything is mapped), so it is a decision, not a backlog item.
+`tests/wexbridge_owner_service.cpp` already covers the current fail-closed answer (`NotSupported`
+when the backend has no import hook).

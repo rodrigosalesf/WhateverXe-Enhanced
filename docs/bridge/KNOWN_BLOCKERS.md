@@ -99,6 +99,13 @@
   completion, CPU/GPU coherency transitions, bounded wait/cancel/retirement, and reset/power
   coordination for external media work. Existing `installTGLVDEnc`/CSB/IRQ helpers are
   owner-bound legacy paths, not an external media submission contract.
+- **Surface import in the kernel is blocked on an ABI decision, not on code** (measured
+  2026-12-23): there is no `IOSurface` API in `MacKernelSDK` or the Kernel SDK, the kext links no
+  IOSurface library, and surface ids are task-scoped — an `IOSurfaceLookup(id)` from another
+  task returns null both after `fork()` and from an independently spawned process. The only
+  supported cross-task handoff is a Mach port, which is exactly the out-of-band capability the
+  in-band-only transport refuses. Until the contract accepts a port argument (a deliberate,
+  security-relevant change) the kernel transport must keep answering `NotSupported`.
 - Partly changed on 2026-12-23: the same contract now executes real work on the physical GPU
   through the owner's Metal driver (`NEXUS_EXECUTION.md`, `HARDWARE_VALIDATED`), so a working
   cooperative execution path exists and is verified. What this does **not** provide is engine
