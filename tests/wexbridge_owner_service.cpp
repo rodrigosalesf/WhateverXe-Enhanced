@@ -523,6 +523,257 @@ static void testOwnershipAndBounds() {
 }
 
 // Storage is bounded: the service refuses blocks larger than its own cap and quota.
+
+// ---- imported surfaces ------------------------------------------------------------------------
+
+// Producer surfaces the backend is allowed to import. The test owns the memory, so the import
+// path is exercised with the same "storage someone else allocated" shape the real IOSurface
+// path has - and release must drop the import instead of freeing it.
+struct FakeSurface {
+    uint64_t id;
+    void *pointer;
+    uint64_t bytes;
+    uint64_t rowBytes;
+    uint64_t width;
+    uint64_t height;
+};
+
+static FakeSurface fakeSurfaces[4];
+static int fakeSurfaceCount = 0;
+static int importsLive = 0;
+static uint64_t importsAttempted = 0;
+
+static uint32_t addFakeSurface(uint64_t id, uint64_t bytes, uint64_t rowBytes, uint64_t width,
+                               uint64_t height) {
+    FakeSurface &surface = fakeSurfaces[fakeSurfaceCount++];
+    surface.id = id;
+    surface.pointer = std::calloc(1, bytes);
+    surface.bytes = bytes;
+    surface.rowBytes = rowBytes;
+    surface.width = width;
+    surface.height = height;
+    return fakeSurfaceCount - 1;
+}
+
+static Status testImportSurface(void *, uint64_t surfaceID, OwnerSurfaceView *out) {
+    importsAttempted++;
+    if (!out) return Status::InvalidArgument;
+    for (int i = 0; i < fakeSurfaceCount; ++i) {
+        const FakeSurface &surface = fakeSurfaces[i];
+        if (surface.id != surfaceID) continue;
+        out->pointer = surface.pointer;
+        out->sizeBytes = surface.bytes;
+        out->rowBytes = surface.rowBytes;
+        out->width = surface.width;
+        out->height = surface.height;
+        out->format = static_cast<uint32_t>(SurfaceFormat::BGRA8);
+        out->reserved = 0;
+        importsLive++;
+        return Status::Ok;
+    }
+    return Status::NotFound;
+}
+
+// Release that knows the difference: an imported pointer is dropped, an owner allocation is
+// freed. Freeing an import twice would be a double free, which ASan would catch here.
+static void testReleaseWithImports(void *context, void *pointer, uint64_t bytes) {
+    for (int i = 0; i < fakeSurfaceCount; ++i) {
+        if (fakeSurfaces[i].pointer != pointer) continue;
+        importsLive--;
+        return;
+    }
+    testRelease(context, pointer, bytes);
+}
+
+static const OwnerBackend kImportingLoopback = {
+    "loopback", 0u, ownerLoopbackExecute, testAllocate, testReleaseWithImports, testImportSurface
+};
+
+static void testSurfaceImport() {
+    // ABI 1.1 added the import flag and the surface id without growing either record: the
+    // argument union is sized by OwnerSubmitArgs, so the in-band limit still holds.
+    CHECK_EQ(sizeof(OwnerRequest), 4008u);
+    CHECK_EQ(sizeof(OwnerResponse), 4096u);
+    CHECK_EQ(AbiMinor, 1u);
+
+    addFakeSurface(0x11u, 8192u, 256u, 64u, 32u);
+    addFakeSurface(0x12u, 64u * 1024u * 1024u, 1024u, 256u, 256u); // over the default quota
+
+    OwnerService s {};
+    CHECK_EQ(ownerInit(s, adlpDevice(), true, &kImportingLoopback, nullptr, 1000), Status::Ok);
+    OwnerResponse res {};
+
+    OwnerRequest open = request(OwnerOpen);
+    open.args.open.features = FeatureBase;
+    open.args.open.engines = EngineBCS;
+    CHECK_EQ(ownerHandle(s, open, res, 1000), Status::Ok);
+    const uint32_t client = res.handle;
+    CHECK(client != 0u);
+
+    // 1. Import a producer surface: the owner reports the producer's size, not a size it chose.
+    OwnerRequest create = request(OwnerCreateResource, client);
+    create.args.create.kind = static_cast<uint32_t>(ResourceKind::Surface);
+    create.args.create.format = static_cast<uint32_t>(SurfaceFormat::BGRA8);
+    create.args.create.flags = OwnerCreateFlagIOSurface;
+    create.args.create.surfaceID = 0x11u;
+    CHECK_EQ(ownerHandle(s, create, res, 1000), Status::Ok);
+    checkNotHardware(res, "import-surface");
+    const uint32_t surface = res.handle;
+    const uint64_t surfaceAddress = res.value;
+    CHECK(surface != 0u);
+    CHECK_EQ(res.u64[0], 8192u);
+    CHECK(surfaceAddress >= AddressWindowBase);
+    CHECK(surfaceAddress < AddressWindowBase + AddressWindowSize);
+    CHECK_EQ(importsLive, 1);
+
+    // 2. The imported surface is ordinary owner-addressable storage from here on.
+    OwnerRequest upload = request(OwnerUpload, client);
+    upload.args.io.resource = surface;
+    upload.args.io.bytes = 64u;
+    upload.payloadBytes = 64u;
+    for (uint32_t i = 0; i < 64u; ++i) upload.payload[i] = static_cast<uint8_t>(i ^ 0xA7u);
+    CHECK_EQ(ownerHandle(s, upload, res, 1000), Status::Ok);
+
+    OwnerRequest download = request(OwnerDownload, client);
+    download.args.io.resource = surface;
+    download.args.io.bytes = 64u;
+    CHECK_EQ(ownerHandle(s, download, res, 1000), Status::Ok);
+    CHECK_EQ(res.payloadBytes, 64u);
+    for (uint32_t i = 0; i < 64u; ++i) CHECK_EQ(res.payload[i], static_cast<uint8_t>(i ^ 0xA7u));
+
+    // 3. A job can read from it and write a buffer, exactly like an owner-allocated resource.
+    OwnerRequest contextRequest = request(OwnerCreateResource, client);
+    contextRequest.args.create.kind = static_cast<uint32_t>(ResourceKind::Context);
+    contextRequest.args.create.engines = EngineBCS;
+    CHECK_EQ(ownerHandle(s, contextRequest, res, 1000), Status::Ok);
+    const uint32_t context = res.handle;
+
+    OwnerRequest buffer = request(OwnerCreateResource, client);
+    buffer.args.create.kind = static_cast<uint32_t>(ResourceKind::Buffer);
+    buffer.args.create.sizeBytes = 4096u;
+    CHECK_EQ(ownerHandle(s, buffer, res, 1000), Status::Ok);
+    const uint32_t destination = res.handle;
+
+    OwnerRequest submit = request(OwnerSubmit, client);
+    submit.args.submit.context = context;
+    submit.args.submit.engine = EngineBCS;
+    submit.args.submit.srcResource = surface;
+    submit.args.submit.dstResource = destination;
+    submit.args.submit.srcBytes = 64u;
+    submit.args.submit.dstBytes = 64u;
+    CHECK_EQ(ownerHandle(s, submit, res, 1000), Status::Ok);
+    OwnerRequest pump = request(OwnerPump, client);
+    pump.args.pump.engine = EngineBCS;
+    CHECK_EQ(ownerHandle(s, pump, res, 1000), Status::Ok);
+    CHECK_EQ(res.u64[0], 1u);
+
+    download = request(OwnerDownload, client);
+    download.args.io.resource = destination;
+    download.args.io.bytes = 64u;
+    CHECK_EQ(ownerHandle(s, download, res, 1000), Status::Ok);
+    for (uint32_t i = 0; i < 64u; ++i) CHECK_EQ(res.payload[i], static_cast<uint8_t>(i ^ 0xA7u));
+
+    // 4. A second client cannot touch a surface it does not own.
+    OwnerRequest other = request(OwnerOpen);
+    other.args.open.features = FeatureBase;
+    other.args.open.engines = EngineBCS;
+    CHECK_EQ(ownerHandle(s, other, res, 1000), Status::Ok);
+    const uint32_t otherClient = res.handle;
+    OwnerRequest steal = request(OwnerUpload, otherClient);
+    steal.args.io.resource = surface;
+    steal.args.io.bytes = 8u;
+    steal.payloadBytes = 8u;
+    CHECK_EQ(ownerHandle(s, steal, res, 1000), Status::OwnershipViolation);
+
+    // 5. Refusals: unknown id, zero id, unknown flag, unsupported kind.
+    create = request(OwnerCreateResource, client);
+    create.args.create.kind = static_cast<uint32_t>(ResourceKind::Surface);
+    create.args.create.format = static_cast<uint32_t>(SurfaceFormat::BGRA8);
+    create.args.create.flags = OwnerCreateFlagIOSurface;
+    create.args.create.surfaceID = 0x99u;
+    CHECK_EQ(ownerHandle(s, create, res, 1000), Status::NotFound);
+
+    create.args.create.surfaceID = 0u;
+    CHECK_EQ(ownerHandle(s, create, res, 1000), Status::InvalidArgument);
+
+    create.args.create.surfaceID = 0x11u;
+    create.args.create.flags = 1u << 7;
+    CHECK_EQ(ownerHandle(s, create, res, 1000), Status::InvalidArgument);
+
+    create.args.create.flags = OwnerCreateFlagIOSurface;
+    create.args.create.kind = static_cast<uint32_t>(ResourceKind::Buffer);
+    CHECK_EQ(ownerHandle(s, create, res, 1000), Status::InvalidArgument);
+
+    create.args.create.kind = static_cast<uint32_t>(ResourceKind::Surface);
+    create.args.create.surfaceID = 0u; // id is meaningless without the flag
+    create.args.create.flags = 0u;
+    create.args.create.sizeBytes = 8192u;
+    CHECK_EQ(ownerHandle(s, create, res, 1000), Status::Ok); // plain owner-allocated surface
+    const uint32_t allocatedSurface = res.handle;
+    CHECK_EQ(res.u64[0], 8192u);
+    OwnerRequest dropAllocated = request(OwnerReleaseResource, client);
+    dropAllocated.args.io.resource = allocatedSurface;
+    CHECK_EQ(ownerHandle(s, dropAllocated, res, 1000), Status::Ok);
+
+    // 6. Releasing the imported surface drops the import exactly once.
+    CHECK_EQ(importsLive, 1);
+    OwnerRequest release = request(OwnerReleaseResource, client);
+    release.args.io.resource = surface;
+    CHECK_EQ(ownerHandle(s, release, res, 1000), Status::Ok);
+    CHECK_EQ(importsLive, 0);
+    release.args.io.resource = surface;   // stale handle: refused, no second release
+    CHECK(ownerHandle(s, release, res, 1000) != Status::Ok);
+    CHECK_EQ(importsLive, 0);
+
+    // 7. Quota still applies to imported storage: a client with a 4 KiB quota cannot import an
+    //    8 KiB producer surface, and the refused import is dropped instead of being leaked.
+    OwnerRequest tight = request(OwnerOpen);
+    tight.args.open.features = FeatureBase;
+    tight.args.open.engines = EngineBCS;
+    tight.args.open.quotaBytes = 4096u;
+    CHECK_EQ(ownerHandle(s, tight, res, 1000), Status::Ok);
+    const uint32_t tightClient = res.handle;
+    create = request(OwnerCreateResource, tightClient);
+    create.args.create.kind = static_cast<uint32_t>(ResourceKind::Surface);
+    create.args.create.format = static_cast<uint32_t>(SurfaceFormat::BGRA8);
+    create.args.create.flags = OwnerCreateFlagIOSurface;
+    create.args.create.surfaceID = 0x11u;
+    CHECK_EQ(ownerHandle(s, create, res, 1000), Status::QuotaExceeded);
+    CHECK_EQ(importsLive, 0);
+
+    // 8. A backend without an import hook refuses rather than pretending.
+    OwnerService plain {};
+    CHECK_EQ(ownerInit(plain, adlpDevice(), true, &kCountingLoopback, nullptr, 1000), Status::Ok);
+    OwnerRequest plainOpen = request(OwnerOpen);
+    plainOpen.args.open.features = FeatureBase;
+    plainOpen.args.open.engines = EngineBCS;
+    CHECK_EQ(ownerHandle(plain, plainOpen, res, 1000), Status::Ok);
+    OwnerRequest plainCreate = request(OwnerCreateResource, res.handle);
+    plainCreate.args.create.kind = static_cast<uint32_t>(ResourceKind::Surface);
+    plainCreate.args.create.format = static_cast<uint32_t>(SurfaceFormat::BGRA8);
+    plainCreate.args.create.flags = OwnerCreateFlagIOSurface;
+    plainCreate.args.create.surfaceID = 0x11u;
+    CHECK_EQ(ownerHandle(plain, plainCreate, res, 1000), Status::NotSupported);
+    ownerShutdown(plain);
+
+    // 9. Closing the session releases every import the client still held.
+    create = request(OwnerCreateResource, client);
+    create.args.create.kind = static_cast<uint32_t>(ResourceKind::Surface);
+    create.args.create.format = static_cast<uint32_t>(SurfaceFormat::BGRA8);
+    create.args.create.flags = OwnerCreateFlagIOSurface;
+    create.args.create.surfaceID = 0x11u;
+    CHECK_EQ(ownerHandle(s, create, res, 1000), Status::Ok);
+    CHECK_EQ(importsLive, 1);
+    CHECK_EQ(ownerHandle(s, request(OwnerClose, client), res, 1000), Status::Ok);
+    CHECK_EQ(importsLive, 0);
+    (void)otherClient;
+    (void)surfaceAddress;
+
+    ownerShutdown(s);
+    for (int i = 0; i < fakeSurfaceCount; ++i) std::free(fakeSurfaces[i].pointer);
+    fakeSurfaceCount = 0;
+}
+
 static void testStorageBounds() {
     OwnerService s {};
     CHECK_EQ(ownerInit(s, adlpDevice(), true, &kLoopback, nullptr, 3000), Status::Ok);
@@ -565,6 +816,7 @@ int main() {
     testEndToEndLoopback();
     testOwnershipAndBounds();
     testStorageBounds();
+    testSurfaceImport();
     if (failures) {
         std::fprintf(stderr, "wexbridge_owner_service: %d failure(s)\n", failures);
         return 1;
