@@ -75,7 +75,8 @@ inline void wexBridgeRelease(void *context, void *pointer, uint64_t bytes) {
 // The one backend the kernel binds today. hardwareDispatch stays 0: a bounded copy inside
 // owner storage proves the contract, it is not hardware execution.
 static const WexBridge::OwnerBackend kWexBridgeLoopback = {
-    "loopback", 0u, WexBridge::ownerLoopbackExecute, wexBridgeAllocate, wexBridgeRelease
+    "loopback", 0u, WexBridge::ownerLoopbackExecute, wexBridgeAllocate, wexBridgeRelease,
+    nullptr  // no in-kernel surface import yet: the transport refuses it with NotSupported
 };
 
 class WexBridgeService;

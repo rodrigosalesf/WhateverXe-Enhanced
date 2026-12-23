@@ -97,12 +97,17 @@ struct OwnerOpenArgs {
     uint32_t reserved;
 };
 
+// Flags for OwnerCreateResource. ABI 1.1 added them without changing sizeof(OwnerRequest):
+// the argument union is sized by OwnerSubmitArgs, so the create record had room.
+constexpr uint32_t OwnerCreateFlagIOSurface = 1u << 0;
+
 struct OwnerCreateArgs {
     uint32_t kind;        // ResourceKind
     uint32_t format;      // SurfaceFormat for Surface, 0 otherwise
     uint32_t engines;     // engine mask for Context, 0 otherwise
-    uint32_t reserved;
-    uint64_t sizeBytes;   // Buffer/Surface only
+    uint32_t flags;       // OwnerCreateFlag bits; must be 0 unless importing
+    uint64_t surfaceID;   // producer surface ID when OwnerCreateFlagIOSurface is set
+    uint64_t sizeBytes;   // Buffer/Surface owner storage; 0 when importing
 };
 
 struct OwnerIoArgs {
@@ -241,6 +246,19 @@ struct OwnerBackendJob {
     uint64_t sequence;    // bridge job sequence, for traceability
 };
 
+// A producer-owned surface the owner is allowed to address. The pointer is the producer's
+// storage: the owner validates the range exactly as it does for its own allocations, and the
+// producer keeps ownership of the memory itself.
+struct OwnerSurfaceView {
+    void *pointer;
+    uint64_t sizeBytes;   // total allocation the owner may address
+    uint64_t rowBytes;
+    uint64_t width;
+    uint64_t height;
+    uint32_t format;      // SurfaceFormat reported by the producer
+    uint32_t reserved;
+};
+
 struct OwnerBackend {
     const char *name;     // reported in OwnerResponse::backend
     uint32_t hardwareDispatch; // must stay 0 until a backend is qualified on hardware
@@ -248,7 +266,13 @@ struct OwnerBackend {
     Status (*execute)(void *context, const OwnerBackendJob &job);
     // Owner storage for resources. The returned pointer never leaves the owner.
     void *(*allocate)(void *context, uint64_t bytes);
+    // Called for every block the owner drops, including imported surfaces: a backend that did
+    // not allocate the storage drops its import record here instead of freeing it.
     void (*release)(void *context, void *pointer, uint64_t bytes);
+    // Resolve a producer surface to storage the owner can address. Optional: a backend that
+    // leaves this null makes OwnerCreateResource with OwnerCreateFlagIOSurface fail with
+    // Status::NotSupported rather than pretend the import worked.
+    Status (*importSurface)(void *context, uint64_t surfaceID, OwnerSurfaceView *out);
 };
 
 // Contract-proof backend: a bounded copy inside owner storage. It touches no MMIO, no
@@ -527,9 +551,46 @@ inline Status ownerHandle(OwnerService &s, const OwnerRequest &req, OwnerRespons
             r.format = req.args.create.format;
             r.engines = req.args.create.engines;
             r.sizeBytes = req.args.create.sizeBytes;
+            if (req.args.create.flags & ~OwnerCreateFlagIOSurface) {
+                st = Status::InvalidArgument;
+                break;
+            }
             const bool needsStorage = r.kind == static_cast<uint32_t>(ResourceKind::Buffer) ||
                                       r.kind == static_cast<uint32_t>(ResourceKind::Surface);
+            const bool importing = needsStorage &&
+                                   (req.args.create.flags & OwnerCreateFlagIOSurface) != 0;
+            if (!importing && req.args.create.surfaceID != 0u) {
+                st = Status::InvalidArgument;
+                break;
+            }
+            if (importing && (r.kind != static_cast<uint32_t>(ResourceKind::Surface) ||
+                              req.args.create.surfaceID == 0u)) {
+                st = Status::InvalidArgument;
+                break;
+            }
+
+            // An imported surface is created by someone else: the owner asks the backend for
+            // its storage, then treats it exactly like its own allocation for addressing,
+            // quota, bounds and release. A backend without an import hook refuses the
+            // request instead of handing out storage it does not own.
+            OwnerSurfaceView view {};
+            if (importing) {
+                if (!s.backend || !s.backend->importSurface || !s.backend->release) {
+                    st = Status::NotSupported;
+                    break;
+                }
+                st = s.backend->importSurface(s.backendContext, req.args.create.surfaceID, &view);
+                if (st != Status::Ok) break;
+                if (!view.pointer || !view.sizeBytes) {
+                    st = Status::Internal;
+                    break;
+                }
+                r.flags = static_cast<uint32_t>(ResourceFlagIOSurfaceImport);
+                r.surfaceID = req.args.create.surfaceID;
+                r.sizeBytes = view.sizeBytes;
+            }
             if (needsStorage && r.sizeBytes > OwnerMaxBlockBytes) {
+                if (importing) s.backend->release(s.backendContext, view.pointer, view.sizeBytes);
                 st = Status::OutOfBounds;
                 break;
             }
@@ -537,6 +598,7 @@ inline Status ownerHandle(OwnerService &s, const OwnerRequest &req, OwnerRespons
             if (needsStorage) {
                 const uint64_t span = alignUp64(r.sizeBytes, OwnerAddressAlign);
                 if (!ownerAllocAddress(s, span, &address)) {
+                    if (importing) s.backend->release(s.backendContext, view.pointer, view.sizeBytes);
                     st = Status::OutOfBounds;
                     break;
                 }
@@ -544,12 +606,16 @@ inline Status ownerHandle(OwnerService &s, const OwnerRequest &req, OwnerRespons
             }
             uint32_t resource = 0;
             st = createResource(s.bridge, req.client, r, &resource);
-            if (st != Status::Ok) break;
+            if (st != Status::Ok) {
+                if (importing) s.backend->release(s.backendContext, view.pointer, view.sizeBytes);
+                break;
+            }
             res.handle = resource;
             res.value = address;
             res.u64[0] = r.sizeBytes;
             if (needsStorage) {
-                void *pointer = s.backend->allocate(s.backendContext, r.sizeBytes);
+                void *pointer = importing ? view.pointer
+                                          : s.backend->allocate(s.backendContext, r.sizeBytes);
                 uint32_t slot = MaxResources;
                 if (pointer) {
                     for (uint32_t i = 0; i < MaxResources; ++i) {

@@ -419,7 +419,7 @@ static void e2eRelease(void *, void *pointer, uint64_t bytes) {
 }
 
 static const WB::OwnerBackend kE2eLoopback = {
-    "loopback", 0u, WB::ownerLoopbackExecute, e2eAllocate, e2eRelease
+    "loopback", 0u, WB::ownerLoopbackExecute, e2eAllocate, e2eRelease, nullptr
 };
 
 // Runs the full contract path through the production owner service and prints a

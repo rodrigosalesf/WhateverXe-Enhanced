@@ -25,7 +25,7 @@ namespace WexBridge {
 
 constexpr uint32_t AbiMagic        = 0x57454252u; // 'WEBR'
 constexpr uint32_t AbiMajor        = 1u;
-constexpr uint32_t AbiMinor        = 0u;
+constexpr uint32_t AbiMinor        = 1u;
 constexpr uint32_t AbiPatch        = 0u;
 constexpr uint16_t AbiHeaderBytes  = 16u;         // magic..flags, see AbiHeader
 constexpr uint16_t AbiReserved     = 0u;
@@ -244,15 +244,24 @@ struct SurfaceDesc {
 // Bounded request structures (ABI 1.0)
 // ---------------------------------------------------------------------------------------------
 
+// Resource flags. Only the import bit exists in ABI 1.1; every other bit is refused.
+enum ResourceFlag : uint32_t {
+    // The storage already exists and belongs to a producer (an IOSurface). The owner imports
+    // it instead of allocating: it is still quota-accounted, addressed in the owner window,
+    // validated like any other resource, and released through the backend that supplied it.
+    ResourceFlagIOSurfaceImport = 1u << 0,
+};
+
 struct ResourceRequest {
     uint32_t structBytes;  // sizeof(ResourceRequest)
     uint32_t kind;         // ResourceKind
     uint32_t format;       // SurfaceFormat for Surface, 0 otherwise
     uint32_t engines;      // engine mask for Context, 0 otherwise
-    uint64_t sizeBytes;    // required for Buffer/Surface; 0 for Context/Fence
+    uint64_t sizeBytes;    // Buffer/Surface storage size; ignored (but checked) when importing
     uint64_t gpuAddress;   // 0 = not mapped; otherwise inside the bridge address window
-    uint32_t flags;
+    uint32_t flags;        // ResourceFlag bits
     uint32_t reserved;
+    uint64_t surfaceID;    // producer surface to import when ResourceFlagIOSurfaceImport is set
 };
 
 // A submission never names an arbitrary address: srcResource/dstResource must be mapped resources

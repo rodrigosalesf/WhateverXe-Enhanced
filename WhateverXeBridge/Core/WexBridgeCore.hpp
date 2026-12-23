@@ -578,7 +578,10 @@ inline Status createResource(Bridge &b, uint32_t clientHandle, const ResourceReq
     ClientSlot *client = clientAt(b, clientHandle, &ci, st);
     if (!client) return st;
     if (req.structBytes != sizeof(ResourceRequest)) return Status::AbiMismatch;
-    if (req.reserved != 0u || req.flags != 0u) return Status::InvalidArgument;
+    if (req.reserved != 0u || (req.flags & ~static_cast<uint32_t>(ResourceFlagIOSurfaceImport)) != 0u)
+        return Status::InvalidArgument;
+    if ((req.flags & ResourceFlagIOSurfaceImport) && req.surfaceID == 0u)
+        return Status::InvalidArgument;
 
     const uint32_t kind = req.kind;
     uint32_t planes = 0;
@@ -586,6 +589,7 @@ inline Status createResource(Bridge &b, uint32_t clientHandle, const ResourceReq
         case static_cast<uint32_t>(ResourceKind::Buffer):
             if (req.sizeBytes == 0u || req.sizeBytes > b.limits.maxClientQuota || req.format != 0u || req.engines != 0u)
                 return Status::InvalidArgument;
+            if (req.flags & ResourceFlagIOSurfaceImport) return Status::InvalidArgument;
             break;
         case static_cast<uint32_t>(ResourceKind::Surface): {
             const uint32_t fmt = req.format;
@@ -593,12 +597,15 @@ inline Status createResource(Bridge &b, uint32_t clientHandle, const ResourceReq
             if (!(b.caps.surfaceFormats & (1u << fmt))) return Status::UnsupportedFormat;
             if (req.sizeBytes == 0u || req.sizeBytes > b.limits.maxSurfaceBytes || req.engines != 0u)
                 return Status::InvalidArgument;
+            // An imported surface still has to fit the same window and quota; only its
+            // storage origin differs, and that is the backend's business, not the core's.
             planes = surfacePlanes(static_cast<SurfaceFormat>(fmt));
             break;
         }
         case static_cast<uint32_t>(ResourceKind::Context):
             if (req.engines == 0u || req.sizeBytes != 0u || req.gpuAddress != 0u || req.format != 0u)
                 return Status::InvalidArgument;
+            if (req.flags & ResourceFlagIOSurfaceImport) return Status::InvalidArgument;
             if (req.engines & ~client->engines) return Status::UnsupportedEngine;
             if (req.engines & ~b.caps.engines) return Status::UnsupportedEngine;
             break;
