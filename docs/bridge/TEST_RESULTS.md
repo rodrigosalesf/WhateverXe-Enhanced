@@ -295,4 +295,20 @@ The 301st test versus the 300-test base is the new `wexbridge_owner_service`.
 
 ### GitHub Actions run
 
-Recorded after push in this section.
+Stage 1 was pushed as five commits on `research/whateverxe-xegfx-native-backend`
+(`e6bd2f1..f89a443`):
+
+| Commit | Content |
+| --- | --- |
+| `b9b1970` | owner contract `WhateverXeBridge/Core/WexBridgeOwnerService.hpp` + host test |
+| `3116aea` | `WhateverXe/kern_xe_bridge_service.hpp` transport registered from `publishReadOnly()` |
+| `63583b0` | `wexbridge e2e` and the `WexBridgeTransport` probe key |
+| `0cec6f4` | Stage 1 documentation |
+| `f89a443` | CI gates (`--require wexbridge_owner_service`, `wexbridge e2e`) and transport lint |
+
+The branch is not in the workflow's `push` branch list, so CI was dispatched
+manually: run [`51291612830`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/51291612830),
+`workflow_dispatch`, head `f89a443`. **Conclusion pending** — this section is updated
+with the job-level result once the run completes. Until then the evidence in the table
+above is local: it was produced from this exact tree (the recorded kext hashes were
+re-checked against `build/DEBUG` and `build/RELEASE` after the commit).
