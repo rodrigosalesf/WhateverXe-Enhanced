@@ -248,6 +248,13 @@ inline IOReturn WexBridgeService::newUserClient(task_t owningTask, void *securit
     *handler = nullptr;
     if (!mLock || !mStarted) return kIOReturnNotReady;
     if (type != WexBridgeConnectionType) return kIOReturnUnsupported;
+    // A connection can allocate owner storage and drive the shared bridge state machine, so
+    // it is not offered to every task that finds the service. The check runs on the caller's
+    // own thread with the token IOKit passed in, and an unprivileged caller gets a refusal
+    // instead of a client object.
+    if (IOUserClient::clientHasPrivilege(securityID, kIOClientPrivilegeAdministrator) !=
+        kIOReturnSuccess)
+        return kIOReturnNotPrivileged;
 
     WexBridgeUserClient *client = new WexBridgeUserClient;
     if (!client) return kIOReturnNoMemory;
