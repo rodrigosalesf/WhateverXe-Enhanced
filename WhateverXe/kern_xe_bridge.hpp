@@ -39,6 +39,14 @@ namespace WB = WexBridge;
 static WexBridgeService *gOwnerService = nullptr;
 static bool gBridgePublished = false;
 
+// Undo an attach that must not be published. attach() leaves the registry holding its own
+// reference to the service, so dropping ours alone would leave an unreachable object in the
+// service plane; detaching first is what actually removes it.
+static inline void discardOwnerService(WexBridgeService *service, IOService *provider) {
+    service->detach(provider);
+    service->release();
+}
+
 static inline uint32_t mapFamily(XELP::Family f) {
     switch (f) {
         case XELP::Family::TigerLake: return WB::FamilyTigerLake;
@@ -110,10 +118,18 @@ static inline void publishReadOnly(IOPCIDevice *pci, uint64_t bar0Bytes) {
         SYSLOG("igfx", "WexBridge kernel publication refused: owner service allocation failed");
         return;
     }
+    // An IOService must be initialised before it is used and attached to its provider before
+    // registerService() can enter it into the service plane. Both are required for userspace
+    // to ever find WexBridgeService; neither is implicit in a plain `new`.
+    if (!service->init() || !service->attach(pci)) {
+        SYSLOG("igfx", "WexBridge kernel publication refused: owner service could not join the registry");
+        service->release();
+        return;
+    }
     const WB::Status st = service->startOwner(dev, true);
     if (st == WB::Status::Internal) {
         SYSLOG("igfx", "WexBridge kernel publication refused: owner service lock unavailable");
-        service->release();
+        discardOwnerService(service, pci);
         return;
     }
     gOwnerService = service;
@@ -146,6 +162,9 @@ static inline void publishReadOnly(IOPCIDevice *pci, uint64_t bar0Bytes) {
     if (st != WB::Status::Ok) {
         SYSLOG("igfx", "WexBridge kernel publication refused: state=%s status=%s",
                WB::bridgeStateName(b.state), WB::statusName(st));
+        // The identity was refused, so nothing that could accept a connection may survive.
+        gOwnerService = nullptr;
+        discardOwnerService(service, pci);
         return;
     }
 

@@ -154,6 +154,14 @@ def main() -> int:
             fail("kernel bridge hook must publish hardware dispatch as false")
         if transport.name not in hook_text:
             fail("kernel bridge hook does not pull in its transport")
+        # A plain `new` leaves an IOService unpublished and unreachable: it must be
+        # initialised and attached before registerService(), in that order.
+        lifecycle = ["service->init()", "service->attach(", "->registerService("]
+        positions = [hook_text.find(token) for token in lifecycle]
+        if any(position < 0 for position in positions):
+            fail("kernel bridge hook must initialise, attach and register the owner service")
+        elif positions != sorted(positions):
+            fail("owner service must be initialised and attached before registerService()")
     if transport.is_file():
         transport_text = transport.read_text()
         for banned in ["->write", "->read", "configWrite", "setProperty(\"TGL", "submit"]:
@@ -164,6 +172,11 @@ def main() -> int:
             fail("kernel bridge transport must not publish registry properties")
         if "WexBridgeHardwareDispatch" in transport_text:
             fail("kernel bridge transport must not publish the hardware dispatch flag")
+        # Same lifecycle rule for each connection: a user client that is neither attached
+        # nor started is not a connection the IOConnect side can close or detach.
+        for required in ["client->attach(this)", "client->start(this)"]:
+            if required not in transport_text:
+                fail(f"user client is not attached/started before being handed back: missing {required}")
 
     # The kernel hook must be the only WhateverXe file that pulls bridge headers, and the
     # transport must be reachable only from the hook, so removing the hook is sufficient to

@@ -22,6 +22,9 @@
 //   * No MMIO, no register, no mapping, no engine. The transport reaches the owner state
 //     machine and nothing else, and the loopback backend it binds reports
 //     hardwareDispatch = 0 by construction.
+//   * Lifecycle is explicit: the service is initialised and attached to its provider before
+//     registerService(), and every connection is attached and started before it is handed
+//     back, so the registry and the IOConnect side agree on which objects exist.
 //
 // Registered only from WexBridgeKernel::publishReadOnly(), which kern_xe.cpp calls behind
 // -wexbridge. Without that boot argument nothing here is allocated or published.
@@ -251,6 +254,18 @@ inline IOReturn WexBridgeService::newUserClient(task_t owningTask, void *securit
     if (!client->initWithService(this, owningTask, securityID, type)) {
         client->release();
         return kIOReturnUnsupported;
+    }
+    // A connection only exists once the user client is attached to this service and started;
+    // the IOConnect side closes and detaches through that provider link, and clientClose()/
+    // clientDied() are only reached for a client that was actually started.
+    if (!client->attach(this)) {
+        client->release();
+        return kIOReturnError;
+    }
+    if (!client->start(this)) {
+        client->detach(this);
+        client->release();
+        return kIOReturnError;
     }
     *handler = client;
     return kIOReturnSuccess;
