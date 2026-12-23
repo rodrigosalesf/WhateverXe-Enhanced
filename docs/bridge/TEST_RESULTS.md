@@ -521,3 +521,34 @@ deliberate change to the in-band-only transport contract (validation of the righ
 format and its size before anything is mapped), so it is a decision, not a backlog item.
 `tests/wexbridge_owner_service.cpp` already covers the current fail-closed answer (`NotSupported`
 when the backend has no import hook).
+
+## 14. CI evidence — First Light ran on the runner's GPU (run 51298470378)
+
+Run [`51298470378`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/51298470378)
+(`workflow_dispatch`, head `0a6d7f7`) finished with `Test and build` **success**. The run's
+overall conclusion is `failure`, and that is not this workflow's code: the read-only
+`HDMI reference ABI audit` job is cancelled in the runner queue (no steps recorded, 15 minutes
+after start, `timeout-minutes: 10`) and takes the run's conclusion with it. The same job was
+cancelled in run `51123992431`, on `3820c4c`, a commit from *before* this work — so the red
+conclusion predates these changes and is a runner-availability issue.
+
+The runner turned out to have a GPU, so the First Light step executed instead of skipping:
+
+| Evidence | Value |
+| --- | --- |
+| Metal device | `Apple Paravirtual device`, registry ID `4294968043` |
+| Accelerator | the same object `AppleParavirtAccelerator` at `display@1D`, id matches the Metal device |
+| Stages | 4 KiB, 64 KiB, 1 MiB (16 jobs), repeat, control — all `pass` |
+| Dispatches / bytes | 20 / 1 187 840 |
+| Mismatches | 0 in every data stage; the control rejected 4096/4096 |
+| Owner storage after close | 0 bytes |
+| Result | `pass`, reproducible, accelerator matched |
+
+**Caveat on timings:** on the paravirtual device the command-buffer `GPUStartTime`/`GPUEndTime`
+values do not produce a usable per-dispatch delta (later stages report ~70 ms while the 1 MiB
+stage reports 70 ms total), so no timing claim is made from CI. The timings quoted in sections
+10–12 are from the reference Acer, where the values behave per dispatch.
+
+This makes the cooperative path validated on two independent devices: the physical Intel
+Xe-LP in the reference machine and Apple's paravirtual GPU on CI. Neither validation involves
+engine submission: `hardwareDispatch` stayed 0 in both.
