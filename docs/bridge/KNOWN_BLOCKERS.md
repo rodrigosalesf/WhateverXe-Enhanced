@@ -53,7 +53,12 @@
   (including `WexBridgeTransport` and `WexBridgeSubmissionBackend`), the kernel log lines,
   absence of panics/regressions, and collect probe JSON. This boot is also the first chance
   to exercise `WexBridgeService` with a real `IOConnectCallMethod`, which no host test can
-  do. No physical evidence exists yet for `-wexbridge`. The 2026-12-22 probe evidence
+  do. It is also the only place where the registration path can be observed: `init()`,
+  `attach(pci)` and `registerService()` now follow the documented lifecycle, but whether
+  that provider accepts the child at this point in boot, and whether the service then shows
+  up where userspace looks, cannot be established on the host. Check `ioreg -l` for a
+  `WexBridgeService` entry under the GPU's PCI device before expecting a connection. No
+  physical evidence exists yet for `-wexbridge`. The 2026-12-22 probe evidence
   (`2026-12-22-probe-readonly-090.json`) is from a boot without it.
 
 ## B5. Metal/Vulkan interop and zero-copy execution are design-blocked

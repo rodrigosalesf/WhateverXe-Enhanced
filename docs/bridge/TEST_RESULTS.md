@@ -274,9 +274,9 @@ written to NVRAM or booted. `WexBridgeHardwareDispatch` remains `false`.
 | Owner contract host test (layout, ABI refusals, disabled service, E2E loopback, full-payload round trip, ownership/bounds, storage bounds) | `python3 tools/test.py --only wexbridge_owner_service` (ASan/UBSan) | `wexbridge_owner_service: ok` |
 | Full CPU suite | `python3 tools/test.py --output build/test-stage1` | **301 passed, 0 failed, 91 skipped**, 0 required skips, 0 not selected (`results.json`) |
 | Bridge asset/transport lint (allowlist, banned tokens, publication ownership, SPDX) | `python3 tests/wexbridge_assets.py` | `wexbridge_assets: ok` |
-| Kext DEBUG | `python3 tools/build.py --output build/DEBUG` | `WhateverXe` `78dfe62565e51e2777a0f59e5f12e008570150314b8ddc49e38543199783e42c`, `AppleIntelTGLCompat` `63d7da1b5746a2b38523b1b3b34d26ce58f1e9263a76eb83f62787fc33c096de` |
-| Kext RELEASE | `python3 tools/build.py --release --output build/RELEASE` | `WhateverXe` `6ea334c7266b17985960aaedb836f9951b05c47f2b75b98d6d68c84b97153c58`, `AppleIntelTGLCompat` `a18fa8ab6cbbee44ead24bcec673a684c809df39918fa851c341166b0afb9edf` |
-| Per-function stack budget (DEBUG `-O0`) | `build/DEBUG/boot-stack.json` | no symbol over its limit; `ownerHandle` 424, `publishReadOnly` 344, `callOwner` 168, `externalMethod` 88, `closeSession` 72, `clientDied` 24 (limit 2048) |
+| Kext DEBUG | `python3 tools/build.py --output build/DEBUG` | `WhateverXe` `5ba3ce4cdc86991b0178eb9be14b47bbfa0b9405cc7ffaf4cd6f48176e70c327`, `AppleIntelTGLCompat` `2a46de8eaa92b8e99cd5d0d557b72f59e118c664b043b0724b9906371f73fc7b` |
+| Kext RELEASE | `python3 tools/build.py --release --output build/RELEASE` | `WhateverXe` `45a3e8d23456ae74062ae678f93b6bc84de9c1c58fc79049992b8c5610201f85`, `AppleIntelTGLCompat` `a197e6ba2067cfae1739f72cf49bd0c2285150e3320ac43aee33542510cb9374` |
+| Per-function stack budget (DEBUG `-O0`) | `build/DEBUG/boot-stack.json` | no symbol over its limit; `ownerHandle` 424, `publishReadOnly` 344, `callOwner` 168, `externalMethod` 88, `newUserClient` 88, `closeSession` 72, `discardOwnerService` 24, `clientDied` 24 (limit 2048) |
 | Host tools | `sh WhateverXeBridge/Tools/build_tools.sh build/tools` | both ad-hoc signed; `wexbridge selftest` **69 checks / 0 failures** |
 | Owner-contract end-to-end proof | `./build/tools/wexbridge e2e` | `result: pass`, 11 steps, 0 failures, `backend: loopback`, `hardwareDispatch: 0`, `features: 2047` (no hardware-submission bit) |
 
@@ -293,10 +293,41 @@ The 301st test versus the 300-test base is the new `wexbridge_owner_service`.
   output, or any change to display/accel behaviour. No physical validation of `-wexbridge`
   has been performed (B4).
 
+### Follow-up fix: IOService lifecycle before registration
+
+The independent review of the transport found that `publishReadOnly()` built the service
+with a plain `new` and went straight to `registerService()`. Both steps that the IOKit
+contract requires were missing: `init()` ("a registry entry must be initialized with this
+method before it can be used") and `attach()` ("enters the client into the I/O Registry as a
+child of the provider in the service plane"). A service built that way cannot be found by
+`IOServiceMatching`, so no userspace client could ever have opened it; `registerService()`
+would also have run against uninitialised IOService expansion data.
+
+Corrected in the same commit as this section:
+
+- `init()` then `attach(pci)` before `startOwner()`, both treated as refusals if they fail;
+- every refusal path now detaches and drops the service instead of leaving an attached
+  object behind (the previous code leaked the allocation when the identity was refused);
+- `newUserClient()` attaches and starts each user client before handing it back, so the
+  IOConnect side has the provider link it closes and detaches through;
+- two structural guards in `tests/wexbridge_assets.py`: the hook must call `init()` and
+  `attach()` before `->registerService(`, and the transport must keep the user client's
+  `attach(this)`/`start(this)`. Both were verified against a deliberately broken copy:
+  each fails the lint and the restored tree passes.
+
+Re-verified from the fixed tree: full CPU suite **301 passed, 0 failed, 91 skipped**,
+`wexbridge_assets: ok`, `wexbridge e2e` `result: pass`, no frame over budget in
+`boot-stack.json`, DEBUG/RELEASE hashes as recorded in the table above.
+
+What this does **not** fix or prove: whether `attach(pci)` succeeds on that provider at
+boot, whether the service then appears where userspace looks for it, and whether a first
+`IOConnectCallMethod` reaches `externalMethod`. Those remain the B4 hardware step; the code
+now follows the documented lifecycle instead of contradicting it.
+
 ### GitHub Actions run
 
 Stage 1 was pushed as five commits on `research/whateverxe-xegfx-native-backend`
-(`e6bd2f1..f89a443`):
+(`e6bd2f1..f89a443`), followed by the lifecycle fix `306d65d`:
 
 | Commit | Content |
 | --- | --- |
@@ -305,10 +336,18 @@ Stage 1 was pushed as five commits on `research/whateverxe-xegfx-native-backend`
 | `63583b0` | `wexbridge e2e` and the `WexBridgeTransport` probe key |
 | `0cec6f4` | Stage 1 documentation |
 | `f89a443` | CI gates (`--require wexbridge_owner_service`, `wexbridge e2e`) and transport lint |
+| `306d65d` | `init()`/`attach()` before registration, connection attach/start, refusal-path teardown, lifecycle lint guards |
 
-The branch is not in the workflow's `push` branch list, so CI was dispatched
-manually: run [`51291612830`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/51291612830),
-`workflow_dispatch`, head `f89a443`. **Conclusion pending** — this section is updated
-with the job-level result once the run completes. Until then the evidence in the table
-above is local: it was produced from this exact tree (the recorded kext hashes were
-re-checked against `build/DEBUG` and `build/RELEASE` after the commit).
+The branch is not in the workflow's `push` branch list, so CI is dispatched manually.
+
+- Run [`51291612830`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/51291612830)
+  (`workflow_dispatch`, head `f89a443`) covered the tree **before** the lifecycle fix; it
+  was still running when the fix landed. Its conclusion is superseded by the run below for
+  every kernel-side check and is kept only as the record of that push.
+- Run [`51294155196`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/51294155196)
+  (`workflow_dispatch`, head `306d65d`) covers the lifecycle fix and its lint guards.
+  **Conclusion pending**; this section records it once the run completes.
+
+Until a run completes green, the evidence in the table above is local: it was produced from
+this exact tree, and the recorded kext hashes were re-measured from `build/DEBUG` and
+`build/RELEASE` after the fix commit.

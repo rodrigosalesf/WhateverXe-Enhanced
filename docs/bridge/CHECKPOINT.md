@@ -291,6 +291,11 @@ into both DEBUG and RELEASE.
   identity never exposes a service. `WexBridgeTransport="iokit-userclient"` and
   `WexBridgeSubmissionBackend="loopback"` are published at that point; `WexBridgeHardwareDispatch`
   stays `false`.
+- Lifecycle follows the IOKit contract instead of assuming it: `init()` and `attach(pci)`
+  before `registerService()`, each connection attached and started before it is handed back,
+  and every refusal path detaching before releasing. Without `init()`/`attach()` the service
+  is not in the service plane at all, so no `IOServiceMatching` could ever reach it; the
+  source lint now enforces both steps and the user client's `attach`/`start`.
 - Neither record is ever built on the stack: the DEBUG frame budget is 2048 bytes per
   function, so the records live in static storage inside the service object. Observed frames:
   `ownerHandle` 424, `callOwner` 168, `publishReadOnly` 344.
