@@ -384,12 +384,19 @@ pump, wait fence, download, compare, close. Full record: `NEXUS_EXECUTION.md`.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Kext DEBUG (with the transport privilege gate) | `python3 tools/build.py --output build/DEBUG` | `WhateverXe` `937c751098fbd1be76f3c90fb9ea36ab7ed13a33bb2004a55eaa4eb3b5d106ee`, `AppleIntelTGLCompat` `d79d992192ad64cbeedb2d6a732422d06e07c4c9dcb7a0c11991570e9e3cc877` |
-| Kext RELEASE | `python3 tools/build.py --release --output build/RELEASE` | `WhateverXe` `47377ac2e9ce3b92a77faeda27976bf489a00bceeb2eed6be836ad3809098c62`, `AppleIntelTGLCompat` `e1867b39b94b967959bd9344d2db91959e97ae6fac94a8be108e22c0ad63a0a1` |
+| Kext DEBUG, built at `0a6d7f7` | `python3 tools/build.py --output build/DEBUG` | `WhateverXe` `63b3201603aee976ab548fab48f66ce9e50e55c5cef55d300df6fbdf85f4ad37`, `AppleIntelTGLCompat` `9aaf189affcb65b074bb404725370a3819d37f16901d331be382c8b5f11797f7` |
+| Kext RELEASE, built at `0a6d7f7` | `python3 tools/build.py --release --output build/RELEASE` | `WhateverXe` `e8d61f67958899a6e42f1d999d1f93e08dae933830e9ea3bdf9d21a80f28fd10`, `AppleIntelTGLCompat` `ee6f81bb10f595232194d334248d9121b6a3c3001a37f2483265f076f440c42e` |
+| Candidate package | `package_candidate.sh --debug build/DEBUG --release build/RELEASE` then `verify_candidate.sh` | `verify_candidate: ok`; zips, `SHA256SUMS`, per-configuration build manifests with source hashes |
 | Full CPU suite | `python3 tools/test.py --output build/test-nexus` | **301 passed, 0 failed, 91 skipped**, 0 required skips, 0 not selected |
 | Asset/transport lint (now also tracks `NEXUS_EXECUTION.md`) | `python3 tests/wexbridge_assets.py` | `wexbridge_assets: ok` |
 | Per-function stack budget | `build/DEBUG/boot-stack.json` | `newUserClient` 88, `publishReadOnly` 344, `callOwner` 168, `externalMethod` 88; nothing over limit |
 | Host tools | `sh WhateverXeBridge/Tools/build_tools.sh build/tools` | three binaries built and ad-hoc signed |
+
+The kext embeds its source revision (`WEXEnhancedRevision`), so an artifact hash identifies a
+*built artifact at a commit*, not the source alone: rebuilding the same source at a later
+revision - even a documentation-only commit - produces different bytes. Hashes above are the
+builds made at `0a6d7f7`; a build of any later revision should be recorded with its own hash
+rather than compared against these.
 
 ### What this proves and what it does not
 
