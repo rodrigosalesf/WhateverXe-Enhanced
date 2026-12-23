@@ -352,3 +352,52 @@ The branch is not in the workflow's `push` branch list, so CI is dispatched manu
 Until a run completes green, the evidence in the table above is local: it was produced from
 this exact tree, and the recorded kext hashes were re-measured from `build/DEBUG` and
 `build/RELEASE` after the fix commit.
+
+## 10. NEXUS First Light — real execution on the reference GPU (2026-12-23)
+
+Reference machine: Acer Aspire A515-57, i5-12450H, Xe-LP `8086:46A3`, macOS 26.7.3
+(25G342), WhateverXe 0.9.0 + AppleIntelTGLCompat 0.8.1 + AppleIntelTGLGraphics/Framebuffer
+loaded. Nothing was installed, loaded, signed, written to NVRAM or rebooted. The boot did
+**not** carry `-wexbridge`, so the kernel half of Stage 1 was not exercised (B4 unchanged).
+
+### What ran
+
+`build/tools/wexbridge-firstlight` — the production owner contract with a Metal
+`OwnerBackend`: open, create context/src/dst/fence, upload, submit (≤ 64 KiB per job),
+pump, wait fence, download, compare, close. Full record: `NEXUS_EXECUTION.md`.
+
+| Check | Result |
+| --- | --- |
+| Exit status, three consecutive runs | 0 / 0 / 0 |
+| Device | `Intel(R) TGL Unknown`, registryID `4294968905`, unified memory |
+| Accelerator identity | registryID equals the entry ID of `…/IGPU@2/IntelAccelerator` — same kernel object as the desktop |
+| Dispatches per run | 20 (4 KiB, 64 KiB, 16 × 64 KiB = 1 MiB, 64 KiB repeat, 4 KiB control) |
+| Bytes transformed on the GPU per run | 1 187 840 |
+| Mismatches vs independent CPU reference | 0 in every data stage, all three runs |
+| Negative control (wrong expectation) | 4096 / 4096 bytes rejected — the comparison can fail |
+| Repeatability | `64KiB-repeat` identical to the first 64 KiB stage |
+| Owner storage after close | 0 bytes live |
+| Timeouts / device errors | 0 / 0 |
+| GPU time (command buffer) | 1 MiB 0.29–0.33 ms; 64 KiB 0.07–0.10 ms; 4 KiB 0.05–0.09 ms |
+
+### Builds, suite and tools
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Kext DEBUG (with the transport privilege gate) | `python3 tools/build.py --output build/DEBUG` | `WhateverXe` `937c751098fbd1be76f3c90fb9ea36ab7ed13a33bb2004a55eaa4eb3b5d106ee`, `AppleIntelTGLCompat` `d79d992192ad64cbeedb2d6a732422d06e07c4c9dcb7a0c11991570e9e3cc877` |
+| Kext RELEASE | `python3 tools/build.py --release --output build/RELEASE` | `WhateverXe` `47377ac2e9ce3b92a77faeda27976bf489a00bceeb2eed6be836ad3809098c62`, `AppleIntelTGLCompat` `e1867b39b94b967959bd9344d2db91959e97ae6fac94a8be108e22c0ad63a0a1` |
+| Full CPU suite | `python3 tools/test.py --output build/test-nexus` | **301 passed, 0 failed, 91 skipped**, 0 required skips, 0 not selected |
+| Asset/transport lint (now also tracks `NEXUS_EXECUTION.md`) | `python3 tests/wexbridge_assets.py` | `wexbridge_assets: ok` |
+| Per-function stack budget | `build/DEBUG/boot-stack.json` | `newUserClient` 88, `publishReadOnly` 344, `callOwner` 168, `externalMethod` 88; nothing over limit |
+| Host tools | `sh WhateverXeBridge/Tools/build_tools.sh build/tools` | three binaries built and ad-hoc signed |
+
+### What this proves and what it does not
+
+- **Proves:** an operation originated by the owner contract executed on the physical Intel
+  Xe-LP GPU through the owner's Metal driver, with completion confirmed by a fence, and the
+  output matched an independent CPU reference byte for byte — with a control showing the
+  comparison can fail, and with every owner allocation released.
+- **Does not prove:** any use of VCS/BCS/VECS by this bridge (`hardwareDispatch` stays 0 and
+  no engine command stream is submitted), any codec work, zero-copy or scanout, the kernel
+  transport on a real boot, or anything about performance beyond the command-buffer times
+  recorded above.

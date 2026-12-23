@@ -43,6 +43,12 @@ partial, blocked, unsupported.
   kext, host tools, candidate package or CI build. See `CHECKPOINT.md`.
 - **Simulation**: deterministic arbitration/fence/timeout/recovery trace (`wexbridge simulate`);
   explicitly not hardware execution.
+- **Hardware-validated execution (new)**: `build/tools/wexbridge-firstlight` ran a
+  deterministic transformation through the owner contract on the physical Intel Xe-LP GPU via
+  Metal, matched an independent CPU reference byte for byte (0 mismatches in 1 187 840 bytes),
+  rejected a deliberately wrong expectation, reproduced exactly, and released all owner
+  storage. `hardwareDispatch` stays 0: the Apple driver dispatched, the bridge submitted no
+  engine command stream. See `NEXUS_EXECUTION.md`.
 - **Hardware**: read-only probe identity/loaded-kext evidence, plus real native VideoToolbox
   VP9 P0/P2 decode through the existing Apple/XeVP9 stack (30/30 frames each, MD5 match).
   No cooperative XeGfx backend, bridge hardware submission, encode, display colour, zero-copy
@@ -50,9 +56,9 @@ partial, blocked, unsupported.
 - **Partial**: media admission exists without cooperative backend; colour math exists without
   display wiring; kernel hook and owner transport exist but were never booted with
   `-wexbridge`; native VP9 path works and is explicitly not XeGfx execution.
-- **Blocked**: XeGfx Vulkan execution under WhateverXe ownership/coexistence, hardware-side
-  owner context/resource/submission/fence API (the contract and transport exist but have not
-  run on a device), custom hardware decode/encode, Metal/Vulkan interop,
+- **Blocked**: XeGfx Vulkan execution under WhateverXe ownership/coexistence, direct engine
+  (VCS/BCS/VECS) submission from this bridge, custom hardware decode/encode through our own
+  executor, Metal/Vulkan interop,
   GPU zero-copy, physical validation boot.
 - **Unsupported**: VP8 decode advert, AV1/VP9 encode, hardware submission, XeGfx kernel coexistence.
 

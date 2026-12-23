@@ -99,7 +99,13 @@
   completion, CPU/GPU coherency transitions, bounded wait/cancel/retirement, and reset/power
   coordination for external media work. Existing `installTGLVDEnc`/CSB/IRQ helpers are
   owner-bound legacy paths, not an external media submission contract.
-- Consequence: any adapter that advertises a functional XeGfx backend today would be a
-  simulation or an unsafe detour. The next implementation phase must validate this contract
-  against real hardware before connecting XeGfx codec logic. Details and priority order are
-  in `CHECKPOINT.md`.
+- Partly changed on 2026-12-23: the same contract now executes real work on the physical GPU
+  through the owner's Metal driver (`NEXUS_EXECUTION.md`, `HARDWARE_VALIDATED`), so a working
+  cooperative execution path exists and is verified. What this does **not** provide is engine
+  submission: no VCS/BCS/VECS command stream, no codec, no hardware completion fence from an
+  Intel engine. Use of the term "hardware-side owner interface" from here on means that
+  engine half only.
+- Consequence: an adapter that advertises a functional XeGfx codec backend today would still
+  be a simulation or an unsafe detour. Metal-assisted execution is a legitimate executor for
+  bounded buffer/surface work and must not be presented as codec-engine execution. Details
+  and priority order are in `CHECKPOINT.md`.

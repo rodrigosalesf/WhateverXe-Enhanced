@@ -1,7 +1,13 @@
 # Next steps
 
 Checkpoint state for `research/whateverxe-xegfx-native-backend` is recorded in
-`CHECKPOINT.md`. Stage 1 of the cooperative backend is done: the owner-side contract, the
+`CHECKPOINT.md`. NEXUS First Light ran on the reference GPU on 2026-12-23: a deterministic
+transformation executed through the owner contract on the physical Intel Xe-LP device and
+matched an independent CPU reference byte for byte (`docs/bridge/NEXUS_EXECUTION.md`). That
+makes Metal-assisted execution the first `HARDWARE_VALIDATED` route; direct engine submission
+remains blocked.
+
+Stage 1 of the cooperative backend is done: the owner-side contract, the
 IOUserClient transport and a host-proven end-to-end loopback proof all exist and are covered
 by CI. The remaining work is reaching hardware (Stage 2: `/dev/dri` + DRM ioctl subset,
 Stage 3: bounded engine submission, Stage 4: codecs) plus the physical boot validation.

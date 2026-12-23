@@ -70,6 +70,9 @@ sh WhateverXeBridge/Tools/build_tools.sh build/tools
 ./build/tools/wexbridge e2e
 ./build/tools/wexbridge version
 
+# Cooperative execution on the physical GPU (Metal backend through the owner contract)
+./build/tools/wexbridge-firstlight
+
 # Optional read-only evidence collection on a live machine
 sh WhateverXeBridge/Tools/diagnose.sh
 ```
@@ -81,6 +84,13 @@ IOAccelerator properties including `MetalPluginName`, `kern.bootargs` flag names
 `wexbridge e2e` runs the owner contract end to end on the host (open -> resource -> submit ->
 fence -> readback -> close) against the loopback backend and prints deterministic JSON; CI
 fails if the result is not `pass`. It proves the contract, not hardware execution.
+
+`wexbridge-firstlight` binds a Metal backend to the same contract and runs a deterministic
+transformation on the physical GPU: owner-allocated buffers are wrapped without a copy, a
+compute kernel transforms them, a fence confirms completion, and the result is compared byte
+for byte against an independent CPU reference, with a deliberate-mismatch control proving the
+comparison can fail. Exit 0 is a verified hardware run, 3 means the machine has no Metal
+device. See `docs/bridge/NEXUS_EXECUTION.md`.
 
 ## Candidate package (lab only)
 
@@ -106,7 +116,8 @@ Physical loading requires maintainer authorization on an experimental USB EFI.
 | ABI/client/resource/fence/arbitration/recovery state machine | implemented, compiled, host unit + deterministic simulation |
 | Capability profile for target `8086:46A3` ADL-P | compiled + unit + read-only hardware identity evidence |
 | Kernel publication hook | compiled DEBUG/RELEASE; gated; **not run with `-wexbridge` on hardware yet** |
-| Owner contract + `IOUserClient` transport (Stage 1) | implemented, compiled DEBUG/RELEASE, host E2E green (`tests/wexbridge_owner_service.cpp`, `wexbridge e2e`); **loopback backend only, `hardwareDispatch=0`, not booted with `-wexbridge` yet** |
+| Owner contract + `IOUserClient` transport (Stage 1) | implemented, compiled DEBUG/RELEASE, host E2E green (`tests/wexbridge_owner_service.cpp`, `wexbridge e2e`); **transport not booted with `-wexbridge` yet** |
+| Cooperative execution on the physical GPU (NEXUS First Light) | **hardware-validated** on the reference Acer (`8086:46A3`): Metal backend through the owner contract, 1 187 840 bytes transformed, 0 mismatches against an independent CPU reference, control rejected, all owner storage released; `hardwareDispatch=0`, no engine command stream (`docs/bridge/NEXUS_EXECUTION.md`) |
 | H.264/HEVC/VP9/AV1 metadata parsers | vendored BSD-2 parsers, real-fixture host tests |
 | Media session admission (decode/encode plans) | implemented host planner; **no cooperative hardware backend** |
 | XeGfx video/Vulkan source subset | preserved, byte-identical, hash-pinned; exploratory local compile only; **not wired or executable under WhateverXe ownership** |

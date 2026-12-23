@@ -351,3 +351,26 @@ secondary):
 Immediate non-goals until the owner interface runs on hardware: packaging XeGfx binaries,
 registering XeGfx VideoToolbox decoders system-wide, adding Metal/Vulkan interop,
 or claiming performance numbers from simulation.
+
+## 8. NEXUS First Light — cooperative execution on the reference GPU (2026-12-23)
+
+The bridge stopped being transport-only: a deterministic operation originated by the owner
+contract executed on the physical Intel Xe-LP GPU of the reference machine and was verified
+against an independent CPU reference. Full record in `NEXUS_EXECUTION.md`.
+
+- **Route**: `OwnerBackend` bound to `metal-compute` instead of `loopback`. The contract,
+  admission, fences, address window and quota are unchanged code; only `execute` differs.
+- **Evidence**: 20 dispatches, 1 187 840 bytes transformed, **0 mismatches**, a deliberately
+  wrong expectation rejected 4096/4096, exact reproduction on a repeated stage, 0 owner bytes
+  live after close, 0 timeouts. The Metal device's registry ID equals the entry ID of Apple's
+  `IGPU@2/IntelAccelerator`, so the work ran on the object the desktop uses.
+- **Honesty boundary**: `hardwareDispatch` remains 0. The Apple driver dispatched; this
+  bridge submits no VCS/BCS/VECS command stream, so no engine, codec or zero-copy claim
+  follows from this result.
+- **Not done here**: the boot-time half of Stage 1 (service registration and a first
+  `IOConnectCallMethod`) still needs the physical boot recorded in B4, and the engine path
+  remains blocked on an authorized owner interface.
+
+Transport hardening in the same change: `newUserClient` now requires administrator privilege
+before it will hand out a connection, so the contract is not reachable by an unprivileged
+task that merely finds the service.
