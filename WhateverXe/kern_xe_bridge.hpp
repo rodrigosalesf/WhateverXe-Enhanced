@@ -1,18 +1,22 @@
-// kern_xe_bridge.hpp - read-only kernel publication hook for WhateverXeBridge.
+// kern_xe_bridge.hpp - kernel publication hook and owner-transport registration for
+// WhateverXeBridge.
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026 WhateverXe-Enhanced contributors
 //
 // Enabled only by the explicit boot argument -wexbridge. When absent (default) no state
-// is allocated, no registry property is written and no code path changes. When present
-// the hook builds the bridge's DeviceCapabilities from the physical PCI identity that
-// WhateverXe already owns and publishes a versioned, read-only record on the IORegistry
-// root for userspace diagnostics.
+// is allocated, no registry property is written, no service is registered and no code
+// path changes. When present the hook builds the bridge's DeviceCapabilities from the
+// physical PCI identity that WhateverXe already owns, publishes a versioned, read-only
+// record on the IORegistry root for userspace diagnostics, and - only once that contract
+// is live - registers WexBridgeService, the IOUserClient transport for the owner contract
+// (see kern_xe_bridge_service.hpp).
 //
 // Guarantees:
 //   * runs once, after the owner has read the BAR length;
 //   * performs no MMIO access, no engine submission, no memory mapping, no rebalance;
 //   * never alters the accelerator start result or any existing registry property;
-//   * refuses to activate on an identity the bridge does not know how to describe.
+//   * refuses to activate on an identity the bridge does not know how to describe;
+//   * never registers the transport for an identity it refused.
 
 #ifndef KERN_XE_BRIDGE_HPP
 #define KERN_XE_BRIDGE_HPP
@@ -23,12 +27,16 @@
 
 #include "../WhateverXeBridge/Core/WexBridgeCore.hpp"
 #include "kern_xelp_devices.hpp"
+#include "kern_xe_bridge_service.hpp"
 
 namespace WexBridgeKernel {
 
 namespace WB = WexBridge;
 
-static WB::Bridge gBridge;
+// Deliberate boot-lifetime owner reference: the service is created once, registered once
+// and never released, so its initial reference is the one that keeps it alive for the rest
+// of the boot. Held here rather than as a local so the ownership is visible at file scope.
+static WexBridgeService *gOwnerService = nullptr;
 static bool gBridgePublished = false;
 
 static inline uint32_t mapFamily(XELP::Family f) {
@@ -92,11 +100,24 @@ static inline void publishReadOnly(IOPCIDevice *pci, uint64_t bar0Bytes) {
         dev.gt = mapGt(entry.backend);
     }
 
-    const WB::Status st = WB::initBridge(gBridge, dev, true, 0);
-    WB::Bridge &b = gBridge;
-
+    // The owner service owns the single bridge instance, so the registry record and the
+    // transport always describe the same state machine instead of two parallel ones.
     auto root = IORegistryEntry::getRegistryRoot();
     if (!root) return;
+
+    WexBridgeService *service = new WexBridgeService;
+    if (!service) {
+        SYSLOG("igfx", "WexBridge kernel publication refused: owner service allocation failed");
+        return;
+    }
+    const WB::Status st = service->startOwner(dev, true);
+    if (st == WB::Status::Internal) {
+        SYSLOG("igfx", "WexBridge kernel publication refused: owner service lock unavailable");
+        service->release();
+        return;
+    }
+    gOwnerService = service;
+    WB::Bridge &b = service->bridge();
 
     // Identity and contract version. AbiVersion is a packed 64-bit word so userspace can
     // reject a mismatched kernel side without parsing strings.
@@ -106,6 +127,9 @@ static inline void publishReadOnly(IOPCIDevice *pci, uint64_t bar0Bytes) {
     root->setProperty("WexBridgeState", WB::bridgeStateName(b.state));
     root->setProperty("WexBridgeEvidenceClass", "kernel-publication");
     root->setProperty("WexBridgeHardwareDispatch", false);
+    // Default claim: the contract exists but nothing executes yet. It is upgraded to
+    // "loopback" only when the transport below is actually registered, so a refused
+    // identity never advertises a submission path it does not have.
     root->setProperty("WexBridgeSubmissionBackend", "none");
 
     // Physical identity observed by the owner (read-only publication; not used for probing).
@@ -167,6 +191,17 @@ static inline void publishReadOnly(IOPCIDevice *pci, uint64_t bar0Bytes) {
 
     SYSLOG("igfx", "WexBridge kernel publication active: family=%u display=%u gt=%u engines=0x%x bar0=%llu",
            c.family, c.display, c.gt, c.engines, dev.bar0Bytes);
+
+    // Owner transport. Published only once the contract is live, so an identity the bridge
+    // refused never exposes a service that could accept connections. (The status was
+    // already checked above; the transport is registered here, after every property that
+    // describes the contract has been written.)
+    gOwnerService->registerService();
+    root->setProperty("WexBridgeTransport", "iokit-userclient");
+    root->setProperty("WexBridgeSubmissionBackend", "loopback");
+    SYSLOG("igfx", "WexBridge owner transport active: class=WexBridgeService selector=%u request=%u response=%u backend=loopback",
+           WexBridgeOwnerSelector, static_cast<unsigned>(sizeof(WB::OwnerRequest)),
+           static_cast<unsigned>(sizeof(WB::OwnerResponse)));
 }
 
 } // namespace WexBridgeKernel
