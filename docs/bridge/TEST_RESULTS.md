@@ -341,9 +341,10 @@ Stage 1 was pushed as five commits on `research/whateverxe-xegfx-native-backend`
 The branch is not in the workflow's `push` branch list, so CI is dispatched manually.
 
 - Run [`51291612830`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/51291612830)
-  (`workflow_dispatch`, head `f89a443`) covered the tree **before** the lifecycle fix; it
-  was still running when the fix landed. Its conclusion is superseded by the run below for
-  every kernel-side check and is kept only as the record of that push.
+  (`workflow_dispatch`, head `f89a443`) covered the tree **before** the lifecycle fix and
+  was **cancelled** by the workflow's own `concurrency` group (`ci-<workflow>-<ref>`,
+  `cancel-in-progress`) when the run below started on the same ref. It produced no
+  conclusion, so it carries no check evidence; the run below replaces it entirely.
 - Run [`51294155196`](https://github.com/rodrigosalesf/WhateverXe-Enhanced/actions/runs/51294155196)
   (`workflow_dispatch`, head `306d65d`) covers the lifecycle fix and its lint guards.
   **Conclusion pending**; this section records it once the run completes.
