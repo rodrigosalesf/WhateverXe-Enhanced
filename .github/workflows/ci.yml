@@ -592,6 +592,19 @@ jobs:
         run: |
           build/tools/wexbridge e2e > build/wexbridge-e2e.json
           python3 -c "import json,sys; d=json.load(open('build/wexbridge-e2e.json')); sys.exit(0 if d.get('result')=='pass' else 1)"
+      - name: Run NEXUS First Light on the GPU when the runner has one
+        run: |
+          set +e
+          build/tools/wexbridge-firstlight > build/wexbridge-firstlight.json
+          code=$?
+          set -e
+          cat build/wexbridge-firstlight.json
+          if [ "$code" -eq 3 ]; then
+            echo "no Metal device on this runner: firstlight skipped (not a pass)"
+            exit 0
+          fi
+          [ "$code" -eq 0 ] || exit "$code"
+          python3 -c "import json,sys; d=json.load(open('build/wexbridge-firstlight.json')); sys.exit(0 if d.get('result')=='pass' else 1)"
       - name: Package bridge candidate with the established package.py flow
         run: |
           sh WhateverXeBridge/Scripts/package_candidate.sh --debug build/DEBUG --release build/RELEASE --output build/bridge-candidate
