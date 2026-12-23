@@ -441,3 +441,60 @@ workload size, so no latency or throughput claim is made from it. The surface st
 output can land in storage the compositor could consume under the bridge's layout rules; the
 surface is not yet an owner-allocated resource, and `NEXUS_EXECUTION.md` lists that as the next
 experiment rather than as something already done.
+
+## 12. The surface becomes an owner resource — ABI 1.1 (2026-12-23)
+
+The `IOSurface` from section 11 existed beside the session. It now enters it: `OwnerCreateResource`
+gained `OwnerCreateFlagIOSurface`, and a surface imported that way is addressed, quota-accounted,
+submitted into and released exactly like owner-allocated storage.
+
+### ABI
+
+| Change | Detail |
+| --- | --- |
+| `AbiMinor` | 0 → 1; requests with minor 0 are still accepted (`minor > AbiMinor` is the refusal) |
+| `OwnerCreateArgs` | `reserved` became `flags`, plus `surfaceID`; 24 → 32 bytes, still inside the argument union sized by `OwnerSubmitArgs` (56) |
+| Record sizes | `OwnerRequest` **4008** and `OwnerResponse` **4096** unchanged — the in-band limit still holds |
+| `ResourceRequest` | gained `surfaceID`; `ResourceFlagIOSurfaceImport` is the only accepted flag |
+| `OwnerBackend` | gained an optional `importSurface` hook; a backend that leaves it null makes the import fail with `NotSupported` |
+
+### Contract behaviour covered by `tests/wexbridge_owner_service.cpp` (ASan/UBSan)
+
+Import succeeds and reports the producer's size; the imported surface uploads, downloads, is the
+source of a submitted job and closes cleanly. Refusals: unknown surface id (`NotFound`), zero id
+(`InvalidArgument`), unknown create flag, import flag on a non-surface kind, surface id without
+the flag, import on a backend without the hook (`NotSupported`), imported surface over the
+client quota (`QuotaExceeded`, import dropped, nothing leaked), and a second client's attempt to
+use the surface (`OwnershipViolation`). Release drops the import exactly once; a stale handle
+afterwards is refused; closing the session releases a held import.
+
+### Hardware run (reference Acer, same host as sections 10–11)
+
+| Check | Result |
+| --- | --- |
+| Tool | `build/tools/wexbridge-firstlight`, three consecutive runs, all exit 0 |
+| Surface | 128×128 BGRA8, stride 512, allocation 65 536 B, imported via `OwnerCreateFlagIOSurface` |
+| Owner-reported size | 65 536 B — reported by the owner from the producer, not by the caller |
+| Job | one fenced dispatch whose destination is the owner's surface resource |
+| Readback | 65 536 bytes through `IOSurfaceLock` vs the uploaded pattern: **0 mismatches** |
+| Release | import dropped, backend import table empty, no producer memory freed |
+| GPU time | 0.010–0.012 ms |
+
+### Builds and suite
+
+| Check | Result |
+| --- | --- |
+| Kext DEBUG (built at the commit before this one) | `WhateverXe` `3776f44b95c0803486590ee8d7c1cd9acb93b57614de3371af8304b08f7ced7b` |
+| Kext RELEASE | `WhateverXe` `6724b5a6611cf42c06308908973d2dcc6b730187cc5f91f5283e9f08ba1f12da` |
+| Full CPU suite | **301 passed, 0 failed, 91 skipped**, 0 required skips, 0 not selected |
+| Asset/transport lint | `wexbridge_assets: ok` |
+| Frame budget | `ownerHandle` 488 (was 424), everything else unchanged, nothing over 2048 |
+
+### What this proves and what it does not
+
+- **Proves:** a producer surface can be admitted, addressed, written by a fenced GPU job and
+  released through the contract, with quota and layout rules applied and the producer's memory
+  left intact. The host test covers the refusals and the release semantics under sanitizers.
+- **Does not prove:** that the kernel transport can import — `WexBridgeService` binds a backend
+  with no import hook, so the boot-time service answers `NotSupported` until in-kernel
+  `IOSurface` lookup exists and is tested on hardware (B4).

@@ -371,6 +371,13 @@ against an independent CPU reference. Full record in `NEXUS_EXECUTION.md`.
   `IOConnectCallMethod`) still needs the physical boot recorded in B4, and the engine path
   remains blocked on an authorized owner interface.
 
+ABI 1.1 followed: a producer `IOSurface` can be imported as an owner resource
+(`OwnerCreateFlagIOSurface`), so the surface is addressed, quota-accounted, submitted into and
+released by the session instead of existing beside it. The create record grew inside the
+argument union, so `OwnerRequest` is still 4008 bytes. The kernel transport binds a backend
+without an import hook and answers `NotSupported` there until in-kernel `IOSurface` lookup is
+implemented and tested on hardware.
+
 Transport hardening in the same change: `newUserClient` now requires administrator privilege
 before it will hand out a connection, so the contract is not reachable by an unprivileged
 task that merely finds the service.

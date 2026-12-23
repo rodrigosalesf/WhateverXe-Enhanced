@@ -47,6 +47,12 @@ present; without it no bridge state is allocated and no registry property is wri
   Decode codecs are H.264/HEVC/VP9/AV1; encode codecs H.264/HEVC. VP8 and AV1/VP9 encode
   are not advertised. `FeatureNeverAdvertised` (hardware submission, XeGfx kernel coexistence)
   is never set.
+- **ABI 1.1**: added `OwnerCreateFlagIOSurface` and `OwnerCreateArgs::surfaceID`
+  (`WexBridgeOwnerService.hpp`) plus `ResourceFlagIOSurfaceImport` (`WexBridgeAbi.hpp`). The
+  create record grew from 24 to 32 bytes *inside* the argument union, which is sized by
+  `OwnerSubmitArgs` (56 bytes), so `OwnerRequest` stays at 4008 bytes and the in-band limit is
+  unchanged. Minor 0 requests remain accepted (`minor > AbiMinor` is the refusal), and every
+  other create flag is still rejected.
 - **ABI 1.0**: 20-byte `AbiHeader` (`WEBR` magic, major 1, minor 0, patch 0, header/struct
   sizes, flags, reserved) validated before negotiation. Unknown feature/engine bits in a
   request are masked to what both sides support. Mismatched major/minor/size/flags/reserved

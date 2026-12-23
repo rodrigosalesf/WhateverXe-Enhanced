@@ -60,9 +60,12 @@ Second experiment series on the same day added two more stages, both `HARDWARE_V
 
 | Evidence | Value |
 | --- | --- |
-| Surface stage | GPU wrote 256×256 BGRA8 into a real `IOSurface` (ID reported per run, stride 1024, 262 144 bytes) |
-| Surface layout gate | the IOSurface's own geometry handed to `WexBridge::validateSurface` → `ok`, 1 plane, required bytes = allocation |
-| Surface comparison | 262 144 bytes read back through `IOSurfaceLock` and compared: **0 mismatches**, control seed never matched |
+| Surface stage | A real `IOSurface` (128×128 BGRA8, 65 536 bytes) is **imported into the session** with `OwnerCreateResource` + `OwnerCreateFlagIOSurface` |
+| Surface layout gate | the producer's geometry handed to `WexBridge::validateSurface` → `ok`, 1 plane, required bytes = allocation |
+| Surface, owner-reported size | `OwnerResponse.u64[0]` = 65 536 — the size came from the producer, not from the caller |
+| Surface write | the GPU job's destination *is* the owner's surface resource; one fenced dispatch through `OwnerSubmit`/`OwnerPump` |
+| Surface comparison | 65 536 bytes read back through `IOSurfaceLock` and compared with the uploaded pattern: **0 mismatches** |
+| Surface release | `OwnerReleaseResource` drops the import; the backend's import table is empty afterwards and no producer memory was freed |
 | Surface GPU time | 0.010–0.012 ms |
 | Concurrency | 138–171 background 1 MiB dispatches (138–179 MB) on a second queue while three 1 MiB contract stages ran |
 | Concurrency result | 0 mismatches in all three stages; GPU time 0.226–0.242 ms against a 0.228–0.232 ms baseline |
@@ -96,12 +99,20 @@ to run it on.
 
 ### Surface sharing
 
-The surface stage is deliberately narrower than the buffer stages and says so: the IOSurface
-is **not** an owner-allocated resource yet — adding one is a contract extension — but the
-layout the GPU writes into is validated by the bridge's own `validateSurface` before a single
-byte is written, including plane accounting and the IOSurface-backed flag. What it proves is
-that GPU output can land in storage the compositor could consume, under the bridge's surface
-rules, with the comparison done through IOSurface rather than through the backend.
+The surface is now an owner resource, not a parallel object. The tool creates the producer
+surface, passes its ID to `OwnerCreateResource` with `OwnerCreateFlagIOSurface`, and from that
+point the surface is indistinguishable from owner-allocated storage: it gets an address in the
+owner window, it is quota-accounted at the producer's size, it can be uploaded into, it can be
+the destination of a submitted job, and `OwnerReleaseResource` drops the import. The backend
+supplies the producer's storage and keeps the reference; releasing the resource drops the
+import and never frees memory the owner did not allocate.
+
+What the stage proves: GPU output lands in storage the compositor could consume, written by a
+fenced job whose destination the owner admitted, with the bridge's layout rules (`validateSurface`, plane accounting, the IOSurface-backed
+flag) applied first. What it does not
+prove: that the kernel transport can import a surface — `WexBridgeService` binds a backend
+without an import hook, so the transport answers `NotSupported` there until the in-kernel
+lookup is implemented and tested on hardware.
 
 ### Concurrency
 
@@ -155,9 +166,9 @@ engine-backed backend slots into the same selector without changing the contract
 
 ## Next experiments, in order
 
-1. Make an IOSurface an owner resource: extend the contract so a surface the compositor can
-   consume is created, quota-accounted and released by the owner service rather than beside
-   it (`HYPOTHESIS`; the layout rules already accept it).
+1. In-kernel surface import: resolve an IOSurface on the kernel side so `WexBridgeService`
+   can import instead of answering `NotSupported`, and prove it on the physical boot (`BLOCKED`
+   on B4).
 2. Workload large enough to measure: the current stage is far too small to show contention.
    A NSized workload with a real consumer (a playback or encode loop) is needed before any
    latency or power claim can be made (`HYPOTHESIS`).

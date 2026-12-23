@@ -21,11 +21,11 @@ the host through the existing Apple/XeVP9 stack and is explicitly not XeGfx exec
 
 ```
 WhateverXeBridge/
-  Core/WexBridgeAbi.hpp          versioned ABI 1.0 structs, status, engine/codec/feature bits
+  Core/WexBridgeAbi.hpp          versioned ABI 1.1 structs, status, engine/codec/feature bits
   Core/WexBridgeCore.hpp         capability profile, lifecycle, resources, fences, arbitration, recovery
   Core/WexBridgeMedia.hpp        media session admission/planning (NV12/P010, VCS/VCS2/VECS)
   Core/WexBridgeZeroCopy.hpp     pure surface layout verdict planner
-  Core/WexBridgeOwnerService.hpp owner cooperative contract: fixed-size ops, quota, loopback backend
+  Core/WexBridgeOwnerService.hpp owner cooperative contract: fixed-size ops, quota, surface import, backend vtable
   Display/WexBridgeColour.hpp    ported integer colour-stage math (BSD-2 attribution)
   XeGfxAdapter/WexBridgeXeGfxAdapter.hpp  audited XeGfx component/license/coexistence table
   Media/XeGfxParsers/            vendored BSD-2 bitstream parsers (byte-identical, pinned)
