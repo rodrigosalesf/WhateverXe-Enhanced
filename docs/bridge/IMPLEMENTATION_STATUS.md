@@ -1,6 +1,6 @@
 # Implementation status
 
-Updated 2026-12-22 on branch `research/whateverxe-xegfx-native-backend` (derived from
+Updated 2026-12-23 on branch `research/whateverxe-xegfx-native-backend` (derived from
 `research/whateverxe-bridge-0.9.0` at `34805abbce126573cf49e0f8968bb739a315c97e`, base tag
 `v0.9.0-enhanced-acer.1`, commit `b63fc37f4eb3`). See `CHECKPOINT.md` for the full resume state.
 Status terms: implemented (source wired), compiled, unit, integration, simulation, hardware,
@@ -15,6 +15,9 @@ partial, blocked, unsupported.
 | Client/resource/quota/ownership model | `Core/WexBridgeCore.hpp` | implemented, compiled, unit | `tests/wexbridge_core.cpp` including stale handles, quotas, window, overlap |
 | Job validation, arbitration, fences, recovery | `Core/WexBridgeCore.hpp` | implemented, compiled, unit, simulation | `tests/wexbridge_core.cpp`, `wexbridge simulate` deterministic trace |
 | Kernel read-only hook | `WhateverXe/kern_xe_bridge.hpp`, call in `WhateverXe/kern_xe.cpp` | implemented, compiled (DEBUG + RELEASE) | `python3 tools/build.py --output build/DEBUG` and `--release`; gated by `checkKernelArgument("-wexbridge")`; not loaded/tested on hardware |
+| Owner contract (Stage 1) | `WhateverXeBridge/Core/WexBridgeOwnerService.hpp` | implemented, compiled, unit, integration | `tests/wexbridge_owner_service.cpp` under ASan/UBSan: layout/ABI refusals, disabled-service refusal, full E2E submit -> fence -> readback, full-payload round trip, ownership/bounds |
+| Kernel IOUserClient transport (Stage 1) | `WhateverXe/kern_xe_bridge_service.hpp` | implemented, compiled (DEBUG + RELEASE) | single selector, 4008/4096-byte in-band records, session binding, `IOLock` serialisation; frames inside the 2048-byte budget (`ownerHandle` 424, `callOwner` 168); registered only from `publishReadOnly()` behind `-wexbridge`; not booted |
+| End-to-end loopback proof (Stage 1) | `tests/wexbridge_owner_service.cpp`, `Tools/wexbridge.cpp` (`e2e`) | implemented, compiled, unit, integration | host suite green; `build/tools/wexbridge e2e` returns `"result": "pass"` with `features` bit 11 clear and `hardwareDispatch: 0`; CI step runs it on every push |
 | Media parsers (H.264/HEVC/VP9/AV1) | `Media/XeGfxParsers/*` (vendored BSD-2), `Media/WexBridgeMediaParsers.hpp`, `Core/WexBridgeMedia.hpp` | implemented (host), compiled, unit, integration (CPU fixtures) | `tests/wexbridge_parsers.cpp` on real ffmpeg fixtures; 8 file hashes pinned |
 | Media session planner | `Core/WexBridgeMedia.hpp` | implemented, compiled, unit | NV12/P010 layout, VCS/VCS2/VECS choice, denials; cross-checked with `validateSurface` and zero-copy |
 | H.264/HEVC encode | planner only; XeGfx `xeenc.c` preserved | partial | admission records for VECS; vendored XeGfx source compiles only in an exploratory local probe; no adapter, no hardware backend |
@@ -33,7 +36,8 @@ partial, blocked, unsupported.
 
 - **Implemented + compiled + CPU-tested**: ABI/core/zero-copy/media planner, colour math,
   parser wrapper with vendored parsers, adapter audit table, host tools, asset/provenance lint,
-  kernel publication hook (compiled into both configurations).
+  kernel publication hook (compiled into both configurations), owner contract and IOUserClient
+  transport (compiled into both configurations, exercised host-side only).
 - **Preserved source only**: XeGfx v0.1.5 video/Vulkan compatibility files are byte-identical,
   hash-pinned and locally compiled in an exploratory temporary build; they are not wired into the
   kext, host tools, candidate package or CI build. See `CHECKPOINT.md`.
@@ -44,10 +48,11 @@ partial, blocked, unsupported.
   No cooperative XeGfx backend, bridge hardware submission, encode, display colour, zero-copy
   scanout or recovery was observed.
 - **Partial**: media admission exists without cooperative backend; colour math exists without
-  display wiring; kernel hook exists but was not booted with `-wexbridge`; native VP9 path works
-  and is explicitly not XeGfx execution.
-- **Blocked**: XeGfx Vulkan execution under WhateverXe ownership/coexistence, cooperative owner
-  context/resource/submission/fence API, custom hardware decode/encode, Metal/Vulkan interop,
+  display wiring; kernel hook and owner transport exist but were never booted with
+  `-wexbridge`; native VP9 path works and is explicitly not XeGfx execution.
+- **Blocked**: XeGfx Vulkan execution under WhateverXe ownership/coexistence, hardware-side
+  owner context/resource/submission/fence API (the contract and transport exist but have not
+  run on a device), custom hardware decode/encode, Metal/Vulkan interop,
   GPU zero-copy, physical validation boot.
 - **Unsupported**: VP8 decode advert, AV1/VP9 encode, hardware submission, XeGfx kernel coexistence.
 

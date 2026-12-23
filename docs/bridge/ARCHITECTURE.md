@@ -88,12 +88,46 @@ Included only from `WhateverXe/kern_xe.cpp`. `XE::wrapTGLAcceleratorStart` calls
 `WexBridgeKernel::publishReadOnly(pci, bar0Bytes)` after recording BAR0 only when
 `checkKernelArgument("-wexbridge")` is true. It runs once, reads the physical PCI config
 identifiers (vendor `0` + `2`, revision `0x08`, subsystem `0x2c`), maps `XELP::Family/Display/GT`
-to ABI codes, calls `initBridge`, and publishes scalar properties plus a fixed-layout
+to ABI codes, starts the owner service, and publishes scalar properties plus a fixed-layout
 `WexBridgeRecord` on the IORegistry root. It publishes `WexBridgeHardwareDispatch=false`,
-`WexBridgeSubmissionBackend="none"`, `WexBridgeEvidenceClass="kernel-publication"`.
-It performs no MMIO access, no engine programming, no memory mapping, no recovery action and
-does not alter the accelerator start result. Default boot is byte-for-byte behaviorally
-unchanged (the publication function is not called).
+`WexBridgeSubmissionBackend="loopback"`, `WexBridgeTransport="iokit-userclient"` and
+`WexBridgeEvidenceClass="kernel-publication"`. It performs no MMIO access, no engine
+programming, no memory mapping, no recovery action and does not alter the accelerator start
+result. Default boot is byte-for-byte behaviorally unchanged (the publication function is
+not called).
+
+## Owner transport (`WhateverXe/kern_xe_bridge_service.hpp`)
+
+Registered from the same hook, and only after the contract published above was accepted; an
+identity the bridge refuses never exposes a service. Two classes:
+
+- `WexBridgeService : IOService` owns the single `OwnerService` instance (so the registry
+  record and the transport always describe the same state machine), binds the loopback
+  backend with `hardwareDispatch = 0`, allocates resource bytes with `IOMallocZero`, and
+  serialises every contract call behind one `IOLock`.
+- `WexBridgeUserClient : IOUserClient` is created per connection and overrides
+  `externalMethod` directly. There is exactly one selector, one fixed-size request
+  (`OwnerRequest`, 4008 bytes) in and one fixed-size response (`OwnerResponse`, 4096 bytes)
+  out.
+
+Transport rules, all fail-closed:
+
+- Both records are `<= io_struct_inband_t` (4096 bytes), so XNU copies the argument into
+  kernel memory before dispatch. `structureInputDescriptor` / `structureOutputDescriptor`
+  (the out-of-line path, where the caller keeps owning the pages) are rejected outright
+  rather than read, and the size must match exactly. There is no pointer, no raw address
+  and no variable-length payload anywhere in the record.
+- The connection's session handle is bound by the service and overwrites the request's
+  `client` field, so a connection can only act on the session it opened. A second
+  `OwnerOpen` on a live connection returns `kIOReturnExclusiveAccess` instead of
+  orphaning the first session; a call without a session (other than `OwnerOpen`/
+  `OwnerQuery`) returns `kIOReturnNotOpen`.
+- One request in flight at a time. Neither record is ever built on the stack: the DEBUG
+  per-function frame budget (2048 bytes) does not allow a record-sized frame, so the
+  transport keeps static storage inside the service object.
+- No MMIO, no register, no mapping, no engine. The transport reaches the owner state
+  machine and nothing else, and the loopback backend it binds reports
+  `hardwareDispatch = 0` by construction.
 
 ## Media layer (`Core/WexBridgeMedia.hpp`, `Media/…`)
 
@@ -134,8 +168,10 @@ exists.
 
 ## Security and safety boundaries
 
-- No userspace entry point, IOUserClient, device node, sysctl or shared-memory ring exposes the
-  bridge state. Published IORegistry keys are read-only observations.
+- The only userspace entry point is the `WexBridgeService` IOUserClient, reachable solely
+  behind `-wexbridge`; it accepts fixed-size in-band records only and exposes no shared
+  memory, no device node and no sysctl. Published IORegistry keys are read-only
+  observations.
 - Boot-arg gated; no nvram/EFI mutation; no SIP/AMFI changes; no kext loading/unloading by tools.
 - Address validation is over an abstract window, not physical addresses; no physical memory
   is mapped or interpreted.

@@ -52,7 +52,10 @@ Current checkpoint, architectural discoveries and resume point: `CHECKPOINT.md`.
 
 ## Decisions
 
-- Off-by-default feature flag `-wexbridge`; no user client or control interface.
+- Off-by-default feature flag `-wexbridge`. The only control interface is the owner-contract
+  `IOUserClient` (`WexBridgeService`), published only behind that flag, accepting fixed-size
+  in-band records and refusing out-of-line descriptors; it reaches the owner state machine
+  and nothing else.
 - Capabilities are an audited static profile, not probed from MMIO; unknown identities are
   refused rather than guessed.
 - XeGfx reused only as source of pure BSD-2 parsers, colour math, and the preserved

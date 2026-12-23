@@ -42,10 +42,12 @@ loaded, unloaded or installed.
 - No production or host adapter implementation connecting bridge `MediaPlan`,
   clients, resources, fences and jobs to XeGfx code.
 - No build script or packaged static/dynamic backend library in the repository.
-- No backend probe/selftest CLI, no new focused backend test, no package or CI
-  evidence extension for the vendored backend.
-- No kernel-side cooperative API, IOKit user client, shared memory/context/fence
-  contract, media submission path or hardware readback path.
+- No backend probe/selftest CLI and no package or CI evidence extension for the
+  vendored backend.
+- No GPU-side cooperative API: no resource import into a GPU address space, no
+  engine/CSB submission, no hardware completion fence, no coherency or reset/power
+  contract. (The owner contract, the IOUserClient transport and the host end-to-end
+  loopback proof were added later as Stage 1; see section 6.)
 - No commit of generated build artifacts (`build/` remains ignored).
 
 ### Existing 0.9.0 bridge functionality preserved
@@ -138,9 +140,11 @@ Source inspection found the following existing 0.9.0 mechanisms:
   native consumers. IRQ counts are not per-operation completion fences.
 - `kern_xelp_gt_resources.hpp` admits native GT/VCS/VECS resources from fuse
   masks; it does not provision external client contexts or address-space bindings.
-- The kernel bridge hook `WhateverXe/kern_xe_bridge.hpp` is read-only IORegistry
-  publication gated by `-wexbridge`; it has no IOUserClient, no shared-memory
-  ring, no resource import and no GPU submission.
+- The kernel bridge hook `WhateverXe/kern_xe_bridge.hpp` publishes read-only IORegistry
+  properties gated by `-wexbridge`. As of Stage 1 it also registers
+  `WhateverXe/kern_xe_bridge_service.hpp`, an IOUserClient transport for the owner
+  contract; that transport still has no shared-memory ring, no resource import into a GPU
+  address space and no GPU submission.
 - `kern_xe.cpp` patches only framebuffer/user-client observation paths; there is
   no general media user client open to userspace.
 
@@ -224,8 +228,10 @@ provide a scoped owner-side service with at least:
 - an explicit opt-in gate (existing `-wexbridge`/bridge configuration model) and
   fail-closed behavior when unavailable.
 
-No such interface exists in the current tree; implementing a fake success stub
-would not satisfy the goal.
+Stage 1 of that interface (contract + transport + host end-to-end proof) now exists in the
+tree; the hardware-side obligations listed above — GPU address-space binding, engine
+routing, real completion fences, coherency, reset/power — do not, and implementing a fake
+success stub for them would not satisfy the goal.
 
 ## 5. Test, compile and execution status at this checkpoint
 
@@ -249,7 +255,61 @@ would not satisfy the goal.
 - Simulation: existing `wexbridge simulate` state-machine trace remains valid;
   no new simulated backend behavior was added or claimed as hardware execution.
 
-## 6. Exact resume point and priority next steps
+## 6. Stage 1 delivered — owner contract, IOUserClient transport, loopback proof
+
+Added after this checkpoint on the same branch, all gated by `-wexbridge` and all compiled
+into both DEBUG and RELEASE.
+
+**Contract — `WhateverXeBridge/Core/WexBridgeOwnerService.hpp`**
+
+- 11 fixed-size operations (`OwnerOpen`, `OwnerQuery`, `OwnerClose`, resource create/destroy/
+  map/unmap, submit, fence wait, fence signal, shutdown) over `OwnerRequest` (4008 bytes) and
+  `OwnerResponse` (4096 bytes). Envelope checks magic, ABI major/minor and `structBytes`;
+  anything malformed is refused before it reaches the state machine.
+- Owner-side address window (`AddressWindowBase`/`AddressWindowSize`), first-fit allocation,
+  per-client quota and ownership checks, all in fixed arrays with no heap, no STL, no
+  exceptions.
+- `OwnerBackend` vtable with `hardwareDispatch` as an explicit field. The only backend bound
+  today is `loopback` (`hardwareDispatch = 0`): a bounded copy inside owner storage that
+  proves submit -> fence -> readback without touching hardware.
+- `OwnerMaxPayload` was reduced to 3912 bytes so that `sizeof(OwnerRequest)` stays at 4008
+  and `sizeof(OwnerResponse)` at 4096. This is not cosmetic: XNU's `io_struct_inband_t` is
+  4096 bytes and Apple's `IOKitLib` sends anything larger out-of-line, over pages the caller
+  still owns. The larger records of the first draft would never have crossed the safe path.
+
+**Transport — `WhateverXe/kern_xe_bridge_service.hpp`**
+
+- `WexBridgeService : IOService` owns the single `OwnerService` (registry record and
+  transport describe the same state machine), binds the loopback backend, allocates resource
+  bytes with `IOMallocZero` and serialises every call behind one `IOLock`.
+- `WexBridgeUserClient : IOUserClient` overrides `externalMethod` directly: one selector,
+  exact-size in-band records only, `structureInputDescriptor`/`structureOutputDescriptor`
+  rejected, scalars rejected. The connection's session handle overwrites `req.client`, a
+  second `OwnerOpen` returns `kIOReturnExclusiveAccess`, and a session-less call other than
+  `OwnerOpen`/`OwnerQuery` returns `kIOReturnNotOpen`.
+- Registered from `publishReadOnly()` only after the contract was accepted, so a refused
+  identity never exposes a service. `WexBridgeTransport="iokit-userclient"` and
+  `WexBridgeSubmissionBackend="loopback"` are published at that point; `WexBridgeHardwareDispatch`
+  stays `false`.
+- Neither record is ever built on the stack: the DEBUG frame budget is 2048 bytes per
+  function, so the records live in static storage inside the service object. Observed frames:
+  `ownerHandle` 424, `callOwner` 168, `publishReadOnly` 344.
+
+**Proof — `tests/wexbridge_owner_service.cpp` and `wexbridge e2e`**
+
+- Host test under ASan/UBSan: record layout, ABI refusals, disabled-service refusal, full
+  submit -> fence -> readback loop, a full-payload round trip of `OwnerMaxPayload` bytes,
+  ownership/bounds refusals and storage bounds.
+- `build/tools/wexbridge e2e` emits deterministic JSON with `"result": "pass"`,
+  `backend: loopback`, `hardwareDispatch: 0` and no hardware-submission feature bit.
+- CI runs `wexbridge_owner_service` in the required test list and runs `wexbridge e2e`,
+  failing the job if the JSON result is not `pass`.
+
+**What Stage 1 does not do**: no MMIO, no register access, no mapping, no engine, no codec,
+no device node. It proves the contract and the transport; hardware evidence is still
+pending.
+
+## 7. Exact resume point and priority next steps
 
 Resume from the checkpoint commit after this document on
 `research/whateverxe-xegfx-native-backend`. Do not load XeGfx, do not modify
@@ -259,19 +319,19 @@ backend.
 Priority order for the next session (cooperative backend first, codecs/tools
 secondary):
 
-1. **Design the owner-side cooperative service contract** in
-   `WhateverXe/kern_xe_bridge.hpp` and supporting headers: fixed-size versioned
-   records, client/context/resource/fence handles, quotas and ownership checks,
-   explicit failure statuses, opt-in boot gating. Define what WhateverXe will
-   accept; do not copy XeGfx's kernel stack.
+1. **Physical validation of Stage 1 on an experimental USB EFI** (maintainer step):
+   boot with `-wexbridge`, confirm `WexBridgeTransport`/`WexBridgeSubmissionBackend` in
+   `wexbridge-probe` output, and make the first real `IOConnectCallMethod` against
+   `WexBridgeService`. Expected: `WexBridgeState=active`, `WexBridgeHardwareDispatch=false`,
+   no panic, no change to display/accel.
 2. **Find and bind to an existing safe owner primitive** for a first real
    operation. Prefer an already-owned engine/CSB path and an owner-approved
    buffer/surface from WhateverXe's existing memory/display infrastructure.
    Validate one small concrete operation end to end (submission -> completion ->
    readback) before adding codecs. Keep all new behavior gated and fail-closed.
-3. **Add a user/kernel transport only if required** for a bounded lab client
-   (fixed-size records, no pointers/raw addresses/commands), or keep the first
-   proof kernel/host-only. Do not expose unrestricted memory/MMIO.
+3. **Stage 2: a bounded userspace surface** (`/dev/dri` node + validated DRM ioctl
+   subset) sized for out-of-line arguments, which the current in-band contract refuses by
+   design. Do not expose unrestricted memory/MMIO.
 4. **Connect XeGfx media codec logic to that owner interface** incrementally:
    first VP9 P0/P2 decode path or a simpler validated engine operation, then
    H.264/HEVC encode, AV1/HEVC decode. Keep codec parsers/state within the
@@ -279,11 +339,10 @@ secondary):
 5. **Add only essential integration tests and a real backend probe** (capability
    probe must fail closed without owner service; asset/hash/license checks remain
    required). Avoid expanding simulated tests ahead of real hardware evidence.
-6. **Physical validation** remains a manual maintainer step on an experimental
-   USB EFI with authorization: verify submission/completion/fence/output and
-   graphics/display stability; record honestly whether evidence is native
-   VideoToolbox or successful XeGfx/cooperative execution.
+6. **Physical validation of submission/completion/fence/output** remains a manual
+   maintainer step on an experimental USB EFI with authorization; record honestly whether
+   evidence is native VideoToolbox or successful XeGfx/cooperative execution.
 
-Immediate non-goals until the owner interface is real: packaging XeGfx binaries,
+Immediate non-goals until the owner interface runs on hardware: packaging XeGfx binaries,
 registering XeGfx VideoToolbox decoders system-wide, adding Metal/Vulkan interop,
 or claiming performance numbers from simulation.

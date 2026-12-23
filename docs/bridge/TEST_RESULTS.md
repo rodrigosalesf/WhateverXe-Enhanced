@@ -261,3 +261,38 @@ validated results remain in sections 1–7. A CI run on this branch is requested
   preserved XeGfx video/Vulkan sources are tracked in git and are not built into or packaged
   in the candidate. No EFI/system/NVRAM/SIP/AMFI change was made and nothing was installed or
   booted.
+
+## 9. Stage 1 — owner contract, IOUserClient transport, loopback E2E (2026-12-23)
+
+Same host, same constraints: nothing installed, loaded, unloaded, signed into the AuxKC,
+written to NVRAM or booted. `WexBridgeHardwareDispatch` remains `false`.
+
+### Local checks
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Owner contract host test (layout, ABI refusals, disabled service, E2E loopback, full-payload round trip, ownership/bounds, storage bounds) | `python3 tools/test.py --only wexbridge_owner_service` (ASan/UBSan) | `wexbridge_owner_service: ok` |
+| Full CPU suite | `python3 tools/test.py --output build/test-stage1` | **301 passed, 0 failed, 91 skipped**, 0 required skips, 0 not selected (`results.json`) |
+| Bridge asset/transport lint (allowlist, banned tokens, publication ownership, SPDX) | `python3 tests/wexbridge_assets.py` | `wexbridge_assets: ok` |
+| Kext DEBUG | `python3 tools/build.py --output build/DEBUG` | `WhateverXe` `78dfe62565e51e2777a0f59e5f12e008570150314b8ddc49e38543199783e42c`, `AppleIntelTGLCompat` `63d7da1b5746a2b38523b1b3b34d26ce58f1e9263a76eb83f62787fc33c096de` |
+| Kext RELEASE | `python3 tools/build.py --release --output build/RELEASE` | `WhateverXe` `6ea334c7266b17985960aaedb836f9951b05c47f2b75b98d6d68c84b97153c58`, `AppleIntelTGLCompat` `a18fa8ab6cbbee44ead24bcec673a684c809df39918fa851c341166b0afb9edf` |
+| Per-function stack budget (DEBUG `-O0`) | `build/DEBUG/boot-stack.json` | no symbol over its limit; `ownerHandle` 424, `publishReadOnly` 344, `callOwner` 168, `externalMethod` 88, `closeSession` 72, `clientDied` 24 (limit 2048) |
+| Host tools | `sh WhateverXeBridge/Tools/build_tools.sh build/tools` | both ad-hoc signed; `wexbridge selftest` **69 checks / 0 failures** |
+| Owner-contract end-to-end proof | `./build/tools/wexbridge e2e` | `result: pass`, 11 steps, 0 failures, `backend: loopback`, `hardwareDispatch: 0`, `features: 2047` (no hardware-submission bit) |
+
+The 301st test versus the 300-test base is the new `wexbridge_owner_service`.
+
+### What this does and does not prove
+
+- **Proves:** the owner contract's envelope, ownership, quota and bounds rules; the
+  loopback submit -> dispatch -> fence -> readback path including a full `OwnerMaxPayload`
+  (3912-byte) payload round trip; that both kext configurations compile the transport
+  within the frame budget; that no response can claim hardware dispatch.
+- **Does not prove:** that `WexBridgeService` registers or accepts a connection on a real
+  boot, any IOConnect call, any MMIO/register access, any engine execution, any codec
+  output, or any change to display/accel behaviour. No physical validation of `-wexbridge`
+  has been performed (B4).
+
+### GitHub Actions run
+
+Recorded after push in this section.
