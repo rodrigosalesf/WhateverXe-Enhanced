@@ -60,10 +60,25 @@ struct OwnerAllocation {
 constexpr uint64_t kAllocationAlign = 16384ull;
 constexpr uint64_t kCommandTimeoutNs = 5000000000ull;  // 5 s, per dispatch
 
+// A producer surface the backend imported for the owner. The backend keeps the reference and
+// the geometry so release can drop the import (never free the producer's memory) and the
+// execute path can address the surface as a texture.
+struct OwnerSurfaceRecord {
+    uint32_t surfaceID;
+    IOSurfaceRef reference;
+    void *pointer;
+    uint64_t bytes;
+    uint32_t width;
+    uint32_t height;
+    uint32_t rowBytes;
+};
+
 struct MetalBackend {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
     id<MTLComputePipelineState> pipeline;
+    id<MTLComputePipelineState> surfacePipeline;
+    OwnerSurfaceRecord surfaces[4];
     uint64_t dispatches;
     uint64_t bytesExecuted;
     double gpuMs;
@@ -93,6 +108,14 @@ void metalRelease(void *context, void *pointer, uint64_t bytes) {
     MetalBackend *backend = static_cast<MetalBackend *>(context);
     (void)bytes;
     if (!backend || !pointer) return;
+    // Imported storage belongs to the producer: the owner dropping the import must not free
+    // memory it never allocated.
+    for (OwnerSurfaceRecord &surface : backend->surfaces) {
+        if (surface.pointer != pointer) continue;
+        if (surface.reference) CFRelease(surface.reference);
+        surface = OwnerSurfaceRecord {};
+        return;
+    }
     for (OwnerAllocation &slot : backend->allocations) {
         if (slot.pointer != pointer) continue;
         slot.pointer = nullptr;
@@ -119,6 +142,73 @@ WB::Status metalExecute(void *context, const WB::OwnerBackendJob &job) {
     MetalBackend *backend = static_cast<MetalBackend *>(context);
     if (!backend || !job.src || !job.dst || !job.bytes) return WB::Status::InvalidArgument;
     if (job.bytes > WB::MaxJobBytes) return WB::Status::OutOfBounds;
+
+    // A job whose destination is an imported surface writes into storage the producer owns,
+    // so the backend addresses it as a texture on the producer's IOSurface rather than as a
+    // plain buffer it allocated.
+    for (const OwnerSurfaceRecord &surface : backend->surfaces) {
+        if (surface.pointer != job.dst || !surface.reference) continue;
+        if (job.bytes > surface.bytes) return WB::Status::OutOfBounds;
+        const OwnerAllocation *source = nullptr;
+        for (const OwnerAllocation &slot : backend->allocations) {
+            if (!slot.pointer) continue;
+            const uintptr_t start = reinterpret_cast<uintptr_t>(slot.pointer);
+            const uintptr_t at = reinterpret_cast<uintptr_t>(job.src);
+            if (at >= start && at + job.bytes <= start + slot.bytes) { source = &slot; break; }
+        }
+        if (!source || !backend->surfacePipeline) return WB::Status::NotSupported;
+        @autoreleasepool {
+            MTLTextureDescriptor *descriptor = [MTLTextureDescriptor
+                texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                             width:surface.width
+                                            height:surface.height
+                                         mipmapped:NO];
+            descriptor.usage = MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead;
+            descriptor.storageMode = MTLStorageModeShared;
+            id<MTLTexture> texture = [backend->device newTextureWithDescriptor:descriptor
+                                                                     iosurface:surface.reference
+                                                                         plane:0];
+            id<MTLBuffer> srcBuffer = [backend->device newBufferWithBytesNoCopy:source->pointer
+                                                                        length:source->bytes
+                                                                       options:MTLResourceStorageModeShared
+                                                                   deallocator:nil];
+            if (!texture || !srcBuffer) return WB::Status::DeviceLost;
+            const uint64_t srcOffset = reinterpret_cast<uintptr_t>(job.src) -
+                                       reinterpret_cast<uintptr_t>(source->pointer);
+            uint32_t count = static_cast<uint32_t>(job.bytes);
+            id<MTLCommandBuffer> command = [backend->queue commandBuffer];
+            id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+            [encoder setComputePipelineState:backend->surfacePipeline];
+            [encoder setTexture:texture atIndex:0];
+            [encoder setBuffer:srcBuffer offset:static_cast<NSUInteger>(srcOffset) atIndex:0];
+            [encoder setBytes:&count length:sizeof(count) atIndex:1];
+            const NSUInteger threads = 16;
+            [encoder dispatchThreadgroups:MTLSizeMake((surface.width + threads - 1) / threads,
+                                                      (surface.height + threads - 1) / threads, 1)
+                    threadsPerThreadgroup:MTLSizeMake(threads, threads, 1)];
+            [encoder endEncoding];
+            dispatch_semaphore_t done = dispatch_semaphore_create(0);
+            [command addCompletedHandler:^(id<MTLCommandBuffer> buffer) {
+                (void)buffer;
+                dispatch_semaphore_signal(done);
+            }];
+            [command commit];
+            if (dispatch_semaphore_wait(done,
+                    dispatch_time(DISPATCH_TIME_NOW, kCommandTimeoutNs)) != 0) {
+                backend->timedOut++;
+                return WB::Status::Timeout;
+            }
+            if (command.status == MTLCommandBufferStatusError || command.error) {
+                backend->deviceErrors++;
+                return WB::Status::DeviceLost;
+            }
+            backend->dispatches++;
+            backend->bytesExecuted += job.bytes;
+            if (command.GPUEndTime > command.GPUStartTime)
+                backend->gpuMs += (command.GPUEndTime - command.GPUStartTime) * 1000.0;
+        }
+        return WB::Status::Ok;
+    }
 
     // A job names a range inside owner storage, so both pointers may sit at an offset into a
     // larger allocation. Metal wraps the whole allocation without copying and the shader is
@@ -193,8 +283,42 @@ WB::Status metalExecute(void *context, const WB::OwnerBackendJob &job) {
     return WB::Status::Ok;
 }
 
+WB::Status metalImportSurface(void *context, uint64_t surfaceID, WB::OwnerSurfaceView *out) {
+    MetalBackend *backend = static_cast<MetalBackend *>(context);
+    if (!backend || !out || surfaceID == 0u || surfaceID > 0xFFFFFFFFull)
+        return WB::Status::InvalidArgument;
+    IOSurfaceRef reference = IOSurfaceLookup(static_cast<IOSurfaceID>(surfaceID));
+    if (!reference) return WB::Status::NotFound;
+    OwnerSurfaceRecord *slot = nullptr;
+    for (OwnerSurfaceRecord &surface : backend->surfaces) {
+        if (!surface.reference) { slot = &surface; break; }
+    }
+    void *base = IOSurfaceGetBaseAddress(reference);
+    const uint64_t bytes = IOSurfaceGetAllocSize(reference);
+    if (!slot || !base || !bytes) {
+        CFRelease(reference);
+        return slot ? WB::Status::Internal : WB::Status::QuotaExceeded;
+    }
+    slot->surfaceID = static_cast<uint32_t>(surfaceID);
+    slot->reference = reference;
+    slot->pointer = base;
+    slot->bytes = bytes;
+    slot->width = static_cast<uint32_t>(IOSurfaceGetWidth(reference));
+    slot->height = static_cast<uint32_t>(IOSurfaceGetHeight(reference));
+    slot->rowBytes = static_cast<uint32_t>(IOSurfaceGetBytesPerRow(reference));
+
+    out->pointer = base;
+    out->sizeBytes = bytes;
+    out->rowBytes = slot->rowBytes;
+    out->width = slot->width;
+    out->height = slot->height;
+    out->format = static_cast<uint32_t>(WB::SurfaceFormat::BGRA8);
+    out->reserved = 0;
+    return WB::Status::Ok;
+}
+
 const WB::OwnerBackend kMetalOwnerBackend = {
-    "metal-compute", 0u, metalExecute, metalAllocate, metalRelease
+    "metal-compute", 0u, metalExecute, metalAllocate, metalRelease, metalImportSurface
 };
 
 // The one shader. Kept inline so the tool needs no separate .metallib next to it, and so the
@@ -203,15 +327,19 @@ const char *kShaderSource = R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 
-kernel void wex_surface_fill(texture2d<float, access::write> dst [[texture(0)]],
-                             constant uint &seed [[buffer(0)]],
-                             uint2 gid [[thread_position_in_grid]])
+kernel void wex_surface_from_buffer(texture2d<float, access::write> dst [[texture(0)]],
+                                    device const uchar *src [[buffer(0)]],
+                                    constant uint &count [[buffer(1)]],
+                                    uint2 gid [[thread_position_in_grid]])
 {
     if (gid.x >= dst.get_width() || gid.y >= dst.get_height()) return;
-    uint b = (gid.x * 31u + gid.y * 17u + seed) & 0xFFu;
-    uint g = (gid.x * 7u + gid.y * 3u + seed * 5u) & 0xFFu;
-    uint r = (gid.x ^ gid.y ^ seed) & 0xFFu;
-    dst.write(float4(float(r) / 255.0f, float(g) / 255.0f, float(b) / 255.0f, 1.0f), gid);
+    uint index = (gid.y * dst.get_width() + gid.x) * 4u;
+    if (index + 3u >= count) return;
+    // BGRA8 in memory; the texture is the same format, so the channels map straight across.
+    dst.write(float4(float(src[index + 2u]) / 255.0f,
+                     float(src[index + 1u]) / 255.0f,
+                     float(src[index + 0u]) / 255.0f,
+                     float(src[index + 3u]) / 255.0f), gid);
 }
 
 kernel void wex_first_light(device const uchar *src [[buffer(0)]],
@@ -526,43 +654,49 @@ struct SurfaceResult {
     uint64_t allocBytes;
     uint64_t requiredBytes;
     uint32_t planes;
+    uint64_t ownerReportedBytes;  // what OwnerCreateResource reported for the import
     uint64_t comparedBytes;
     uint64_t mismatches;
-    uint64_t controlMismatches;
+    uint32_t jobs;
     double gpuMs;
     bool layoutAccepted;
     bool passed;
 };
 
-constexpr uint32_t kSurfaceWidth = 256;
-constexpr uint32_t kSurfaceHeight = 256;
 constexpr uint32_t kSurfaceSeed = 0x51u;
 
 char surfaceStatus[64] = "ok";
 
-bool runSurfaceStage(MetalBackend &backend, id<MTLComputePipelineState> surfacePipeline,
+// The surface now enters the session like any other resource: the tool creates the producer
+// surface, hands its ID to OwnerCreateResource with the import flag, uploads the source bytes
+// through the contract, submits a job whose destination is that surface, and only then reads
+// the producer's memory back. If the owner refuses the import, nothing is written.
+bool runSurfaceStage(WB::OwnerService &service, uint32_t client, MetalBackend &backend,
                      SurfaceResult &out) {
     out = SurfaceResult {};
+    constexpr uint32_t kWidth = 128;
+    constexpr uint32_t kHeight = 128;
+    constexpr uint64_t kSurfaceBytes = static_cast<uint64_t>(kWidth) * kHeight * 4u;
 
     NSDictionary *properties = @{
-        (id)kIOSurfaceWidth : @(kSurfaceWidth),
-        (id)kIOSurfaceHeight : @(kSurfaceHeight),
+        (id)kIOSurfaceWidth : @(kWidth),
+        (id)kIOSurfaceHeight : @(kHeight),
         (id)kIOSurfaceBytesPerElement : @(4),
-        (id)kIOSurfaceBytesPerRow : @(kSurfaceWidth * 4),
+        (id)kIOSurfaceBytesPerRow : @(kWidth * 4),
         (id)kIOSurfacePixelFormat : @((uint32_t)'BGRA'),
     };
-    IOSurfaceRef surface = IOSurfaceCreate((__bridge CFDictionaryRef)properties);
-    if (!surface) {
+    IOSurfaceRef producer = IOSurfaceCreate((__bridge CFDictionaryRef)properties);
+    if (!producer) {
         std::snprintf(surfaceStatus, sizeof(surfaceStatus), "iosurface-create");
         return false;
     }
-    out.surfaceID = IOSurfaceGetID(surface);
-    out.width = static_cast<uint32_t>(IOSurfaceGetWidth(surface));
-    out.height = static_cast<uint32_t>(IOSurfaceGetHeight(surface));
-    out.bytesPerRow = static_cast<uint32_t>(IOSurfaceGetBytesPerRow(surface));
-    out.allocBytes = static_cast<uint64_t>(IOSurfaceGetAllocSize(surface));
+    out.surfaceID = IOSurfaceGetID(producer);
+    out.width = static_cast<uint32_t>(IOSurfaceGetWidth(producer));
+    out.height = static_cast<uint32_t>(IOSurfaceGetHeight(producer));
+    out.bytesPerRow = static_cast<uint32_t>(IOSurfaceGetBytesPerRow(producer));
+    out.allocBytes = static_cast<uint64_t>(IOSurfaceGetAllocSize(producer));
 
-    // Ask the bridge whether it would accept this exact layout.
+    // The bridge's own layout rules still have to accept what the producer handed over.
     WB::SurfaceDesc desc {};
     desc.format = static_cast<uint32_t>(WB::SurfaceFormat::BGRA8);
     desc.width = out.width;
@@ -579,99 +713,173 @@ bool runSurfaceStage(MetalBackend &backend, id<MTLComputePipelineState> surfaceP
     if (!out.layoutAccepted) {
         std::snprintf(surfaceStatus, sizeof(surfaceStatus), "layout-refused:%s",
                       WB::statusName(layout));
-        CFRelease(surface);
+        CFRelease(producer);
         return false;
     }
 
-    @autoreleasepool {
-        MTLTextureDescriptor *textureDesc = [MTLTextureDescriptor
-            texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
-                                         width:out.width
-                                        height:out.height
-                                     mipmapped:NO];
-        textureDesc.usage = MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead;
-        textureDesc.storageMode = MTLStorageModeShared;
-        id<MTLTexture> texture = [backend.device newTextureWithDescriptor:textureDesc
-                                                                iosurface:surface
-                                                                    plane:0];
-        if (!texture || !surfacePipeline) {
-            std::snprintf(surfaceStatus, sizeof(surfaceStatus), "texture-wrap");
-            CFRelease(surface);
-            return false;
-        }
+    bool ok = true;
+    uint32_t context = 0, source = 0, surface = 0, fence = 0;
 
-        uint32_t seed = kSurfaceSeed;
-        id<MTLCommandBuffer> command = [backend.queue commandBuffer];
-        id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
-        [encoder setComputePipelineState:surfacePipeline];
-        [encoder setTexture:texture atIndex:0];
-        [encoder setBytes:&seed length:sizeof(seed) atIndex:0];
-        const NSUInteger threads = 16;
-        [encoder dispatchThreadgroups:MTLSizeMake((out.width + threads - 1) / threads,
-                                                  (out.height + threads - 1) / threads, 1)
-                threadsPerThreadgroup:MTLSizeMake(threads, threads, 1)];
-        [encoder endEncoding];
-        dispatch_semaphore_t done = dispatch_semaphore_create(0);
-        [command addCompletedHandler:^(id<MTLCommandBuffer> buffer) {
-            (void)buffer;
-            dispatch_semaphore_signal(done);
-        }];
-        [command commit];
-        if (dispatch_semaphore_wait(done,
-                                    dispatch_time(DISPATCH_TIME_NOW, kCommandTimeoutNs)) != 0) {
-            std::snprintf(surfaceStatus, sizeof(surfaceStatus), "timeout");
-            CFRelease(surface);
-            return false;
-        }
-        if (command.status == MTLCommandBufferStatusError || command.error) {
-            std::snprintf(surfaceStatus, sizeof(surfaceStatus), "command-buffer-error");
-            CFRelease(surface);
-            return false;
-        }
-        if (command.GPUEndTime > command.GPUStartTime)
-            out.gpuMs = (command.GPUEndTime - command.GPUStartTime) * 1000.0;
+    auto createResource = [&](uint32_t kind, uint64_t size, uint32_t engines, uint32_t flags,
+                              uint64_t surfaceID) -> uint32_t {
+        WB::OwnerRequest request = makeRequest(WB::OwnerCreateResource, client);
+        request.args.create.kind = kind;
+        request.args.create.sizeBytes = size;
+        request.args.create.engines = engines;
+        request.args.create.flags = flags;
+        request.args.create.surfaceID = surfaceID;
+        if (kind == static_cast<uint32_t>(WB::ResourceKind::Surface))
+            request.args.create.format = static_cast<uint32_t>(WB::SurfaceFormat::BGRA8);
+        WB::OwnerResponse response {};
+        if (WB::ownerHandle(service, request, response, nowNs()) != WB::Status::Ok) return 0;
+        return response.handle;
+    };
+
+    context = createResource(static_cast<uint32_t>(WB::ResourceKind::Context), 0, WB::EngineBCS,
+                             0, 0);
+    source = createResource(static_cast<uint32_t>(WB::ResourceKind::Buffer), kSurfaceBytes, 0,
+                            0, 0);
+    fence = createResource(static_cast<uint32_t>(WB::ResourceKind::Fence), 0, 0, 0, 0);
+    if (!context || !source || !fence) {
+        std::snprintf(surfaceStatus, sizeof(surfaceStatus), "create-failed");
+        ok = false;
     }
 
-    // Read the surface back through IOSurface and compare with the CPU reference, in the
-    // byte order BGRA8 stores in memory.
-    IOSurfaceLock(surface, kIOSurfaceLockReadOnly, nullptr);
-    const uint8_t *base = static_cast<const uint8_t *>(IOSurfaceGetBaseAddress(surface));
-    for (uint32_t y = 0; y < out.height; ++y) {
-        const uint8_t *row = base + static_cast<uint64_t>(y) * out.bytesPerRow;
-        for (uint32_t x = 0; x < out.width; ++x) {
-            const uint8_t b = static_cast<uint8_t>((x * 31u + y * 17u + kSurfaceSeed) & 0xFFu);
-            const uint8_t g = static_cast<uint8_t>((x * 7u + y * 3u + kSurfaceSeed * 5u) & 0xFFu);
-            const uint8_t r = static_cast<uint8_t>((x ^ y ^ kSurfaceSeed) & 0xFFu);
-            const uint8_t *pixel = row + static_cast<uint64_t>(x) * 4u;
-            out.comparedBytes += 4;
-            if (pixel[0] != b || pixel[1] != g || pixel[2] != r || pixel[3] != 255u)
-                out.mismatches++;
-            // Control: a different seed must not match, otherwise the comparison is vacuous.
-            const uint8_t cb = static_cast<uint8_t>((x * 31u + y * 17u + kSurfaceSeed + 1u) & 0xFFu);
-            if (pixel[0] == cb) out.controlMismatches++;
+    // Import the producer surface into the owner session.
+    if (ok) {
+        WB::OwnerRequest request = makeRequest(WB::OwnerCreateResource, client);
+        request.args.create.kind = static_cast<uint32_t>(WB::ResourceKind::Surface);
+        request.args.create.format = static_cast<uint32_t>(WB::SurfaceFormat::BGRA8);
+        request.args.create.flags = WB::OwnerCreateFlagIOSurface;
+        request.args.create.surfaceID = out.surfaceID;
+        WB::OwnerResponse response {};
+        const WB::Status st = WB::ownerHandle(service, request, response, nowNs());
+        if (st != WB::Status::Ok || !response.handle) {
+            std::snprintf(surfaceStatus, sizeof(surfaceStatus), "import-refused:%s",
+                          WB::statusName(st));
+            ok = false;
+        } else {
+            surface = response.handle;
+            out.ownerReportedBytes = response.u64[0];
         }
     }
-    IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, nullptr);
-    CFRelease(surface);
 
-    out.passed = out.mismatches == 0 && out.controlMismatches < out.width;
-    if (!out.passed) std::snprintf(surfaceStatus, sizeof(surfaceStatus), "mismatch");
+    // Upload the source pattern through the contract.
+    if (ok) {
+        for (uint64_t offset = 0; ok && offset < kSurfaceBytes; offset += WB::OwnerMaxPayload) {
+            const uint64_t chunk = (kSurfaceBytes - offset < WB::OwnerMaxPayload)
+                                       ? (kSurfaceBytes - offset) : WB::OwnerMaxPayload;
+            WB::OwnerRequest request = makeRequest(WB::OwnerUpload, client);
+            request.args.io.resource = source;
+            request.args.io.offset = offset;
+            request.args.io.bytes = chunk;
+            request.payloadBytes = static_cast<uint32_t>(chunk);
+            for (uint64_t i = 0; i < chunk; ++i)
+                request.payload[i] = patternByte(offset + i, kSurfaceSeed);
+            WB::OwnerResponse response {};
+            if (WB::ownerHandle(service, request, response, nowNs()) != WB::Status::Ok) {
+                std::snprintf(surfaceStatus, sizeof(surfaceStatus), "upload-failed");
+                ok = false;
+            }
+        }
+    }
+
+    // One job, fenced: the backend copies the owner buffer into the imported surface.
+    const double gpuBefore = backend.gpuMs;
+    if (ok) {
+        WB::OwnerRequest request = makeRequest(WB::OwnerSubmit, client);
+        request.args.submit.context = context;
+        request.args.submit.engine = WB::EngineBCS;
+        request.args.submit.srcResource = source;
+        request.args.submit.dstResource = surface;
+        request.args.submit.fence = fence;
+        request.args.submit.srcBytes = kSurfaceBytes;
+        request.args.submit.dstBytes = kSurfaceBytes;
+        request.args.submit.fenceValue = 1;
+        request.args.submit.timeoutMs = WB::DefaultTimeoutMs;
+        WB::OwnerResponse response {};
+        WB::Status st = WB::ownerHandle(service, request, response, nowNs());
+        if (st == WB::Status::Ok) {
+            request = makeRequest(WB::OwnerPump, client);
+            request.args.pump.engine = WB::EngineBCS;
+            st = WB::ownerHandle(service, request, response, nowNs());
+        }
+        if (st == WB::Status::Ok) {
+            request = makeRequest(WB::OwnerWaitFence, client);
+            request.args.fence.resource = fence;
+            request.args.fence.value = 1;
+            st = WB::ownerHandle(service, request, response, nowNs());
+        }
+        if (st != WB::Status::Ok) {
+            std::snprintf(surfaceStatus, sizeof(surfaceStatus), "job-refused:%s",
+                          WB::statusName(st));
+            ok = false;
+        } else {
+            out.jobs = 1;
+            out.gpuMs = backend.gpuMs - gpuBefore;
+        }
+    }
+
+    // Compare the producer's own memory against what the owner session asked for.
+    if (ok) {
+        IOSurfaceLock(producer, kIOSurfaceLockReadOnly, nullptr);
+        const uint8_t *base = static_cast<const uint8_t *>(IOSurfaceGetBaseAddress(producer));
+        for (uint32_t y = 0; y < out.height; ++y) {
+            const uint8_t *row = base + static_cast<uint64_t>(y) * out.bytesPerRow;
+            for (uint32_t x = 0; x < out.width; ++x) {
+                const uint64_t index = (static_cast<uint64_t>(y) * out.width + x) * 4u;
+                const uint8_t *pixel = row + static_cast<uint64_t>(x) * 4u;
+                out.comparedBytes += 4;
+                if (pixel[0] != patternByte(index + 0u, kSurfaceSeed) ||
+                    pixel[1] != patternByte(index + 1u, kSurfaceSeed) ||
+                    pixel[2] != patternByte(index + 2u, kSurfaceSeed) ||
+                    pixel[3] != patternByte(index + 3u, kSurfaceSeed))
+                    out.mismatches++;
+            }
+        }
+        IOSurfaceUnlock(producer, kIOSurfaceLockReadOnly, nullptr);
+        out.passed = out.mismatches == 0;
+        if (!out.passed) std::snprintf(surfaceStatus, sizeof(surfaceStatus), "mismatch");
+    }
+
+    // Release everything through the contract: the surface release is what drops the import.
+    auto release = [&](uint32_t resource) {
+        if (!resource) return;
+        WB::OwnerRequest request = makeRequest(WB::OwnerReleaseResource, client);
+        request.args.io.resource = resource;
+        WB::OwnerResponse response {};
+        (void)WB::ownerHandle(service, request, response, nowNs());
+    };
+    release(context);
+    release(source);
+    release(surface);
+    release(fence);
+    bool importsHeld = false;
+    for (const OwnerSurfaceRecord &record : backend.surfaces)
+        if (record.reference) importsHeld = true;
+    if (importsHeld) {
+        std::snprintf(surfaceStatus, sizeof(surfaceStatus), "import-not-released");
+        ok = false;
+    }
+    CFRelease(producer);
+    out.passed = out.passed && ok;
     return out.passed;
 }
 
 void printSurface(const SurfaceResult &s) {
-    std::printf("    {\"stage\": \"surface\", \"path\": \"iosurface\", \"surfaceID\": %u, "
-                "\"width\": %u, \"height\": %u, \"bytesPerRow\": %u, \"allocBytes\": %llu, "
-                "\"bridgeRequiredBytes\": %llu, \"planes\": %u, \"layoutAccepted\": %s, "
-                "\"comparedBytes\": %llu, \"mismatches\": %llu, \"controlMatchedBytes\": %llu, "
-                "\"gpuMs\": %.3f, \"status\": \"%s\", \"result\": \"%s\"},\n",
+    std::printf("    {\"stage\": \"surface\", \"path\": \"iosurface-owner-resource\", "
+                "\"surfaceID\": %u, \"width\": %u, \"height\": %u, \"bytesPerRow\": %u, "
+                "\"allocBytes\": %llu, \"bridgeRequiredBytes\": %llu, \"planes\": %u, "
+                "\"ownerReportedBytes\": %llu, \"layoutAccepted\": %s, \"jobs\": %u, "
+                "\"comparedBytes\": %llu, \"mismatches\": %llu, \"gpuMs\": %.3f, "
+                "\"status\": \"%s\", \"result\": \"%s\"},\n",
                 s.surfaceID, s.width, s.height, s.bytesPerRow,
                 static_cast<unsigned long long>(s.allocBytes),
                 static_cast<unsigned long long>(s.requiredBytes), s.planes,
-                s.layoutAccepted ? "true" : "false",
+                static_cast<unsigned long long>(s.ownerReportedBytes),
+                s.layoutAccepted ? "true" : "false", s.jobs,
                 static_cast<unsigned long long>(s.comparedBytes),
-                static_cast<unsigned long long>(s.mismatches),
-                static_cast<unsigned long long>(s.controlMismatches), s.gpuMs,
+                static_cast<unsigned long long>(s.mismatches), s.gpuMs,
                 surfaceStatus, s.passed ? "pass" : "fail");
 }
 
@@ -795,8 +1003,8 @@ int main(int argc, char **argv) {
         backend.pipeline = function
             ? [backend.device newComputePipelineStateWithFunction:function error:&error]
             : nil;
-        id<MTLFunction> surfaceFunction = [library newFunctionWithName:@"wex_surface_fill"];
-        id<MTLComputePipelineState> surfacePipeline = surfaceFunction
+        id<MTLFunction> surfaceFunction = [library newFunctionWithName:@"wex_surface_from_buffer"];
+        backend.surfacePipeline = surfaceFunction
             ? [backend.device newComputePipelineStateWithFunction:surfaceFunction error:&error]
             : nil;
         backend.queue = [backend.device newCommandQueue];
@@ -882,7 +1090,7 @@ int main(int argc, char **argv) {
 
         // GPU output into an IOSurface whose layout the bridge accepts.
         SurfaceResult surface {};
-        const bool surfaceOk = runSurfaceStage(backend, surfacePipeline, surface);
+        const bool surfaceOk = runSurfaceStage(service, client, backend, surface);
         printSurface(surface);
         if (!surfaceOk) allPassed = false;
 
