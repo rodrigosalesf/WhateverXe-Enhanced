@@ -89,8 +89,10 @@ fails if the result is not `pass`. It proves the contract, not hardware executio
 transformation on the physical GPU: owner-allocated buffers are wrapped without a copy, a
 compute kernel transforms them, a fence confirms completion, and the result is compared byte
 for byte against an independent CPU reference, with a deliberate-mismatch control proving the
-comparison can fail. Exit 0 is a verified hardware run, 3 means the machine has no Metal
-device. See `docs/bridge/NEXUS_EXECUTION.md`.
+comparison can fail. Two further stages write into a real `IOSurface` whose layout
+`WexBridge::validateSurface` must accept, and run the same contract work while a second queue
+loads the GPU. Exit 0 is a verified hardware run, 3 means the machine has no Metal device. See
+`docs/bridge/NEXUS_EXECUTION.md`.
 
 ## Candidate package (lab only)
 

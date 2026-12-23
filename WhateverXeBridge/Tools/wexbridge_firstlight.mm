@@ -25,12 +25,16 @@
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#import <IOSurface/IOSurface.h>
 #import <IOKit/IOKitLib.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
 #include <ctime>
+#include <thread>
 #include <vector>
 
 #include "../Core/WexBridgeOwnerService.hpp"
@@ -199,6 +203,17 @@ const char *kShaderSource = R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 
+kernel void wex_surface_fill(texture2d<float, access::write> dst [[texture(0)]],
+                             constant uint &seed [[buffer(0)]],
+                             uint2 gid [[thread_position_in_grid]])
+{
+    if (gid.x >= dst.get_width() || gid.y >= dst.get_height()) return;
+    uint b = (gid.x * 31u + gid.y * 17u + seed) & 0xFFu;
+    uint g = (gid.x * 7u + gid.y * 3u + seed * 5u) & 0xFFu;
+    uint r = (gid.x ^ gid.y ^ seed) & 0xFFu;
+    dst.write(float4(float(r) / 255.0f, float(g) / 255.0f, float(b) / 255.0f, 1.0f), gid);
+}
+
 kernel void wex_first_light(device const uchar *src [[buffer(0)]],
                             device uchar *dst [[buffer(1)]],
                             constant uint &count [[buffer(2)]],
@@ -359,6 +374,7 @@ bool runStage(WB::OwnerService &service, uint32_t client, MetalBackend &backend,
     out.uploadNs = nowNs() - uploadStart;
 
     // Execute: one admitted job per MaxJobBytes window, each fenced.
+    const double gpuBefore = backend.gpuMs;
     const uint64_t executeStart = nowNs();
     uint64_t fenceValue = 0;
     for (uint64_t offset = 0; ok && offset < bytes; offset += WB::MaxJobBytes) {
@@ -448,7 +464,8 @@ bool runStage(WB::OwnerService &service, uint32_t client, MetalBackend &backend,
     }
     out.downloadNs = nowNs() - downloadStart;
     if (position != bytes) ok = false;
-    out.gpuNs = static_cast<uint64_t>(backend.gpuMs * 1e6);
+    // Per-stage GPU time: the backend accumulates across the run, so report the delta.
+    out.gpuNs = static_cast<uint64_t>((backend.gpuMs - gpuBefore) * 1e6);
 
     // Release everything the stage allocated.
     auto releaseResource = [&](uint32_t resource) {
@@ -491,6 +508,257 @@ void printStage(const StageResult &stage) {
                 stage.passed ? "pass" : "fail");
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Surface stage: GPU output lands in an IOSurface the owner's layout rules accept
+// ---------------------------------------------------------------------------------------------
+
+// The bridge's surface contract is applied to the real surface before anything is written to
+// it: the IOSurface's own geometry, stride and allocation size are handed to
+// WexBridge::validateSurface, so a layout the bridge would refuse never receives GPU output.
+// The surface is not yet an owner-allocated resource - that is a contract extension - and the
+// trace says so rather than implying more.
+struct SurfaceResult {
+    uint32_t surfaceID;
+    uint32_t width;
+    uint32_t height;
+    uint32_t bytesPerRow;
+    uint64_t allocBytes;
+    uint64_t requiredBytes;
+    uint32_t planes;
+    uint64_t comparedBytes;
+    uint64_t mismatches;
+    uint64_t controlMismatches;
+    double gpuMs;
+    bool layoutAccepted;
+    bool passed;
+};
+
+constexpr uint32_t kSurfaceWidth = 256;
+constexpr uint32_t kSurfaceHeight = 256;
+constexpr uint32_t kSurfaceSeed = 0x51u;
+
+char surfaceStatus[64] = "ok";
+
+bool runSurfaceStage(MetalBackend &backend, id<MTLComputePipelineState> surfacePipeline,
+                     SurfaceResult &out) {
+    out = SurfaceResult {};
+
+    NSDictionary *properties = @{
+        (id)kIOSurfaceWidth : @(kSurfaceWidth),
+        (id)kIOSurfaceHeight : @(kSurfaceHeight),
+        (id)kIOSurfaceBytesPerElement : @(4),
+        (id)kIOSurfaceBytesPerRow : @(kSurfaceWidth * 4),
+        (id)kIOSurfacePixelFormat : @((uint32_t)'BGRA'),
+    };
+    IOSurfaceRef surface = IOSurfaceCreate((__bridge CFDictionaryRef)properties);
+    if (!surface) {
+        std::snprintf(surfaceStatus, sizeof(surfaceStatus), "iosurface-create");
+        return false;
+    }
+    out.surfaceID = IOSurfaceGetID(surface);
+    out.width = static_cast<uint32_t>(IOSurfaceGetWidth(surface));
+    out.height = static_cast<uint32_t>(IOSurfaceGetHeight(surface));
+    out.bytesPerRow = static_cast<uint32_t>(IOSurfaceGetBytesPerRow(surface));
+    out.allocBytes = static_cast<uint64_t>(IOSurfaceGetAllocSize(surface));
+
+    // Ask the bridge whether it would accept this exact layout.
+    WB::SurfaceDesc desc {};
+    desc.format = static_cast<uint32_t>(WB::SurfaceFormat::BGRA8);
+    desc.width = out.width;
+    desc.height = out.height;
+    desc.strideBytes = out.bytesPerRow;
+    desc.planeStride[0] = out.bytesPerRow;
+    desc.planeOffset[0] = 0;
+    desc.sizeBytes = out.allocBytes;
+    desc.tiling = WB::TilingLinear;
+    desc.flags = WB::SurfaceFlagIOSurfaceBacked;
+    const WB::Status layout = WB::validateSurface(desc, WB::MaxSurfaceDimension, out.allocBytes,
+                                                  &out.requiredBytes, &out.planes);
+    out.layoutAccepted = (layout == WB::Status::Ok);
+    if (!out.layoutAccepted) {
+        std::snprintf(surfaceStatus, sizeof(surfaceStatus), "layout-refused:%s",
+                      WB::statusName(layout));
+        CFRelease(surface);
+        return false;
+    }
+
+    @autoreleasepool {
+        MTLTextureDescriptor *textureDesc = [MTLTextureDescriptor
+            texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                         width:out.width
+                                        height:out.height
+                                     mipmapped:NO];
+        textureDesc.usage = MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead;
+        textureDesc.storageMode = MTLStorageModeShared;
+        id<MTLTexture> texture = [backend.device newTextureWithDescriptor:textureDesc
+                                                                iosurface:surface
+                                                                    plane:0];
+        if (!texture || !surfacePipeline) {
+            std::snprintf(surfaceStatus, sizeof(surfaceStatus), "texture-wrap");
+            CFRelease(surface);
+            return false;
+        }
+
+        uint32_t seed = kSurfaceSeed;
+        id<MTLCommandBuffer> command = [backend.queue commandBuffer];
+        id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+        [encoder setComputePipelineState:surfacePipeline];
+        [encoder setTexture:texture atIndex:0];
+        [encoder setBytes:&seed length:sizeof(seed) atIndex:0];
+        const NSUInteger threads = 16;
+        [encoder dispatchThreadgroups:MTLSizeMake((out.width + threads - 1) / threads,
+                                                  (out.height + threads - 1) / threads, 1)
+                threadsPerThreadgroup:MTLSizeMake(threads, threads, 1)];
+        [encoder endEncoding];
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        [command addCompletedHandler:^(id<MTLCommandBuffer> buffer) {
+            (void)buffer;
+            dispatch_semaphore_signal(done);
+        }];
+        [command commit];
+        if (dispatch_semaphore_wait(done,
+                                    dispatch_time(DISPATCH_TIME_NOW, kCommandTimeoutNs)) != 0) {
+            std::snprintf(surfaceStatus, sizeof(surfaceStatus), "timeout");
+            CFRelease(surface);
+            return false;
+        }
+        if (command.status == MTLCommandBufferStatusError || command.error) {
+            std::snprintf(surfaceStatus, sizeof(surfaceStatus), "command-buffer-error");
+            CFRelease(surface);
+            return false;
+        }
+        if (command.GPUEndTime > command.GPUStartTime)
+            out.gpuMs = (command.GPUEndTime - command.GPUStartTime) * 1000.0;
+    }
+
+    // Read the surface back through IOSurface and compare with the CPU reference, in the
+    // byte order BGRA8 stores in memory.
+    IOSurfaceLock(surface, kIOSurfaceLockReadOnly, nullptr);
+    const uint8_t *base = static_cast<const uint8_t *>(IOSurfaceGetBaseAddress(surface));
+    for (uint32_t y = 0; y < out.height; ++y) {
+        const uint8_t *row = base + static_cast<uint64_t>(y) * out.bytesPerRow;
+        for (uint32_t x = 0; x < out.width; ++x) {
+            const uint8_t b = static_cast<uint8_t>((x * 31u + y * 17u + kSurfaceSeed) & 0xFFu);
+            const uint8_t g = static_cast<uint8_t>((x * 7u + y * 3u + kSurfaceSeed * 5u) & 0xFFu);
+            const uint8_t r = static_cast<uint8_t>((x ^ y ^ kSurfaceSeed) & 0xFFu);
+            const uint8_t *pixel = row + static_cast<uint64_t>(x) * 4u;
+            out.comparedBytes += 4;
+            if (pixel[0] != b || pixel[1] != g || pixel[2] != r || pixel[3] != 255u)
+                out.mismatches++;
+            // Control: a different seed must not match, otherwise the comparison is vacuous.
+            const uint8_t cb = static_cast<uint8_t>((x * 31u + y * 17u + kSurfaceSeed + 1u) & 0xFFu);
+            if (pixel[0] == cb) out.controlMismatches++;
+        }
+    }
+    IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, nullptr);
+    CFRelease(surface);
+
+    out.passed = out.mismatches == 0 && out.controlMismatches < out.width;
+    if (!out.passed) std::snprintf(surfaceStatus, sizeof(surfaceStatus), "mismatch");
+    return out.passed;
+}
+
+void printSurface(const SurfaceResult &s) {
+    std::printf("    {\"stage\": \"surface\", \"path\": \"iosurface\", \"surfaceID\": %u, "
+                "\"width\": %u, \"height\": %u, \"bytesPerRow\": %u, \"allocBytes\": %llu, "
+                "\"bridgeRequiredBytes\": %llu, \"planes\": %u, \"layoutAccepted\": %s, "
+                "\"comparedBytes\": %llu, \"mismatches\": %llu, \"controlMatchedBytes\": %llu, "
+                "\"gpuMs\": %.3f, \"status\": \"%s\", \"result\": \"%s\"},\n",
+                s.surfaceID, s.width, s.height, s.bytesPerRow,
+                static_cast<unsigned long long>(s.allocBytes),
+                static_cast<unsigned long long>(s.requiredBytes), s.planes,
+                s.layoutAccepted ? "true" : "false",
+                static_cast<unsigned long long>(s.comparedBytes),
+                static_cast<unsigned long long>(s.mismatches),
+                static_cast<unsigned long long>(s.controlMismatches), s.gpuMs,
+                surfaceStatus, s.passed ? "pass" : "fail");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Concurrency: the same contract work while another client hammers the same GPU
+// ---------------------------------------------------------------------------------------------
+
+struct ConcurrencyResult {
+    uint32_t backgroundJobs;
+    uint64_t backgroundBytes;
+    double baselineGpuMs;
+    double contendedGpuMs[3];
+    uint64_t mismatches[3];
+    bool passed;
+};
+
+bool runConcurrency(MetalBackend &backend, WB::OwnerService &service, uint32_t client,
+                    const StageResult &baseline, ConcurrencyResult &out) {
+    out = ConcurrencyResult {};
+    out.baselineGpuMs = baseline.gpuNs / 1e6;
+    @autoreleasepool {
+        id<MTLBuffer> a = [backend.device newBufferWithLength:(1u << 20)
+                                                     options:MTLResourceStorageModeShared];
+        id<MTLBuffer> b = [backend.device newBufferWithLength:(1u << 20)
+                                                     options:MTLResourceStorageModeShared];
+        if (!a || !b) return false;
+        MetalBackend *shared = &backend;
+        std::atomic<bool> stop {false};
+        std::atomic<uint32_t> jobs {0};
+        std::atomic<uint64_t> bytes {0};
+        std::thread worker([&]() {
+            @autoreleasepool {
+                id<MTLCommandQueue> queue = [shared->device newCommandQueue];
+                uint32_t count = 1u << 20;
+                uint32_t bias = kTransformBias;
+                while (!stop.load(std::memory_order_relaxed)) {
+                    id<MTLCommandBuffer> command = [queue commandBuffer];
+                    id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+                    [encoder setComputePipelineState:shared->pipeline];
+                    [encoder setBuffer:a offset:0 atIndex:0];
+                    [encoder setBuffer:b offset:0 atIndex:1];
+                    [encoder setBytes:&count length:sizeof(count) atIndex:2];
+                    [encoder setBytes:&bias length:sizeof(bias) atIndex:3];
+                    [encoder dispatchThreadgroups:MTLSizeMake((count + 63) / 64, 1, 1)
+                            threadsPerThreadgroup:MTLSizeMake(64, 1, 1)];
+                    [encoder endEncoding];
+                    [command commit];
+                    [command waitUntilCompleted];
+                    jobs.fetch_add(1, std::memory_order_relaxed);
+                    bytes.fetch_add(count, std::memory_order_relaxed);
+                }
+            }
+        });
+        // Give the competing client time to reach the GPU before the measured stages start.
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        bool ok = true;
+        for (int i = 0; i < 3; ++i) {
+            StageResult stage {};
+            const bool stageOk = runStage(service, client, backend, "contended-1MiB",
+                                          16ull * WB::MaxJobBytes, 0x1234u, stage);
+            out.contendedGpuMs[i] = stage.gpuNs / 1e6;
+            out.mismatches[i] = stage.mismatches;
+            if (!stageOk) ok = false;
+        }
+        stop.store(true, std::memory_order_relaxed);
+        worker.join();
+        out.backgroundJobs = jobs.load();
+        out.backgroundBytes = bytes.load();
+        // Zero background jobs would mean the "contended" numbers were measured alone.
+        out.passed = ok && out.backgroundJobs > 0;
+    }
+    return out.passed;
+}
+
+void printConcurrency(const ConcurrencyResult &c) {
+    std::printf("    {\"stage\": \"concurrency\", \"backgroundJobs\": %u, "
+                "\"backgroundBytes\": %llu, \"baselineGpuMs\": %.3f, "
+                "\"contendedGpuMs\": [%.3f, %.3f, %.3f], "
+                "\"mismatches\": [%llu, %llu, %llu], \"result\": \"%s\"},\n",
+                c.backgroundJobs, static_cast<unsigned long long>(c.backgroundBytes),
+                c.baselineGpuMs, c.contendedGpuMs[0], c.contendedGpuMs[1], c.contendedGpuMs[2],
+                static_cast<unsigned long long>(c.mismatches[0]),
+                static_cast<unsigned long long>(c.mismatches[1]),
+                static_cast<unsigned long long>(c.mismatches[2]),
+                c.passed ? "pass" : "fail");
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -526,6 +794,10 @@ int main(int argc, char **argv) {
         id<MTLFunction> function = [library newFunctionWithName:@"wex_first_light"];
         backend.pipeline = function
             ? [backend.device newComputePipelineStateWithFunction:function error:&error]
+            : nil;
+        id<MTLFunction> surfaceFunction = [library newFunctionWithName:@"wex_surface_fill"];
+        id<MTLComputePipelineState> surfacePipeline = surfaceFunction
+            ? [backend.device newComputePipelineStateWithFunction:surfaceFunction error:&error]
             : nil;
         backend.queue = [backend.device newCommandQueue];
         if (!backend.pipeline || !backend.queue) {
@@ -608,6 +880,18 @@ int main(int argc, char **argv) {
         printStage(control);
         if (!controlOk) allPassed = false;
 
+        // GPU output into an IOSurface whose layout the bridge accepts.
+        SurfaceResult surface {};
+        const bool surfaceOk = runSurfaceStage(backend, surfacePipeline, surface);
+        printSurface(surface);
+        if (!surfaceOk) allPassed = false;
+
+        // The same contract work while another client loads the same GPU.
+        ConcurrencyResult concurrency {};
+        const bool concurrencyOk = runConcurrency(backend, service, client, stages[2], concurrency);
+        printConcurrency(concurrency);
+        if (!concurrencyOk) allPassed = false;
+
         req = makeRequest(WB::OwnerClose, client);
         const WB::Status closeStatus = WB::ownerHandle(service, req, res, nowNs());
         uint64_t live = 0;
@@ -626,6 +910,8 @@ int main(int argc, char **argv) {
                     backend.gpuMs, backend.timedOut, backend.deviceErrors);
         std::printf("  \"reproducible\": %s,\n", reproducible ? "true" : "false");
         std::printf("  \"acceleratorMatched\": %s,\n", accelerator.matches ? "true" : "false");
+        std::printf("  \"surfaceLayoutAccepted\": %s,\n", surface.layoutAccepted ? "true" : "false");
+        std::printf("  \"concurrencyBackgroundJobs\": %u,\n", concurrency.backgroundJobs);
         if (!accelerator.matches) allPassed = false;
         std::printf("  \"result\": \"%s\"\n}\n", allPassed ? "pass" : "fail");
         return allPassed ? 0 : 1;

@@ -414,3 +414,30 @@ rather than compared against these.
   no engine command stream is submitted), any codec work, zero-copy or scanout, the kernel
   transport on a real boot, or anything about performance beyond the command-buffer times
   recorded above.
+
+## 11. NEXUS surface sharing and concurrency (2026-12-23, same host)
+
+Same machine, same constraints; nothing installed, loaded or rebooted. Only the host tool and
+the documentation changed in this step — the kext was not rebuilt, so the suite result in
+section 10 still describes the same kernel code.
+
+`build/tools/wexbridge-firstlight` (three consecutive runs, all exit 0):
+
+| Check | Result |
+| --- | --- |
+| Surface stage: GPU writes 256×256 BGRA8 into a real `IOSurface` | stride 1024, allocation 262 144 bytes, 1 plane |
+| Bridge layout gate (`WexBridge::validateSurface` on the surface's own geometry) | `ok`; required bytes = allocation; IOSurface-backed flag set |
+| Readback through `IOSurfaceLock` vs CPU reference | **0 mismatches** in 262 144 bytes; a shifted-seed control never matched |
+| Surface command-buffer GPU time | 0.010–0.012 ms |
+| Concurrency: background 1 MiB dispatches on a second queue during three 1 MiB contract stages | 138–171 dispatches, 138–179 MB |
+| Concurrency correctness | 0 mismatches in all three stages, all admitted and fenced |
+| Concurrency timing | 0.226–0.242 ms contended against a 0.228–0.232 ms baseline — no measurable contention at this size |
+| Owner storage after close | 0 bytes live |
+| Dispatches / bytes per run | 68 / 4 333 568 |
+
+**Reading of those numbers:** correctness under a concurrent GPU client is established (the
+compositor was also driving the panel throughout); contention is *not* measurable at this
+workload size, so no latency or throughput claim is made from it. The surface stage proves GPU
+output can land in storage the compositor could consume under the bridge's layout rules; the
+surface is not yet an owner-allocated resource, and `NEXUS_EXECUTION.md` lists that as the next
+experiment rather than as something already done.

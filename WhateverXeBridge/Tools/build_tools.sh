@@ -24,7 +24,8 @@ xcrun clang++ -std=c++17 -O2 -Wall -Wextra -Wno-missing-field-initializers \
 # same C++ header the kernel transport and the host tests use.
 xcrun clang++ -std=c++17 -O2 -Wall -Wextra -Wno-missing-field-initializers -fobjc-arc \
     -I"$ROOT/WhateverXe" WhateverXeBridge/Tools/wexbridge_firstlight.mm \
-    -framework Metal -framework Foundation -framework IOKit -o "$OUT/wexbridge-firstlight"
+    -framework Metal -framework Foundation -framework IOKit -framework IOSurface \
+    -o "$OUT/wexbridge-firstlight"
 
 # Match the project's established host-tool packaging flow: ad-hoc sign the
 # user-space executables (as CI does for XePlayer) and verify both signatures.
