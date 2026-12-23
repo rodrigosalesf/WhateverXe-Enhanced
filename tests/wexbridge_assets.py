@@ -140,22 +140,45 @@ def main() -> int:
     if 'checkKernelArgument("-wexbridge")' not in kern:
         fail("kern_xe.cpp does not gate the bridge hook on -wexbridge")
     hook = ROOT / "WhateverXe/kern_xe_bridge.hpp"
+    transport = ROOT / "WhateverXe/kern_xe_bridge_service.hpp"
     if not hook.is_file():
         fail("missing kernel bridge hook WhateverXe/kern_xe_bridge.hpp")
-    else:
+    if not transport.is_file():
+        fail("missing kernel bridge transport WhateverXe/kern_xe_bridge_service.hpp")
+    if hook.is_file():
         hook_text = hook.read_text()
         for banned in ["->write", "->read", "configWrite", "setProperty(\"TGL", "submit"]:
             if banned in hook_text and banned not in ["submit"]:
                 fail(f"kernel bridge hook contains hardware/legacy mutation token: {banned}")
         if "WexBridgeHardwareDispatch" not in hook_text or "false" not in hook_text:
             fail("kernel bridge hook must publish hardware dispatch as false")
+        if transport.name not in hook_text:
+            fail("kernel bridge hook does not pull in its transport")
+    if transport.is_file():
+        transport_text = transport.read_text()
+        for banned in ["->write", "->read", "configWrite", "setProperty(\"TGL", "submit"]:
+            if banned in transport_text and banned not in ["submit"]:
+                fail(f"kernel bridge transport contains hardware/legacy mutation token: {banned}")
+        # Publication stays in the hook: the transport only moves records.
+        if "setProperty" in transport_text:
+            fail("kernel bridge transport must not publish registry properties")
+        if "WexBridgeHardwareDispatch" in transport_text:
+            fail("kernel bridge transport must not publish the hardware dispatch flag")
 
-    # The kernel hook must be the only WhateverXe file that pulls bridge headers, so removing
-    # the hook is sufficient to return to the baseline driver.
+    # The kernel hook must be the only WhateverXe file that pulls bridge headers, and the
+    # transport must be reachable only from the hook, so removing the hook is sufficient to
+    # return to the baseline driver.
+    bridge_files = {"kern_xe.cpp", "kern_xe_bridge.hpp", "kern_xe_bridge_service.hpp"}
     for path in (ROOT / "WhateverXe").glob("*"):
-        if path.is_file() and path.suffix in {".hpp", ".cpp"} and path.name not in {"kern_xe.cpp", "kern_xe_bridge.hpp"}:
-            if "WhateverXeBridge" in path.read_text(errors="replace"):
-                fail(f"unexpected bridge include outside the hook: {path.name}")
+        if not (path.is_file() and path.suffix in {".hpp", ".cpp"}):
+            continue
+        if path.name in bridge_files:
+            continue
+        text = path.read_text(errors="replace")
+        if "WhateverXeBridge" in text:
+            fail(f"unexpected bridge include outside the hook: {path.name}")
+        if "kern_xe_bridge_service" in text:
+            fail(f"kernel bridge transport included outside the hook: {path.name}")
 
     # Documentation set and attribution note.
     for name in BRIDGE_DOCS:

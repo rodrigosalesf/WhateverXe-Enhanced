@@ -487,6 +487,7 @@ jobs:
           --require wexbridge_colour
           --require wexbridge_parsers
           --require wexbridge_adapter
+          --require wexbridge_owner_service
           --require wexbridge_assets
       - name: Compile Metal diagnostics (no GPU execution on CI)
         run: |
@@ -587,6 +588,10 @@ jobs:
           build/tools/wexbridge selftest
           build/tools/wexbridge simulate > /dev/null
           build/tools/wexbridge capabilities > /dev/null
+      - name: Run bridge owner-contract end-to-end proof
+        run: |
+          build/tools/wexbridge e2e > build/wexbridge-e2e.json
+          python3 -c "import json,sys; d=json.load(open('build/wexbridge-e2e.json')); sys.exit(0 if d.get('result')=='pass' else 1)"
       - name: Package bridge candidate with the established package.py flow
         run: |
           sh WhateverXeBridge/Scripts/package_candidate.sh --debug build/DEBUG --release build/RELEASE --output build/bridge-candidate
