@@ -1,0 +1,2162 @@
+{
+  "idle-t0.png": {
+    "All": {
+      "pixels": 302400,
+      "different": 47747,
+      "over2": 0,
+      "MAE": 0.0579,
+      "max": 1
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 1195,
+      "over2": 0,
+      "MAE": 0.0216,
+      "max": 1
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 833,
+      "over2": 0,
+      "MAE": 0.0179,
+      "max": 1
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 448,
+      "over2": 0,
+      "MAE": 0.0179,
+      "max": 1
+    }
+  },
+  "idle-t72.png": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "idle-return.png": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "A-idle-motion": {
+    "All": {
+      "pixels": 302400,
+      "different": 202010,
+      "over2": 200787,
+      "MAE": 51.5968,
+      "max": 253
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 19396,
+      "over2": 18534,
+      "MAE": 26.0054,
+      "max": 196
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 15642,
+      "over2": 15299,
+      "MAE": 21.8834,
+      "max": 116
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 6120,
+      "over2": 6120,
+      "MAE": 18.8392,
+      "max": 55
+    }
+  },
+  "A-idle-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 64,
+      "over2": 0,
+      "MAE": 0.0001,
+      "max": 2
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 25,
+      "over2": 0,
+      "MAE": 0.0007,
+      "max": 2
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "B-idle-motion": {
+    "All": {
+      "pixels": 302400,
+      "different": 224228,
+      "over2": 200771,
+      "MAE": 51.6243,
+      "max": 253
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 19405,
+      "over2": 18535,
+      "MAE": 26.0072,
+      "max": 196
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 15642,
+      "over2": 15285,
+      "MAE": 21.8756,
+      "max": 116
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 6325,
+      "over2": 6120,
+      "MAE": 18.8494,
+      "max": 55
+    }
+  },
+  "B-idle-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 47807,
+      "over2": 0,
+      "MAE": 0.058,
+      "max": 2
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 1219,
+      "over2": 0,
+      "MAE": 0.0222,
+      "max": 2
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 833,
+      "over2": 0,
+      "MAE": 0.0179,
+      "max": 1
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 448,
+      "over2": 0,
+      "MAE": 0.0179,
+      "max": 1
+    }
+  },
+  "quiet-t0.png": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "quiet-t72.png": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "quiet-return.png": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "A-quiet-motion": {
+    "All": {
+      "pixels": 302400,
+      "different": 202010,
+      "over2": 200787,
+      "MAE": 51.5968,
+      "max": 253
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 19396,
+      "over2": 18534,
+      "MAE": 26.0054,
+      "max": 196
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 15642,
+      "over2": 15299,
+      "MAE": 21.8834,
+      "max": 116
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 6120,
+      "over2": 6120,
+      "MAE": 18.8392,
+      "max": 55
+    }
+  },
+  "A-quiet-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 64,
+      "over2": 0,
+      "MAE": 0.0001,
+      "max": 2
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 25,
+      "over2": 0,
+      "MAE": 0.0007,
+      "max": 2
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "B-quiet-motion": {
+    "All": {
+      "pixels": 302400,
+      "different": 202010,
+      "over2": 200787,
+      "MAE": 51.5968,
+      "max": 253
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 19396,
+      "over2": 18534,
+      "MAE": 26.0054,
+      "max": 196
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 15642,
+      "over2": 15299,
+      "MAE": 21.8834,
+      "max": 116
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 6120,
+      "over2": 6120,
+      "MAE": 18.8392,
+      "max": 55
+    }
+  },
+  "B-quiet-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 64,
+      "over2": 0,
+      "MAE": 0.0001,
+      "max": 2
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 25,
+      "over2": 0,
+      "MAE": 0.0007,
+      "max": 2
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "open-t0.png": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "open-t72.png": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "open-return.png": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "A-open-motion": {
+    "All": {
+      "pixels": 302400,
+      "different": 202010,
+      "over2": 200787,
+      "MAE": 51.5968,
+      "max": 253
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 19396,
+      "over2": 18534,
+      "MAE": 26.0054,
+      "max": 196
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 15642,
+      "over2": 15299,
+      "MAE": 21.8834,
+      "max": 116
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 6120,
+      "over2": 6120,
+      "MAE": 18.8392,
+      "max": 55
+    }
+  },
+  "A-open-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 549,
+      "over2": 0,
+      "MAE": 0.0006,
+      "max": 2
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 25,
+      "over2": 0,
+      "MAE": 0.0007,
+      "max": 2
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 475,
+      "over2": 0,
+      "MAE": 0.0101,
+      "max": 1
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "B-open-motion": {
+    "All": {
+      "pixels": 302400,
+      "different": 202010,
+      "over2": 200787,
+      "MAE": 51.5968,
+      "max": 253
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 19396,
+      "over2": 18534,
+      "MAE": 26.0054,
+      "max": 196
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 15642,
+      "over2": 15299,
+      "MAE": 21.8834,
+      "max": 116
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 6120,
+      "over2": 6120,
+      "MAE": 18.8392,
+      "max": 55
+    }
+  },
+  "B-open-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 549,
+      "over2": 0,
+      "MAE": 0.0006,
+      "max": 2
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 25,
+      "over2": 0,
+      "MAE": 0.0007,
+      "max": 2
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 475,
+      "over2": 0,
+      "MAE": 0.0101,
+      "max": 1
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "again-t0.png": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "again-t72.png": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "again-return.png": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "A-again-motion": {
+    "All": {
+      "pixels": 302400,
+      "different": 202010,
+      "over2": 200787,
+      "MAE": 51.5968,
+      "max": 253
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 19396,
+      "over2": 18534,
+      "MAE": 26.0054,
+      "max": 196
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 15642,
+      "over2": 15299,
+      "MAE": 21.8834,
+      "max": 116
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 6120,
+      "over2": 6120,
+      "MAE": 18.8392,
+      "max": 55
+    }
+  },
+  "A-again-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 549,
+      "over2": 0,
+      "MAE": 0.0006,
+      "max": 2
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 25,
+      "over2": 0,
+      "MAE": 0.0007,
+      "max": 2
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 475,
+      "over2": 0,
+      "MAE": 0.0101,
+      "max": 1
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "B-again-motion": {
+    "All": {
+      "pixels": 302400,
+      "different": 202010,
+      "over2": 200787,
+      "MAE": 51.5968,
+      "max": 253
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 19396,
+      "over2": 18534,
+      "MAE": 26.0054,
+      "max": 196
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 15642,
+      "over2": 15299,
+      "MAE": 21.8834,
+      "max": 116
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 6120,
+      "over2": 6120,
+      "MAE": 18.8392,
+      "max": 55
+    }
+  },
+  "B-again-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 549,
+      "over2": 0,
+      "MAE": 0.0006,
+      "max": 2
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 25,
+      "over2": 0,
+      "MAE": 0.0007,
+      "max": 2
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 475,
+      "over2": 0,
+      "MAE": 0.0101,
+      "max": 1
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "A-base-repeat-t0": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "A-settings-repeat-t0": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "A-base-repeat-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "A-settings-repeat-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "A-base-repeat-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "A-settings-repeat-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "B-base-repeat-t0": {
+    "All": {
+      "pixels": 302400,
+      "different": 47747,
+      "over2": 0,
+      "MAE": 0.0579,
+      "max": 1
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 1195,
+      "over2": 0,
+      "MAE": 0.0216,
+      "max": 1
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 833,
+      "over2": 0,
+      "MAE": 0.0179,
+      "max": 1
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 448,
+      "over2": 0,
+      "MAE": 0.0179,
+      "max": 1
+    }
+  },
+  "B-settings-repeat-t0": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "B-base-repeat-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "B-settings-repeat-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "B-base-repeat-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "B-settings-repeat-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "AC-idle-t0": {
+    "All": {
+      "pixels": 302400,
+      "different": 47747,
+      "over2": 0,
+      "MAE": 0.0579,
+      "max": 1
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 1195,
+      "over2": 0,
+      "MAE": 0.0216,
+      "max": 1
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 833,
+      "over2": 0,
+      "MAE": 0.0179,
+      "max": 1
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 448,
+      "over2": 0,
+      "MAE": 0.0179,
+      "max": 1
+    }
+  },
+  "BC-idle-t0": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "AC-idle-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "BC-idle-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "AC-idle-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "BC-idle-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "C-idle-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 224228,
+      "over2": 200771,
+      "MAE": 51.6243,
+      "max": 253
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 19405,
+      "over2": 18535,
+      "MAE": 26.0072,
+      "max": 196
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 15642,
+      "over2": 15285,
+      "MAE": 21.8756,
+      "max": 116
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 6325,
+      "over2": 6120,
+      "MAE": 18.8494,
+      "max": 55
+    }
+  },
+  "C-idle-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 47807,
+      "over2": 0,
+      "MAE": 0.058,
+      "max": 2
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 1219,
+      "over2": 0,
+      "MAE": 0.0222,
+      "max": 2
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 833,
+      "over2": 0,
+      "MAE": 0.0179,
+      "max": 1
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 448,
+      "over2": 0,
+      "MAE": 0.0179,
+      "max": 1
+    }
+  },
+  "AC-quiet-t0": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "BC-quiet-t0": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "AC-quiet-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "BC-quiet-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "AC-quiet-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "BC-quiet-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "C-quiet-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 202010,
+      "over2": 200787,
+      "MAE": 51.5968,
+      "max": 253
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 19396,
+      "over2": 18534,
+      "MAE": 26.0054,
+      "max": 196
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 15642,
+      "over2": 15299,
+      "MAE": 21.8834,
+      "max": 116
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 6120,
+      "over2": 6120,
+      "MAE": 18.8392,
+      "max": 55
+    }
+  },
+  "C-quiet-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 64,
+      "over2": 0,
+      "MAE": 0.0001,
+      "max": 2
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 25,
+      "over2": 0,
+      "MAE": 0.0007,
+      "max": 2
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "AC-open-t0": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "BC-open-t0": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "AC-open-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "BC-open-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "AC-open-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "BC-open-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "C-open-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 202010,
+      "over2": 200787,
+      "MAE": 51.5968,
+      "max": 253
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 19396,
+      "over2": 18534,
+      "MAE": 26.0054,
+      "max": 196
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 15642,
+      "over2": 15299,
+      "MAE": 21.8834,
+      "max": 116
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 6120,
+      "over2": 6120,
+      "MAE": 18.8392,
+      "max": 55
+    }
+  },
+  "C-open-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 549,
+      "over2": 0,
+      "MAE": 0.0006,
+      "max": 2
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 25,
+      "over2": 0,
+      "MAE": 0.0007,
+      "max": 2
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 475,
+      "over2": 0,
+      "MAE": 0.0101,
+      "max": 1
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "AC-again-t0": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "BC-again-t0": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "AC-again-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "BC-again-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "AC-again-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "BC-again-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  },
+  "C-again-t72": {
+    "All": {
+      "pixels": 302400,
+      "different": 202010,
+      "over2": 200787,
+      "MAE": 51.5968,
+      "max": 253
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 19396,
+      "over2": 18534,
+      "MAE": 26.0054,
+      "max": 196
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 15642,
+      "over2": 15299,
+      "MAE": 21.8834,
+      "max": 116
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 6120,
+      "over2": 6120,
+      "MAE": 18.8392,
+      "max": 55
+    }
+  },
+  "C-again-return": {
+    "All": {
+      "pixels": 302400,
+      "different": 549,
+      "over2": 0,
+      "MAE": 0.0006,
+      "max": 2
+    },
+    "Glass": {
+      "pixels": 19491,
+      "different": 25,
+      "over2": 0,
+      "MAE": 0.0007,
+      "max": 2
+    },
+    "Vibrancy": {
+      "pixels": 15695,
+      "different": 475,
+      "over2": 0,
+      "MAE": 0.0101,
+      "max": 1
+    },
+    "Overlap": {
+      "pixels": 8736,
+      "different": 0,
+      "over2": 0,
+      "MAE": 0.0,
+      "max": 0
+    }
+  }
+}

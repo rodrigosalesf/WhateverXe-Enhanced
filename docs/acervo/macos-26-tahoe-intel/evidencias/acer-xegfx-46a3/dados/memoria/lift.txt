@@ -1,0 +1,2 @@
+queues=2 pending_at_gate=24 completed=24 checked_pixels=33417600 refreshes=24 bytes=33417600 unchanged=18 cpu_ns=18794337
+PASS

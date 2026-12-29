@@ -1,0 +1,42 @@
+diff --git a/plugin/NVMTLDevice.m b/plugin/NVMTLDevice.m
+index 9c40a05e3acade5e7b42d36459c2a3a17c11210d..6e82761bc0c86b01b5aded5d221478de132e24ad 100644
+--- a/plugin/NVMTLDevice.m
++++ b/plugin/NVMTLDevice.m
+@@ -1331,6 +1331,14 @@ - (instancetype)initWithAcceleratorPort:(mach_port_t)port {
+     }
+     if (!nvmtl_process_is_allowed()) { nvlog("  not allow-listed: no device for %s", getprogname()); return nil; }
+     nvlog("MTLIOAccelDevice's initWithAcceleratorPort: -> %p", (__bridge void *)self);
++    // Laboratory session only. Do not export options to other processes.
++    if (getprogname() && !strcmp(getprogname(), "WindowServer")) {
++        const int ok = !getenv("NVMTL_NO_TILED_RESYNC") &&
++            !setenv("NVMTL_XE_READONLY_ROW_PITCH","1",1) &&
++            !setenv("NVMTL_XE_MANAGED_R2","1",1) &&
++            !setenv("NVMTL_XE_ROWS_TRACE","1",1);
++        nvlog_raw("XeGfx46A3-Managed-R2 live pid=%d enabled=%d",getpid(),ok);
++    }
+     gNVMTLMainDevice = self;
+     nvmtl_ws_keep_video_in_metal();
+     nvmtl_ws_no_generic_shaders();   // <wtl/>
+diff --git a/plugin/xe_row_probe.inc b/plugin/xe_row_probe.inc
+index aa46d2d3a7df940e3dadfd8a40d4cc311f1039a1..d0d437f03e1181e3c93beb30cb7761fffa698b36 100644
+--- a/plugin/xe_row_probe.inc
++++ b/plugin/xe_row_probe.inc
+@@ -60,12 +60,16 @@ static void xe_rows_note(NVMTLBuffer *b, size_t copied, uint64_t ns) {
+     XE_RC_ADD(copiedBytes,copied);
+     XE_RC_ADD(cpuNS,ns);
+     if (!copied) XE_RC_ADD(unchanged,1);
++    int sample = 0;
+     if (b->_rowBytes==1180*4 && b->_rowCount==1180) {
+-        XE_RC_ADD(targetChecks,1); XE_RC_ADD(targetCopied,copied); XE_RC_ADD(targetCPU,ns);
++        uint64_t target = XE_RC_ADD(targetChecks,1);
++        uint64_t prior = XE_RC_ADD(targetCopied,copied);
++        XE_RC_ADD(targetCPU,ns);
++        sample = target < 8 || (copied && !prior);
+     }
+     const uint64_t now=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+     uint64_t last=XE_RC_GET(lastSample);
+-    if (count>8 && (now<=last || now-last<1000000000ull ||
++    if (!sample && count>8 && (now<=last || now-last<1000000000ull ||
+         !atomic_compare_exchange_strong(&xe_row_stats.lastSample,&last,now))) return;
+     char msg[488];
+     snprintf(msg,sizeof msg,"XeGfx46A3-Managed-R2 refresh pid=%d id=%llu bytes=%zu cpu_ns=%llu total_checks=%llu total_copied=%llu total_cpu_ns=%llu target_checks=%llu target_copied=%llu target_cpu_ns=%llu snapshots=%llu",

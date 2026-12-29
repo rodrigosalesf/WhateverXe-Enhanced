@@ -1,0 +1,15 @@
+{
+  "ensaio": "WindowServer",
+  "backup_identico": true,
+  "assinatura_verificada": true,
+  "troca_atomica_com_trava": true,
+  "amostras_estaveis_por_fase": 4,
+  "marcador_R2_habilitado": true,
+  "blocos_AB": 8,
+  "hash_A_igual_ao_restaurado": true,
+  "mapeamento_A_restaurado": true,
+  "controle_C_antes_depois": true,
+  "assinatura_final_valida": true,
+  "servicos_removidos": 2,
+  "pmset_inalterado": true
+}

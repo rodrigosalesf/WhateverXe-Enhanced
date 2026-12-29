@@ -1,0 +1,3 @@
+buffer texture: REFUSED, bytesPerRow 4720 is not a multiple of 32 B (the texture header's linear pitch unit)
+newTiledTextureWithDescriptor: linear view refused (fmt 80 1180x1180 bpr 4720 off 0, buffer 5570560 B, usage 0x1, mips 1 samples 1 array 1 depth 1 storage 1, src storage 0) -> stand-in view also REFUSED, copied texture
+newTiledTextureWithDescriptor: linear view refused -> copied texture (1180x1180 bpr 4720; said once)

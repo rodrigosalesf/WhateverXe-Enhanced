@@ -1,0 +1,39 @@
+diff --git a/plugin/NVMTLDevice.m b/plugin/NVMTLDevice.m
+index 9c40a05..ad87e98 100644
+--- a/plugin/NVMTLDevice.m
++++ b/plugin/NVMTLDevice.m
+@@ -1331,6 +1331,11 @@ - (instancetype)initWithAcceleratorPort:(mach_port_t)port {
+     }
+     if (!nvmtl_process_is_allowed()) { nvlog("  not allow-listed: no device for %s", getprogname()); return nil; }
+     nvlog("MTLIOAccelDevice's initWithAcceleratorPort: -> %p", (__bridge void *)self);
++    if (getprogname() && !strcmp(getprogname(), "WindowServer")) {
++        const int status = setenv("NVMTL_XE_READONLY_ROW_PITCH", "1", 1);
++        const char *opt = getenv("NVMTL_XE_READONLY_ROW_PITCH");
++        nvlog_raw("XeGfx46A3-ACI-AB3 live pid=%d enabled=%d", getpid(), !status && opt && !strcmp(opt, "1"));
++    }
+     gNVMTLMainDevice = self;
+     nvmtl_ws_keep_video_in_metal();
+     nvmtl_ws_no_generic_shaders();   // <wtl/>
+diff --git a/plugin/NVMTLObjects.m b/plugin/NVMTLObjects.m
+index 0e7efc1..9f436ce 100644
+--- a/plugin/NVMTLObjects.m
++++ b/plugin/NVMTLObjects.m
+@@ -1213,8 +1213,16 @@ - (IOSurfaceRef)iosurface { return NULL; }
+         if (d.pixelFormat == MTLPixelFormatBGRA8Unorm && d.usage == MTLTextureUsageShaderRead &&
+             bpr % 32 && nvmtl_vk_vendor() == 0x8086) {
+             const char *enabled = getenv("NVMTL_XE_READONLY_ROW_PITCH");
+-            if (enabled && !strcmp(enabled, "1"))
+-                return [self nvmtlReadOnlyRows:d offset:offset pitch:bpr];
++            if (enabled && !strcmp(enabled, "1")) {
++                id<MTLTexture> result = [self nvmtlReadOnlyRows:d offset:offset pitch:bpr];
++                if (getprogname() && !strcmp(getprogname(), "WindowServer")) {
++                    static _Atomic unsigned accepted, declined;
++                    unsigned hit = result ? atomic_fetch_add(&accepted, 1) : atomic_fetch_add(&declined, 1);
++                    if (hit < 8) nvlog_raw("XeGfx46A3-ACI-AB3 %s pid=%d %zux%zu pitch=%zu src=%lu dst=%lu",
++                        result ? "repack" : "refused", getpid(), w, h, (size_t)bpr, (unsigned long)_storage, (unsigned long)d.storageMode);
++                }
++                return result;
++            }
+         }
+         // <wtl> WindowServer's Terminal strips and iconservicesagent's icons ask for views that run past the end of their
+         // buffer (mostly NoCopy, so no spare page): give those a stand-in sized to the view, refilled from the caller's bytes

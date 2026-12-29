@@ -1,0 +1,9 @@
+bloco,versao,mapeamento_antes,mapeamento_depois,qualificado
+A-idle,ACI,OK,OK,sim
+A-quiet,ACI,OK,OK,sim
+A-open,ACI,OK,OK,sim
+A-again,ACI,OK,OK,sim
+B-idle,Managed R2,OK,OK,sim
+B-quiet,Managed R2,OK,OK,sim
+B-open,Managed R2,OK,OK,sim
+B-again,Managed R2,OK,OK,sim

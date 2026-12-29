@@ -1,0 +1,295 @@
+diff --git a/plugin/NVMTLEventSync.m b/plugin/NVMTLEventSync.m
+index 7a4409692d53bc4b801e64dd94aa3547d571bb1e..cdd0c7e6f02293cff07664b466e933856e2a6e6d 100644
+--- a/plugin/NVMTLEventSync.m
++++ b/plugin/NVMTLEventSync.m
+@@ -24,7 +24,7 @@ @interface NVMTLSubmissionPart : NSObject {
+     BOOL aheadEmpty;
+     BOOL claimed;
+     NSArray<NVMTLBuffer *> *copyInputs;
+-    BOOL copyInputsPrepared, hasHostCopies;
++    BOOL copyInputsPrepared, hasHostCopies, hasExtendedRows;
+ }
+ @end
+ static _Atomic unsigned gsub_inflight;
+@@ -726,7 +726,8 @@ static void nvmtl_prepare_submission_copies(NVMTLSubmissionPart *part) {
+     // backings once, but refresh their bytes only when it actually submits.
+     part->copyInputs = nvmtl_submission_copies(part->resources, NO);
+     for (NVMTLBuffer *buffer in part->copyInputs) {
+-        if (buffer->_hostPtr && !buffer->_hostRO) { part->hasHostCopies = YES; break; }   // <wtl> I-122: nothing writes read-only pages back, so no write-back can be overtaken
++        if (buffer->_rowCharge) { part->hasExtendedRows = YES; break; }
++        if (buffer->_hostPtr && !buffer->_hostRO) part->hasHostCopies = YES;   // <wtl> I-122: nothing writes read-only pages back, so no write-back can be overtaken
+     }
+     part->copyInputsPrepared = YES;
+ }
+@@ -779,6 +780,10 @@ - (BOOL)nvmtlSubmitAhead {
+             continue;
+         }
+         nvmtl_prepare_submission_copies(part);
++        // An extended staging buffer is reused. Only the serial worker may
++        // refresh it, after completing the previous part's fence. This also
++        // applies when the optional generic host-pointer hold is disabled.
++        if (part->hasExtendedRows) return nvmtl_ahead_no(5, part);
+         {
+             static int hold = -1;
+             if (hold < 0) { const char *e = getenv("NVMTL_GSUB_HOSTPTR_LIFT"); hold = (e && *e && *e != '0') ? 0 : 1; }
+diff --git a/plugin/NVMTLObjects.h b/plugin/NVMTLObjects.h
+index e9e970d4c4378c960ef5145c1ad16dd685a86b0f..f5a1e61d29b9121947df6b2a178db21172927276 100644
+--- a/plugin/NVMTLObjects.h
++++ b/plugin/NVMTLObjects.h
+@@ -27,6 +27,9 @@ static inline NSMutableData *nvmtl_fc_storage(NSUInteger count) {
+ @class NVMTLHeap;
+ @interface NVMTLBuffer : NSObject <MTLBuffer> { @public nvk_buffer _b; MTLStorageMode _storage; NVMTLHeap *_heap; NSUInteger _heapOffset;
+     void *_hostPtr; size_t _hostLen; id _hostDealloc; unsigned _hostKind; BOOL _hostRO; // kind: 1 NoCopy copy, 2 tiled stand-in, 3 view stand-in; RO: the caller's pages cannot be written by this process
++    NVMTLBuffer *_rowSource;
++    size_t _rowCharge; // nonzero only for the extended Managed staging path
++    size_t _rowOffset, _rowSourcePitch, _rowPitch, _rowBytes, _rowCount;
+     NVMTLHeap *_subHeap; NSUInteger _subCharge; BOOL _aliased;
+     nvk_buffer _shadow; int _syncOut; int _zshadow;
+     void *_swc;   /* nvmtl_swc*: this Shared buffer has a VRAM working copy (_b) and its system-memory side in _shadow */
+diff --git a/plugin/NVMTLObjects.m b/plugin/NVMTLObjects.m
+index 9b019b56ecaf231524943dd41ccc3ef4540c446f..a94c040f9bfb39416e94b752ec830e57add1b2af 100644
+--- a/plugin/NVMTLObjects.m
++++ b/plugin/NVMTLObjects.m
+@@ -1080,6 +1080,13 @@ static void nvmtl_run_dealloc(void *p, int later) {
+     void (^d)(void) = (void (^)(void))CFBridgingRelease(p);
+     if (later) dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), d); else d();
+ }
++#include "xe_managed_rows.h"
++static int aci_cache_ready(void); // ACI's existing memory-pressure source and cooldown
++
++static inline int xe_rows_enabled(void) {
++    return aci_on(ACI_VFE) && aci_switch(getenv("NVMTL_XE_MANAGED_R2"), 0);
++}
++
+ @implementation NVMTLBuffer
+ @dynamic sparseBufferTier;
+ - (IOSurfaceRef)iosurface { return NULL; }
+@@ -1095,6 +1102,26 @@ - (IOSurfaceRef)iosurface { return NULL; }
+     // so read-only views get a buffer of our own that is refilled from the caller's bytes at every submission.
+     const NSUInteger ru = d.usage & (MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget);
+     if (d.usage != MTLTextureUsageUnknown && !ru && !getenv("NVMTL_NO_TILED_RESYNC")) {
++        // XeGfx's tiled last resort already returns Shared storage. For the Managed
++        // request on a Shared CPU buffer, try a refreshed Shared copy first. Never
++        // change the caller's descriptor or relax the public Managed view path.
++        if (d.storageMode == MTLStorageModeManaged && _storage == MTLStorageModeShared &&
++            d.pixelFormat == MTLPixelFormatBGRA8Unorm && d.usage == MTLTextureUsageShaderRead &&
++            d.mipmapLevelCount == 1 && d.sampleCount == 1 && d.arrayLength == 1 && d.depth == 1 &&
++            bpr % 32 && nvmtl_vk_vendor() == 0x8086) {
++            const char *enabled = getenv("NVMTL_XE_READONLY_ROW_PITCH");
++            if (enabled && !strcmp(enabled, "1")) {
++                const size_t capacity = _hostPtr ? MIN(_hostLen, _b.size) : _b.size;
++                // Validate all rows including padding before a fallback can memcpy them.
++                if (!d.width || !d.height || d.width > UINT32_MAX || d.height > UINT32_MAX ||
++                    d.width > bpr / 4 || offset > capacity || bpr > (capacity - offset) / d.height)
++                    return nil;
++                MTLTextureDescriptor *shared = [d copy];
++                shared.storageMode = MTLStorageModeShared;
++                id<MTLTexture> refreshed = [self nvmtlReadOnlyRows:shared offset:offset pitch:bpr managed:YES];
++                if (refreshed) return refreshed;
++            }
++        }
+         NVMTLBuffer *s = [NVMTLBuffer new];
+         const size_t n = MIN((size_t)bpr * d.height, _b.size - offset);
+         if (s && !nvmtl_vk_buffer_create(n, 1, &s->_b) && s->_b.map) {
+@@ -1125,6 +1152,63 @@ - (IOSurfaceRef)iosurface { return NULL; }
+                                           (unsigned long)d.width, (unsigned long)d.height, (unsigned long)bpr); }
+     return c;
+ }
++// Experimental compatibility for CPU-authored BGRA strips with a pitch the Intel
++// linear image cannot represent. The aligned backing is a copy refreshed at submit.
++- (id<MTLTexture>)nvmtlReadOnlyRows:(MTLTextureDescriptor *)d offset:(size_t)offset pitch:(size_t)sourcePitch managed:(BOOL)managed {
++    if (!d.width || !d.height || d.width > SIZE_MAX / 4) return nil;
++    const size_t rowBytes = d.width * 4;
++    if (_storage != MTLStorageModeShared || d.storageMode != MTLStorageModeShared ||
++        _shadow.map || _heap || _subHeap || _rowSource || offset % 4 ||
++        _hostKind == 2 || _hostKind == 3 ||
++        sourcePitch % 4 || sourcePitch < rowBytes || sourcePitch > XE_ROWS_R1) return nil;
++
++    const size_t capacity = _hostPtr ? MIN(_hostLen, _b.size) : _b.size;
++    if (offset > capacity || rowBytes > capacity - offset ||
++        d.height - 1 > (capacity - offset - rowBytes) / sourcePitch) return nil;
++    size_t pitch = xe_rows_pitch(rowBytes, 256);
++    if (!pitch) return nil;
++    const BOOL extended = d.height > XE_ROWS_R1 / pitch;
++    if (extended) {
++        // Public linear views, the small R1 path and native aliases stay unchanged.
++        if (!managed || !xe_rows_enabled()) return nil;
++        pitch = xe_rows_pitch(rowBytes, 64);
++        if (!pitch || d.height > XE_ROWS_ONE / pitch || !aci_cache_ready()) return nil;
++    }
++    void *source = [self contents];
++    if (!source) return nil;
++    const size_t bytes = pitch * d.height;
++    NVMTLBuffer *staging = [NVMTLBuffer new];
++    if (!staging) return nil;
++    if (extended) {
++        const size_t charge = xe_rows_pitch(bytes, 4096);
++        if (!xe_rows_reserve(charge)) return nil;
++        staging->_rowCharge = charge;
++    }
++    if (nvmtl_vk_buffer_create(bytes, 1, &staging->_b) || !staging->_b.map) return nil;
++    staging->_storage = MTLStorageModeShared;
++    staging->_rowSource = self;
++    staging->_rowOffset = offset;
++    staging->_rowSourcePitch = sourcePitch;
++    staging->_rowPitch = pitch;
++    staging->_rowBytes = rowBytes;
++    staging->_rowCount = d.height;
++    staging->_hostPtr = (char *)source + offset;
++    staging->_hostLen = sourcePitch * (d.height - 1) + rowBytes;
++    staging->_hostRO = YES; // The compatibility view cannot write back to its source.
++    if (extended) {
++        // Initialize recycled memory including all padding, without first writing
++        // zeroes over the several MiB that are immediately replaced by source data.
++        for (size_t y = 0; y < d.height; ++y) {
++            unsigned char *out = (unsigned char *)staging->_b.map + y * pitch;
++            memcpy(out, (const unsigned char *)staging->_hostPtr + y * sourcePitch, rowBytes);
++            memset(out + rowBytes, 0, pitch - rowBytes);
++        }
++    } else {
++        memset(staging->_b.map, 0, bytes);
++        nvmtl_buffer_sync_in(staging);
++    }
++    return [staging newTextureWithDescriptor:d offset:0 bytesPerRow:pitch];
++}
+ - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)d offset:(NSUInteger)offset bytesPerRow:(NSUInteger)bpr {
+     extern int nvmtl_pixfmt_public(MTLPixelFormat f, uint32_t *vk, uint32_t *bpp, int *a8);
+     if (!d) return nil;
+@@ -1175,6 +1259,12 @@ - (IOSurfaceRef)iosurface { return NULL; }
+     const BOOL brec = !noRecycle && _nbpk && nvmtl_bpark_take(self, bkey, &t->_i) == 0;
+     if (!brec && nvmtl_vk_image_create_buffer_alias((uint32_t)w, (uint32_t)h, vkf, bpp, a8, (d.usage & MTLTextureUsageShaderWrite) != 0,
+                                            (d.usage & MTLTextureUsageRenderTarget) != 0, &_b, offset, bpr, &t->_i)) {
++        if (d.pixelFormat == MTLPixelFormatBGRA8Unorm && d.usage == MTLTextureUsageShaderRead &&
++            bpr % 32 && nvmtl_vk_vendor() == 0x8086) {
++            const char *enabled = getenv("NVMTL_XE_READONLY_ROW_PITCH");
++            if (enabled && !strcmp(enabled, "1"))
++                return [self nvmtlReadOnlyRows:d offset:offset pitch:bpr managed:NO];
++        }
+         // <wtl> WindowServer's Terminal strips and iconservicesagent's icons ask for views that run past the end of their
+         // buffer (mostly NoCopy, so no spare page): give those a stand-in sized to the view, refilled from the caller's bytes
+         // at every submission it is used in (and copied back when written)
+@@ -1261,14 +1351,21 @@ - (void)dealloc {
+     void (^d)(void *, NSUInteger) = _hostDealloc; _hostDealloc = nil;
+     void *const dp = _hostPtr ?: over ? over->map : _b.map; const NSUInteger dn = _hostLen ?: over ? over->size : _b.size;
+     if (d && over) { nvmtl_vk_buffer_destroy_then(over, nvmtl_run_dealloc, (void *)CFBridgingRetain([^{ d(dp, dn); } copy])); d = nil; }
+-    nvmtl_vk_buffer_retire(&_b); if (_shadow.buf) nvmtl_vk_buffer_retire(&_shadow);
++    if (_rowCharge)
++        nvmtl_vk_buffer_destroy_then(&_b, xe_rows_release, (void *)(uintptr_t)_rowCharge);
++    else
++        nvmtl_vk_buffer_retire(&_b);
++    if (_shadow.buf) nvmtl_vk_buffer_retire(&_shadow);
+     if (_swc) { nvmtl_swc_free((nvmtl_swc *)_swc); free(_swc); _swc = NULL; }
+     if (_subHeap) { NVMTLHeap *h = _subHeap; NSUInteger c = _subCharge; _subHeap = nil; _subCharge = 0;
+                     if (_subPlaced && c) { _subPlaced = NO; [h nvmtlGiveRange:_heapOffset length:c]; }
+                     [h nvmtlReleaseSubAllocation:c]; }
+     if (d) d(dp, dn); }
+ - (MTLStorageMode)storageMode { return _storage; }
+-- (void *)contents { nvmtl_buf_settle(self); if (_swc && _hostPtr) return _hostPtr; return _shadow.map ? _shadow.map : (_hostPtr ? _hostPtr : _b.map); }
++- (void *)contents { nvmtl_buf_settle(self);
++    // _hostPtr on a row copy describes the source, not our own padded storage.
++    if (_rowSource) return _b.map;
++    if (_swc && _hostPtr) return _hostPtr; return _shadow.map ? _shadow.map : (_hostPtr ? _hostPtr : _b.map); }
+ - (id<MTLHeap>)heap { return _heap ?: _subHeap; }
+ - (NSUInteger)heapOffset { return _heapOffset; }
+ - (NSUInteger)length { return _b.size; }
+@@ -2129,7 +2226,11 @@ - (NSUInteger)height { return MAX(1u, [self nvi]->h >> _baseLevel); }
+ - (NSUInteger)depth  { nvk_image *i = [self nvi]; return i->mtl_type == 7 ? MAX(1u, i->layers >> _baseLevel) : 1; }
+ - (NSUInteger)mipmapLevelCount { if (_parent) return _mips ? _mips : 1; uint32_t m = [self nvi]->mips; return m ? m : 1; }
+ - (id<MTLTexture>)parentTexture { return _viewParent; }
+-- (id<MTLResource>)rootResource { return _viewParent ? (id<MTLResource>)_viewParent : (id<MTLResource>)_backBuf; }
++- (id<MTLResource>)rootResource {
++    if (_viewParent) return (id<MTLResource>)_viewParent;
++    // Report the same logical resource as .buffer, never the private row copy.
++    return _backBuf && _backBuf->_rowSource ? _backBuf->_rowSource : _backBuf;
++}
+ - (kern_return_t)setOwnerWithIdentity:(task_id_token_t)t { return nvmtl_owner_check(t); }
+ - (NSUInteger)parentRelativeLevel { return _relativeLevel; }
+ - (NSUInteger)parentRelativeSlice { return _relativeSlice; }
+@@ -2158,9 +2259,9 @@ - (void)makeAliasable {
+     if (c) { if (p) [h nvmtlGiveRange:o length:c]; [h nvmtlReleaseSubAllocation:c]; }
+ }
+ - (MTLTextureUsage)usage { if (_usage) return (MTLTextureUsage)_usage; if (_parent) return [_parent usage]; return MTLTextureUsageShaderRead; }
+-- (id<MTLBuffer>)buffer { return _backBuf ? _backBuf : _parent ? [_parent buffer] : nil; }
+-- (NSUInteger)bufferOffset { return _backBuf ? _backOff : _parent ? [_parent bufferOffset] : 0; }
+-- (NSUInteger)bufferBytesPerRow { return _backBuf ? _backBPR : _parent ? [_parent bufferBytesPerRow] : 0; }
++- (id<MTLBuffer>)buffer { return _backBuf ? (_backBuf->_rowSource ?: _backBuf) : [_parent buffer]; }
++- (NSUInteger)bufferOffset { return _backBuf ? (_backBuf->_rowSource ? _backBuf->_rowOffset : _backOff) : [_parent bufferOffset]; }
++- (NSUInteger)bufferBytesPerRow { return _backBuf ? (_backBuf->_rowSource ? _backBuf->_rowSourcePitch : _backBPR) : [_parent bufferBytesPerRow]; }
+ - (BOOL)isShareable { return _parent ? NO : _shareable; }
+ - (MTLTextureSwizzleChannels)swizzle { return _hasSwz ? _swz : MTLTextureSwizzleChannelsMake(MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha); }
+ - (BOOL)isSparse { NVMTLTexture *r = _parent ? _parent : self; return (r->_heap && r->_heap->_type == MTLHeapTypeSparse) || (r->_subHeap && r->_subHeap->_type == MTLHeapTypeSparse); }
+@@ -9959,6 +10060,13 @@ static void nvmtl_buffer_sync_in(NVMTLBuffer *b)
+     if (b && b->_swc && b->_shadow.map) { nvmtl_swc_sync_in(b); return; }
+     if (!b || !b->_hostPtr || !b->_b.map || !b->_hostLen) return;
+     const uint64_t t0 = nvmtl_perf_now();
++    if (b->_rowSource) {
++        const size_t copied = xe_rows_refresh(b->_b.map, b->_hostPtr, b->_rowPitch,
++                                               b->_rowSourcePitch, b->_rowBytes, b->_rowCount,
++                                               b->_rowCharge != 0);
++        nvmtl_perf_note(NVP_SYNCIN, t0, copied);
++        return;
++    }
+     memcpy(b->_b.map, b->_hostPtr, b->_hostLen);
+     nvmtl_perf_note(NVP_SYNCIN, t0, b->_hostLen);
+ }
+diff --git a/plugin/xe_managed_rows.h b/plugin/xe_managed_rows.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..522cb2a0547ef0b7af574536562d5b4d4384f26b
+--- /dev/null
++++ b/plugin/xe_managed_rows.h
+@@ -0,0 +1,55 @@
++// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
++// Acer XeGfx, opt-in compatibility for read-only BGRA8 tiled requests.
++// Only the staging introduced above R1's cap consumes this process-wide budget.
++#pragma once
++#include <stddef.h>
++#include <stdint.h>
++#include <stdatomic.h>
++#include <string.h>
++
++enum { XE_ROWS_R1 = 4u << 20, XE_ROWS_ONE = 8u << 20, XE_ROWS_TOTAL = 16u << 20 };
++
++static inline size_t xe_rows_pitch(size_t bytes, size_t alignment) {
++    return (!bytes || bytes > SIZE_MAX - (alignment - 1)) ? 0 :
++        (bytes + alignment - 1) & ~(alignment - 1);
++}
++
++static _Atomic size_t xe_rows_live;
++static _Atomic size_t xe_rows_peak;
++static inline int xe_rows_reserve(size_t amount) {
++    if (!amount || amount > XE_ROWS_ONE) return 0;
++    size_t used = atomic_load_explicit(&xe_rows_live, memory_order_relaxed);
++    do {
++        if (used > XE_ROWS_TOTAL - amount) return 0;
++    } while (!atomic_compare_exchange_weak_explicit(&xe_rows_live, &used, used + amount,
++                                                     memory_order_relaxed, memory_order_relaxed));
++    size_t peak = atomic_load_explicit(&xe_rows_peak, memory_order_relaxed);
++    while (peak < used + amount &&
++           !atomic_compare_exchange_weak_explicit(&xe_rows_peak, &peak, used + amount,
++                                                   memory_order_relaxed, memory_order_relaxed)) {}
++    return 1;
++}
++
++// Return a lease only when the backend has actually destroyed the buffer.
++// The argument is an integer token, never a pointer into an Objective-C object.
++static inline void xe_rows_release(void *amount, int later) {
++    (void)later;
++    atomic_fetch_sub_explicit(&xe_rows_live, (size_t)(uintptr_t)amount, memory_order_relaxed);
++}
++
++// Do not infer freshness from a pointer, didModifyRange, or a frame number.
++// Direct Shared CPU stores need no notification. Compare the exact payload.
++static inline size_t xe_rows_refresh(unsigned char *dst, const unsigned char *src,
++                                     size_t dstPitch, size_t srcPitch,
++                                     size_t payload, size_t rows, int compare) {
++    size_t copied = 0;
++    for (size_t y = 0; y < rows; ++y) {
++        unsigned char *to = dst + y * dstPitch;
++        const unsigned char *from = src + y * srcPitch;
++        if (!compare || memcmp(to, from, payload) != 0) {
++            memcpy(to, from, payload);
++            copied += payload;
++        }
++    }
++    return copied;
++}

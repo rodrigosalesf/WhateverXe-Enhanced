@@ -1,0 +1,37 @@
+diff --git a/plugin/NVMTLObjects.m b/plugin/NVMTLObjects.m
+index a5d400e..d4fe878 100644
+--- a/plugin/NVMTLObjects.m
++++ b/plugin/NVMTLObjects.m
+@@ -1153,6 +1153,7 @@ - (IOSurfaceRef)iosurface { return NULL; }
+     const size_t rowBytes = d.width * 4;
+     if (_storage != MTLStorageModeShared || d.storageMode != MTLStorageModeShared ||
+         _shadow.map || _heap || _subHeap || _rowSource || offset % 4 ||
++        _hostKind == 2 || _hostKind == 3 ||
+         sourcePitch % 4 || sourcePitch < rowBytes || sourcePitch > maxStaging) return nil;
+
+     const size_t capacity = _hostPtr ? MIN(_hostLen, _b.size) : _b.size;
+@@ -1329,7 +1330,10 @@ - (void)dealloc {
+                     [h nvmtlReleaseSubAllocation:c]; }
+     if (d) d(dp, dn); }
+ - (MTLStorageMode)storageMode { return _storage; }
+-- (void *)contents { nvmtl_buf_settle(self); if (_swc && _hostPtr) return _hostPtr; return _shadow.map ? _shadow.map : (_hostPtr ? _hostPtr : _b.map); }
++- (void *)contents { nvmtl_buf_settle(self);
++    // _hostPtr on a row copy describes the source, not our own padded storage.
++    if (_rowSource) return _b.map;
++    if (_swc && _hostPtr) return _hostPtr; return _shadow.map ? _shadow.map : (_hostPtr ? _hostPtr : _b.map); }
+ - (id<MTLHeap>)heap { return _heap ?: _subHeap; }
+ - (NSUInteger)heapOffset { return _heapOffset; }
+ - (NSUInteger)length { return _b.size; }
+@@ -2190,7 +2194,11 @@ - (NSUInteger)height { return MAX(1u, [self nvi]->h >> _baseLevel); }
+ - (NSUInteger)depth  { nvk_image *i = [self nvi]; return i->mtl_type == 7 ? MAX(1u, i->layers >> _baseLevel) : 1; }
+ - (NSUInteger)mipmapLevelCount { if (_parent) return _mips ? _mips : 1; uint32_t m = [self nvi]->mips; return m ? m : 1; }
+ - (id<MTLTexture>)parentTexture { return _viewParent; }
+-- (id<MTLResource>)rootResource { return _viewParent ? (id<MTLResource>)_viewParent : (id<MTLResource>)_backBuf; }
++- (id<MTLResource>)rootResource {
++    if (_viewParent) return (id<MTLResource>)_viewParent;
++    // Report the same logical resource as .buffer, never the private row copy.
++    return _backBuf && _backBuf->_rowSource ? _backBuf->_rowSource : _backBuf;
++}
+ - (kern_return_t)setOwnerWithIdentity:(task_id_token_t)t { return nvmtl_owner_check(t); }
+ - (NSUInteger)parentRelativeLevel { return _relativeLevel; }
+ - (NSUInteger)parentRelativeSlice { return _relativeSlice; }

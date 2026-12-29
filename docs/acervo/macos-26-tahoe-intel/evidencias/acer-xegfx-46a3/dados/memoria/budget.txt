@@ -1,0 +1,5 @@
+budget live=16773120 peak=16773120 accepted=3 fallback=1
+height1771=accepted height1772=snapshot size_rejections=1
+aci_trim_cooldown=snapshot
+release_cycles=5 recent_live=0 peak=16773120
+PASS

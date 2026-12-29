@@ -20,3 +20,7 @@ CoreAudio apenas Null Audio Device virtual, 44.1 kHz, 2 canais, 1 stream entrada
 ## [Acer físico · kit CI894 sobre kext CI885 · 16/12/2026](evidencias/acer-ci894/README.md)
 
 CPU total caiu 13,72% no transporte integrado, com 219 pulos contra 195. A leitura indexada NV12 divergiu no Acer. H.264 e HEVC passaram em 16/16 sessões com hardware obrigatório.
+
+## [Acer físico · XeGfx Managed R2 · 29/12/2026](evidencias/acer-xegfx-46a3/RESULTADOS.md)
+
+A R2 corrigiu a textura dinâmica de 1180 × 1180 na bancada. No WindowServer, o recurso ficou estático em 22 verificações. A janela de ensaio apresentou 11 de 12 pares A/B idênticos e diferença máxima de um nível RGB no outro par. Nas aberturas dos Ajustes, a R2 registrou 48,07 flips/s entre controles de 49,28 e 46,67. Sem ganho consistente. ACI restaurado. Suspensão completa sem validação.

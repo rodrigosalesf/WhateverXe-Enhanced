@@ -1,0 +1,60 @@
+ACI · observações da suíte no host
+=== address,undefined ===
+== policy ==
+== render ==
+== compute ==
+== grid ==
+== admission ==
+PASS single submit consumes recording without premature callback
+PASS single successful callback uses the designated serial queue
+PASS last array member completes first; no early feedback
+PASS failed first member is reflected exactly once
+PASS whole batch timing envelope
+PASS later commit cannot consume earlier registrations
+PASS options released in flight; registrations remain separate and one-shot
+PASS empty tail does not finish a valid in-flight member
+PASS ACI recovery: invalid tail gives one error after the valid member
+PASS concurrent callbacks wait for one outstanding member
+PASS 64-member batch publishes one complete interval
+PASS no-options path retains residency until completion only
+PASS default feedback queue delivers a completion
+PASS timeouts=2 worker_slow=3 wait_133780us=ready spurious=21 concurrent_rounds=32
+PASS unconfirmed_arm counted_as_flip_ok=1 previous_surface_retained=1 budget_us=52000
+PASS 60Hz blanking sweep=104 max_observation_lag_us=19 max_poll_us=340
+PASS wrap_does_not_wait_extra_frame=1 adaptive_cooldown_checked=1
+=== thread ===
+== policy ==
+== render ==
+== compute ==
+== grid ==
+== admission ==
+PASS single submit consumes recording without premature callback
+PASS single successful callback uses the designated serial queue
+PASS last array member completes first; no early feedback
+PASS failed first member is reflected exactly once
+PASS whole batch timing envelope
+PASS later commit cannot consume earlier registrations
+PASS options released in flight; registrations remain separate and one-shot
+PASS empty tail does not finish a valid in-flight member
+PASS ACI recovery: invalid tail gives one error after the valid member
+PASS concurrent callbacks wait for one outstanding member
+PASS 64-member batch publishes one complete interval
+PASS no-options path retains residency until completion only
+PASS default feedback queue delivers a completion
+PASS timeouts=2 worker_slow=3 wait_133780us=ready spurious=21 concurrent_rounds=32
+PASS unconfirmed_arm counted_as_flip_ok=1 previous_surface_retained=1 budget_us=52000
+PASS 60Hz blanking sweep=104 max_observation_lag_us=19 max_poll_us=340
+PASS wrap_does_not_wait_extra_frame=1 adaptive_cooldown_checked=1
+== tools/test_xifb_visual.cpp ==
+== aci/tests/visual.cpp ==
+== aci/tests/timing.cpp ==
+== tools/fluid_shader.c ==
+== tools/tests/test_xe_boost.c ==
+PASS cases=242 pre_values=8830 profile=01800150 st1=01800154 no MMIO
+PASS ACI host suite
+
+ASan + UBSan
+budget attempts=80000 threads=8 peak=16777216 remaining=0 sparse_and_padding=OK
+
+TSan
+budget attempts=80000 threads=8 peak=16777216 remaining=0 sparse_and_padding=OK

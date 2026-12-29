@@ -1,0 +1,99 @@
+diff --git a/plugin/NVMTLObjects.h b/plugin/NVMTLObjects.h
+index e9e970d..1d6d739 100644
+--- a/plugin/NVMTLObjects.h
++++ b/plugin/NVMTLObjects.h
+@@ -27,6 +27,8 @@ static inline NSMutableData *nvmtl_fc_storage(NSUInteger count) {
+ @class NVMTLHeap;
+ @interface NVMTLBuffer : NSObject <MTLBuffer> { @public nvk_buffer _b; MTLStorageMode _storage; NVMTLHeap *_heap; NSUInteger _heapOffset;
+     void *_hostPtr; size_t _hostLen; id _hostDealloc; unsigned _hostKind; BOOL _hostRO; // kind: 1 NoCopy copy, 2 tiled stand-in, 3 view stand-in; RO: the caller's pages cannot be written by this process
++    NVMTLBuffer *_rowSource;
++    size_t _rowOffset, _rowSourcePitch, _rowPitch, _rowBytes, _rowCount;
+     NVMTLHeap *_subHeap; NSUInteger _subCharge; BOOL _aliased;
+     nvk_buffer _shadow; int _syncOut; int _zshadow;
+     void *_swc;   /* nvmtl_swc*: this Shared buffer has a VRAM working copy (_b) and its system-memory side in _shadow */
+diff --git a/plugin/NVMTLObjects.m b/plugin/NVMTLObjects.m
+index 9b019b5..0e7efc1 100644
+--- a/plugin/NVMTLObjects.m
++++ b/plugin/NVMTLObjects.m
+@@ -1125,6 +1125,41 @@ - (IOSurfaceRef)iosurface { return NULL; }
+                                           (unsigned long)d.width, (unsigned long)d.height, (unsigned long)bpr); }
+     return c;
+ }
++// Experimental compatibility for CPU-authored BGRA strips with a pitch the Intel
++// linear image cannot represent. The aligned backing is a copy refreshed at submit.
++- (id<MTLTexture>)nvmtlReadOnlyRows:(MTLTextureDescriptor *)d offset:(size_t)offset pitch:(size_t)sourcePitch {
++    const size_t alignment = 256;
++    const size_t maxStaging = 4 * 1024 * 1024;
++    const size_t rowBytes = d.width * 4;
++    if (_storage != MTLStorageModeShared || d.storageMode != MTLStorageModeShared ||
++        _shadow.map || _heap || _subHeap || _rowSource || offset % 4 ||
++        sourcePitch % 4 || sourcePitch < rowBytes || sourcePitch > maxStaging) return nil;
++
++    const size_t capacity = _hostPtr ? MIN(_hostLen, _b.size) : _b.size;
++    if (offset > capacity || rowBytes > capacity - offset ||
++        d.height - 1 > (capacity - offset - rowBytes) / sourcePitch) return nil;
++    const size_t pitch = (rowBytes + alignment - 1) & ~(alignment - 1);
++    if (d.height > maxStaging / pitch) return nil;
++    void *source = [self contents];
++    if (!source) return nil;
++
++    NVMTLBuffer *staging = [NVMTLBuffer new];
++    const size_t bytes = pitch * d.height;
++    if (nvmtl_vk_buffer_create(bytes, 1, &staging->_b) || !staging->_b.map) return nil;
++    staging->_storage = MTLStorageModeShared;
++    staging->_rowSource = self;
++    staging->_rowOffset = offset;
++    staging->_rowSourcePitch = sourcePitch;
++    staging->_rowPitch = pitch;
++    staging->_rowBytes = rowBytes;
++    staging->_rowCount = d.height;
++    staging->_hostPtr = (char *)source + offset;
++    staging->_hostLen = sourcePitch * (d.height - 1) + rowBytes;
++    staging->_hostRO = YES; // The compatibility view cannot write back to its source.
++    memset(staging->_b.map, 0, bytes);
++    nvmtl_buffer_sync_in(staging);
++    return [staging newTextureWithDescriptor:d offset:0 bytesPerRow:pitch];
++}
+ - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)d offset:(NSUInteger)offset bytesPerRow:(NSUInteger)bpr {
+     extern int nvmtl_pixfmt_public(MTLPixelFormat f, uint32_t *vk, uint32_t *bpp, int *a8);
+     if (!d) return nil;
+@@ -1175,6 +1210,12 @@ - (IOSurfaceRef)iosurface { return NULL; }
+     const BOOL brec = !noRecycle && _nbpk && nvmtl_bpark_take(self, bkey, &t->_i) == 0;
+     if (!brec && nvmtl_vk_image_create_buffer_alias((uint32_t)w, (uint32_t)h, vkf, bpp, a8, (d.usage & MTLTextureUsageShaderWrite) != 0,
+                                            (d.usage & MTLTextureUsageRenderTarget) != 0, &_b, offset, bpr, &t->_i)) {
++        if (d.pixelFormat == MTLPixelFormatBGRA8Unorm && d.usage == MTLTextureUsageShaderRead &&
++            bpr % 32 && nvmtl_vk_vendor() == 0x8086) {
++            const char *enabled = getenv("NVMTL_XE_READONLY_ROW_PITCH");
++            if (enabled && !strcmp(enabled, "1"))
++                return [self nvmtlReadOnlyRows:d offset:offset pitch:bpr];
++        }
+         // <wtl> WindowServer's Terminal strips and iconservicesagent's icons ask for views that run past the end of their
+         // buffer (mostly NoCopy, so no spare page): give those a stand-in sized to the view, refilled from the caller's bytes
+         // at every submission it is used in (and copied back when written)
+@@ -2158,9 +2199,9 @@ - (void)makeAliasable {
+     if (c) { if (p) [h nvmtlGiveRange:o length:c]; [h nvmtlReleaseSubAllocation:c]; }
+ }
+ - (MTLTextureUsage)usage { if (_usage) return (MTLTextureUsage)_usage; if (_parent) return [_parent usage]; return MTLTextureUsageShaderRead; }
+-- (id<MTLBuffer>)buffer { return _backBuf ? _backBuf : _parent ? [_parent buffer] : nil; }
+-- (NSUInteger)bufferOffset { return _backBuf ? _backOff : _parent ? [_parent bufferOffset] : 0; }
+-- (NSUInteger)bufferBytesPerRow { return _backBuf ? _backBPR : _parent ? [_parent bufferBytesPerRow] : 0; }
++- (id<MTLBuffer>)buffer { return _backBuf ? (_backBuf->_rowSource ?: _backBuf) : [_parent buffer]; }
++- (NSUInteger)bufferOffset { return _backBuf ? (_backBuf->_rowSource ? _backBuf->_rowOffset : _backOff) : [_parent bufferOffset]; }
++- (NSUInteger)bufferBytesPerRow { return _backBuf ? (_backBuf->_rowSource ? _backBuf->_rowSourcePitch : _backBPR) : [_parent bufferBytesPerRow]; }
+ - (BOOL)isShareable { return _parent ? NO : _shareable; }
+ - (MTLTextureSwizzleChannels)swizzle { return _hasSwz ? _swz : MTLTextureSwizzleChannelsMake(MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleAlpha); }
+ - (BOOL)isSparse { NVMTLTexture *r = _parent ? _parent : self; return (r->_heap && r->_heap->_type == MTLHeapTypeSparse) || (r->_subHeap && r->_subHeap->_type == MTLHeapTypeSparse); }
+@@ -9959,6 +10000,13 @@ static void nvmtl_buffer_sync_in(NVMTLBuffer *b)
+     if (b && b->_swc && b->_shadow.map) { nvmtl_swc_sync_in(b); return; }
+     if (!b || !b->_hostPtr || !b->_b.map || !b->_hostLen) return;
+     const uint64_t t0 = nvmtl_perf_now();
++    if (b->_rowSource) {
++        for (size_t row = 0; row < b->_rowCount; row++)
++            memcpy((char *)b->_b.map + row * b->_rowPitch,
++                   (const char *)b->_hostPtr + row * b->_rowSourcePitch, b->_rowBytes);
++        nvmtl_perf_note(NVP_SYNCIN, t0, b->_rowBytes * b->_rowCount);
++        return;
++    }
+     memcpy(b->_b.map, b->_hostPtr, b->_hostLen);
+     nvmtl_perf_note(NVP_SYNCIN, t0, b->_hostLen);
+ }

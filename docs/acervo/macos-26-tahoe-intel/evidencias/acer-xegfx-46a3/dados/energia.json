@@ -1,0 +1,20 @@
+{
+  "pmset_antes_igual_depois": true,
+  "perfis": {
+    "Battery Power": {
+      "standbydelayhigh": 86400,
+      "standbydelaylow": 10800,
+      "standby": 1,
+      "hibernatemode": 0
+    },
+    "AC Power": {
+      "standbydelayhigh": 86400,
+      "standbydelaylow": 10800,
+      "standby": 1,
+      "hibernatemode": 0
+    }
+  },
+  "framebuffer": "sleep forbidden (boot driver default)",
+  "sleep_count": 0,
+  "suspensao_completa_validada": false
+}

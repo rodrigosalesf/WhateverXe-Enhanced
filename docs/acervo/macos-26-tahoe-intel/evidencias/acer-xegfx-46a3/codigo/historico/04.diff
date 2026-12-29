@@ -1,0 +1,66 @@
+diff --git a/plugin/NVMTLDevice.m b/plugin/NVMTLDevice.m
+index 9c40a05..e3157f9 100644
+--- a/plugin/NVMTLDevice.m
++++ b/plugin/NVMTLDevice.m
+@@ -1331,6 +1331,11 @@ - (instancetype)initWithAcceleratorPort:(mach_port_t)port {
+     }
+     if (!nvmtl_process_is_allowed()) { nvlog("  not allow-listed: no device for %s", getprogname()); return nil; }
+     nvlog("MTLIOAccelDevice's initWithAcceleratorPort: -> %p", (__bridge void *)self);
++    if (getprogname() && !strcmp(getprogname(), "WindowServer")) {
++        const int status = setenv("NVMTL_XE_READONLY_ROW_PITCH", "1", 1);
++        const char *opt = getenv("NVMTL_XE_READONLY_ROW_PITCH");
++        nvlog_raw("XeGfx46A3-ACI-AB4 live pid=%d enabled=%d", getpid(), !status && opt && !strcmp(opt, "1"));
++    }
+     gNVMTLMainDevice = self;
+     nvmtl_ws_keep_video_in_metal();
+     nvmtl_ws_no_generic_shaders();   // <wtl/>
+diff --git a/plugin/NVMTLObjects.h b/plugin/NVMTLObjects.h
+index 1d6d739..5226a15 100644
+--- a/plugin/NVMTLObjects.h
++++ b/plugin/NVMTLObjects.h
+@@ -28,6 +28,7 @@ static inline NSMutableData *nvmtl_fc_storage(NSUInteger count) {
+ @interface NVMTLBuffer : NSObject <MTLBuffer> { @public nvk_buffer _b; MTLStorageMode _storage; NVMTLHeap *_heap; NSUInteger _heapOffset;
+     void *_hostPtr; size_t _hostLen; id _hostDealloc; unsigned _hostKind; BOOL _hostRO; // kind: 1 NoCopy copy, 2 tiled stand-in, 3 view stand-in; RO: the caller's pages cannot be written by this process
+     NVMTLBuffer *_rowSource;
++    unsigned _wsManagedProbe;
+     size_t _rowOffset, _rowSourcePitch, _rowPitch, _rowBytes, _rowCount;
+     NVMTLHeap *_subHeap; NSUInteger _subCharge; BOOL _aliased;
+     nvk_buffer _shadow; int _syncOut; int _zshadow;
+diff --git a/plugin/NVMTLObjects.m b/plugin/NVMTLObjects.m
+index a5d400e..626ea54 100644
+--- a/plugin/NVMTLObjects.m
++++ b/plugin/NVMTLObjects.m
+@@ -1112,6 +1112,19 @@ - (IOSurfaceRef)iosurface { return NULL; }
+                 MTLTextureDescriptor *shared = [d copy];
+                 shared.storageMode = MTLStorageModeShared;
+                 id<MTLTexture> refreshed = [self nvmtlReadOnlyRows:shared offset:offset pitch:bpr];
++                if (getprogname() && !strcmp(getprogname(), "WindowServer")) {
++                    static _Atomic unsigned ok, no;
++                    unsigned hit = refreshed ? atomic_fetch_add(&ok, 1) : atomic_fetch_add(&no, 1);
++                    if (hit < 8) {
++                        if ([refreshed isKindOfClass:[NVMTLTexture class]]) {
++                            NVMTLBuffer *staged = ((NVMTLTexture *)refreshed)->_backBuf;
++                            if (staged && staged->_rowSource == self) staged->_wsManagedProbe = hit + 1;
++                        }
++                        nvlog_raw("XeGfx46A3-ACI-AB4 %s pid=%d id=%u %zux%zu pitch=%zu src=%lu dst=%lu tiled",
++                            refreshed ? "repack" : "refused", getpid(), hit + 1, (size_t)d.width, (size_t)d.height,
++                            (size_t)bpr, (unsigned long)_storage, (unsigned long)d.storageMode);
++                    }
++                }
+                 if (refreshed) return refreshed;
+             }
+         }
+@@ -10025,6 +10038,13 @@ static void nvmtl_buffer_sync_in(NVMTLBuffer *b)
+             memcpy((char *)b->_b.map + row * b->_rowPitch,
+                    (const char *)b->_hostPtr + row * b->_rowSourcePitch, b->_rowBytes);
+         nvmtl_perf_note(NVP_SYNCIN, t0, b->_rowBytes * b->_rowCount);
++        // Only set after initialization, so initial fills cannot count as later copies.
++        if (b->_wsManagedProbe) {
++            static _Atomic unsigned count;
++            if (atomic_fetch_add(&count, 1) < 8)
++                nvlog_raw("XeGfx46A3-ACI-AB4 resync pid=%d id=%u bytes=%zu", getpid(),
++                          b->_wsManagedProbe, b->_rowBytes * b->_rowCount);
++        }
+         return;
+     }
+     memcpy(b->_b.map, b->_hostPtr, b->_hostLen);

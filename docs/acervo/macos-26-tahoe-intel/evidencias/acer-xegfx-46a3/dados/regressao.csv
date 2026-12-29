@@ -1,0 +1,5 @@
+variante,limites,metadados_Shared,metadados_Managed,barreiras,cenas_render,pixels_amostrados,erros,tempos_gpu,gpu_total_ms,recompilacao
+adaptive,59,OK,OK,4,7,13440,0,32,0.516,identica
+probe,59,OK,OK,4,7,13440,0,32,0.595,identica
+ws,59,OK,OK,4,7,13440,0,32,0.535,identica
+blit,59,OK,OK,4,7,13440,0,32,0.763,identica

@@ -1,0 +1,507 @@
+{
+  "status": "partial",
+  "pairs": [
+    "idle"
+  ],
+  "excluded_blocks": [
+    "B-open",
+    "B-quiet",
+    "B-again"
+  ],
+  "visible_during_B_open": false,
+  "used_in_final_comparison": false,
+  "timing": {
+    "A-idle": {
+      "link": {
+        "n": 484,
+        "median": 16.664,
+        "p95": 16.664,
+        "p99": 16.664,
+        "maximum": 16.664,
+        "over25": 0
+      },
+      "arrival": {
+        "n": 484,
+        "median": 16.666,
+        "p95": 16.805,
+        "p99": 16.884,
+        "maximum": 25.494,
+        "over25": 1
+      },
+      "poll": {
+        "n": 481,
+        "median": 16.662,
+        "p95": 18.941,
+        "p99": 20.938,
+        "maximum": 34.83,
+        "over25": 3
+      },
+      "poll_all": {
+        "n": 481,
+        "median": 16.662,
+        "p95": 18.941,
+        "p99": 20.938,
+        "maximum": 34.83,
+        "over25": 3
+      },
+      "coverage_s": 8.0659,
+      "observations": 482,
+      "jumps": 0,
+      "missed_samples": 0,
+      "duration": 8.087311249000095,
+      "counts": {
+        "iop_ok": 482,
+        "iop_vbl_hit": 483,
+        "iop_vbl_late": 0,
+        "iop_vbl_miss": 0,
+        "iop_xe_async_lost": 0,
+        "iop_xe_async_ok": 482,
+        "iop_xe_async_slow": 0,
+        "iop_xe_async_stuck": 0,
+        "iop_xe_flip_busy": 0,
+        "iop_xe_flip_fallback": 0,
+        "iop_xe_flip_ok": 482,
+        "iop_xe_queue_timeouts": 0
+      },
+      "appearance": "NSAppearanceNameDarkAqua",
+      "scale": 1,
+      "measured_fps": 59.634
+    },
+    "A-open": {
+      "link": {
+        "n": 438,
+        "median": 16.664,
+        "p95": 21.421,
+        "p99": 60.539,
+        "maximum": 225.501,
+        "over25": 17
+      },
+      "arrival": {
+        "n": 438,
+        "median": 16.669,
+        "p95": 24.228,
+        "p99": 60.021,
+        "maximum": 252.52,
+        "over25": 19
+      },
+      "poll": {
+        "n": 372,
+        "median": 16.772,
+        "p95": 49.336,
+        "p99": 83.239,
+        "maximum": 100.228,
+        "over25": 58
+      },
+      "poll_all": {
+        "n": 373,
+        "median": 16.774,
+        "p95": 49.519,
+        "p99": 84.796,
+        "maximum": 224.094,
+        "over25": 59
+      },
+      "coverage_s": 8.0322,
+      "observations": 374,
+      "jumps": 1,
+      "missed_samples": 2,
+      "duration": 8.07527697699993,
+      "counts": {
+        "iop_ok": 376,
+        "iop_vbl_hit": 376,
+        "iop_vbl_late": 0,
+        "iop_vbl_miss": 0,
+        "iop_xe_async_lost": 0,
+        "iop_xe_async_ok": 376,
+        "iop_xe_async_slow": 0,
+        "iop_xe_async_stuck": 0,
+        "iop_xe_flip_busy": 0,
+        "iop_xe_flip_fallback": 0,
+        "iop_xe_flip_ok": 376,
+        "iop_xe_queue_timeouts": 0
+      },
+      "appearance": "NSAppearanceNameDarkAqua",
+      "scale": 1,
+      "measured_fps": 46.687
+    },
+    "A-quiet": {
+      "link": {
+        "n": 482,
+        "median": 16.664,
+        "p95": 16.664,
+        "p99": 16.664,
+        "maximum": 16.664,
+        "over25": 0
+      },
+      "arrival": {
+        "n": 482,
+        "median": 16.665,
+        "p95": 16.809,
+        "p99": 16.874,
+        "maximum": 17.002,
+        "over25": 0
+      },
+      "poll": {
+        "n": 479,
+        "median": 16.663,
+        "p95": 19.25,
+        "p99": 20.737,
+        "maximum": 35.97,
+        "over25": 1
+      },
+      "poll_all": {
+        "n": 479,
+        "median": 16.663,
+        "p95": 19.25,
+        "p99": 20.737,
+        "maximum": 35.97,
+        "over25": 1
+      },
+      "coverage_s": 8.0007,
+      "observations": 480,
+      "jumps": 0,
+      "missed_samples": 0,
+      "duration": 8.051667127999963,
+      "counts": {
+        "iop_ok": 480,
+        "iop_vbl_hit": 480,
+        "iop_vbl_late": 0,
+        "iop_vbl_miss": 0,
+        "iop_xe_async_lost": 0,
+        "iop_xe_async_ok": 480,
+        "iop_xe_async_slow": 0,
+        "iop_xe_async_stuck": 0,
+        "iop_xe_flip_busy": 0,
+        "iop_xe_flip_fallback": 0,
+        "iop_xe_flip_ok": 480,
+        "iop_xe_queue_timeouts": 0
+      },
+      "appearance": "NSAppearanceNameDarkAqua",
+      "scale": 1,
+      "measured_fps": 59.87
+    },
+    "A-again": {
+      "link": {
+        "n": 485,
+        "median": 16.664,
+        "p95": 16.664,
+        "p99": 16.664,
+        "maximum": 16.796,
+        "over25": 0
+      },
+      "arrival": {
+        "n": 485,
+        "median": 16.664,
+        "p95": 16.802,
+        "p99": 16.881,
+        "maximum": 16.985,
+        "over25": 0
+      },
+      "poll": {
+        "n": 458,
+        "median": 16.681,
+        "p95": 31.709,
+        "p99": 34.553,
+        "maximum": 50.359,
+        "over25": 24
+      },
+      "poll_all": {
+        "n": 458,
+        "median": 16.681,
+        "p95": 31.709,
+        "p99": 34.553,
+        "maximum": 50.359,
+        "over25": 24
+      },
+      "coverage_s": 8.0452,
+      "observations": 459,
+      "jumps": 0,
+      "missed_samples": 0,
+      "duration": 8.100611832999903,
+      "counts": {
+        "iop_ok": 459,
+        "iop_vbl_hit": 460,
+        "iop_vbl_late": 0,
+        "iop_vbl_miss": 0,
+        "iop_xe_async_lost": 0,
+        "iop_xe_async_ok": 459,
+        "iop_xe_async_slow": 0,
+        "iop_xe_async_stuck": 0,
+        "iop_xe_flip_busy": 0,
+        "iop_xe_flip_fallback": 0,
+        "iop_xe_flip_ok": 459,
+        "iop_xe_queue_timeouts": 0
+      },
+      "appearance": "NSAppearanceNameDarkAqua",
+      "scale": 1,
+      "measured_fps": 56.928
+    },
+    "B-idle": {
+      "link": {
+        "n": 482,
+        "median": 16.664,
+        "p95": 16.664,
+        "p99": 16.664,
+        "maximum": 35.483,
+        "over25": 1
+      },
+      "arrival": {
+        "n": 482,
+        "median": 16.664,
+        "p95": 16.789,
+        "p99": 18.037,
+        "maximum": 34.957,
+        "over25": 1
+      },
+      "poll": {
+        "n": 465,
+        "median": 16.658,
+        "p95": 19.402,
+        "p99": 33.778,
+        "maximum": 49.553,
+        "over25": 12
+      },
+      "poll_all": {
+        "n": 466,
+        "median": 16.659,
+        "p95": 19.458,
+        "p99": 33.797,
+        "maximum": 49.553,
+        "over25": 13
+      },
+      "coverage_s": 8.0154,
+      "observations": 467,
+      "jumps": 1,
+      "missed_samples": 1,
+      "duration": 8.07455954399984,
+      "counts": {
+        "iop_ok": 468,
+        "iop_vbl_hit": 468,
+        "iop_vbl_late": 0,
+        "iop_vbl_miss": 0,
+        "iop_xe_async_lost": 0,
+        "iop_xe_async_ok": 468,
+        "iop_xe_async_slow": 0,
+        "iop_xe_async_stuck": 0,
+        "iop_xe_flip_busy": 0,
+        "iop_xe_flip_fallback": 0,
+        "iop_xe_flip_ok": 468,
+        "iop_xe_queue_timeouts": 0
+      },
+      "appearance": "NSAppearanceNameDarkAqua",
+      "scale": 1,
+      "measured_fps": 58.263
+    }
+  },
+  "pixels": {
+    "idle-t0": {
+      "All": {
+        "pixels": 302400,
+        "different": 63213,
+        "over2": 199,
+        "MAE": 0.1288,
+        "max": 3
+      },
+      "Glass": {
+        "pixels": 19491,
+        "different": 1195,
+        "over2": 0,
+        "MAE": 0.0216,
+        "max": 1
+      },
+      "Vibrancy": {
+        "pixels": 15695,
+        "different": 15263,
+        "over2": 183,
+        "MAE": 1.2912,
+        "max": 3
+      },
+      "Overlap": {
+        "pixels": 8736,
+        "different": 448,
+        "over2": 0,
+        "MAE": 0.0179,
+        "max": 1
+      }
+    },
+    "idle-t72": {
+      "All": {
+        "pixels": 302400,
+        "different": 16387,
+        "over2": 0,
+        "MAE": 0.071,
+        "max": 2
+      },
+      "Glass": {
+        "pixels": 19491,
+        "different": 0,
+        "over2": 0,
+        "MAE": 0.0,
+        "max": 0
+      },
+      "Vibrancy": {
+        "pixels": 15695,
+        "different": 15235,
+        "over2": 0,
+        "MAE": 1.2734,
+        "max": 2
+      },
+      "Overlap": {
+        "pixels": 8736,
+        "different": 0,
+        "over2": 0,
+        "MAE": 0.0,
+        "max": 0
+      }
+    },
+    "idle-return": {
+      "All": {
+        "pixels": 302400,
+        "different": 16381,
+        "over2": 0,
+        "MAE": 0.0709,
+        "max": 2
+      },
+      "Glass": {
+        "pixels": 19491,
+        "different": 0,
+        "over2": 0,
+        "MAE": 0.0,
+        "max": 0
+      },
+      "Vibrancy": {
+        "pixels": 15695,
+        "different": 15229,
+        "over2": 0,
+        "MAE": 1.2733,
+        "max": 2
+      },
+      "Overlap": {
+        "pixels": 8736,
+        "different": 0,
+        "over2": 0,
+        "MAE": 0.0,
+        "max": 0
+      }
+    },
+    "A-idle-t72": {
+      "All": {
+        "pixels": 302400,
+        "different": 202045,
+        "over2": 200790,
+        "MAE": 51.5969,
+        "max": 253
+      },
+      "Glass": {
+        "pixels": 19491,
+        "different": 19396,
+        "over2": 18534,
+        "MAE": 26.0054,
+        "max": 196
+      },
+      "Vibrancy": {
+        "pixels": 15695,
+        "different": 15677,
+        "over2": 15302,
+        "MAE": 21.8849,
+        "max": 116
+      },
+      "Overlap": {
+        "pixels": 8736,
+        "different": 6120,
+        "over2": 6120,
+        "MAE": 18.8392,
+        "max": 55
+      }
+    },
+    "A-idle-return": {
+      "All": {
+        "pixels": 302400,
+        "different": 64,
+        "over2": 0,
+        "MAE": 0.0001,
+        "max": 2
+      },
+      "Glass": {
+        "pixels": 19491,
+        "different": 25,
+        "over2": 0,
+        "MAE": 0.0007,
+        "max": 2
+      },
+      "Vibrancy": {
+        "pixels": 15695,
+        "different": 0,
+        "over2": 0,
+        "MAE": 0.0,
+        "max": 0
+      },
+      "Overlap": {
+        "pixels": 8736,
+        "different": 0,
+        "over2": 0,
+        "MAE": 0.0,
+        "max": 0
+      }
+    },
+    "B-idle-t72": {
+      "All": {
+        "pixels": 302400,
+        "different": 224228,
+        "over2": 200771,
+        "MAE": 51.6243,
+        "max": 253
+      },
+      "Glass": {
+        "pixels": 19491,
+        "different": 19405,
+        "over2": 18535,
+        "MAE": 26.0072,
+        "max": 196
+      },
+      "Vibrancy": {
+        "pixels": 15695,
+        "different": 15642,
+        "over2": 15285,
+        "MAE": 21.8756,
+        "max": 116
+      },
+      "Overlap": {
+        "pixels": 8736,
+        "different": 6325,
+        "over2": 6120,
+        "MAE": 18.8494,
+        "max": 55
+      }
+    },
+    "B-idle-return": {
+      "All": {
+        "pixels": 302400,
+        "different": 47807,
+        "over2": 0,
+        "MAE": 0.058,
+        "max": 2
+      },
+      "Glass": {
+        "pixels": 19491,
+        "different": 1219,
+        "over2": 0,
+        "MAE": 0.0222,
+        "max": 2
+      },
+      "Vibrancy": {
+        "pixels": 15695,
+        "different": 833,
+        "over2": 0,
+        "MAE": 0.0179,
+        "max": 1
+      },
+      "Overlap": {
+        "pixels": 8736,
+        "different": 448,
+        "over2": 0,
+        "MAE": 0.0179,
+        "max": 1
+      }
+    }
+  }
+}

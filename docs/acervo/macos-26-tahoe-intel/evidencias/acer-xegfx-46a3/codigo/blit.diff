@@ -1,0 +1,101 @@
+diff --git a/plugin/NVMTLObjects.h b/plugin/NVMTLObjects.h
+index f5a1e61d29b9121947df6b2a178db21172927276..0f05c954ff98a270a11095b723612b8965c3aa76 100644
+--- a/plugin/NVMTLObjects.h
++++ b/plugin/NVMTLObjects.h
+@@ -28,6 +28,8 @@ static inline NSMutableData *nvmtl_fc_storage(NSUInteger count) {
+ @interface NVMTLBuffer : NSObject <MTLBuffer> { @public nvk_buffer _b; MTLStorageMode _storage; NVMTLHeap *_heap; NSUInteger _heapOffset;
+     void *_hostPtr; size_t _hostLen; id _hostDealloc; unsigned _hostKind; BOOL _hostRO; // kind: 1 NoCopy copy, 2 tiled stand-in, 3 view stand-in; RO: the caller's pages cannot be written by this process
+     NVMTLBuffer *_rowSource;
++    NSHashTable *_xeRowMirrors; // weak views, stored only on their source buffer
++    _Atomic unsigned _xeRowRegistered;
+     size_t _rowCharge; // nonzero only for the extended Managed staging path
+     size_t _rowOffset, _rowSourcePitch, _rowPitch, _rowBytes, _rowCount;
+     NVMTLHeap *_subHeap; NSUInteger _subCharge; BOOL _aliased;
+diff --git a/plugin/NVMTLObjects.m b/plugin/NVMTLObjects.m
+index a94c040f9bfb39416e94b752ec830e57add1b2af..53926026279dd5a1815042d82d6bbeb47e012aa4 100644
+--- a/plugin/NVMTLObjects.m
++++ b/plugin/NVMTLObjects.m
+@@ -1207,7 +1207,19 @@ - (IOSurfaceRef)iosurface { return NULL; }
+         memset(staging->_b.map, 0, bytes);
+         nvmtl_buffer_sync_in(staging);
+     }
+-    return [staging newTextureWithDescriptor:d offset:0 bytesPerRow:pitch];
++    NVMTLTexture *view = (NVMTLTexture *)[staging newTextureWithDescriptor:d offset:0 bytesPerRow:pitch];
++    // Optional lab path. Only direct Shared buffers have a Vulkan source that
++    // always matches their caller-visible bytes. Do not retain any views here.
++    if (view && extended && !_hostPtr && !_swc && !_b.sparse && _b.buf && _b.map == source &&
++        aci_switch(getenv("NVMTL_XE_MANAGED_R2_BLIT"), 0)) {
++        @synchronized (self) {
++            if (!_xeRowMirrors) _xeRowMirrors = [[NSHashTable alloc]
++                initWithOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality capacity:1];
++            [_xeRowMirrors addObject:view];
++            atomic_store_explicit(&_xeRowRegistered, 1, memory_order_release);
++        }
++    }
++    return (id<MTLTexture>)view;
+ }
+ - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)d offset:(NSUInteger)offset bytesPerRow:(NSUInteger)bpr {
+     extern int nvmtl_pixfmt_public(MTLPixelFormat f, uint32_t *vk, uint32_t *bpp, int *a8);
+@@ -8005,6 +8017,36 @@ static NSUInteger nvmtl_texture_slice_count(NVMTLTexture *t) {
+     return t;
+ }
+ static BOOL nvmtl_rb_root(NVMTLTexture *t) { return t && (t->_parent ?: t)->_rbSwap; }
++// Refresh pre-existing Managed views immediately after their Shared source is
++// written by a tracked blit. A submit-time CPU comparison precedes this write.
++// The existing backend transfer puts the barriers and image transitions in
++// the same command stream, before even a later encoder in that command buffer.
++static void xe_rows_after_blit(NVMTLCommandBuffer *cb, NVMTLBuffer *dst, size_t off, size_t n) {
++    if (!atomic_load_explicit(&dst->_xeRowRegistered, memory_order_acquire) || !n ||
++        off > dst->_b.size || n > dst->_b.size - off) return;
++    NSArray *targets;
++    @synchronized (dst) { targets = dst->_xeRowMirrors.allObjects; }
++    for (NVMTLTexture *view in targets) {
++        NVMTLBuffer *staging = view->_backBuf;
++        if (!staging || !staging->_rowCharge || staging->_rowSource != dst) continue;
++        const size_t base = staging->_rowOffset, pitch = staging->_rowSourcePitch;
++        if (off + n <= base || (off >= base && off - base >= staging->_hostLen)) continue;
++        const size_t start = off > base ? off - base : 0;
++        const size_t end = MIN(off + n - base, staging->_hostLen);
++        const size_t y = start / pitch + (start % pitch >= staging->_rowBytes);
++        const size_t limit = 1 + (end - 1) / pitch;
++        if (y >= limit) continue; // only source padding was written
++        // Keep both the image and its backing alive until this transfer retires.
++        [cb->_resources addObject:view];
++        if (limit > staging->_rowCount ||
++            nvmtl_vk_cmd_copy_buffer_to_image_level_layer(&cb->_c, &dst->_b, base + y * pitch,
++                (uint32_t)pitch, [view nvi], 0, (uint32_t)y, (uint32_t)(staging->_rowBytes / 4),
++                (uint32_t)(limit - y), 0, 0)) {
++            [cb nvmtlRecordEncodingError:[NSError errorWithDomain:MTLCommandBufferErrorDomain
++                code:MTLCommandBufferErrorInternal userInfo:@{NSLocalizedDescriptionKey:@"Managed row transfer failed"}]];
++        }
++    }
++}
+ @implementation NVMTLBlitCommandEncoder
+ - (unsigned long long)globalTraceObjectID { return nvmtl_global_trace_id(self); }
+ - (void)copyFromBuffer:(id<MTLBuffer>)src sourceOffset:(NSUInteger)so toBuffer:(id<MTLBuffer>)dst
+@@ -8016,6 +8058,7 @@ - (void)copyFromBuffer:(id<MTLBuffer>)src sourceOffset:(NSUInteger)so toBuffer:(
+     [_cb->_resources addObject:s];
+     [_cb->_resources addObject:d];
+     if (nvmtl_vk_cmd_copy_buffer(&_cb->_c, &s->_b, so, &d->_b, dof, size)) nvlog("blit copyFromBuffer: FAILED");
++    else xe_rows_after_blit(_cb, d, dof, size);
+ }
+ - (void)fillBuffer:(id<MTLBuffer>)buf range:(NSRange)range value:(uint8_t)value { NVPROF(NVP2_ENC);
+     NVMTL_HZ_BLIT(nil, buf);   // hazard model: a tracked blit
+@@ -8025,6 +8068,7 @@ - (void)fillBuffer:(id<MTLBuffer>)buf range:(NSRange)range value:(uint8_t)value
+     [_cb->_resources addObject:b];
+     if (nvmtl_vk_cmd_fill_buffer(&_cb->_c, &b->_b, range.location, range.length, value))
+         nvlog("blit fillBuffer: FAILED");
++    else xe_rows_after_blit(_cb, b, range.location, range.length);
+ }
+ - (void)copyFromTexture:(id<MTLTexture>)src sourceSlice:(NSUInteger)ss sourceLevel:(NSUInteger)sl
+            sourceOrigin:(MTLOrigin)so sourceSize:(MTLSize)size toTexture:(id<MTLTexture>)dst
+@@ -8259,7 +8303,8 @@ - (void)copyFromTexture:(id<MTLTexture>)src sourceSlice:(NSUInteger)ss sourceLev
+       for (NSUInteger zi = 0; zi < nz && !rc; zi++)
+           rc = nvmtl_vk_cmd_copy_image_to_buffer_level_layer(&_cb->_c, [t nvi], (uint32_t)so.x, (uint32_t)so.y,
+                                       (uint32_t)size.width, (uint32_t)size.height, &b->_b, dof + zi * per, (uint32_t)row, (uint32_t)sl + t->_baseLevel, (uint32_t)(vol ? so.z + zi : ss + t->_baseSlice));
+-      if (rc) nvlog("blit copyFromTexture:toBuffer: FAILED (level %lu slice %lu)", (unsigned long)sl, (unsigned long)ss); }
++      if (rc) nvlog("blit copyFromTexture:toBuffer: FAILED (level %lu slice %lu)", (unsigned long)sl, (unsigned long)ss);
++      else xe_rows_after_blit(_cb, b, 0, b->_b.size); }
+ }
+ - (void)copyFromTexture:(id<MTLTexture>)src sourceSlice:(NSUInteger)ss sourceLevel:(NSUInteger)sl
+            sourceOrigin:(MTLOrigin)so sourceSize:(MTLSize)size toBuffer:(id<MTLBuffer>)dst

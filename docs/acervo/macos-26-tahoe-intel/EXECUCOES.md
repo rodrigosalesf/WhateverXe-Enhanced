@@ -17,3 +17,7 @@ Os JSON são extrações dos logs, não cópias byte a byte dos ZIP. Arquivos de
 ## [Acer físico · kit CI894 sobre kext CI885 · 16/12/2026](evidencias/acer-ci894/README.md)
 
 QUICK, STANDARD, EXTENDED, ADVANCED, TRANSPORT e ENERGY. Relatório, seis CSV e hashes dos arquivos de origem.
+
+## [Acer físico · XeGfx e WindowServer · 29/12/2026](evidencias/acer-xegfx-46a3/README.md)
+
+[Dados e método](evidencias/acer-xegfx-46a3/dados/README.md) · [27 referências](evidencias/acer-xegfx-46a3/REFERENCIAS.md) · [Patches para estudo](evidencias/acer-xegfx-46a3/codigo/README.md) · [SHA-256 da edição pública](evidencias/acer-xegfx-46a3/SHA256SUMS). Oito blocos A/B e quatro de controle após a restauração. Os originais da máquina permanecem privados.

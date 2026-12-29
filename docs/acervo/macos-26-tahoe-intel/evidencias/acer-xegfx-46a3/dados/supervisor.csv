@@ -1,0 +1,44 @@
+segundo,evento
+0,begin
+4,A stable
+4,A-prepare checked
+8,A-idle-before checked
+20,A-idle-after checked
+20,A-idle qualified
+20,A-quiet-before checked
+32,A-quiet-after checked
+32,A-quiet qualified
+32,A-open-before checked
+44,A-open-after checked
+44,A-open qualified
+45,A-again-before checked
+57,A-again-after checked
+57,A-again qualified
+58,A-final checked
+58,armed
+59,candidate_on_disk
+104,B stable
+104,B-initial checked
+105,wait for desktop startup
+136,B-settled checked
+137,B-prepare checked
+140,B-idle-before checked
+153,B-idle-after checked
+153,B-idle qualified
+153,B-quiet-before checked
+165,B-quiet-after checked
+165,B-quiet qualified
+166,B-open-before checked
+178,B-open-after checked
+178,B-open qualified
+178,B-again-before checked
+191,B-again-after checked
+191,B-again qualified
+191,B-final checked
+191,AB_complete
+192,original_back_on_disk
+194,reload_original
+202,ROLLBACK_OK
+206,DONE
+206,worker_exit
+212,watchdog_clean

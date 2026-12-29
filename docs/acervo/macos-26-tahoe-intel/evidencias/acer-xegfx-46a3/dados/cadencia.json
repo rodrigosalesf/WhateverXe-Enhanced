@@ -1,0 +1,988 @@
+{
+  "A-idle": {
+    "link": {
+      "n": 483,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 16.664,
+      "maximum": 16.664,
+      "over25": 0
+    },
+    "arrival": {
+      "n": 483,
+      "median": 16.662,
+      "p95": 16.793,
+      "p99": 16.868,
+      "maximum": 16.994,
+      "over25": 0
+    },
+    "poll": {
+      "n": 482,
+      "median": 16.661,
+      "p95": 18.342,
+      "p99": 19.535,
+      "maximum": 33.126,
+      "over25": 1
+    },
+    "poll_all": {
+      "n": 482,
+      "median": 16.661,
+      "p95": 18.342,
+      "p99": 19.535,
+      "maximum": 33.126,
+      "over25": 1
+    },
+    "coverage_s": 8.0474,
+    "observations": 483,
+    "jumps": 0,
+    "missed_samples": 0,
+    "duration": 8.070029147000241,
+    "counts": {
+      "iop_ok": 483,
+      "iop_vbl_hit": 483,
+      "iop_vbl_late": 0,
+      "iop_vbl_miss": 0,
+      "iop_xe_async_lost": 0,
+      "iop_xe_async_ok": 483,
+      "iop_xe_async_slow": 0,
+      "iop_xe_async_stuck": 0,
+      "iop_xe_flip_busy": 0,
+      "iop_xe_flip_fallback": 0,
+      "iop_xe_flip_ok": 483,
+      "iop_xe_queue_timeouts": 0
+    },
+    "appearance": "NSAppearanceNameDarkAqua",
+    "scale": 1,
+    "measured_fps": 59.895,
+    "load1_before": 2.89,
+    "load1_after": 2.69
+  },
+  "A-quiet": {
+    "link": {
+      "n": 484,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 16.664,
+      "maximum": 16.664,
+      "over25": 0
+    },
+    "arrival": {
+      "n": 484,
+      "median": 16.669,
+      "p95": 16.819,
+      "p99": 16.876,
+      "maximum": 16.909,
+      "over25": 0
+    },
+    "poll": {
+      "n": 481,
+      "median": 16.652,
+      "p95": 18.952,
+      "p99": 20.704,
+      "maximum": 33.138,
+      "over25": 1
+    },
+    "poll_all": {
+      "n": 481,
+      "median": 16.652,
+      "p95": 18.952,
+      "p99": 20.704,
+      "maximum": 33.138,
+      "over25": 1
+    },
+    "coverage_s": 8.0364,
+    "observations": 482,
+    "jumps": 0,
+    "missed_samples": 0,
+    "duration": 8.079209095999886,
+    "counts": {
+      "iop_ok": 482,
+      "iop_vbl_hit": 482,
+      "iop_vbl_late": 0,
+      "iop_vbl_miss": 0,
+      "iop_xe_async_lost": 0,
+      "iop_xe_async_ok": 482,
+      "iop_xe_async_slow": 0,
+      "iop_xe_async_stuck": 0,
+      "iop_xe_flip_busy": 0,
+      "iop_xe_flip_fallback": 0,
+      "iop_xe_flip_ok": 482,
+      "iop_xe_queue_timeouts": 0
+    },
+    "appearance": "NSAppearanceNameDarkAqua",
+    "scale": 1,
+    "measured_fps": 59.853,
+    "load1_before": 2.69,
+    "load1_after": 2.55
+  },
+  "A-open": {
+    "link": {
+      "n": 427,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 55.328,
+      "maximum": 329.16,
+      "over25": 15
+    },
+    "arrival": {
+      "n": 427,
+      "median": 16.669,
+      "p95": 26.309,
+      "p99": 54.814,
+      "maximum": 331.675,
+      "over25": 24
+    },
+    "poll": {
+      "n": 360,
+      "median": 16.781,
+      "p95": 48.572,
+      "p99": 71.458,
+      "maximum": 99.979,
+      "over25": 55
+    },
+    "poll_all": {
+      "n": 362,
+      "median": 16.787,
+      "p95": 49.618,
+      "p99": 96.973,
+      "maximum": 337.865,
+      "over25": 57
+    },
+    "coverage_s": 8.0328,
+    "observations": 363,
+    "jumps": 2,
+    "missed_samples": 10,
+    "duration": 8.078780843999994,
+    "counts": {
+      "iop_ok": 373,
+      "iop_vbl_hit": 374,
+      "iop_vbl_late": 0,
+      "iop_vbl_miss": 0,
+      "iop_xe_async_lost": 0,
+      "iop_xe_async_ok": 373,
+      "iop_xe_async_slow": 0,
+      "iop_xe_async_stuck": 0,
+      "iop_xe_flip_busy": 0,
+      "iop_xe_flip_fallback": 0,
+      "iop_xe_flip_ok": 373,
+      "iop_xe_queue_timeouts": 0
+    },
+    "appearance": "NSAppearanceNameDarkAqua",
+    "scale": 1,
+    "measured_fps": 46.31,
+    "load1_before": 2.55,
+    "load1_after": 2.87
+  },
+  "A-again": {
+    "link": {
+      "n": 462,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 24.861,
+      "maximum": 293.763,
+      "over25": 4
+    },
+    "arrival": {
+      "n": 462,
+      "median": 16.667,
+      "p95": 16.85,
+      "p99": 26.543,
+      "maximum": 297.12,
+      "over25": 6
+    },
+    "poll": {
+      "n": 416,
+      "median": 16.699,
+      "p95": 33.315,
+      "p99": 46.989,
+      "maximum": 83.206,
+      "over25": 41
+    },
+    "poll_all": {
+      "n": 417,
+      "median": 16.699,
+      "p95": 33.329,
+      "p99": 49.565,
+      "maximum": 303.032,
+      "over25": 42
+    },
+    "coverage_s": 8.032,
+    "observations": 418,
+    "jumps": 1,
+    "missed_samples": 5,
+    "duration": 8.07468496699994,
+    "counts": {
+      "iop_ok": 423,
+      "iop_vbl_hit": 424,
+      "iop_vbl_late": 0,
+      "iop_vbl_miss": 0,
+      "iop_xe_async_lost": 0,
+      "iop_xe_async_ok": 423,
+      "iop_xe_async_slow": 0,
+      "iop_xe_async_stuck": 0,
+      "iop_xe_flip_busy": 0,
+      "iop_xe_flip_fallback": 0,
+      "iop_xe_flip_ok": 423,
+      "iop_xe_queue_timeouts": 0
+    },
+    "appearance": "NSAppearanceNameDarkAqua",
+    "scale": 1,
+    "measured_fps": 52.54,
+    "load1_before": 2.87,
+    "load1_after": 3.99
+  },
+  "A": {
+    "link": {
+      "n": 1856,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 26.358,
+      "maximum": 329.16,
+      "over25": 19
+    },
+    "arrival": {
+      "n": 1856,
+      "median": 16.666,
+      "p95": 16.835,
+      "p99": 29.048,
+      "maximum": 331.675,
+      "over25": 30
+    },
+    "poll": {
+      "n": 1739,
+      "median": 16.678,
+      "p95": 32.642,
+      "p99": 49.863,
+      "maximum": 99.979,
+      "over25": 98
+    },
+    "poll_all": {
+      "n": 1742,
+      "median": 16.679,
+      "p95": 32.75,
+      "p99": 50.433,
+      "maximum": 337.865,
+      "over25": 101
+    }
+  },
+  "A_base": {
+    "arrival": {
+      "n": 967,
+      "median": 16.665,
+      "p95": 16.81,
+      "p99": 16.871,
+      "maximum": 16.994,
+      "over25": 0
+    },
+    "link": {
+      "n": 967,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 16.664,
+      "maximum": 16.664,
+      "over25": 0
+    },
+    "poll": {
+      "n": 963,
+      "median": 16.66,
+      "p95": 18.782,
+      "p99": 20.401,
+      "maximum": 33.138,
+      "over25": 2
+    },
+    "poll_all": {
+      "n": 963,
+      "median": 16.66,
+      "p95": 18.782,
+      "p99": 20.401,
+      "maximum": 33.138,
+      "over25": 2
+    },
+    "flips": 965,
+    "duration": 16.149238243000127,
+    "rate": 59.755
+  },
+  "A_settings": {
+    "arrival": {
+      "n": 889,
+      "median": 16.668,
+      "p95": 18.847,
+      "p99": 47.277,
+      "maximum": 331.675,
+      "over25": 30
+    },
+    "link": {
+      "n": 889,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 49.652,
+      "maximum": 329.16,
+      "over25": 19
+    },
+    "poll": {
+      "n": 776,
+      "median": 16.727,
+      "p95": 33.897,
+      "p99": 66.641,
+      "maximum": 99.979,
+      "over25": 96
+    },
+    "poll_all": {
+      "n": 779,
+      "median": 16.728,
+      "p95": 34.13,
+      "p99": 71.458,
+      "maximum": 337.865,
+      "over25": 99
+    },
+    "flips": 796,
+    "duration": 16.153465810999933,
+    "rate": 49.277
+  },
+  "B-idle": {
+    "link": {
+      "n": 483,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 16.664,
+      "maximum": 16.664,
+      "over25": 0
+    },
+    "arrival": {
+      "n": 483,
+      "median": 16.663,
+      "p95": 16.793,
+      "p99": 16.867,
+      "maximum": 16.967,
+      "over25": 0
+    },
+    "poll": {
+      "n": 481,
+      "median": 16.669,
+      "p95": 18.671,
+      "p99": 19.942,
+      "maximum": 34.342,
+      "over25": 2
+    },
+    "poll_all": {
+      "n": 481,
+      "median": 16.669,
+      "p95": 18.671,
+      "p99": 19.942,
+      "maximum": 34.342,
+      "over25": 2
+    },
+    "coverage_s": 8.0511,
+    "observations": 482,
+    "jumps": 0,
+    "missed_samples": 0,
+    "duration": 8.071196102999693,
+    "counts": {
+      "iop_ok": 482,
+      "iop_vbl_hit": 482,
+      "iop_vbl_late": 0,
+      "iop_vbl_miss": 0,
+      "iop_xe_async_lost": 0,
+      "iop_xe_async_ok": 482,
+      "iop_xe_async_slow": 0,
+      "iop_xe_async_stuck": 0,
+      "iop_xe_flip_busy": 0,
+      "iop_xe_flip_fallback": 0,
+      "iop_xe_flip_ok": 482,
+      "iop_xe_queue_timeouts": 0
+    },
+    "appearance": "NSAppearanceNameDarkAqua",
+    "scale": 1,
+    "measured_fps": 59.744,
+    "load1_before": 146.84,
+    "load1_after": 115.1
+  },
+  "B-quiet": {
+    "link": {
+      "n": 484,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 16.664,
+      "maximum": 16.664,
+      "over25": 0
+    },
+    "arrival": {
+      "n": 484,
+      "median": 16.667,
+      "p95": 16.8,
+      "p99": 16.843,
+      "maximum": 16.911,
+      "over25": 0
+    },
+    "poll": {
+      "n": 480,
+      "median": 16.65,
+      "p95": 18.895,
+      "p99": 20.604,
+      "maximum": 33.362,
+      "over25": 2
+    },
+    "poll_all": {
+      "n": 480,
+      "median": 16.65,
+      "p95": 18.895,
+      "p99": 20.604,
+      "maximum": 33.362,
+      "over25": 2
+    },
+    "coverage_s": 8.0327,
+    "observations": 481,
+    "jumps": 0,
+    "missed_samples": 0,
+    "duration": 8.072131959000217,
+    "counts": {
+      "iop_ok": 481,
+      "iop_vbl_hit": 481,
+      "iop_vbl_late": 0,
+      "iop_vbl_miss": 0,
+      "iop_xe_async_lost": 0,
+      "iop_xe_async_ok": 481,
+      "iop_xe_async_slow": 0,
+      "iop_xe_async_stuck": 0,
+      "iop_xe_flip_busy": 0,
+      "iop_xe_flip_fallback": 0,
+      "iop_xe_flip_ok": 481,
+      "iop_xe_queue_timeouts": 0
+    },
+    "appearance": "NSAppearanceNameDarkAqua",
+    "scale": 1,
+    "measured_fps": 59.756,
+    "load1_before": 115.1,
+    "load1_after": 97.78
+  },
+  "B-open": {
+    "link": {
+      "n": 444,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 60.538,
+      "maximum": 166.887,
+      "over25": 18
+    },
+    "arrival": {
+      "n": 444,
+      "median": 16.665,
+      "p95": 27.58,
+      "p99": 60.195,
+      "maximum": 166.71,
+      "over25": 33
+    },
+    "poll": {
+      "n": 347,
+      "median": 16.959,
+      "p95": 49.413,
+      "p99": 68.237,
+      "maximum": 83.591,
+      "over25": 80
+    },
+    "poll_all": {
+      "n": 349,
+      "median": 16.96,
+      "p95": 49.746,
+      "p99": 82.892,
+      "maximum": 143.945,
+      "over25": 82
+    },
+    "coverage_s": 8.0156,
+    "observations": 350,
+    "jumps": 2,
+    "missed_samples": 3,
+    "duration": 8.071776830999625,
+    "counts": {
+      "iop_ok": 353,
+      "iop_vbl_hit": 353,
+      "iop_vbl_late": 0,
+      "iop_vbl_miss": 0,
+      "iop_xe_async_lost": 0,
+      "iop_xe_async_ok": 353,
+      "iop_xe_async_slow": 0,
+      "iop_xe_async_stuck": 0,
+      "iop_xe_flip_busy": 0,
+      "iop_xe_flip_fallback": 0,
+      "iop_xe_flip_ok": 353,
+      "iop_xe_queue_timeouts": 0
+    },
+    "appearance": "NSAppearanceNameDarkAqua",
+    "scale": 1,
+    "measured_fps": 43.914,
+    "load1_before": 97.78,
+    "load1_after": 77.23
+  },
+  "B-again": {
+    "link": {
+      "n": 441,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 44.708,
+      "maximum": 389.921,
+      "over25": 7
+    },
+    "arrival": {
+      "n": 441,
+      "median": 16.667,
+      "p95": 16.866,
+      "p99": 41.094,
+      "maximum": 389.342,
+      "over25": 8
+    },
+    "poll": {
+      "n": 409,
+      "median": 16.688,
+      "p95": 33.02,
+      "p99": 47.433,
+      "maximum": 82.995,
+      "over25": 29
+    },
+    "poll_all": {
+      "n": 411,
+      "median": 16.699,
+      "p95": 33.13,
+      "p99": 51.305,
+      "maximum": 367.81,
+      "over25": 31
+    },
+    "coverage_s": 8.0489,
+    "observations": 412,
+    "jumps": 2,
+    "missed_samples": 11,
+    "duration": 8.072166396999819,
+    "counts": {
+      "iop_ok": 423,
+      "iop_vbl_hit": 424,
+      "iop_vbl_late": 0,
+      "iop_vbl_miss": 0,
+      "iop_xe_async_lost": 0,
+      "iop_xe_async_ok": 423,
+      "iop_xe_async_slow": 0,
+      "iop_xe_async_stuck": 0,
+      "iop_xe_flip_busy": 0,
+      "iop_xe_flip_fallback": 0,
+      "iop_xe_flip_ok": 423,
+      "iop_xe_queue_timeouts": 0
+    },
+    "appearance": "NSAppearanceNameDarkAqua",
+    "scale": 1,
+    "measured_fps": 52.429,
+    "load1_before": 77.23,
+    "load1_after": 65.82
+  },
+  "B": {
+    "link": {
+      "n": 1852,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 34.74,
+      "maximum": 389.921,
+      "over25": 25
+    },
+    "arrival": {
+      "n": 1852,
+      "median": 16.665,
+      "p95": 16.861,
+      "p99": 33.339,
+      "maximum": 389.342,
+      "over25": 41
+    },
+    "poll": {
+      "n": 1717,
+      "median": 16.691,
+      "p95": 33.02,
+      "p99": 49.964,
+      "maximum": 83.591,
+      "over25": 113
+    },
+    "poll_all": {
+      "n": 1721,
+      "median": 16.692,
+      "p95": 33.13,
+      "p99": 50.358,
+      "maximum": 367.81,
+      "over25": 117
+    }
+  },
+  "B_base": {
+    "arrival": {
+      "n": 967,
+      "median": 16.664,
+      "p95": 16.798,
+      "p99": 16.866,
+      "maximum": 16.967,
+      "over25": 0
+    },
+    "link": {
+      "n": 967,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 16.664,
+      "maximum": 16.664,
+      "over25": 0
+    },
+    "poll": {
+      "n": 961,
+      "median": 16.668,
+      "p95": 18.791,
+      "p99": 20.191,
+      "maximum": 34.342,
+      "over25": 4
+    },
+    "poll_all": {
+      "n": 961,
+      "median": 16.668,
+      "p95": 18.791,
+      "p99": 20.191,
+      "maximum": 34.342,
+      "over25": 4
+    },
+    "flips": 963,
+    "duration": 16.14332806199991,
+    "rate": 59.653
+  },
+  "B_settings": {
+    "arrival": {
+      "n": 885,
+      "median": 16.666,
+      "p95": 23.426,
+      "p99": 51.308,
+      "maximum": 389.342,
+      "over25": 41
+    },
+    "link": {
+      "n": 885,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 51.759,
+      "maximum": 389.921,
+      "over25": 25
+    },
+    "poll": {
+      "n": 756,
+      "median": 16.776,
+      "p95": 35.566,
+      "p99": 66.647,
+      "maximum": 83.591,
+      "over25": 109
+    },
+    "poll_all": {
+      "n": 760,
+      "median": 16.781,
+      "p95": 36.862,
+      "p99": 82.654,
+      "maximum": 367.81,
+      "over25": 113
+    },
+    "flips": 776,
+    "duration": 16.143943227999443,
+    "rate": 48.068
+  },
+  "C-idle": {
+    "link": {
+      "n": 480,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 16.664,
+      "maximum": 16.664,
+      "over25": 0
+    },
+    "arrival": {
+      "n": 480,
+      "median": 16.665,
+      "p95": 16.765,
+      "p99": 16.816,
+      "maximum": 16.866,
+      "over25": 0
+    },
+    "poll": {
+      "n": 475,
+      "median": 16.643,
+      "p95": 17.524,
+      "p99": 32.685,
+      "maximum": 33.15,
+      "over25": 5
+    },
+    "poll_all": {
+      "n": 475,
+      "median": 16.643,
+      "p95": 17.524,
+      "p99": 32.685,
+      "maximum": 33.15,
+      "over25": 5
+    },
+    "coverage_s": 7.9986,
+    "observations": 476,
+    "jumps": 0,
+    "missed_samples": 0,
+    "duration": 8.01377464899997,
+    "counts": {
+      "iop_ok": 476,
+      "iop_vbl_hit": 476,
+      "iop_vbl_late": 0,
+      "iop_vbl_miss": 0,
+      "iop_xe_async_lost": 0,
+      "iop_xe_async_ok": 476,
+      "iop_xe_async_slow": 0,
+      "iop_xe_async_stuck": 0,
+      "iop_xe_flip_busy": 0,
+      "iop_xe_flip_fallback": 0,
+      "iop_xe_flip_ok": 476,
+      "iop_xe_queue_timeouts": 0
+    },
+    "appearance": "NSAppearanceNameDarkAqua",
+    "scale": 1,
+    "measured_fps": 59.386,
+    "load1_before": 131.79,
+    "load1_after": 112.8
+  },
+  "C-quiet": {
+    "link": {
+      "n": 480,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 16.664,
+      "maximum": 16.664,
+      "over25": 0
+    },
+    "arrival": {
+      "n": 480,
+      "median": 16.665,
+      "p95": 16.794,
+      "p99": 16.887,
+      "maximum": 16.913,
+      "over25": 0
+    },
+    "poll": {
+      "n": 478,
+      "median": 16.636,
+      "p95": 17.562,
+      "p99": 18.119,
+      "maximum": 50.547,
+      "over25": 1
+    },
+    "poll_all": {
+      "n": 478,
+      "median": 16.636,
+      "p95": 17.562,
+      "p99": 18.119,
+      "maximum": 50.547,
+      "over25": 1
+    },
+    "coverage_s": 7.9992,
+    "observations": 479,
+    "jumps": 0,
+    "missed_samples": 0,
+    "duration": 8.015616462999787,
+    "counts": {
+      "iop_ok": 479,
+      "iop_vbl_hit": 480,
+      "iop_vbl_late": 0,
+      "iop_vbl_miss": 0,
+      "iop_xe_async_lost": 0,
+      "iop_xe_async_ok": 479,
+      "iop_xe_async_slow": 0,
+      "iop_xe_async_stuck": 0,
+      "iop_xe_flip_busy": 0,
+      "iop_xe_flip_fallback": 0,
+      "iop_xe_flip_ok": 479,
+      "iop_xe_queue_timeouts": 0
+    },
+    "appearance": "NSAppearanceNameDarkAqua",
+    "scale": 1,
+    "measured_fps": 59.756,
+    "load1_before": 112.8,
+    "load1_after": 88.31
+  },
+  "C-open": {
+    "link": {
+      "n": 416,
+      "median": 16.664,
+      "p95": 38.09,
+      "p99": 56.739,
+      "maximum": 111.394,
+      "over25": 43
+    },
+    "arrival": {
+      "n": 416,
+      "median": 16.671,
+      "p95": 37.559,
+      "p99": 56.195,
+      "maximum": 110.637,
+      "over25": 46
+    },
+    "poll": {
+      "n": 318,
+      "median": 16.882,
+      "p95": 67.011,
+      "p99": 83.55,
+      "maximum": 150.983,
+      "over25": 75
+    },
+    "poll_all": {
+      "n": 319,
+      "median": 16.883,
+      "p95": 67.022,
+      "p99": 84.307,
+      "maximum": 150.983,
+      "over25": 76
+    },
+    "coverage_s": 7.9986,
+    "observations": 320,
+    "jumps": 1,
+    "missed_samples": 3,
+    "duration": 8.024190664999878,
+    "counts": {
+      "iop_ok": 323,
+      "iop_vbl_hit": 323,
+      "iop_vbl_late": 0,
+      "iop_vbl_miss": 0,
+      "iop_xe_async_lost": 0,
+      "iop_xe_async_ok": 323,
+      "iop_xe_async_slow": 0,
+      "iop_xe_async_stuck": 0,
+      "iop_xe_flip_busy": 0,
+      "iop_xe_flip_fallback": 0,
+      "iop_xe_flip_ok": 323,
+      "iop_xe_queue_timeouts": 0
+    },
+    "appearance": "NSAppearanceNameDarkAqua",
+    "scale": 1,
+    "measured_fps": 40.257,
+    "load1_before": 88.31,
+    "load1_after": 85.05
+  },
+  "C-again": {
+    "link": {
+      "n": 476,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 16.664,
+      "maximum": 62.176,
+      "over25": 2
+    },
+    "arrival": {
+      "n": 476,
+      "median": 16.664,
+      "p95": 16.821,
+      "p99": 23.774,
+      "maximum": 61.753,
+      "over25": 3
+    },
+    "poll": {
+      "n": 425,
+      "median": 16.73,
+      "p95": 33.392,
+      "p99": 49.865,
+      "maximum": 67.448,
+      "over25": 44
+    },
+    "poll_all": {
+      "n": 425,
+      "median": 16.73,
+      "p95": 33.392,
+      "p99": 49.865,
+      "maximum": 67.448,
+      "over25": 44
+    },
+    "coverage_s": 7.966,
+    "observations": 426,
+    "jumps": 0,
+    "missed_samples": 0,
+    "duration": 8.023846370999763,
+    "counts": {
+      "iop_ok": 426,
+      "iop_vbl_hit": 426,
+      "iop_vbl_late": 0,
+      "iop_vbl_miss": 0,
+      "iop_xe_async_lost": 0,
+      "iop_xe_async_ok": 426,
+      "iop_xe_async_slow": 0,
+      "iop_xe_async_stuck": 0,
+      "iop_xe_flip_busy": 0,
+      "iop_xe_flip_fallback": 0,
+      "iop_xe_flip_ok": 426,
+      "iop_xe_queue_timeouts": 0
+    },
+    "appearance": "NSAppearanceNameDarkAqua",
+    "scale": 1,
+    "measured_fps": 53.352,
+    "load1_before": 85.05,
+    "load1_after": 66.57
+  },
+  "C_base": {
+    "arrival": {
+      "n": 960,
+      "median": 16.665,
+      "p95": 16.781,
+      "p99": 16.841,
+      "maximum": 16.913,
+      "over25": 0
+    },
+    "link": {
+      "n": 960,
+      "median": 16.664,
+      "p95": 16.664,
+      "p99": 16.664,
+      "maximum": 16.664,
+      "over25": 0
+    },
+    "poll": {
+      "n": 953,
+      "median": 16.639,
+      "p95": 17.545,
+      "p99": 18.324,
+      "maximum": 50.547,
+      "over25": 6
+    },
+    "poll_all": {
+      "n": 953,
+      "median": 16.639,
+      "p95": 17.545,
+      "p99": 18.324,
+      "maximum": 50.547,
+      "over25": 6
+    },
+    "flips": 955,
+    "duration": 16.029391111999757,
+    "rate": 59.578
+  },
+  "C_settings": {
+    "arrival": {
+      "n": 892,
+      "median": 16.667,
+      "p95": 27.052,
+      "p99": 53.912,
+      "maximum": 110.637,
+      "over25": 49
+    },
+    "link": {
+      "n": 892,
+      "median": 16.664,
+      "p95": 25.636,
+      "p99": 54.464,
+      "maximum": 111.394,
+      "over25": 45
+    },
+    "poll": {
+      "n": 743,
+      "median": 16.785,
+      "p95": 49.865,
+      "p99": 82.278,
+      "maximum": 150.983,
+      "over25": 119
+    },
+    "poll_all": {
+      "n": 744,
+      "median": 16.785,
+      "p95": 49.89,
+      "p99": 82.541,
+      "maximum": 150.983,
+      "over25": 120
+    },
+    "flips": 749,
+    "duration": 16.04803703599964,
+    "rate": 46.672
+  }
+}

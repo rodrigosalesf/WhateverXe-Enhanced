@@ -1,0 +1,257 @@
+diff --git a/plugin/NVMTLObjects.h b/plugin/NVMTLObjects.h
+index f5a1e61d29b9121947df6b2a178db21172927276..99fae9ae577c9c809fe0aa558e2c6374f1c04d28 100644
+--- a/plugin/NVMTLObjects.h
++++ b/plugin/NVMTLObjects.h
+@@ -28,6 +28,7 @@ static inline NSMutableData *nvmtl_fc_storage(NSUInteger count) {
+ @interface NVMTLBuffer : NSObject <MTLBuffer> { @public nvk_buffer _b; MTLStorageMode _storage; NVMTLHeap *_heap; NSUInteger _heapOffset;
+     void *_hostPtr; size_t _hostLen; id _hostDealloc; unsigned _hostKind; BOOL _hostRO; // kind: 1 NoCopy copy, 2 tiled stand-in, 3 view stand-in; RO: the caller's pages cannot be written by this process
+     NVMTLBuffer *_rowSource;
++    uint64_t _rowProbeID;
+     size_t _rowCharge; // nonzero only for the extended Managed staging path
+     size_t _rowOffset, _rowSourcePitch, _rowPitch, _rowBytes, _rowCount;
+     NVMTLHeap *_subHeap; NSUInteger _subCharge; BOOL _aliased;
+diff --git a/plugin/NVMTLObjects.m b/plugin/NVMTLObjects.m
+index a94c040f9bfb39416e94b752ec830e57add1b2af..4e928d538940f7c023ab69e0641fd3b86202e8c4 100644
+--- a/plugin/NVMTLObjects.m
++++ b/plugin/NVMTLObjects.m
+@@ -1081,6 +1081,7 @@ static void nvmtl_run_dealloc(void *p, int later) {
+     if (later) dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), d); else d();
+ }
+ #include "xe_managed_rows.h"
++#include "xe_row_probe.inc"
+ static int aci_cache_ready(void); // ACI's existing memory-pressure source and cooldown
+
+ static inline int xe_rows_enabled(void) {
+@@ -1093,6 +1094,7 @@ - (IOSurfaceRef)iosurface { return NULL; }
+ - (id<MTLTexture>)newTiledTextureWithDescriptor:(MTLTextureDescriptor *)d offset:(NSUInteger)offset bytesPerRow:(NSUInteger)bpr {
+     id<MTLTexture> t = [self newTextureWithDescriptor:d offset:offset bytesPerRow:bpr];
+     if (t || !d) return t;
++    XeRowAttempt probe = {0};
+     void *base = [self contents];
+     if (!base || d.textureType != MTLTextureType2D || offset + bpr * d.height > _b.size) {
+         nvlog("newTiledTextureWithDescriptor: %lux%lu bpr %lu off %lu: no linear view and no CPU copy (buffer %lu B) -> nil",
+@@ -1111,14 +1113,17 @@ - (IOSurfaceRef)iosurface { return NULL; }
+             bpr % 32 && nvmtl_vk_vendor() == 0x8086) {
+             const char *enabled = getenv("NVMTL_XE_READONLY_ROW_PITCH");
+             if (enabled && !strcmp(enabled, "1")) {
++                if (aci_switch(getenv("NVMTL_XE_ROWS_TRACE"), 0))
++                    probe = (XeRowAttempt){XE_RC_ADD(attempts,1)+1, d.width,d.height,bpr,0,"bounds"};
+                 const size_t capacity = _hostPtr ? MIN(_hostLen, _b.size) : _b.size;
+                 // Validate all rows including padding before a fallback can memcpy them.
+                 if (!d.width || !d.height || d.width > UINT32_MAX || d.height > UINT32_MAX ||
+-                    d.width > bpr / 4 || offset > capacity || bpr > (capacity - offset) / d.height)
+-                    return nil;
++                    d.width > bpr / 4 || offset > capacity || bpr > (capacity - offset) / d.height) {
++                    xe_rows_outcome(probe, "invalid"); return nil;
++                }
+                 MTLTextureDescriptor *shared = [d copy];
+                 shared.storageMode = MTLStorageModeShared;
+-                id<MTLTexture> refreshed = [self nvmtlReadOnlyRows:shared offset:offset pitch:bpr managed:YES];
++                id<MTLTexture> refreshed = [self nvmtlReadOnlyRows:shared offset:offset pitch:bpr probe:&probe];
+                 if (refreshed) return refreshed;
+             }
+         }
+@@ -1139,7 +1144,7 @@ - (IOSurfaceRef)iosurface { return NULL; }
+                   (unsigned long)_b.size, (unsigned long)d.usage, (unsigned long)d.mipmapLevelCount, (unsigned long)d.sampleCount,
+                   (unsigned long)d.arrayLength, (unsigned long)d.depth, (unsigned long)d.storageMode, (unsigned long)_storage,
+                   v ? "view of a stand-in resynced at every submission" : "stand-in view also REFUSED, copied texture"); }
+-            if (v) return v;
++            if (v) { xe_rows_outcome(probe,"standin"); return v; }
+         }
+     }
+     MTLTextureDescriptor *cd = [d copy]; cd.storageMode = MTLStorageModeShared;
+@@ -1150,38 +1155,52 @@ - (IOSurfaceRef)iosurface { return NULL; }
+         if (d.mipmapLevelCount > 1 && [c isKindOfClass:[NVMTLTexture class]]) nvmtl_mip_fill((NVMTLTexture *)c, (char *)base + offset, bpr, all, 0, YES); }
+     { static int said; if (!said++) nvlog("newTiledTextureWithDescriptor: linear view refused -> copied texture (%lux%lu bpr %lu; said once)",
+                                           (unsigned long)d.width, (unsigned long)d.height, (unsigned long)bpr); }
++    xe_rows_outcome(probe,c ? "snapshot" : "nil");
+     return c;
+ }
+ // Experimental compatibility for CPU-authored BGRA strips with a pitch the Intel
+ // linear image cannot represent. The aligned backing is a copy refreshed at submit.
+-- (id<MTLTexture>)nvmtlReadOnlyRows:(MTLTextureDescriptor *)d offset:(size_t)offset pitch:(size_t)sourcePitch managed:(BOOL)managed {
++- (id<MTLTexture>)nvmtlReadOnlyRows:(MTLTextureDescriptor *)d offset:(size_t)offset pitch:(size_t)sourcePitch probe:(XeRowAttempt *)probe {
++    // A non-NULL probe distinguishes a Managed tiled request from a public view.
++    if (probe) probe->reason = "geometry";
+     if (!d.width || !d.height || d.width > SIZE_MAX / 4) return nil;
+     const size_t rowBytes = d.width * 4;
++    if (probe) probe->reason = "source";
+     if (_storage != MTLStorageModeShared || d.storageMode != MTLStorageModeShared ||
+         _shadow.map || _heap || _subHeap || _rowSource || offset % 4 ||
+         _hostKind == 2 || _hostKind == 3 ||
+         sourcePitch % 4 || sourcePitch < rowBytes || sourcePitch > XE_ROWS_R1) return nil;
+
++    if (probe) probe->reason = "bounds";
+     const size_t capacity = _hostPtr ? MIN(_hostLen, _b.size) : _b.size;
+     if (offset > capacity || rowBytes > capacity - offset ||
+         d.height - 1 > (capacity - offset - rowBytes) / sourcePitch) return nil;
+     size_t pitch = xe_rows_pitch(rowBytes, 256);
+     if (!pitch) return nil;
+     const BOOL extended = d.height > XE_ROWS_R1 / pitch;
++    if (probe) probe->dst = pitch;
+     if (extended) {
+         // Public linear views, the small R1 path and native aliases stay unchanged.
+-        if (!managed || !xe_rows_enabled()) return nil;
++        if (!probe) return nil;
++        probe->reason = "limit-r1";
++        if (!xe_rows_enabled()) return nil;
+         pitch = xe_rows_pitch(rowBytes, 64);
+-        if (!pitch || d.height > XE_ROWS_ONE / pitch || !aci_cache_ready()) return nil;
++        probe->dst = pitch;
++        probe->reason = "limit-r2";
++        if (!pitch || d.height > XE_ROWS_ONE / pitch) return nil;
++        probe->reason = "pressure";
++        if (!aci_cache_ready()) return nil;
+     }
++    if (probe) probe->reason = "unmapped";
+     void *source = [self contents];
+     if (!source) return nil;
+     const size_t bytes = pitch * d.height;
++    if (probe) probe->reason = "alloc";
+     NVMTLBuffer *staging = [NVMTLBuffer new];
+     if (!staging) return nil;
+     if (extended) {
+         const size_t charge = xe_rows_pitch(bytes, 4096);
+-        if (!xe_rows_reserve(charge)) return nil;
++        if (!xe_rows_reserve(charge)) { probe->reason = "budget"; return nil; }
+         staging->_rowCharge = charge;
+     }
+     if (nvmtl_vk_buffer_create(bytes, 1, &staging->_b) || !staging->_b.map) return nil;
+@@ -1207,7 +1226,16 @@ - (IOSurfaceRef)iosurface { return NULL; }
+         memset(staging->_b.map, 0, bytes);
+         nvmtl_buffer_sync_in(staging);
+     }
+-    return [staging newTextureWithDescriptor:d offset:0 bytesPerRow:pitch];
++    id<MTLTexture> view = [staging newTextureWithDescriptor:d offset:0 bytesPerRow:pitch];
++    if (probe && probe->id) {
++        XE_RC_ADD(fills,rowBytes*d.height);
++        probe->reason = view ? "ok" : "alias";
++        if (view) {
++            staging->_rowProbeID = probe->id;
++            xe_rows_outcome(*probe, extended ? "extended" : "small");
++        }
++    }
++    return view;
+ }
+ - (id<MTLTexture>)newTextureWithDescriptor:(MTLTextureDescriptor *)d offset:(NSUInteger)offset bytesPerRow:(NSUInteger)bpr {
+     extern int nvmtl_pixfmt_public(MTLPixelFormat f, uint32_t *vk, uint32_t *bpp, int *a8);
+@@ -1263,7 +1291,7 @@ - (IOSurfaceRef)iosurface { return NULL; }
+             bpr % 32 && nvmtl_vk_vendor() == 0x8086) {
+             const char *enabled = getenv("NVMTL_XE_READONLY_ROW_PITCH");
+             if (enabled && !strcmp(enabled, "1"))
+-                return [self nvmtlReadOnlyRows:d offset:offset pitch:bpr managed:NO];
++                return [self nvmtlReadOnlyRows:d offset:offset pitch:bpr probe:NULL];
+         }
+         // <wtl> WindowServer's Terminal strips and iconservicesagent's icons ask for views that run past the end of their
+         // buffer (mostly NoCopy, so no spare page): give those a stand-in sized to the view, refilled from the caller's bytes
+@@ -10061,9 +10089,11 @@ static void nvmtl_buffer_sync_in(NVMTLBuffer *b)
+     if (!b || !b->_hostPtr || !b->_b.map || !b->_hostLen) return;
+     const uint64_t t0 = nvmtl_perf_now();
+     if (b->_rowSource) {
++        const uint64_t threadStart = b->_rowProbeID ? clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) : 0;
+         const size_t copied = xe_rows_refresh(b->_b.map, b->_hostPtr, b->_rowPitch,
+                                                b->_rowSourcePitch, b->_rowBytes, b->_rowCount,
+                                                b->_rowCharge != 0);
++        if (b->_rowProbeID) xe_rows_note(b, copied, clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)-threadStart);
+         nvmtl_perf_note(NVP_SYNCIN, t0, copied);
+         return;
+     }
+diff --git a/plugin/xe_row_probe.h b/plugin/xe_row_probe.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..56cc09e1c953a3f41649b746ebb7164808112e12
+--- /dev/null
++++ b/plugin/xe_row_probe.h
+@@ -0,0 +1,12 @@
++// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
++// Laboratory ABI, additive to ACI. Counters refer to this process only.
++#pragma once
++#include <stdint.h>
++#include <stddef.h>
++typedef struct {
++    uint64_t attempts, small, extended, standins, snapshots, failed;
++    uint64_t budgetRejected, pressureRejected, sizeRejected;
++    uint64_t live, peak, fills, checks, checkedBytes, copiedBytes, cpuNS, unchanged;
++    uint64_t targetChecks, targetCopied, targetCPU;
++} XeRowStats;
++typedef int (*XeRowRead)(XeRowStats *,size_t);
+diff --git a/plugin/xe_row_probe.inc b/plugin/xe_row_probe.inc
+new file mode 100644
+index 0000000000000000000000000000000000000000..aa46d2d3a7df940e3dadfd8a40d4cc311f1039a1
+--- /dev/null
++++ b/plugin/xe_row_probe.inc
+@@ -0,0 +1,75 @@
++// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
++// Included once from NVMTLObjects.m. Never record pointers or pixel contents.
++#include "xe_row_probe.h"
++typedef struct {
++    uint64_t id;
++    size_t w,h,src,dst;
++    const char *reason;
++} XeRowAttempt;
++static struct {
++    _Atomic uint64_t attempts, small, extended, standins, snapshots, failed;
++    _Atomic uint64_t budgetRejected, pressureRejected, sizeRejected;
++    _Atomic uint64_t fills, checks, checkedBytes, copiedBytes, cpuNS, unchanged;
++    _Atomic uint64_t targetChecks, targetCopied, targetCPU, lastSample;
++} xe_row_stats;
++#define XE_RC_ADD(k,n) atomic_fetch_add_explicit(&xe_row_stats.k,(uint64_t)(n),memory_order_relaxed)
++#define XE_RC_GET(k) atomic_load_explicit(&xe_row_stats.k,memory_order_relaxed)
++__attribute__((visibility("default"))) int xe_rows_read_v2(XeRowStats *out, size_t len) {
++    if (!out || len != sizeof *out) return -1;
++    // At a completed block boundary the caller can difference two snapshots.
++#define XE_RC_READ(k) out->k = XE_RC_GET(k)
++    XE_RC_READ(attempts); XE_RC_READ(small); XE_RC_READ(extended);
++    XE_RC_READ(standins); XE_RC_READ(snapshots); XE_RC_READ(failed);
++    XE_RC_READ(budgetRejected); XE_RC_READ(pressureRejected); XE_RC_READ(sizeRejected);
++    XE_RC_READ(fills); XE_RC_READ(checks); XE_RC_READ(checkedBytes); XE_RC_READ(copiedBytes);
++    XE_RC_READ(cpuNS); XE_RC_READ(unchanged);
++    XE_RC_READ(targetChecks); XE_RC_READ(targetCopied); XE_RC_READ(targetCPU);
++    out->live = atomic_load_explicit(&xe_rows_live,memory_order_relaxed);
++    out->peak = atomic_load_explicit(&xe_rows_peak,memory_order_relaxed);
++#undef XE_RC_READ
++    return 0;
++}
++static void xe_rows_log(const char *s) {
++    if (getprogname() && !strcmp(getprogname(), "WindowServer")) nvlog_raw("%s",s);
++    else nvlog_every("%s",s);
++}
++static void xe_rows_outcome(XeRowAttempt a, const char *route) {
++    if (!a.id) return;
++    if (!strcmp(route,"small")) XE_RC_ADD(small,1);
++    else if (!strcmp(route,"extended")) XE_RC_ADD(extended,1);
++    else if (!strcmp(route,"standin")) XE_RC_ADD(standins,1);
++    else if (!strcmp(route,"snapshot")) XE_RC_ADD(snapshots,1);
++    else XE_RC_ADD(failed,1);
++    if (!strcmp(a.reason,"pressure")) XE_RC_ADD(pressureRejected,1);
++    if (!strcmp(a.reason,"budget")) XE_RC_ADD(budgetRejected,1);
++    if (!strcmp(a.reason,"limit-r1") || !strcmp(a.reason,"limit-r2")) XE_RC_ADD(sizeRejected,1);
++    // Retain target events beyond the general log cap. Cumulative counters are uncapped.
++    static _Atomic unsigned targetLines;
++    if (a.id>32 && !(a.w==1180 && a.h==1180 &&
++        atomic_fetch_add_explicit(&targetLines,1,memory_order_relaxed)<128)) return;
++    char msg[488];
++    const size_t bytes = a.h && a.dst <= SIZE_MAX/a.h ? a.dst*a.h : 0;
++    snprintf(msg,sizeof msg,"XeGfx46A3-Managed-R2 create pid=%d id=%llu w=%zu h=%zu src=%zu dst=%zu bytes=%zu reason=%s route=%s live=%zu",
++        getpid(),a.id,a.w,a.h,a.src,a.dst,bytes,a.reason,route,
++        atomic_load_explicit(&xe_rows_live,memory_order_relaxed));
++    xe_rows_log(msg);
++}
++static void xe_rows_note(NVMTLBuffer *b, size_t copied, uint64_t ns) {
++    uint64_t count = XE_RC_ADD(checks,1)+1;
++    XE_RC_ADD(checkedBytes,b->_rowBytes*b->_rowCount);
++    XE_RC_ADD(copiedBytes,copied);
++    XE_RC_ADD(cpuNS,ns);
++    if (!copied) XE_RC_ADD(unchanged,1);
++    if (b->_rowBytes==1180*4 && b->_rowCount==1180) {
++        XE_RC_ADD(targetChecks,1); XE_RC_ADD(targetCopied,copied); XE_RC_ADD(targetCPU,ns);
++    }
++    const uint64_t now=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++    uint64_t last=XE_RC_GET(lastSample);
++    if (count>8 && (now<=last || now-last<1000000000ull ||
++        !atomic_compare_exchange_strong(&xe_row_stats.lastSample,&last,now))) return;
++    char msg[488];
++    snprintf(msg,sizeof msg,"XeGfx46A3-Managed-R2 refresh pid=%d id=%llu bytes=%zu cpu_ns=%llu total_checks=%llu total_copied=%llu total_cpu_ns=%llu target_checks=%llu target_copied=%llu target_cpu_ns=%llu snapshots=%llu",
++        getpid(),b->_rowProbeID,copied,ns,count,XE_RC_GET(copiedBytes),XE_RC_GET(cpuNS),
++        XE_RC_GET(targetChecks),XE_RC_GET(targetCopied),XE_RC_GET(targetCPU),XE_RC_GET(snapshots));
++    xe_rows_log(msg);
++}

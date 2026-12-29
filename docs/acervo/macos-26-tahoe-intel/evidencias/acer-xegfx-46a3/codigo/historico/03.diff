@@ -1,0 +1,31 @@
+diff --git a/plugin/NVMTLObjects.m b/plugin/NVMTLObjects.m
+index 0e7efc1..a5d400e 100644
+--- a/plugin/NVMTLObjects.m
++++ b/plugin/NVMTLObjects.m
+@@ -1095,6 +1095,26 @@ - (IOSurfaceRef)iosurface { return NULL; }
+     // so read-only views get a buffer of our own that is refilled from the caller's bytes at every submission.
+     const NSUInteger ru = d.usage & (MTLTextureUsageShaderWrite | MTLTextureUsageRenderTarget);
+     if (d.usage != MTLTextureUsageUnknown && !ru && !getenv("NVMTL_NO_TILED_RESYNC")) {
++        // XeGfx's tiled last resort already returns Shared storage. For the Managed
++        // request on a Shared CPU buffer, try a refreshed Shared copy first. Never
++        // change the caller's descriptor or relax the public Managed view path.
++        if (d.storageMode == MTLStorageModeManaged && _storage == MTLStorageModeShared &&
++            d.pixelFormat == MTLPixelFormatBGRA8Unorm && d.usage == MTLTextureUsageShaderRead &&
++            d.mipmapLevelCount == 1 && d.sampleCount == 1 && d.arrayLength == 1 && d.depth == 1 &&
++            bpr % 32 && nvmtl_vk_vendor() == 0x8086) {
++            const char *enabled = getenv("NVMTL_XE_READONLY_ROW_PITCH");
++            if (enabled && !strcmp(enabled, "1")) {
++                const size_t capacity = _hostPtr ? MIN(_hostLen, _b.size) : _b.size;
++                // Validate all rows including padding before a fallback can memcpy them.
++                if (!d.width || !d.height || d.width > UINT32_MAX || d.height > UINT32_MAX ||
++                    d.width > bpr / 4 || offset > capacity || bpr > (capacity - offset) / d.height)
++                    return nil;
++                MTLTextureDescriptor *shared = [d copy];
++                shared.storageMode = MTLStorageModeShared;
++                id<MTLTexture> refreshed = [self nvmtlReadOnlyRows:shared offset:offset pitch:bpr];
++                if (refreshed) return refreshed;
++            }
++        }
+         NVMTLBuffer *s = [NVMTLBuffer new];
+         const size_t n = MIN((size_t)bpr * d.height, _b.size - offset);
+         if (s && !nvmtl_vk_buffer_create(n, 1, &s->_b) && s->_b.map) {
